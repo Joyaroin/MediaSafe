@@ -40,6 +40,13 @@ into its repo-server.
 | **After a reboot** | Unseal by hand | Nothing |
 | **Changing a value** | Write to Vault, wait for the refresh, restart the app | `sops edit`, commit, restart the app |
 
+Every secret the cluster runs with lives in `morioh-cho-gitops`, including those of the Forgejo
+projects, under `secrets/projects/<repo>/<env>/`. Project repos never hold encrypted secrets:
+one age key serves the whole cluster and agents merge project repos, so a project repo that
+could run KSOPS could copy an encrypted platform Secret out of the public gitops repo and have
+Argo CD decrypt it into its own namespace. CI secrets stay in Forgejo and GitHub, where jobs read
+them.
+
 The migration moves one secret per commit while Vault keeps running, so any step can be reverted.
 Vault, External Secrets, the snapshot CronJob, `infra/vault` and the `bootstrap/vault-*` scripts
 are removed only after the last ExternalSecret is gone.
