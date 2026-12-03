@@ -50,9 +50,10 @@ are removed only after the last ExternalSecret is gone.
 - **The age key is the one thing to protect.** Losing it means re-entering every secret from its
   source; leaking it exposes every encrypted commit, past and future, until the secrets
   themselves are changed and re-encrypted with a new key.
-- **Secret names are visible to anyone who can read the repo.** Values are not. Whether the repo
-  stays public is decided separately: today Argo CD reads it without credentials, so making it
-  private needs a repository credential first.
+- **The repo stays public**, which is how SOPS is meant to be used: values are encrypted, but
+  secret names and key names are readable by anyone. Argo CD reads the repo without credentials,
+  so going private later needs a repository credential first, and anything already pushed should
+  be treated as public anyway.
 - **No audit log of who read a secret, and no per-namespace Vault roles.** Kubernetes RBAC on the
   Secret is the only boundary, which is where it already ended once External Secrets had copied a
   value.
