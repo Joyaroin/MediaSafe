@@ -74,8 +74,9 @@ resource "cloudflare_ruleset" "cache" {
 # and certificate exactly as for a direct visitor, and cloudflared checks that certificate.
 #
 # No tunnel_secret is set, so Cloudflare generates it and it never reaches this state. The
-# connector's token is copied from Cloudflare's API into Vault at kv/infra/cloudflared/tunnel
-# by hand (README.md); deliberately not through the token data source, which would store it here.
+# connector's token is copied from Cloudflare's API into a SOPS-encrypted Secret in
+# morioh-cho-gitops by hand (README.md); deliberately not through the token data source, which
+# would store it here.
 resource "cloudflare_zero_trust_tunnel_cloudflared" "home" {
   account_id = var.cloudflare_account_id
   name       = "${local.name}-home"
@@ -99,14 +100,13 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "home" {
   }
 }
 
-# ── Vault's snapshots ────────────────────────────────────────────────────────────────────
+# ── Vault's snapshots (retired) ──────────────────────────────────────────────────────────
 #
-# A nightly CronJob in the cluster (morioh-cho-gitops, platform/vault) uploads a Raft snapshot
-# here. Snapshots are encrypted by Vault's own keyring, so they are useless without the unseal
-# key in Bitwarden. Fourteen nights are kept; a snapshot older than that is not worth restoring.
-#
-# The CronJob's R2 key is created by hand after this bucket exists, scoped to it alone, and
-# lives in Vault at kv/infra/vault-snapshots — never in this state.
+# Vault was retired on 2026-12-03 (ADR 0004). Its final snapshot, taken that day, is the only
+# object left here, and the lifecycle rule below expires it after fourteen nights. Once it has
+# gone (about 2026-12-17), delete this bucket, its lifecycle and the vault_snapshots_bucket
+# output, apply, and revoke the R2 token mediasafe/r2-vault-snapshots. Until then a snapshot can
+# still be restored with the unseal key in Bitwarden.
 resource "cloudflare_r2_bucket" "vault_snapshots" {
   account_id = var.cloudflare_account_id
   name       = "${local.name}-vault-snapshots"

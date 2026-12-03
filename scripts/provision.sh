@@ -474,7 +474,7 @@ TMDB_READ_ACCESS_TOKEN=
 
 # The nightly sweep's bearer token (app/api/cron/nightly-sweep/authorize.ts). Unset,
 # the route rejects every request. Vercel sets it for its own cron; the cluster's
-# CronJob reads it from Vault.
+# CronJob reads it from its SOPS-encrypted Secret in morioh-cho-gitops.
 CRON_SECRET=
 
 # Neon. Not used by the app locally — the app reads DATABASE_URL. These two are

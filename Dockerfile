@@ -17,7 +17,7 @@ COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 
 # Inlined into the browser bundle by `next build`, so these are build inputs, not runtime
-# config — Vault never sees them. A DSN is public by design (instrumentation-client.ts).
+# config — the cluster's Secrets never see them. A DSN is public by design (instrumentation-client.ts).
 ARG NEXT_PUBLIC_SENTRY_DSN
 ARG SENTRY_ORG
 ARG SENTRY_PROJECT
