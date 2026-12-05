@@ -6,6 +6,8 @@
   and how traffic reaches it. Its GitOps, Vault and Helm decisions stand.
 - **Amended by:** [ADR 0003](0003-run-the-cluster-on-one-node.md): `jonathan` was returned on
   2026-11-09 and the cluster now runs on `hermit` alone. The two-node details below are history.
+- **Amended by:** [ADR 0004](0004-keep-cluster-secrets-in-git-with-sops.md): Vault, External
+  Secrets, unsealing by hand and Vault snapshots give way to SOPS-encrypted files in git.
 
 ## Context
 

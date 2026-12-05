@@ -9,7 +9,7 @@ k3s cluster in my home lab, deployed with Argo CD and reached through a Cloudfla
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-000?style=flat-square&logo=nextdotjs)
 ![Postgres](https://img.shields.io/badge/Postgres-Neon-336791?style=flat-square&logo=postgresql&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/k3s-Argo%20CD-326CE5?style=flat-square&logo=kubernetes&logoColor=white)
-![Terraform](https://img.shields.io/badge/Terraform-Cloudflare%20%2B%20Vault-7B42BC?style=flat-square&logo=terraform&logoColor=white)
+![Terraform](https://img.shields.io/badge/Terraform-Cloudflare-7B42BC?style=flat-square&logo=terraform&logoColor=white)
 
 <p align="center">
   <img src="docs/screenshots/tonight.desktop.dark.jpg" alt="Tonight: the next episode to watch, over its artwork, beside the other shows that are ready and what airs this week" width="78%">
@@ -60,15 +60,15 @@ flowchart LR
     cfd["cloudflared × 2"] --> traefik["Traefik<br/>Gateway API + Let's Encrypt"]
     prod["mediasafe-prod<br/>Next.js × 2"]
     vprod[(Valkey<br/>shared cache)]
-    vault[Vault]
+    sops["Secrets<br/>SOPS-encrypted in git"]
     staging["mediasafe-staging<br/>Next.js"]
     vstg[(Valkey)]
     traefik --> prod
     traefik --> staging
     prod --- vprod
     staging --- vstg
-    vault -->|External Secrets| prod
-    vault --> staging
+    sops -->|decrypted by Argo CD| prod
+    sops --> staging
     argo[Argo CD]
   end
 
@@ -79,7 +79,6 @@ flowchart LR
   end
 
   prod & staging --> services
-  vault -->|nightly snapshot| r2[(Cloudflare R2)]
   gitops[[morioh-cho-gitops]] -->|synced by| argo
 ```
 
@@ -90,18 +89,18 @@ renders are cached in Valkey through a custom Next.js cache handler shared by ev
 write on one pod invalidates the cache for all of them. Errors go to Sentry.
 
 **The infrastructure.** A mini PC at home, a Proxmox host with one k3s VM, `hermit`, that runs
-production, staging, Vault and the control plane. No ports are open
+production, staging and the control plane. No ports are open
 at home: `cloudflared` runs in the cluster and dials out to a Cloudflare Tunnel, the only way in
-from the internet. Terraform owns the Cloudflare side, meaning the tunnel, the DNS records and the
-R2 snapshot bucket ([`infra/terraform`](infra/terraform)). Everything *inside* the cluster is
+from the internet. Terraform owns the Cloudflare side, meaning the tunnel and the DNS records
+([`infra/terraform`](infra/terraform)). Everything *inside* the cluster is
 declared in a second repository, **[morioh-cho-gitops](https://github.com/Joyaroin/morioh-cho-gitops)**, which Argo CD
 keeps the cluster in sync with: Traefik behind the Kubernetes Gateway API, cert-manager for TLS,
-HashiCorp Vault for secrets (configured by Terraform in [`infra/vault`](infra/vault)) with
-External Secrets copying them into each namespace, and a Helm chart for the app itself, with one
-values file per environment. Why this shape, and what it replaced, is in
+secrets kept in that repository encrypted with SOPS and decrypted by Argo CD at sync, and a Helm
+chart for the app itself, with one values file per environment. Why this shape, and what it replaced, is in
 [ADR 0001](docs/adr/0001-deploy-to-k3s-on-linode-with-gitops.md); why it moved home from a Linode
 VM is in [ADR 0002](docs/adr/0002-run-k3s-at-home-behind-a-cloudflare-tunnel.md), and why it runs
-on one node in [ADR 0003](docs/adr/0003-run-the-cluster-on-one-node.md).
+on one node in [ADR 0003](docs/adr/0003-run-the-cluster-on-one-node.md), and why its secrets moved
+from Vault to SOPS in [ADR 0004](docs/adr/0004-keep-cluster-secrets-in-git-with-sops.md).
 
 ### How a change reaches production
 
@@ -144,10 +143,10 @@ from the repo, and no secret is ever in git.
   for destructive operations.
 - **The design system is tested.** Contrast ratios, corner radii and accent usage are asserted
   in Vitest, so a redesign can't quietly regress them.
-- **Real infrastructure, kept small.** One VM on a mini PC at home with no open ports, Vault
-  with a nightly Raft snapshot to R2 and a restore that ran for real when the cluster moved home,
-  secrets pulled from a password manager at the moment Terraform needs them and never written to
-  disk.
+- **Real infrastructure, kept small.** One VM on a mini PC at home with no open ports, cluster
+  secrets kept SOPS-encrypted in git so a reboot or a rebuild needs nothing but one key from the
+  password manager, and Terraform's secrets pulled from that password manager at the moment it
+  needs them and never written to disk.
 - **Nothing was lost moving off the old app.** The previous tracker's database was archived,
   redacted (emails and password hashes removed, verified by checksum) and converted through the
   same import code users run ([`fixtures/README.md`](fixtures/README.md)).
@@ -188,7 +187,6 @@ npm run test:e2e         # Playwright, local only
 | `eslint-rules/` | Custom lint rules that make this repo's constraints mechanical |
 | `tests/` | Vitest against a real Postgres; `tests/e2e/` is Playwright |
 | `infra/terraform/` | The Cloudflare Tunnel, DNS and R2 bucket |
-| `infra/vault/` | Vault's mounts, policies and auth (Kubernetes service accounts, Google sign-in) |
 | `docs/` | The ADRs, the record of the move to k3s, and the redesign spec |
 | `fixtures/` | The redacted archive of the previous app's database |
 

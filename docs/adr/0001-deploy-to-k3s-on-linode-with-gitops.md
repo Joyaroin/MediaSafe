@@ -5,6 +5,8 @@
 - **Replaces:** Vercel git-integration deploys and Vercel Cron
 - **Amended by:** [ADR 0002](0002-run-k3s-at-home-behind-a-cloudflare-tunnel.md): the cluster moved
   from Linode to home on 2026-11-02. The Linode details below are history.
+- **Amended by:** [ADR 0004](0004-keep-cluster-secrets-in-git-with-sops.md): cluster secrets move
+  from Vault to SOPS-encrypted files in git, and Vault is retired.
 
 ## Context
 
