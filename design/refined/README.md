@@ -6,7 +6,9 @@ compare. It runs on a demo account with public TMDB data, and a reload puts ever
 never for porting**: build in the app's own patterns.
 
 **Not drawn, which doesn't mean dropped:** sign in, welcome, import, deleting or renaming a list, and deleting the account.
-They keep what they do today and take on the look.
+The same
+goes for reordering a list, its Icons and List views, selecting several titles in Library, and stopped shows on You.
+**Anything else the app does today stays**, and takes on the look.
 
 **It wins over** `docs/redesign/` and `design/simpler-flows/` where they differ on looks or movement. **A spec wins over it.**
 
