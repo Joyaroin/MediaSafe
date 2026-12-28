@@ -52,7 +52,7 @@ html[data-customizing] body{}@media(min-width:1000px){html[data-customizing] bod
 .bar{display:flex;flex-wrap:wrap;gap:14px 20px;align-items:end;justify-content:space-between;margin-bottom:22px}.tight{flex-wrap:nowrap;gap:10px;align-items:center}.sec{margin-top:36px}.sec>header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
 .link{font-weight:550;font-size:15px;min-height:44px;display:inline-flex;align-items:center;gap:6px}.link{padding:0 12px;margin-inline:-12px;border-radius:12px;transition:background var(--t),transform var(--t) var(--ease)}.link:hover{background:var(--sunk)}.link:active{transform:scale(.97)}
 /* Convention (Adham, 2026-12-28): nothing is ever underlined. Pointing at it brightens or fills it, picking it fills or outlines it, the keyboard gets a ring. */
-a,button,summary,[role=button],:is(a,button,summary,[role=button]):is(:hover,:focus,:active,[aria-current],[aria-pressed=true]){text-decoration:none!important}
+*,*::before,*::after{text-decoration:none!important}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:48px;padding:0 20px;border-radius:14px;background:var(--sunk);font-weight:600;white-space:nowrap;transition:transform var(--t) var(--ease),background var(--t)}.btn:hover{background:color-mix(in oklab,var(--sunk) 88%,var(--text))}.btn:active{transform:scale(.97)}
 .btn.main{background:var(--btn);color:var(--ground)}.btn.main:hover{background:color-mix(in oklab,var(--btn) 86%,var(--text))}:root:not([data-colour=own]) .hero{--btn:var(--text)}:root[data-colour=own][data-palette=black] .btn.main,[data-palette=black] .mini s,.mini[data-palette=black] s{color:#000}.al .btn.main{background:var(--text);color:var(--ground)!important}.al .btn.main:hover{background:color-mix(in oklab,var(--text) 86%,var(--ground))}.al>div:first-child{display:grid;grid-template-columns:24px 1fr;gap:0 12px}.al .wi{color:var(--danger);grid-row:span 2}.al .wi svg{width:24px;height:24px}.btn.small{min-height:44px;padding:0 16px;font-size:15px;border-radius:12px}.btn.sq{width:48px;padding:0}
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-inline:-20px;padding:4px 20px}.chip{flex:none;min-height:44px;padding:0 15px;border-radius:22px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--hair);font-size:15px;font-weight:520;color:var(--dim);display:inline-flex;align-items:center;gap:7px;white-space:nowrap}.chip:hover{color:var(--text)}.chip[aria-pressed=true]{background:var(--text);color:var(--ground);box-shadow:none}.chip i{font-style:normal;opacity:.75;font-size:14px}
@@ -72,7 +72,7 @@ select{min-height:44px;border:0;border-radius:12px;padding:0 34px 0 14px;backgro
 @media(min-width:900px){.hero{margin:0;padding:32px;min-height:min(450px,52vh)}.hero::before{background:linear-gradient(80deg,#12110ff2 8%,#12110fb0 42%,#12110f14 78%),linear-gradient(0deg,#12110f99,transparent 50%)}.hero>div{max-width:620px}}
 @media(max-width:599px){.hero .btn.main{flex:1 1 auto}.hero .btn{padding:0 14px}}
 .time{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;max-width:100%}.time .chips{max-width:calc(100% + 40px)}
-.rows>li{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--hair)}.rows>li:last-child{border:0}.rows .po{width:48px;flex:none;border-radius:8px}.rows .tx{flex:1;display:block}.rows b{display:block;font-weight:620;font-size:17px;line-height:1.3}.rows a.tx:hover b{text-decoration:underline;text-underline-offset:3px}.rows .pg{width:110px;height:3px}.rows .meta{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--dim);margin-top:4px}.rows .sub{display:block;font-size:14.5px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rows>li{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--hair)}.rows>li:last-child{border:0}.rows .po{width:48px;flex:none;border-radius:8px}.rows .tx{flex:1;display:block}.rows b{display:block;font-weight:620;font-size:17px;line-height:1.3}.rows a.tx{transition:opacity var(--t)}.rows a.tx:hover{opacity:.78}.rows .pg{width:110px;height:3px}.rows .meta{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--dim);margin-top:4px}.rows .sub{display:block;font-size:14.5px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .two{display:grid;gap:0 44px}@media(min-width:1180px){.two.split{grid-template-columns:minmax(0,1fr) 320px}html[data-customizing] .two.split{grid-template-columns:1fr}}
 @media(min-width:900px){.rows.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:0 36px}.rows.cols>li:last-child{border-bottom:1px solid var(--hair)}}
 .shelf{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x proximity;margin-inline:-20px;padding:4px 20px 10px;scroll-padding:20px;scrollbar-width:thin;scrollbar-color:var(--hair) transparent}.shelf>*{flex:none;width:132px;scroll-snap-align:start}@media(min-width:900px){.shelf,.chips{margin-inline:-6px;padding-inline:6px}.shelf>*{width:148px}}
@@ -189,12 +189,12 @@ function customize({ key, name, accent = "#8ab4ff", views, view, onView, plays =
   const first = Object.fromEntries(options.map((o) => [o.id, o.value]));
   const values = { ...first };
   try {
-    const kept = JSON.parse(localStorage.getItem(key) || "{}");
+    const kept = JSON.parse(null || "{}");
     for (const o of options) if (Object.hasOwn(o.choices, kept[o.id])) values[o.id] = kept[o.id];
   } catch {}
   const keep = () => {
     try {
-      localStorage.setItem(key, JSON.stringify(values));
+      void 0;
     } catch {}
   };
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
