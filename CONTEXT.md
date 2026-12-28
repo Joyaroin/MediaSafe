@@ -68,6 +68,6 @@ watching.
 _Avoid_: Returning, on hiatus
 
 **Coming up**:
-The dated schedule of episodes that have not aired and films that have not been released, for
-titles the reader follows.
+The dated schedule of episodes that air today or later and films that are released today or
+later, for titles the reader follows.
 _Avoid_: Upcoming, schedule, calendar

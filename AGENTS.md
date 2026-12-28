@@ -91,9 +91,10 @@ alone. Only Better Auth's tables come through the generator.
 
 Its first caller was **the add on the search screen**, issue #55. That raise now lives in
 `raiseLostAdd()` in `app/(signed-in)/catalogue/lost-add.ts`, called from
-`app/(signed-in)/search/use-catalogue-add.ts`, and it is the pattern to copy. Many other
-writes call it the same way now, such as the watch marks in `library/watch-marks.ts` and
-the list take-off in `lists/[listId]/take-off.ts`.
+`app/(signed-in)/search/row-writes.ts` and
+`app/(signed-in)/catalogue/[kind]/[tmdbId]/add-to-library-control.tsx`, and it is the pattern
+to copy. Many other writes call it the same way now, such as the watch marks in
+`library/watch-marks.ts` and the list take-off in `lists/[listId]/take-off.ts`.
 
 `raise()` it when the write is lost, and `resolve()` it when the write lands — including
 a retry that lands after a failure. Two rules that are not negotiable:

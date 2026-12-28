@@ -9,7 +9,7 @@ A working codebase, not a spec-stage repo — do not treat it as greenfield. `ap
 `git log`, not this file.
 
 Stack: Next.js on k3s (one home VM behind a Cloudflare Tunnel, Argo CD from `morioh-cho-gitops`;
-ADRs 0001 to 0003), Postgres on Neon, Drizzle.
+ADRs 0001 to 0004), Postgres on Neon, Drizzle.
 
 ## Work
 
