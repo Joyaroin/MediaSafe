@@ -7,7 +7,7 @@ tickets it unblocks — **it is not `fixtures/mediasafe-seed.json`**, which is #
 `sample.json` covers, deliberately, in one small file:
 
 - **a title with no watches** — `1416` (Grey's Anatomy), a plain watchlist entry, because
-  21 real titles are exactly that.
+  23 real titles are exactly that.
 - **an abandoned title** — `94605` (Loki), `abandoned: true`, with one watch: giving up on
   a show usually happens after watching some of it.
 - **a season-0 watch** — `1399` (Game of Thrones) episode `63072`, a real TMDB special,
