@@ -578,25 +578,15 @@ describe("the stylesheet keeps no motion token nothing consumes", () => {
    * behind that nothing reads is the drift this file exists to prevent, arriving as
    * abandonment rather than as disagreement.
    */
-  /** Declared ahead of what reads it, and by whom. A name leaves this list when it is read. */
-  const WAITING: Readonly<Record<string, string>> = {
-    "--dur-sweep": "the light along a finished season, in the Tonight ticket (#648)",
-  };
-
   it("reads every duration, easing and spring it declares", () => {
     const declared = [...CSS_CODE.matchAll(/^\s*(--(?:dur|ease|spring)-[a-z-]+):/gm)].map(
       (match) => match[1],
     );
 
     expect(declared.length).toBeGreaterThan(0);
-    for (const token of declared.filter((name) => !(name in WAITING))) {
+    for (const token of declared) {
       expect(CSS_CODE, `${token} is declared and never read`).toContain(`var(${token})`);
     }
-  });
-
-  it.each(Object.entries(WAITING))("%s is still declared and unread: %s", (token) => {
-    expect(CSS_CODE).toMatch(new RegExp(`^\\s*${token}:`, "m"));
-    expect(CSS_CODE).not.toContain(`var(${token})`);
   });
 
   it("has no `linear()` press curve left over", () => {

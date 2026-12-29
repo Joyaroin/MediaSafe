@@ -51,6 +51,17 @@ export const bouncy: Transition = { type: "spring", duration: 0.4, bounce: 0.3 }
 export const sheet: Transition = { type: "spring", duration: 0.45, bounce: 0.12 };
 
 /**
+ * A finished season's segments joining into one bar (#648): duration-based, because the light
+ * that follows starts when `--dur-travel` is up, so the join has to be over by then. Mirrors
+ * `--dur-travel` and `--ease-in-out-soft`; `tests/motion-timing.test.ts` holds the duration.
+ */
+export const join = {
+  type: "tween",
+  duration: 0.42,
+  ease: [0.65, 0, 0.35, 1],
+} satisfies Transition;
+
+/**
  * Exits are duration-based on purpose. Nothing can catch a thing that is already
  * leaving, so a spring's interruptibility buys nothing, and `140ms` keeps a dismissal
  * from feeling like it has to be waited through. Mirrors `--dur-fast`.
