@@ -184,19 +184,29 @@ finish() {
 # Replace the example below. Set TOTAL_STAGES to match the stages you write.
 # ──────────────────────────────────────────────────────────────────────────
 
-TOTAL_STAGES=9
+TOTAL_STAGES=5
 
-banner "MediaSafe — provision the accounts, secrets and Neon branches (#37)"
+# blank VALUE — true when it is empty or only whitespace.
+blank() { [[ -z "${1//[[:space:]]/}" ]]; }
+
+# write_default KEY DEFAULT — keep what ENV_FILE already holds, else write DEFAULT.
+write_default() {
+  local current
+  current=$(_existing "$1" || true)
+  if blank "$current"; then current="$2"; fi
+  write_env "$1" "$current"
+}
+
+banner "MediaSafe — set up local development"
 
 # ── 1 ─────────────────────────────────────────────────────────────────────
 stage "Preflight — the values that need no dashboard"
-say "Three values can be settled right here, before any browser opens."
+say "These five need no browser: a secret, and the addresses for local development."
+say "A value already in $ENV_FILE is kept."
 say ""
-say "Local development runs against Docker Postgres, NOT Neon. Neon's two"
-say "connection strings are for Vercel, and you collect them in stages 3 and 4."
+say "Local development runs against Docker Postgres, NOT Neon."
 say ""
 
-command -v gh >/dev/null 2>&1 || warn "the gh CLI isn't installed — not required here, but handy later"
 # In a git worktree .git is a file, not a directory, so test the toplevel instead.
 [[ "$(git rev-parse --show-toplevel 2>/dev/null)" == "$PWD" ]] \
   || warn "this doesn't look like a repo root — run the wizard from there"
@@ -204,7 +214,7 @@ command -v gh >/dev/null 2>&1 || warn "the gh CLI isn't installed — not requir
 # Keep any secret already in .env. Regenerating it would invalidate every live
 # session, and the banner promises a re-run keeps what is already saved.
 AUTH_SECRET=$(_existing BETTER_AUTH_SECRET || true)
-if [[ -n "$AUTH_SECRET" ]]; then
+if ! blank "$AUTH_SECRET"; then
   say "Keeping the Better Auth secret already in $ENV_FILE."
   note "Rotating it would sign out every existing session."
 elif command -v openssl >/dev/null 2>&1; then
@@ -213,120 +223,22 @@ elif command -v openssl >/dev/null 2>&1; then
 else
   warn "openssl not found — paste a random 32-byte secret instead"
   ask_secret AUTH_SECRET "Random secret (32+ bytes):"
+  if blank "$AUTH_SECRET"; then
+    warn "No secret: set BETTER_AUTH_SECRET in $ENV_FILE before signing in."
+    SKIPPED+=("Set BETTER_AUTH_SECRET in $ENV_FILE")
+  fi
 fi
 write_env BETTER_AUTH_SECRET "$AUTH_SECRET"
-write_env BETTER_AUTH_URL "http://localhost:3000"
-write_env DATABASE_URL "postgres://mediasafe:mediasafe@localhost:5432/mediasafe"
-note "DATABASE_URL points at Docker Postgres. 'npm run db:up' brings that container up."
-write_env DATABASE_WS_PROXY "localhost:5433"
+write_default BETTER_AUTH_URL "http://localhost:3000"
+write_default DATABASE_URL "postgres://mediasafe:mediasafe@localhost:5432/mediasafe"
+note "Docker Postgres is what DATABASE_URL should point at. 'npm run db:up' starts it."
+write_default DATABASE_WS_PROXY "localhost:5433"
 note "DATABASE_WS_PROXY is the local WebSocket proxy that fronts Docker Postgres."
-write_env VALKEY_URL "redis://localhost:6379"
+write_default VALKEY_URL "redis://localhost:6379"
 note "VALKEY_URL is the shared Next.js cache; 'npm run db:up' starts it too."
-note "Leave it OUT of Vercel — Neon speaks WebSocket itself, and setting it there"
-note "would route production through a proxy that does not exist."
 pause
 
 # ── 2 ─────────────────────────────────────────────────────────────────────
-stage "Vercel — the project"
-say "One Next.js app on Vercel Hobby. One deploy target, one git push."
-say "This goes first because Google's redirect URIs in stage 6 need the domain"
-say "Vercel hands you here."
-open_url "https://vercel.com/new"
-step "Import the MediaSafe repository."
-step "Framework preset: Next.js. Leave the build settings alone — ticket #39"
-step "  changes the build command so migrations run as its first half."
-step "Do NOT add Neon from Vercel's marketplace integration. Decision #2 was to"
-step "  sign up to Neon direct, and the integration provisions a branch per PR,"
-step "  which #18 replaced with one shared schema-only branch."
-step "Deploy. It will fail — there is no application code yet. Expected."
-say ""
-step "Open Settings → Domains and copy the production domain."
-ask VERCEL_PRODUCTION_URL "Production URL (e.g. https://mediasafe.vercel.app):"
-write_env VERCEL_PRODUCTION_URL "$VERCEL_PRODUCTION_URL"
-pause
-
-# ── 3 ─────────────────────────────────────────────────────────────────────
-stage "Neon — the project and its production branch"
-say "Postgres on Neon Free, signed up direct. Free gives 3 root branches and"
-say "0.5 GB shared across them — ample for 472 titles and ~18,715 watches."
-open_url "https://console.neon.tech/app/projects"
-step "Create a project. Pick the region closest to your Vercel region."
-step "Postgres version: take the current default."
-say ""
-step "Open the project's Connect panel and choose the POOLED connection string."
-step "  The pooled host has '-pooler' in it."
-warn "Pooled matters. The app and the migration runner both use the WebSocket"
-warn "Pool from neon-serverless, because Neon's HTTP interface has no"
-warn "interactive transactions and halt-on-partial-failure needs one."
-ask_secret NEON_PRODUCTION_URL "Paste the POOLED production connection string:"
-write_env NEON_PRODUCTION_URL "$NEON_PRODUCTION_URL"
-note "This belongs in Vercel's Production scope — never in the local DATABASE_URL."
-pause
-
-# ── 4 ─────────────────────────────────────────────────────────────────────
-stage "Neon — the shared schema-only preview branch"
-say "Every preview deployment shares ONE branch, and it holds zero rows of"
-say "anybody's data. A schema-only branch copies the structure and leaves all"
-say "row data behind — so no delete statement has to stay correct for other"
-say "people's watch history to be absent. The guarantee is structural."
-open_url "https://console.neon.tech/app/projects"
-step "Select your project, then Branches."
-step "Click 'New branch'."
-step "Parent branch: your production branch."
-step "Name it something obvious — 'preview-shared' does the job."
-step "Select the 'Schema only' option."
-warn "Leave 'Automatically delete branch after' OFF for this one. The 30-day"
-warn "expiry rule covers every OTHER non-production branch; this shared branch"
-warn "is the stated exception."
-step "Click Create."
-say ""
-step "Open the new branch's connection details and copy its POOLED string."
-ask_secret NEON_PREVIEW_URL "Paste the POOLED schema-only branch string:"
-write_env NEON_PREVIEW_URL "$NEON_PREVIEW_URL"
-say ""
-if confirm "Does the console show this branch as schema-only, with no rows?"; then
-  say "Good — that is the property the whole decision rests on."
-else
-  SKIPPED+=("VERIFY the preview branch is schema-only and holds zero rows")
-  warn "recorded as still-to-verify"
-fi
-pause
-
-# ── 5 ─────────────────────────────────────────────────────────────────────
-stage "Neon — the 30-day expiry rule for every other branch"
-say "Neon's own cleanup runs only when a preview deployment is next created, so"
-say "an untouched branch can live indefinitely. Hence a hard expiry."
-say ""
-
-EXPIRY=""
-if date -u -v+30d +%Y-%m-%dT%H:%M:%SZ >/dev/null 2>&1; then
-  EXPIRY=$(date -u -v+30d +%Y-%m-%dT%H:%M:%SZ)
-elif date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ >/dev/null 2>&1; then
-  EXPIRY=$(date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ)
-fi
-
-if [[ -n "$EXPIRY" ]]; then
-  say "30 days from now, in the RFC 3339 format Neon wants:"
-  printf '\n      %s%s%s\n\n' "$BOLD" "$EXPIRY" "$RESET"
-fi
-warn "The dashboard presets stop at 7 days (1 hour, 1 day, 7 days). 30 days needs"
-warn "a custom date — available when UPDATING an existing branch, not when"
-warn "creating one — or --expires-at on the CLI."
-note "30 days is also Neon's ceiling: it rejects a timestamp more than 30 days out."
-say ""
-say "The CLI form, for whenever a throwaway branch appears:"
-printf '\n      %sneon branches create --expires-at %s%s\n' "$DIM" "${EXPIRY:-<RFC3339>}" "$RESET"
-printf '      %sneon branches set-expiration <branch> --expires-at %s%s\n\n' "$DIM" "${EXPIRY:-<RFC3339>}" "$RESET"
-note "Right now there is probably nothing to apply this to — previews all share"
-note "the stage 4 branch, and that one is exempt. This stage exists so the rule"
-note "reaches you before the first throwaway branch does."
-if confirm "Does any non-production branch besides the shared one exist now?"; then
-  SKIPPED+=("Set a 30-day expiry on the other non-production Neon branch(es)")
-  warn "recorded — set its expiry before moving on"
-fi
-pause
-
-# ── 6 ─────────────────────────────────────────────────────────────────────
 stage "Google — the OAuth client"
 say "Google is the ONLY sign-in method. No password, no magic link, and no"
 say "email field anywhere in the system."
@@ -354,12 +266,11 @@ say ""
 step "Then Clients → Create client (older console: Credentials → Create"
 step "  credentials → OAuth client ID). Application type: Web application."
 say ""
-say "Authorised redirect URIs — add these two, exactly:"
-printf '\n      %shttp://localhost:3000/api/auth/callback/google%s\n' "$BOLD" "$RESET"
-printf '      %s%s/api/auth/callback/google%s\n\n' "$BOLD" "${VERCEL_PRODUCTION_URL:-<your-production-url>}" "$RESET"
-warn "Preview deployments get a unique URL each time and Google accepts only"
-warn "exact URIs — so sign-in will NOT work on a preview until #39 gives"
-warn "previews a stable alias. A known gap, not something you did wrong."
+say "Authorised redirect URI — add this one, exactly:"
+printf '\n      %shttp://localhost:3000/api/auth/callback/google%s\n\n' "$BOLD" "$RESET"
+note "Staging and production use these two, which local development doesn't need:"
+note "  https://staging.mediasafe.space/api/auth/callback/google"
+note "  https://mediasafe.space/api/auth/callback/google"
 say ""
 ask GOOGLE_CLIENT_ID "Paste the Client ID:"
 ask_secret GOOGLE_CLIENT_SECRET "Paste the Client secret:"
@@ -369,30 +280,42 @@ say ""
 # The one thing in this stage a wizard can actually check, and it is the one
 # that went wrong: nothing in the client id says which project it came from, so
 # the only way to know is to read the screen a stranger would read.
-if ! confirm "Does the consent screen say \"Sign in to MediaSafe\"?"; then
+if blank "$GOOGLE_CLIENT_ID" || blank "$GOOGLE_CLIENT_SECRET"; then
+  warn "Without both the Client ID and the Client secret, nobody can sign in."
+  SKIPPED+=("Google client ID and secret: without both, nobody can sign in")
+elif ! confirm "Does the consent screen say \"Sign in to MediaSafe\"?"; then
   warn "Then this client belongs to another project. Change App name to"
   warn "MediaSafe under Branding, or — better — go back and make MediaSafe its"
   warn "own project and paste that client instead."
   warn "Leaving it is not cosmetic: the name people are asked to trust at the"
   warn "one moment they hand over their Google account is the wrong one."
-  SKIPPED+=("Google consent screen does not say MediaSafe — see stage 6")
+  SKIPPED+=("Google consent screen does not say MediaSafe — see stage 2")
 fi
 pause
 
-# ── 7 ─────────────────────────────────────────────────────────────────────
-stage "Sentry — the project"
+# ── 3 ─────────────────────────────────────────────────────────────────────
+stage "Sentry — the project (optional)"
 say "Sentry is the error record, and its event id is the only technical string"
 say "a user ever sees: the reference id on a failure toast IS this id, not a"
 say "second identifier someone has to correlate with it."
+note "To go without it, press Enter at each prompt."
 open_url "https://sentry.io/organizations/new/"
 step "Create an organisation if you have none, then a new project."
 step "Platform: Next.js. Name it MediaSafe."
 step "The Developer plan is free and ample for three users."
 say ""
 step "Copy the DSN (Settings → Projects → your project → Client Keys)."
+OLD_DSN=$(_existing SENTRY_DSN || true)
 ask SENTRY_DSN "Paste the DSN:"
 write_env SENTRY_DSN "$SENTRY_DSN"
-write_env NEXT_PUBLIC_SENTRY_DSN "$SENTRY_DSN"
+# The browser's copy follows a newly pasted DSN; otherwise one already there stays.
+PUBLIC_DSN=$(_existing NEXT_PUBLIC_SENTRY_DSN || true)
+if [[ "$SENTRY_DSN" != "$OLD_DSN" ]] || blank "$PUBLIC_DSN"; then PUBLIC_DSN="$SENTRY_DSN"; fi
+write_env NEXT_PUBLIC_SENTRY_DSN "$PUBLIC_DSN"
+if blank "$SENTRY_DSN" && blank "$PUBLIC_DSN"; then
+  warn "Without a DSN, error screens show no reference id."
+  SKIPPED+=("Sentry DSN (optional): without it, no reference ids")
+fi
 say ""
 step "Read your organisation and project slugs out of the URL bar."
 ask SENTRY_ORG "Organisation slug:"
@@ -401,12 +324,13 @@ write_env SENTRY_ORG "$SENTRY_ORG"
 write_env SENTRY_PROJECT "$SENTRY_PROJECT"
 say ""
 step "Settings → Auth Tokens → Create token, with the project:releases scope."
-note "This uploads source maps at build time, so a stack trace is readable."
+note "A build uploads source maps, so a stack trace is readable, only with the"
+note "token and both slugs."
 ask_secret SENTRY_AUTH_TOKEN "Paste the auth token:"
 write_env SENTRY_AUTH_TOKEN "$SENTRY_AUTH_TOKEN"
 pause
 
-# ── 8 ─────────────────────────────────────────────────────────────────────
+# ── 4 ─────────────────────────────────────────────────────────────────────
 stage "TMDB — the API Read Access Token"
 say "TMDB is the single metadata source for every film, show, episode, air date"
 say "and poster in the product. Without this credential the catalogue cannot be"
@@ -425,68 +349,81 @@ ask_secret TMDB_READ_ACCESS_TOKEN "Paste the API Read Access Token:"
 write_env TMDB_READ_ACCESS_TOKEN "$TMDB_READ_ACCESS_TOKEN"
 note "Server-side only. It is deliberately NOT a NEXT_PUBLIC_ variable — it is a"
 note "bearer token, and bundling it would serve it to every visitor."
+if blank "$TMDB_READ_ACCESS_TOKEN"; then
+  warn "Without it, search and import don't work."
+  SKIPPED+=("TMDB read access token: without it, no search or import")
+fi
 pause
 
-# ── 9 ─────────────────────────────────────────────────────────────────────
-stage "Land it — .env.example, the secret check, and Vercel's scopes"
+# ── 5 ─────────────────────────────────────────────────────────────────────
+stage "Land it — .env.example and the secret check"
 say "Writing a committed example file that names every variable and carries no"
 say "real value."
 
 cat > .env.example <<'EXAMPLE_EOF'
-# MediaSafe — environment variables.
+# MediaSafe — environment variables for local development.
 # Copy to .env and fill in, or run scripts/provision.sh, which writes it for you.
 # Never commit .env.
 
-# Local development runs against Docker Postgres, not Neon. `npm run db:up` brings
-# up both containers; `docker-compose.yml` explains why there are two.
+# Local development runs against Docker Postgres, not Neon. `npm run db:up` starts
+# it; `docker-compose.yml` explains why the database takes two containers.
 DATABASE_URL=postgres://mediasafe:mediasafe@localhost:5432/mediasafe
 
 # The local WebSocket proxy that fronts Docker Postgres, so the one driver
-# (neon-serverless over a WebSocket Pool) works locally too. LEAVE THIS UNSET in
-# Vercel: Neon speaks WebSocket itself, and setting it there would route production
-# through a proxy that does not exist.
+# (neon-serverless over a WebSocket Pool) works locally too. Local only.
 DATABASE_WS_PROXY=localhost:5433
 
 # The shared Next.js cache (cache-handler.mjs). `npm run db:up` starts it with the
-# database. Unset, nothing is cached: slower, never wrong. Not used on Vercel.
+# database. Unset, nothing is cached: slower, never wrong.
 VALKEY_URL=redis://localhost:6379
 
-# Better Auth. Google is the only sign-in method.
+# Better Auth. Google is the only sign-in method, so with no Google client ID and
+# secret nobody can sign in. The redirect URI to give Google for local development:
+#   http://localhost:3000/api/auth/callback/google
 BETTER_AUTH_SECRET=
 BETTER_AUTH_URL=http://localhost:3000
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 
-# Sentry. The event id is the reference id a user reads back to you.
+# Sentry, optional. The event id is the reference id a user reads back to you, so
+# with no DSN there are no reference ids.
 SENTRY_DSN=
 NEXT_PUBLIC_SENTRY_DSN=
+# A build uploads source maps only with all three of these.
 SENTRY_ORG=
 SENTRY_PROJECT=
 SENTRY_AUTH_TOKEN=
-# Read by the Sentry server SDK itself. Set per cluster namespace (staging, production);
-# leave unset locally.
+# Read by the Sentry server SDK itself. Leave unset locally.
 SENTRY_ENVIRONMENT=
 
 # TMDB, the single metadata source. A bearer token, sent as an Authorization
 # header, valid across TMDB's v3 and v4 APIs. Server-side only — never
-# NEXT_PUBLIC_, or it would be bundled and served to every visitor.
+# NEXT_PUBLIC_, or it would be bundled and served to every visitor. Without it,
+# search and import don't work.
 TMDB_READ_ACCESS_TOKEN=
 
 # The nightly sweep's bearer token (app/api/cron/nightly-sweep/authorize.ts). Unset,
-# the route rejects every request. Vercel sets it for its own cron; the cluster's
-# CronJob reads it from its SOPS-encrypted Secret in morioh-cho-gitops.
+# the route rejects every request.
 CRON_SECRET=
 
-# Neon. Not used by the app locally — the app reads DATABASE_URL. These two are
-# recorded here so provisioning has one home, and are copied into Vercel:
-#   NEON_PRODUCTION_URL -> Vercel Production scope, as DATABASE_URL
-#   NEON_PREVIEW_URL    -> Vercel Preview scope, as DATABASE_URL (schema-only)
-# Both must be the POOLED connection string — the host with '-pooler' in it.
-NEON_PRODUCTION_URL=
-NEON_PREVIEW_URL=
-
-# The domain Vercel assigns. Google's redirect URIs are built from it.
-VERCEL_PRODUCTION_URL=
+# ── Staging and production ────────────────────────────────────────────────────
+# Nothing in this file reaches them. Where their values live:
+#
+#   morioh-cho-gitops, secrets/mediasafe/<env>/app.enc.yaml (SOPS-encrypted):
+#     BETTER_AUTH_SECRET, CRON_SECRET, DATABASE_URL, GOOGLE_CLIENT_ID,
+#     GOOGLE_CLIENT_SECRET, SENTRY_DSN, TMDB_READ_ACCESS_TOKEN
+#   morioh-cho-gitops, charts/mediasafe/templates/app.yaml:
+#     BETTER_AUTH_URL, VALKEY_URL, SENTRY_ENVIRONMENT
+#   This repo's GitHub Actions variables, read when image.yml builds:
+#     NEXT_PUBLIC_SENTRY_DSN, SENTRY_ORG, SENTRY_PROJECT
+#   This repo's GitHub Actions secrets:
+#     SENTRY_AUTH_TOKEN (image.yml), GITOPS_TOKEN (image.yml and promote.yml)
+#
+#   DATABASE_WS_PROXY is local only, never set in the cluster.
+#
+# Google redirect URIs for them:
+#   https://staging.mediasafe.space/api/auth/callback/google
+#   https://mediasafe.space/api/auth/callback/google
 EXAMPLE_EOF
 printf '  %s✓ wrote%s .env.example\n' "$GREEN" "$RESET"
 
@@ -506,48 +443,8 @@ else
 fi
 
 say ""
-say "Last job, by hand — Vercel → Settings → Environment Variables."
-say "Scope is what matters here; getting it wrong points production at an"
-say "empty database."
-printf '\n'
-printf '  %s%-24s %-28s %s%s\n' "$BOLD" "VARIABLE" "VALUE" "SCOPE" "$RESET"
-printf '  %-24s %-28s %s\n' "DATABASE_URL" "your NEON_PRODUCTION_URL" "Production only"
-printf '  %-24s %-28s %s\n' "DATABASE_URL" "your NEON_PREVIEW_URL" "Preview only"
-printf '  %-24s %-28s %s\n' "BETTER_AUTH_SECRET" "same as .env" "All"
-printf '  %-24s %-28s %s\n' "BETTER_AUTH_URL" "your production URL" "Production"
-printf '  %-24s %-28s %s\n' "GOOGLE_CLIENT_ID" "same as .env" "All"
-printf '  %-24s %-28s %s\n' "GOOGLE_CLIENT_SECRET" "same as .env" "All"
-printf '  %-24s %-28s %s\n' "SENTRY_DSN" "same as .env" "All"
-printf '  %-24s %-28s %s\n' "NEXT_PUBLIC_SENTRY_DSN" "same as .env" "All"
-printf '  %-24s %-28s %s\n' "SENTRY_AUTH_TOKEN" "same as .env" "All"
-printf '  %-24s %-28s %s\n' "SENTRY_ORG" "same as .env" "All"
-printf '  %-24s %-28s %s\n' "SENTRY_PROJECT" "same as .env" "All"
-printf '  %-24s %-28s %s\n' "TMDB_READ_ACCESS_TOKEN" "same as .env" "All"
-printf '\n'
-note "Both DATABASE_URL rows are deliberate: one variable, two scopes, two"
-note "different databases. Production carries the real library; Preview carries"
-note "the schema-only branch with zero rows."
-note "SENTRY_ORG and SENTRY_PROJECT are belt-and-braces: withSentryConfig usually"
-note "takes org and project as literals in next.config.ts and reads only the auth"
-note "token from the environment. Setting them costs nothing and means a build"
-note "that expects them in the environment still uploads its source maps."
-warn "BETTER_AUTH_URL is Production-scoped here because a preview's URL is not"
-warn "known ahead of time. Preview sign-in is already blocked for that reason"
-warn "until #39 lands a stable alias — set it to that alias when it does."
-SKIPPED+=("Set the 12 Vercel environment variables above, at the scopes shown")
-say ""
-
-# The £5/month ceiling is meant to stay unspent — worth one look, not an assumption.
-say "One last look, since '£0 spent' is an acceptance criterion and not a hope:"
-step "Vercel → Settings → Billing shows the Hobby plan."
-step "Neon → Billing shows the Free plan."
-step "Sentry → Settings → Subscription shows the Developer plan."
-if confirm "Are all three on their free tier, with £0 recurring?"; then
-  say "Good — the £5/month ceiling stays an escape hatch rather than a bill."
-else
-  SKIPPED+=("VERIFY every service is on its free tier — something is billing you")
-  warn "recorded — find the paid one before it renews"
-fi
+note "Staging and production: this script sets nothing there. Where their values"
+note "live, and their Google redirect URIs, are written at the end of .env.example."
 pause "Press Enter for the summary"
 
 finish
