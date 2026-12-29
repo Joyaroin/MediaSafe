@@ -97,7 +97,7 @@ function pathOf(url: string): string {
   return scrubText(path || "/");
 }
 
-/** `url` without its query string and fragment, its host kept: a breadcrumb's target. */
+/** `url` without its query string and fragment, anything before them kept. */
 function withoutQuery(url: string): string {
   return scrubText(url.replace(/[?#][\s\S]*/, ""));
 }
@@ -165,16 +165,23 @@ function filtered(event: ErrorEvent): ErrorEvent {
 
   if (request) kept.request = keptRequest(request);
   if (breadcrumbs) kept.breadcrumbs = breadcrumbs.map(keptBreadcrumb);
-  if (typeof kept.transaction === "string") {
-    kept.transaction = kept.transaction.replace(/[?#][\s\S]*/, "");
-  }
-  const path = kept.contexts?.nextjs?.request_path;
+  // These two hold a path and nothing else, so their query goes whole, whatever it holds.
+  // Cut from the event as it came: the rules for any string stop at a space or a quote.
+  if (event.transaction !== undefined) kept.transaction = withoutQuery(event.transaction);
+  const path = event.contexts?.nextjs?.request_path;
   if (typeof path === "string") kept.contexts!.nextjs!.request_path = pathOf(path);
 
   // Not part of the event, but the envelope's `trace` header is written from it, and it
   // names the transaction.
   const trace = sdkProcessingMetadata?.dynamicSamplingContext;
-  if (trace) kept.sdkProcessingMetadata = { dynamicSamplingContext: scrub(trace) };
+  if (trace) {
+    kept.sdkProcessingMetadata = {
+      dynamicSamplingContext: {
+        ...scrub(trace),
+        ...(trace.transaction !== undefined && { transaction: withoutQuery(trace.transaction) }),
+      },
+    };
+  }
 
   return kept;
 }

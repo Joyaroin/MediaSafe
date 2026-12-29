@@ -463,6 +463,81 @@ describe("a filter that throws", () => {
   });
 });
 
+describe("each spelling a private value comes in", () => {
+  const send = (message: string) => sentryFilter.beforeSend({ type: undefined, message })!.message;
+  const value = made("value");
+
+  it.each([
+    ["a failed query", `Failed query: ${SQL}\nparams: ${value},2`, `Failed query: ${SQL}\nparams: [Filtered]`],
+    ["one on a single line", `Failed query: ${SQL} params: ${value}`, `Failed query: ${SQL} params: [Filtered]`],
+    ["the values on their own line", `${SQL}\nparams: ${value}`, `${SQL}\nparams: [Filtered]`],
+    ["printed as an object", `{ query: 'q', params: [ '${value}' ] }`, "{ query: 'q', params: [Filtered]"],
+    ["printed as JSON", `{"params":["${value}"]}`, `{"params": [Filtered]`],
+    ["detail, as Node prints it", `{ code: '23505', detail: '${value}' }`, "{ code: '23505', detail: [Filtered]"],
+    ["where, as Node prints it", `{ where: "$1 = '${value}'" }`, "{ where: [Filtered]"],
+    ["a duplicate key", `Key (lower(email))=(${value}) already exists.`, "Key [Filtered]"],
+    ["a refused row", `Failing row contains (1, ${value}).`, "Failing row contains [Filtered]"],
+    ["an echoed value", `invalid input syntax for type uuid: "a "${value}"`, 'invalid input syntax for type uuid: "[Filtered]"'],
+    ["one cut short", `invalid input syntax for type json: "${value}`, 'invalid input syntax for type json: "[Filtered]"'],
+    ["out of range", `value "${value}" is out of range for type integer`, 'value "[Filtered]" is out of range for type integer'],
+    ["out of range, unnamed", `"${value}" is out of range for type double precision`, '"[Filtered]" is out of range for type double precision'],
+    ["a time zone", `time zone "${value}" not recognized`, 'time zone "[Filtered]" not recognized'],
+    ["a refused name", `got "${value}".`, 'got "[Filtered]".'],
+    ["a secret link in a sentence", `GET /api/calendar/${value}.ics answered 500`, "GET /api/calendar/[Filtered] answered 500"],
+    ["a query string in a sentence", `GET https://x.example/search?q=${value} answered 500`, "GET https://x.example/search answered 500"],
+  ])("%s", (_name, message, kept) => {
+    expect(send(message)).toBe(kept);
+  });
+
+  it("drops the named properties wherever they sit, and keeps the SQL and our source", () => {
+    const event = sentryFilter.beforeSend({
+      type: undefined,
+      extra: {
+        list: [{ query: SQL, params: [value], parameters: [value], where: value, detail: value }],
+        arguments: [value],
+      },
+      contexts: { failed: { cookie: value, cookies: value, authorization: value, headers: { a: value } } },
+      exception: {
+        values: [
+          {
+            stacktrace: {
+              frames: [{ vars: { token: value }, context_line: `fetch("/a?b=" + id)` }],
+            },
+          },
+        ],
+      },
+    })!;
+
+    expect(event.extra).toEqual({ list: [{ query: SQL }] });
+    expect(event.contexts).toEqual({ failed: {} });
+    expect(event.exception!.values![0].stacktrace!.frames).toEqual([
+      { context_line: `fetch("/a?b=" + id)` },
+    ]);
+  });
+
+  it("cuts a path field at its query, whatever the query holds", () => {
+    const event = sentryFilter.beforeSend({
+      type: undefined,
+      transaction: `GET /search?q=a "${value}`,
+      contexts: { nextjs: { request_path: `/search?q=a "${value}` } },
+    })!;
+
+    expect(event.transaction).toBe("GET /search");
+    expect(event.contexts!.nextjs!.request_path).toBe("/search");
+    const crumb = sentryFilter.beforeBreadcrumb({ data: { url: `/search?q=a "${value}` } })!;
+    expect(crumb.data).toEqual({ url: "/search" });
+  });
+
+  it("keeps a breadcrumb's named data alone", () => {
+    const crumb = sentryFilter.beforeBreadcrumb({
+      category: "console",
+      data: { logger: "console", arguments: [value], other: value },
+    })!;
+
+    expect(crumb.data).toEqual({ logger: "console" });
+  });
+});
+
 describe("what a DOM breadcrumb and a browser report carry", () => {
   const crumb = (message: string) => sentryFilter.beforeBreadcrumb({ category: "ui.click", message })!;
 
