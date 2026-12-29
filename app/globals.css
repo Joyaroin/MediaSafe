@@ -2382,6 +2382,15 @@ html[data-poster-growing] [data-title-poster] {
   visibility: hidden;
 }
 
+/* The page's poster has a shadow the copy has not, so the shadow comes up after the landing
+   instead of snapping on with it. */
+[data-title-poster] .poster {
+  transition: box-shadow var(--dur-base) var(--ease-out-quart);
+}
+html[data-poster-growing] [data-title-poster] .poster {
+  box-shadow: none;
+}
+
 /* A group of its own, so a screen's fade goes on under the copy and not over it. Only the
    live copy is drawn: a second, older picture of it would be a second poster. */
 .poster-grow {

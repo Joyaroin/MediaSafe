@@ -262,6 +262,7 @@ async function land(page: Page, title: SeededTitle): Promise<void> {
   await expect(flying(page)).toHaveCount(0, PATIENCE);
   await nothingLeft(page);
   await expect(titlePoster(page, title)).toBeVisible();
+  await expect(titlePoster(page, title)).not.toHaveCSS("box-shadow", "none");
 }
 
 async function nothingLeft(page: Page): Promise<void> {
@@ -278,6 +279,7 @@ async function followsItsPoster(page: Page, title: SeededTitle): Promise<void> {
   const start = await copyAt(page, 0);
   near(start, pressed, 1);
   await expect(titlePoster(page, title)).toBeHidden();
+  await expect(titlePoster(page, title)).toHaveCSS("box-shadow", "none");
 
   /* The real page, not only its loading screen: the copy follows its poster there. */
   await expect(page.locator("h1", { hasText: title.titleName })).toBeVisible(PATIENCE);

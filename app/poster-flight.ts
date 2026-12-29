@@ -115,8 +115,7 @@ export function landTabFlights(): void {
 function grow(source: HTMLElement, libraryEntryId: string): void {
   const root = document.documentElement;
 
-  /* `poster-flight` too: it is what gives the copy its place above the page, and what
-     anything else that moves a poster looks for on `body`. */
+  /* `poster-flight` too: it gives the copy its place above the page. */
   const copy = source.cloneNode(true) as HTMLElement;
   copy.setAttribute("aria-hidden", "true");
   copy.classList.add("poster-flight", "poster-grow");
