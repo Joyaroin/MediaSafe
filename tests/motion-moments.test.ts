@@ -50,9 +50,10 @@ describe("the two new tokens (handoff §11.1)", () => {
     expect(block("@utility roll-out")).toContain("var(--dur-roll)");
   });
 
-  it("times the travelling poster and the lost write's rewind on --dur-travel", () => {
+  it("times the travelling poster, the tick's drawing and its rewind on --dur-travel", () => {
     expect(block("@utility poster-flight")).toContain("var(--dur-travel)");
     expect(block("@utility tick-rewind")).toContain("var(--dur-travel)");
+    expect(block("@utility tick-draw")).toContain("var(--dur-travel)");
   });
 
   it("travels on the travel curve, as §11.1's easing by role says", () => {
@@ -128,8 +129,8 @@ describe("the moments (handoff §11.2)", () => {
     expect(rule).toContain("font-style: normal");
   });
 
-  it("pops the row's tick, rings it while Undo is offered, and rewinds it on a lost write", () => {
-    expect(CARD).toMatch(/check-pop \$\{WATCHED_TICK\}/);
+  it("draws the row's tick, rings it while Undo is offered, and rewinds it on a lost write", () => {
+    expect(CARD).toMatch(/<DrawnTick\b/);
     expect(CARD).toMatch(/onUndo === null \? null : <UndoRing/);
     expect(ROW).toMatch(/lost\s*\?\s*`\$\{RECORDING_GLYPH\} tick-rewind`/);
     expect(FILM).toMatch(/lost\s*\?\s*`\$\{RECORDING_GLYPH\} tick-rewind`/);
@@ -160,6 +161,10 @@ describe("every new moment has its still version", () => {
     for (const name of ["roll-in", "roll-out", "tick-rewind", "tab-nod"]) {
       expect(reduced, name).toMatch(new RegExp(`\\.${name}\\b[^{]*\\{?[\\s\\S]*?animation-duration:\\s*1ms`));
     }
+  });
+
+  it("draws no tick: it is whole at once", () => {
+    expect(reduced).toMatch(/\.tick-draw path\s*\{\s*animation:\s*none;/);
   });
 
   it("drops the Undo ring entirely, and Undo stays", () => {

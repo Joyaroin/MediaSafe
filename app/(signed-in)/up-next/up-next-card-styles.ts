@@ -11,7 +11,7 @@
  * it in seven raised cards was seven more surfaces competing with it.
  *
  * `relative overflow-hidden` is the hold's: `watch-hold` washes the row itself and its
- * `::before` sweep must not escape it. The hairline is a `border-b` in `hair`, the rule
+ * `::before` wash must not escape it. The hairline is a `border-b` in `hair`, the rule
  * between rows, not a frame — the last row has none.
  */
 export const ROW =

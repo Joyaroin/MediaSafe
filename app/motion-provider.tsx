@@ -14,7 +14,7 @@ import { flattenTilt, usePosterTilt } from "./poster-tilt";
  * `reducedMotion="user"` is the whole of this app's reduced-motion handling for anything
  * animated by Motion. It reads the OS setting and, when it is on, drops transform and
  * layout animation while leaving opacity and colour alone. That is the behaviour
- * `globals.css` already chose for the watch sweep and the poster morph — *the event still
+ * `globals.css` already chose for the poster morph — *the event still
  * happens, it just stops moving through space* — applied globally instead of re-derived
  * per component. Doing it here rather than at call sites is what stops a new animation
  * from silently shipping without a reduced-motion path: there is no call site to forget.

@@ -9,11 +9,12 @@ import { HOLD_MS } from "@/app/(signed-in)/up-next/up-next-card";
  * **The timing rule** (#638, section 7; built by #639): a movement that answers a mark has
  * finished before the mark's hold does, so nothing is cut off when the card changes.
  *
- * It holds the durations before the movements that will use them are built:
+ * Two movements answer a mark:
  *
- * - **A season finishing**: with #648 its segments will join over `--dur-travel` (they join
- *   on a spring today), then a light will run over `--dur-sweep`, one after the other.
- * - **The tick**: with #645 it will draw itself over `--dur-travel`.
+ * - **A season finishing**, not built yet: with #648 its segments will join over
+ *   `--dur-travel` (they join on a spring today), then a light will run over `--dur-sweep`,
+ *   one after the other.
+ * - **The tick**: it draws itself over `--dur-travel`.
  *
  * The durations are read from `app/globals.css` as text, and the hold is the constant the
  * app counts down, so a longer token or a shorter hold fails here.
@@ -39,6 +40,9 @@ describe("every movement that answers a mark ends before the hold does", () => {
   });
 
   it("the tick drawing", () => {
-    expect(duration("dur-travel")).toBeLessThan(HOLD_MS);
+    // Read off the rule that draws it, so a tick moved onto a longer token fails here.
+    const token = CSS.match(/animation:\s*tick-draw\s+var\(--([\w-]+)\)/)?.[1];
+    expect(token, "tick-draw is timed by a duration token").toBeDefined();
+    expect(duration(token!)).toBeLessThan(HOLD_MS);
   });
 });

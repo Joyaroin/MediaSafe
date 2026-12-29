@@ -766,8 +766,7 @@ describe("both progress bars follow the mark instead of jumping after it", () =>
   });
 
   it("still reaches its new value under reduced motion, because the mark must survive", () => {
-    // The established shape for this preference (`.watch-sweep`'s own reduced-motion
-    // rule, above) is to collapse the duration rather than remove the property: the fill
+    // The established shape for this preference is to collapse the duration rather than remove the property: the fill
     // still lands on its new value, it just does not travel to get there.
     const reduced = GLOBALS.match(
       /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\n\}/g,

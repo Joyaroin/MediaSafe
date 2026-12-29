@@ -33,7 +33,7 @@ import { watchMarks } from "./watch-marks";
  *
  * It is `attempt` rather than a new store call because it *is* the mark: the row's own
  * optimistic appearance, the same idempotency key discipline, the same lost-write toast.
- * The sweep plays again, which is right — a watch was recorded.
+ * The tick draws again, which is right — a watch was recorded.
  *
  * ── One dialog, not one per row ──────────────────────────────────────────────────────
  *
@@ -117,8 +117,8 @@ export function WatchMenu({
   const watches = watchMarks.read(subject)?.watches ?? initialWatches;
 
   function rewatch(): void {
-    // Closed first, then written — `MarkUpToDialog`'s order and its reason: the sweep
-    // behind this dialog is the feedback, and it is already running by the time the
+    // Closed first, then written — `MarkUpToDialog`'s order and its reason: the row
+    // behind this dialog is the feedback, and it has already changed by the time the
     // request leaves.
     ref.current?.close();
     void watchMarks.mark(subject, naming);
@@ -132,7 +132,7 @@ export function WatchMenu({
   function unwatch(): void {
     // Still the same write it always made — issue #315 only moves the press that starts
     // it behind a confirmation. Closed first, then written, `MarkUpToDialog`'s order and
-    // its reason: the sweep behind this dialog is the feedback, and it is already running
+    // its reason: the row behind this dialog is the feedback, and it has already changed
     // by the time the request leaves.
     ref.current?.close();
     void watchMarks.unwatch(subject, naming);

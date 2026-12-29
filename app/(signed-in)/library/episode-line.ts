@@ -18,9 +18,7 @@
  */
 
 /**
- * The row. `programme-note-episodes.tsx` adds `relative` to this — its sweep is absolutely
- * positioned inside the row and must not take up flow space — and the unowned row, having
- * no sweep, does not.
+ * The row.
  *
  * `56px` (Charcoal §8.6's board), up from the `44px` floor the earlier rows were measured
  * onto. The tick's `44px` target and a `16px` name with an *Up next* label under it both

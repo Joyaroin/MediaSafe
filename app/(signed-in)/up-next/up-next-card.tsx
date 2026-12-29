@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties, type RefObject } from "react";
 
-import { CheckmarkIcon } from "@/app/(signed-in)/library/checkmark-icon";
-import { WATCHED_TICK } from "@/app/(signed-in)/library/watch-mark-motion";
+import { DrawnTick, WATCHED_TICK } from "@/app/(signed-in)/library/watch-mark-motion";
 import { PILL_TARGET, SECONDARY_PILL } from "@/app/buttons";
 import { pulse } from "@/app/haptics";
 import { beginHoldOver } from "./hold-over";
@@ -56,17 +55,24 @@ export function finishPulse(): void {
  * is not on the card yet, so there is nothing a second press could knowingly record.
  *
  * Solid is `WATCHED_TICK`, and that is exactly what it
- * says here: a watch now exists because of a press on this card. It pops once as it fills
- * (`check-pop`), and while *Undo* is on offer the ring drains around it (`UndoRing`) —
- * handoff §11.2's *Mark from a row*, issue #407. With no *Undo* (a row leaving the list) it
- * is the filled tick alone.
+ * says here: a watch now exists because of a press on this card. Its stroke draws as the
+ * hold begins (`DrawnTick`, issue #645), unless the hold was already running when the row
+ * appeared, and while *Undo* is on offer the ring drains around it (`UndoRing`) — handoff
+ * §11.2's *Mark from a row*, issue #407. With no *Undo* (a row leaving the list) it is the
+ * filled tick alone.
  */
 export function HeldControl({
   onUndo,
   undoLabel,
+  draws,
+  stoppedAt,
 }: {
   readonly onUndo: (() => void) | null;
   readonly undoLabel: string;
+  /** `useDrawsMark`'s answer for this row. */
+  readonly draws: boolean;
+  /** Told how far the stroke had got, for a lost write's rewind. */
+  readonly stoppedAt: RefObject<string | null>;
 }) {
   return (
     <div className="flex shrink-0 items-center gap-1.5">
@@ -83,8 +89,8 @@ export function HeldControl({
       )}
       <span className="flex h-11 w-11 items-center justify-center" aria-hidden>
         <span className="relative">
-          <span className={`check-pop ${WATCHED_TICK}`}>
-            <CheckmarkIcon className="h-4 w-4" />
+          <span className={WATCHED_TICK}>
+            <DrawnTick className="h-4 w-4" draw={draws} stoppedAt={stoppedAt} />
           </span>
           {onUndo === null ? null : <UndoRing outset={6} />}
         </span>

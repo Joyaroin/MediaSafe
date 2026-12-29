@@ -10,6 +10,7 @@ import {
   type WatchMarkView,
   type WatchSubject,
 } from "@/app/(signed-in)/library/watch-marks";
+import { settleWhenDrawn } from "@/app/(signed-in)/library/watch-mark-motion";
 import { createWriteFailureStore } from "@/errors/write-failure";
 
 /**
@@ -448,8 +449,8 @@ describe("a surface arriving with its own server read", () => {
   });
 });
 
-describe("the strike", () => {
-  it("settles once, from whichever surface's animation ends first", async () => {
+describe("settling", () => {
+  it("settles once, from whichever surface's drawing is over first", async () => {
     const { marks, answerRecord, surface } = harness();
     const row = surface(EPISODE);
     const note = surface(EPISODE);
@@ -505,6 +506,60 @@ const THROUGH_NAMING = {
   episode: "3 episodes, through Season 1, Episode 3 — Nacho",
 };
 
+/**
+ * A title page's row settles when its tick has drawn (issue #645), and the drawing is read
+ * off the animations themselves rather than off an `animationend` event, so a drawing that
+ * never starts or is cancelled settles the row too.
+ */
+describe("the tick's drawing", () => {
+  /** An element whose animations this file ends by hand. */
+  function drawing(count = 1) {
+    const ends: Array<{ finish(): void; cancel(): void }> = [];
+    const animations = Array.from({ length: count }, () => {
+      const finished = new Promise<void>((resolve, reject) => {
+        ends.push({ finish: () => resolve(), cancel: () => reject(new Error("AbortError")) });
+      });
+      return { finished };
+    });
+    const element = { getAnimations: () => animations } as unknown as Element;
+    return { element, ends };
+  }
+
+  /** Every settled promise has had its turn. */
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+  it("settles when the drawing finishes, and not before", async () => {
+    const { element, ends } = drawing();
+    let settled = 0;
+    settleWhenDrawn(element, () => (settled += 1));
+
+    await turn();
+    expect(settled).toBe(0);
+
+    ends[0].finish();
+    await turn();
+    expect(settled).toBe(1);
+  });
+
+  it("settles when the drawing is cancelled", async () => {
+    const { element, ends } = drawing();
+    let settled = 0;
+    settleWhenDrawn(element, () => (settled += 1));
+
+    ends[0].cancel();
+    await turn();
+    expect(settled).toBe(1);
+  });
+
+  it("settles when nothing draws at all", async () => {
+    let settled = 0;
+    settleWhenDrawn(drawing(0).element, () => (settled += 1));
+
+    await turn();
+    expect(settled).toBe(1);
+  });
+});
+
 describe("marking watched up to an episode", () => {
   it("sends the episode pressed and one key, and never the set", async () => {
     const { marks, upTo, answerUpTo } = harness();
@@ -522,7 +577,7 @@ describe("marking watched up to an episode", () => {
     ]);
   });
 
-  it("settles every covered row without a sweep playing on any of them", async () => {
+  it("settles every covered row without a tick drawing on any of them", async () => {
     const { marks, answerUpTo, surface } = harness();
     const rows = COVERED.map((subject) => surface(subject));
 
@@ -531,8 +586,8 @@ describe("marking watched up to an episode", () => {
     await press;
 
     for (const row of rows) {
-      // `settled`, never `marking` — `EpisodeLine` draws `WatchSweep` only for `marking`,
-      // so this is what "nothing sweeps; rows arrive settled" is, at the seam that
+      // `settled`, never `marking` — `EpisodeLine` draws its tick only for `marking`,
+      // so this is what "nothing draws; rows arrive settled" is, at the seam that
       // decides it.
       expect(row.view()).toEqual({ watched: true, watches: 1, phase: "settled", pending: false });
     }
