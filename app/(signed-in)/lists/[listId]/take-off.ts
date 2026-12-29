@@ -47,19 +47,19 @@ export function useTakeOff({
     lost.current.delete(title.titleId);
   }
 
-  async function takeOff(title: ListDetailTitleRow) {
+  async function takeOff(title: ListDetailTitleRow, press = actionToasts.begin()) {
     const position = order.findIndex((one) => one.titleId === title.titleId) + 1;
     setOrder((current) => renumbered(current.filter((one) => one.titleId !== title.titleId)));
 
     const outcome = await attemptRemove(listId, title.titleId);
     if (!outcome.ok) {
       setOrder((current) => renumbered(inserted(current, title, position)));
-      raiseLost(title, outcome.reference, () => void takeOff(title));
+      raiseLost(title, outcome.reference, () => void takeOff(title, press));
       return;
     }
 
     settleLost(title);
-    actionToasts.raise({
+    press.show({
       title: title.name,
       message: `Taken off ${listName}.`,
       undo: () => void putBack(title, position),

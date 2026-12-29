@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   NO_ACTION_TOAST,
@@ -8,7 +8,7 @@ import {
   raiseAction,
   type ActionToastState,
 } from "@/app/(signed-in)/library/action-toast";
-import { actionToasts } from "@/app/(signed-in)/library/action-toast-store";
+import { actionToasts, createActionToastStore } from "@/app/(signed-in)/library/action-toast-store";
 import { ActionToasts } from "@/app/(signed-in)/library/action-toast-toasts";
 
 /**
@@ -25,6 +25,76 @@ import { ActionToasts } from "@/app/(signed-in)/library/action-toast-toasts";
 
 const UNDO_SEVERANCE = () => {};
 const UNDO_FARGO = () => {};
+
+describe("offer ownership follows the press", () => {
+  it("shows an immediate stroke while an earlier mark is pending, then ignores the mark's late answer", () => {
+    const store = createActionToastStore();
+    const mark = store.begin();
+    expect(store.get().offer).toBeNull();
+    const stroke = store.begin();
+    stroke.show({ title: "Fargo", message: "4 episodes marked", undo: UNDO_FARGO });
+    expect(store.get().offer?.title).toBe("Fargo");
+
+    mark.show({ title: "Severance", undo: UNDO_SEVERANCE });
+    expect(store.get().offer?.undo).toBe(UNDO_FARGO);
+  });
+
+  it("gives a later mark the slot, even when a replaced stroke fails before the mark lands", () => {
+    const store = createActionToastStore();
+    const stroke = store.begin();
+    stroke.show({ title: "Fargo", undo: UNDO_FARGO });
+    expect(store.get().offer?.title).toBe("Fargo");
+
+    const mark = store.begin();
+    expect(store.get().offer).toBeNull();
+    stroke.dismiss();
+    mark.show({ title: "Severance", undo: UNDO_SEVERANCE });
+    expect(store.get().offer?.title).toBe("Severance");
+    stroke.dismiss();
+    expect(store.get().offer?.undo).toBe(UNDO_SEVERANCE);
+  });
+
+  it("takes away a lost stroke's own offer", () => {
+    const store = createActionToastStore();
+    const stroke = store.begin();
+    stroke.show({ title: "Fargo", undo: UNDO_FARGO });
+    expect(store.get().offer?.title).toBe("Fargo");
+    stroke.dismiss();
+    expect(store.get().offer).toBeNull();
+  });
+
+  it("runs only the named offer once and never revives a superseded offer after Undo", () => {
+    const store = createActionToastStore();
+    const undo = vi.fn();
+    const earlier = store.begin();
+    store.begin().show({ title: "Fargo", undo });
+    const offer = store.get().offer!;
+    expect(offer.title).toBe("Fargo");
+
+    expect(store.dismiss(offer.id)).toBe(true);
+    offer.undo();
+    expect(store.dismiss(offer.id)).toBe(false);
+    earlier.show({ title: "Severance", undo: UNDO_SEVERANCE });
+    expect(undo).toHaveBeenCalledOnce();
+    expect(store.get().offer).toBeNull();
+  });
+
+  it("gives each visible offer six seconds even if the previous timer would have expired sooner", () => {
+    vi.useFakeTimers();
+    try {
+      const store = createActionToastStore();
+      store.begin().show({ title: "Fargo", undo: UNDO_FARGO });
+      vi.advanceTimersByTime(5000);
+      store.begin().show({ title: "Severance", undo: UNDO_SEVERANCE });
+      vi.advanceTimersByTime(5999);
+      expect(store.get().offer?.title).toBe("Severance");
+      vi.advanceTimersByTime(1);
+      expect(store.get().offer).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("raising an offer", () => {
   it("shows the offer that was raised", () => {
@@ -61,15 +131,6 @@ describe("a dismissal only ever speaks for the offer it names", () => {
     expect(dismissAction(raised, "a1")).toEqual(NO_ACTION_TOAST);
   });
 
-  /**
-   * The property a clock cannot stand in for. `action-toast-store.ts` schedules a real
-   * `setTimeout` per raise and never cancels the previous one by hand — it cannot, once a
-   * second mark has replaced the first — so the first offer's timer is still going to fire
-   * `dismissAction` with the *first* id, after the state it names is long gone. This is
-   * that timer arriving late, without a clock in sight: a second offer, raised straight
-   * from a state a first offer never touches, and a dismissal that still carries the
-   * first's id.
-   */
   it("leaves a newer offer standing against an older offer's id", () => {
     const first = raiseAction("a1", { title: "Severance", undo: UNDO_SEVERANCE });
     const second = raiseAction("a2", { title: "Fargo", undo: UNDO_FARGO });
@@ -110,7 +171,7 @@ describe("a second action — issue #357", () => {
   });
 
   it("draws the second action beside Undo, and only when there is one", () => {
-    actionToasts.raise({
+    actionToasts.begin().show({
       title: "Severance",
       undo: () => {},
       also: { label: "Also mark 3 earlier", run: () => {} },
@@ -120,7 +181,7 @@ describe("a second action — issue #357", () => {
     expect(withAlso).toContain(">Undo<");
     expect(withAlso).toContain(">Also mark 3 earlier<");
 
-    actionToasts.raise({ title: "Severance", undo: () => {} });
+    actionToasts.begin().show({ title: "Severance", undo: () => {} });
     const without = renderToStaticMarkup(createElement(ActionToasts));
 
     expect(without).toContain(">Undo<");
@@ -130,10 +191,10 @@ describe("a second action — issue #357", () => {
 
 describe("what the toast says — issue #357", () => {
   it("says Watched unless the write says something else", () => {
-    actionToasts.raise({ title: "Severance", undo: () => {} });
+    actionToasts.begin().show({ title: "Severance", undo: () => {} });
     expect(renderToStaticMarkup(createElement(ActionToasts))).toContain(">Watched.<");
 
-    actionToasts.raise({ title: "Severance", message: "Taken off Comfort shows.", undo: () => {} });
+    actionToasts.begin().show({ title: "Severance", message: "Taken off Comfort shows.", undo: () => {} });
     const markup = renderToStaticMarkup(createElement(ActionToasts));
     expect(markup).toContain(">Taken off Comfort shows.<");
     expect(markup).not.toContain("Watched.");
