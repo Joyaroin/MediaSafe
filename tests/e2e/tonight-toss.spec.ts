@@ -49,6 +49,7 @@ async function tonight(
     );
   }
   await context.addCookies(toStorageState(session).cookies as never);
+  await countAnswers(page);
 
   await page.clock.install();
   await page.goto("/up-next");
@@ -60,12 +61,16 @@ async function tonight(
       .poster-flight { transition-duration: 1000s !important; }`,
   });
   await page.evaluate(() => {
-    const seen = window as unknown as { tossed: number };
+    const seen = window as unknown as { tossed: number; loading: number };
     seen.tossed = 0;
+    seen.loading = 0;
     new MutationObserver((records) => {
       for (const record of records) {
         for (const node of record.addedNodes) {
-          if (node instanceof Element && node.matches("[data-tossed]")) seen.tossed += 1;
+          if (!(node instanceof Element)) continue;
+          if (node.matches("[data-tossed]")) seen.tossed += 1;
+          const status = node.matches("[role=status]") ? node : node.querySelector("[role=status]");
+          if (status?.textContent?.startsWith("Reading")) seen.loading += 1;
         }
       }
     }).observe(document.body, { childList: true, subtree: true });
@@ -77,6 +82,8 @@ const featured = (page: Page) => page.locator("[data-featured]");
 const tossed = (page: Page) => page.locator("[data-tossed]");
 const timesTossed = (page: Page) =>
   page.evaluate(() => (window as unknown as { tossed: number }).tossed);
+const timesLoading = (page: Page) =>
+  page.evaluate(() => (window as unknown as { loading: number }).loading);
 const row = (page: Page, show: SeededTitle) =>
   page.locator("li", { has: page.getByRole("link", { name: new RegExp(show.titleName) }) });
 const markName = (show: SeededTitle, episode: number) =>
@@ -102,15 +109,46 @@ const focusIsNowhere = (page: Page) =>
 const isAction = (route: Route) =>
   route.request().method() === "POST" && route.request().headers()["next-action"] !== undefined;
 
-/** Presses, and waits for the write it sends to be answered in full. */
-async function written(page: Page, press: () => Promise<void>) {
-  const answer = page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      response.request().headers()["next-action"] !== undefined,
+/** Counts the writes the page has had answered in full, by reading a copy of each answer to
+ *  its end. Playwright's own `response.finished()` does not resolve for these. */
+const countAnswers = (page: Page) =>
+  page.addInitScript(() => {
+    const seen = window as unknown as { answered: number };
+    seen.answered = 0;
+    const send = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await send(input, init);
+      if (new Headers(init?.headers).has("next-action")) {
+        void response
+          .clone()
+          .text()
+          .then(() => (seen.answered += 1));
+      }
+      return response;
+    };
+  });
+const answered = (page: Page) =>
+  page.evaluate(() => (window as unknown as { answered: number }).answered);
+
+/** Waits for one more write to be answered than `before`, and for the page to take it in. */
+async function answeredAfter(page: Page, before: number) {
+  await expect.poll(() => answered(page)).toBeGreaterThan(before);
+  /* A turn of the event loop behind whatever React queued for the answer. */
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => done();
+        channel.port2.postMessage(null);
+      }),
   );
+}
+
+/** Presses, and waits for the write it sends. */
+async function written(page: Page, press: () => Promise<void>) {
+  const before = await answered(page);
   await press();
-  await (await answer).finished();
+  await answeredAfter(page, before);
 }
 
 const endHold = (page: Page) => page.clock.runFor(HOLD_MS);
@@ -123,6 +161,12 @@ async function holdWrites(page: Page) {
     held.push(route);
   });
   return {
+    async land() {
+      await expect.poll(() => held.length).toBeGreaterThan(0);
+      const before = await answered(page);
+      for (const route of held.splice(0)) await route.continue();
+      await answeredAfter(page, before);
+    },
     async lose() {
       await expect.poll(() => held.length).toBeGreaterThan(0);
       for (const route of held.splice(0)) await route.abort();
@@ -245,6 +289,26 @@ test("with nothing left, the card is tossed and the empty screen fades in after 
   await finish(empty);
   await expect(page.getByText("Nothing queued for tonight")).toBeVisible();
   await expect(page.locator(".toss-fade", { hasText: "Nothing queued" })).toHaveCount(0);
+});
+
+test("a slow write with nothing left brings no loading screen over the toss", async ({
+  page,
+  context,
+}) => {
+  const [done] = await tonight(page, context, [LAST_ONE]);
+  const writes = await holdWrites(page);
+
+  await mark(featured(page), done).click();
+  await expect(undo(featured(page))).toBeVisible();
+  await page.clock.runFor(HOLD_MS);
+  await expect(tossed(page)).toHaveCount(1);
+  // The write is answered with the card still in the air, and the server's render with it.
+  await writes.land();
+  await page.clock.runFor(100);
+
+  await expect(page.getByText("Nothing queued for tonight")).toBeAttached();
+  await expect(tossed(page)).toHaveCount(1);
+  expect(await timesLoading(page)).toBe(0);
 });
 
 test("the same show moving on an episode is not tossed: its line rolls", async ({
