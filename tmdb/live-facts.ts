@@ -80,7 +80,7 @@ export interface CastMember {
    * of names. It is borrowed like every other fact here and can be replaced by a refresh.
    *
    * `null` is common and not an error: TMDB has no photograph for a great many credited
-   * performers, and the card that draws this falls back to their initials.
+   * performers, and `title-credits.tsx` falls back to their initials.
    */
   readonly profilePath: string | null;
 }
@@ -98,7 +98,7 @@ export function castFrom(payload: TmdbCreditsPayload): readonly CastMember[] {
 
   for (const member of [...(payload.cast ?? [])].sort(byBillingOrder)) {
     const id = integerFrom(member.id);
-    if (id === null || !member.name || seen.has(id)) continue;
+    if (id === null || !member.name?.trim() || seen.has(id)) continue;
     seen.add(id);
     cast.push({
       id,
@@ -156,6 +156,50 @@ export interface WatchProvider {
 }
 
 /**
+ * The endings TMDB gives a plan or a reseller of a service (*Netflix Standard with Ads*,
+ * *Starz Amazon Channel*), each listed as a service of its own. A name with one is a
+ * **variant** of what is left without it.
+ */
+const VARIANT_ENDING =
+  / (?:amazon channel|apple tv channel|roku premium channel|standard with ads|basic with ads|with ads|premium)$/i;
+
+/** The service a name is a variant of, or `null` where the name is a service of its own.
+ *  Endings stack (*… Premium Amazon Channel*), so all of them come off. */
+function variantOf(name: string): string | null {
+  let rest = name.trim();
+  while (VARIANT_ENDING.test(rest)) rest = rest.replace(VARIANT_ENDING, "").trim();
+  return rest === name.trim() ? null : rest;
+}
+
+/** What two spellings of one service share: no case, no spaces, and `+` read as `Plus`. */
+function serviceKey(name: string): string {
+  return name.toLowerCase().replaceAll("+", "plus").replace(/\s+/g, "");
+}
+
+/**
+ * Each service once: a variant goes when its service is listed, anywhere in the list;
+ * with no such entry the first variant of a service stays, under its own name. TMDB's
+ * order is kept.
+ */
+function onePerService(providers: readonly WatchProvider[]): readonly WatchProvider[] {
+  const plain = new Set(
+    providers
+      .filter((provider) => variantOf(provider.name) === null)
+      .map((provider) => serviceKey(provider.name)),
+  );
+  const shown = new Set<string>();
+
+  return providers.filter((provider) => {
+    const service = variantOf(provider.name);
+    if (service !== null && plain.has(serviceKey(service))) return false;
+    const key = serviceKey(service ?? provider.name);
+    if (shown.has(key)) return false;
+    shown.add(key);
+    return true;
+  });
+}
+
+/**
  * Where this title can be **streamed**, in one region. The glossary: *"a
  * service a title can be streamed on"* — so this reads `flatrate`, `free` and `ads`
  * (TMDB's three subscription-shaped buckets) and never `buy` or `rent`, which are a
@@ -181,7 +225,7 @@ export function watchProvidersFrom(
     ...(forRegion.ads ?? []),
   ]) {
     const id = integerFrom(provider.provider_id);
-    if (id === null || !provider.provider_name || seen.has(id)) continue;
+    if (id === null || !provider.provider_name?.trim() || seen.has(id)) continue;
     seen.add(id);
     providers.push({
       id,
@@ -190,5 +234,5 @@ export function watchProvidersFrom(
     });
   }
 
-  return providers;
+  return onePerService(providers);
 }

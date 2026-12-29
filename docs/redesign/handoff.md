@@ -434,6 +434,7 @@ Reference: `title-film.dark`, `title-film.light`.
 - The same header with no progress bar: state tag ("To watch"), name, "Film · 2021 · 155 min" (from `titleMetaLine`).
 - Filled "Mark watched". Once watched, the action is the existing rewatch label, drawn quiet.
 - Synopsis, then "Where to watch" as a row of static chips, then "Cast" as rows (name left, role right in Meta), then the existing TMDB attribution, which is below the fold on the board.
+- **Replaced by #701:** each service is its logo and name, not a chip, and each of the cast has a round photo (`design/refined/`).
 - A title the reader does not hold (`/catalogue/...`) uses the same layout with "Add" as the filled action.
 
 ### 8.8 You
