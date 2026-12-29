@@ -128,7 +128,7 @@ test("a row that finishes a season is black and white: tick, line and wash", asy
   await expect(finish).toBeVisible();
   await expect(finish).toHaveCSS("color", await token(row, "text"));
 
-  const tick = row.locator(".check-pop");
+  const tick = row.locator("span:has(> .tick-draw)");
   await expect(tick).toHaveCSS("background-color", await token(row, "text"));
   await expect(tick).toHaveCSS("color", await token(row, "ground"));
 
@@ -153,28 +153,24 @@ test("the featured title's finish line is the text colour", async ({ page }) => 
   await expect(finish).toHaveCSS("color", await token(finish, "text"));
 });
 
-test("a title page's sweep is mixed from text, and its progress bar is coral", async ({ page }) => {
+test("a title page's drawn tick is black and white, and its progress bar is coral", async ({
+  page,
+}) => {
   await page.goto(`/titles/${restingShow.libraryEntryId}`);
   const bar = page.locator(".progress-fill");
   await expect(bar).toHaveCSS("background-color", await token(bar, "accent"));
 
-  // The sweep lasts 200ms, so its colour is read as it is added.
-  await page.evaluate(() => {
-    new MutationObserver((records) => {
-      for (const node of records.flatMap((record) => [...record.addedNodes])) {
-        if (node instanceof HTMLElement && node.classList.contains("watch-sweep")) {
-          document.body.dataset.sweep = getComputedStyle(node).backgroundColor;
-        }
-      }
-    }).observe(document.body, { childList: true, subtree: true });
-  });
+  // The drawing is held where it starts, so the row stays marking while it is read.
+  await page.addStyleTag({ content: ".tick-draw path { animation-play-state: paused !important; }" });
   const written = page.waitForResponse((response) => response.request().method() === "POST");
   await page
     .getByRole("region", { name: "Episodes" })
     .getByRole("button", { name: "Mark Season 1, Episode 2 — Fixture Episode 2 watched" })
     .click();
 
-  await expect(page.locator("body")).toHaveAttribute("data-sweep", await token(bar, "text"));
+  const tick = page.getByRole("region", { name: "Episodes" }).locator("span:has(> .tick-draw)");
+  await expect(tick).toHaveCSS("background-color", await token(bar, "text"));
+  await expect(tick).toHaveCSS("color", await token(bar, "ground"));
   await written;
 });
 

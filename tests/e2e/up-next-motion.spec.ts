@@ -122,7 +122,7 @@ test("finishing the season sets the line sans and upright and joins the segments
   await page.waitForLoadState("networkidle");
 });
 
-test("a row's tick pops and rings, and a finished row leaves for Coming up while the rows above stay still", async ({
+test("a row's tick draws and rings, and a finished row leaves for Coming up while the rows above stay still", async ({
   page,
 }) => {
   await page.goto("/up-next");
@@ -165,7 +165,7 @@ test("a row's tick pops and rings, and a finished row leaves for Coming up while
 
   await row(page, leaving).getByRole("button", { name: markEpisode(leaving, 2) }).click();
 
-  await expect(row(page, leaving).locator(".check-pop")).toHaveCount(1);
+  await expect(row(page, leaving).locator(".tick-draw")).toHaveCount(1);
   await expect(row(page, leaving).locator(".undo-ring")).toHaveCount(1);
   await expect(row(page, leaving).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
   const finish = row(page, leaving).locator(".finish-line", { hasText: "Season 1 done" });
