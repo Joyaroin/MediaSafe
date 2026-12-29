@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import {
@@ -9,9 +9,10 @@ import {
   FAILURE_SECTION,
 } from "@/errors/failure-treatment";
 import { PRIMARY_BUTTON_LARGE, SECONDARY_BUTTON } from "@/app/buttons";
+import { referenceFor } from "@/errors/reference";
 import { ReferenceLine } from "@/errors/reference-line";
 import { WarningSign } from "@/errors/warning-sign";
-import { answerImportOfferAction } from "./actions";
+import { answerImportOfferAction, type AnswerImportOfferOutcome } from "./actions";
 
 /**
  * The two answers to the first-run offer, and the one write behind both of them.
@@ -50,7 +51,14 @@ export function WelcomeSurface() {
     setReference(null);
     setInFlight(pressed);
 
-    const outcome = await answerImportOfferAction();
+    let outcome: AnswerImportOfferOutcome;
+    try {
+      outcome = await answerImportOfferAction();
+    } catch (error) {
+      // An expired session's redirect rejects the call too, and it is not a failure.
+      unstable_rethrow(error);
+      outcome = { ok: false, reference: referenceFor(error, { surface: "welcome" }) };
+    }
 
     if (!outcome.ok) {
       setInFlight(null);
@@ -93,7 +101,7 @@ export function WelcomeSurface() {
             That did not go through
           </h2>
           <p className={FAILURE_PROSE}>
-            MediaSafe could not record your answer. Nothing has changed. Try again.
+            MediaSafe could not confirm your answer. Try again.
           </p>
           {reference === null ? null : (
             <div className="mt-6">

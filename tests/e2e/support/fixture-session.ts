@@ -32,7 +32,8 @@ import * as schema from "@/db/schema";
  * (`lib/session.ts#requireImportOfferAnswered`, `app/(signed-in)/library/page.tsx`). The
  * harness is proving something about the pending state on a navigation between two
  * route-level boundaries, not about the first-run offer, so the fixture account answers
- * it up front the way a returning reader already has.
+ * it up front the way a returning reader already has. A spec about `/welcome` itself asks
+ * for an account that has not (`answeredImportOffer: false`).
  */
 
 export interface FixtureAccount {
@@ -61,7 +62,9 @@ export interface FixtureSession extends FixtureAccount {
  * application's process-wide pool, since this runs as its own short-lived script outside
  * Next entirely.
  */
-export async function seedFixtureSession(): Promise<FixtureSession> {
+export async function seedFixtureSession({
+  answeredImportOffer = true,
+}: { answeredImportOffer?: boolean } = {}): Promise<FixtureSession> {
   const pool = createPool(requireDatabaseUrl());
   const db = drizzle(pool, { schema });
 
@@ -74,7 +77,7 @@ export async function seedFixtureSession(): Promise<FixtureSession> {
       name: "Playwright Fixture",
       email,
       timezone: "UTC",
-      importOfferAnsweredAt: new Date(),
+      importOfferAnsweredAt: answeredImportOffer ? new Date() : null,
     });
 
     const secret = requireBetterAuthSecret();
