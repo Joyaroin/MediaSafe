@@ -123,11 +123,12 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
       >
         <p className="label-line text-text">Up next</p>
 
-        {/* The clamp cuts off whatever is drawn outside the box, so the lines are tall enough
-            to hold an *Ü*'s dots and a *g*'s foot (`tests/e2e/type.spec.ts`). */}
+        {/* The clamp cuts off whatever is drawn outside the box, so padding makes room for an
+            *Ü*'s dots and a *g*'s foot, and the margins take the room back
+            (`tests/e2e/type.spec.ts`). */}
         <h2
           id="tonight-featured-title"
-          className="bill-title mt-1.5 line-clamp-2 text-display leading-[1.2] text-text"
+          className="bill-title mt-[calc(0.375rem-0.1em)] -mb-[0.08em] line-clamp-2 pt-[0.1em] pb-[0.08em] text-display leading-none text-text"
         >
           <Link
             href={`/titles/${entry.libraryEntryId}`}

@@ -241,12 +241,12 @@ describe("Tonight's two scrims keep §10's floors (Charcoal, issue #400)", () =>
 
   /**
    * Where each line of the text block starts, in px from the label's top, for a title of
-   * one line and of two — the Display size's line box (at `1.2`), the block's own gaps, and
+   * one line and of two — the Display size's line box (at `1`), the block's own gaps, and
    * `kind` for which floor applies. The label is small text at the very top; the title is
    * large; the episode line and the count are small, under the title.
    */
   function linesOf(layout: (typeof LAYOUTS)[number], titleLines: 1 | 2) {
-    const display = displaySizes()[layout] * 1.2;
+    const display = displaySizes()[layout];
     const title = 16 + 6;
     const episode = title + display * titleLines + 8;
     return [

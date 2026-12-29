@@ -52,6 +52,9 @@ const NAMES = [
     text: "Überraschung in Österreich: die unglaubliche Geschichte der jungen Köchin, die mit ihren Knödeln später in Ägypten das große Glück fand",
     lines: null,
   },
+  // Lower case with tall letters after the second line, so anything the box shows of a
+  // third line would be measured.
+  { label: "a title of many lines", text: "Grey" + " bold".repeat(60), lines: null },
 ] as const;
 
 /**
@@ -105,14 +108,16 @@ async function measure(heading: Locator, text: string | null) {
     const lines = linesOf();
     // A name of more than two lines is cut off after the second where the heading clamps.
     const shown = style.overflow === "hidden" ? lines.slice(0, 2) : lines;
-    const ink = shown.map((line) => {
+    const inkOf = (line: { top: number; text: string }) => {
       const measured = context.measureText(line.text.trim());
       const baseline = line.top + measured.fontBoundingBoxAscent;
       return {
         top: baseline - measured.actualBoundingBoxAscent,
         bottom: baseline + measured.actualBoundingBoxDescent,
       };
-    });
+    };
+    const ink = shown.map(inkOf);
+    const hidden = lines.slice(shown.length).map(inkOf);
     const box = element.getBoundingClientRect();
     // The next thing drawn after the heading, which may be outside its own wrapper.
     let before: Element = element;
@@ -129,6 +134,7 @@ async function measure(heading: Locator, text: string | null) {
       boxBottom: box.bottom,
       inkTop: Math.min(...ink.map((line) => line.top)),
       inkBottom: Math.max(...ink.map((line) => line.bottom)),
+      hiddenTop: hidden.length === 0 ? null : Math.min(...hidden.map((line) => line.top)),
       belowTop: before.nextElementSibling.getBoundingClientRect().top,
     };
   }, text);
@@ -174,6 +180,13 @@ for (const [device, size] of SIZES) {
         expect(at.inkTop, `${name.label}: cut off at the top`).toBeGreaterThanOrEqual(
           at.boxTop - ROUNDING,
         );
+        // The box cuts off the third line whole: none of it shows under the second.
+        if (name.label === "a title of many lines") {
+          expect(at.hiddenTop, "the name has a third line").not.toBeNull();
+          expect(at.hiddenTop!, "a third line shows").toBeGreaterThanOrEqual(
+            at.boxBottom - ROUNDING,
+          );
+        }
       }
     });
   }
