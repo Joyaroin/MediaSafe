@@ -2343,6 +2343,10 @@ html {
       box-shadow var(--dur-base) var(--ease-out-quart);
   }
 
+  .poster-lift-along {
+    position: relative;
+  }
+
   .lift-tile:hover:not(:active, [aria-pressed="true"], :focus-visible, :has(:focus-visible))
     :is(.poster-lift, .poster-lift-along) {
     translate: 0 calc(-1 * var(--lift-by));
@@ -2355,8 +2359,10 @@ html {
 
   /* The pressed poster drops from under a pointer that was on its top edge. This keeps the
      tile there, so the click and the hold still land. The `12px` is for the press's own
-     shrink, which pulls the tile's top down. */
-  .lift-tile:active .poster-lift::before {
+     shrink, which pulls the tile's top down. What rises along with the poster gets the same,
+     only while its own button is pressed: on any press it would cover the poster's strip. */
+  .lift-tile:active .poster-lift::before,
+  :active > .poster-lift-along::before {
     content: "";
     position: absolute;
     inset-inline: 0;

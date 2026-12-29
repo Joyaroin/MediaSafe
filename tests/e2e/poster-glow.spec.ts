@@ -470,3 +470,55 @@ test("a list's take-off button keeps the poster up, and its disc goes with it", 
   expect(await rise(tile)).toBe(LIFT);
   expect(await offset()).toBe(resting - LIFT);
 });
+
+/** A list's first tile pointed at by its take-off button, and the risen disc in it. */
+async function risenDisc(page: Page) {
+  await page.setViewportSize(DESKTOP);
+  const tiles = await open(page, LIST);
+  const tile = tiles.first();
+  const button = tile.getByRole("button", { name: /^Take / });
+  await tile.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await button.hover();
+  await settled(page);
+  expect(await rise(tile)).toBe(LIFT);
+  const disc = (await button.locator("> span").boundingBox())!;
+  // Above the button's own top, where only the disc is under the pointer.
+  expect(disc.y).toBeLessThan((await button.boundingBox())!.y - 1);
+  return { tiles, tile, button, disc };
+}
+
+test("a click on the poster just above a list's risen take-off disc opens the title", async ({
+  page,
+}) => {
+  const { tile, disc } = await risenDisc(page);
+  const at = { x: disc.x + disc.width / 2, y: (await tile.boundingBox())!.y - LIFT + 1 };
+  expect(at.y).toBeLessThan(disc.y);
+  await page.mouse.move(at.x, at.y);
+  await settled(page);
+  expect(
+    await tile
+      .locator("a")
+      .evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), at),
+  ).toBe(true);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page).toHaveURL(/\/titles\//);
+});
+
+// Last, because it takes a title off the list the tests above read.
+test("a click on the top edge of a list's risen take-off disc takes the title off", async ({
+  page,
+}) => {
+  const { tiles, button, disc } = await risenDisc(page);
+  const before = await tiles.count();
+  const at = { x: disc.x + disc.width / 2, y: disc.y + 1 };
+  await page.mouse.move(at.x, at.y);
+  await settled(page);
+  expect(
+    await button.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), at),
+  ).toBe(true);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(tiles).toHaveCount(before - 1);
+  await expect(page.getByText("Taken off Lift list.")).toBeVisible();
+});

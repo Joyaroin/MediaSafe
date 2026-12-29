@@ -370,6 +370,17 @@ for (const viewport of [PHONE, DESKTOP]) {
   }
 }
 
+// Between the desktop breakpoint and Coming up's widest column, the rail ends at the window's edge.
+for (const width of [1024, 1280]) {
+  test(`Coming up's films never make the page scroll sideways at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/coming-up");
+    await expect(page.locator("main ol .poster").first()).toBeVisible();
+    await settled(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
 test("a rail moves for a tile the keyboard reaches cut off, and for nothing else", async ({
   page,
 }) => {
