@@ -1,7 +1,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Cookie, type Locator, type Page, type Route } from "@playwright/test";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/neon-serverless";
+
+import { createPool, requireDatabaseUrl } from "@/db/driver";
+import * as schema from "@/db/schema";
 
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
@@ -317,3 +322,380 @@ test("a failed sign-out has all three cues, above a button that does not change"
   await expectError(panel, panel.getByRole("heading"));
   await expect(button).toHaveAttribute("class", rest!);
 });
+
+/*
+ * A dropped connection on Welcome or Import (#659). Each test below has its own account.
+ *
+ * The import ones send a real file to the real server, which looks every title up on TMDB.
+ */
+
+/** Only stops a hang: a chunk of the import is 25 TMDB lookups. */
+const WIDE = 90_000;
+
+async function signIn(page: Page, options?: Parameters<typeof seedFixtureSession>[0]) {
+  const session = await seedFixtureSession(options);
+  await page.context().clearCookies();
+  await page.context().addCookies(toStorageState(session).cookies as Cookie[]);
+  return session.userId;
+}
+
+async function withDb<T>(run: (db: ReturnType<typeof drizzle<typeof schema>>) => Promise<T>) {
+  const pool = createPool(requireDatabaseUrl());
+  try {
+    return await run(drizzle(pool, { schema }));
+  } finally {
+    await pool.end();
+  }
+}
+
+const answeredAt = (userId: string) =>
+  withDb(async (db) => {
+    const [row] = await db.select().from(schema.user).where(eq(schema.user.id, userId));
+    return row!.importOfferAnsweredAt;
+  });
+
+/** The session row goes and the browser keeps its cookie: what an expired session is. */
+const endSessions = (userId: string) =>
+  withDb(async (db) => {
+    const gone = await db.delete(schema.session).where(eq(schema.session.userId, userId)).returning();
+    expect(gone).toHaveLength(1);
+  });
+
+/** What this account holds, one item per row, so a row written twice shows. */
+const written = (userId: string) =>
+  withDb(async (db) => ({
+    entries: (
+      await db.select().from(schema.libraryEntry).where(eq(schema.libraryEntry.userId, userId))
+    ).map((row) => row.titleId),
+    watches: (await db.select().from(schema.watch).where(eq(schema.watch.userId, userId)))
+      .map((row) => row.sourceKey)
+      .sort(),
+  }));
+
+/** Hands each server action to `handle`, numbered from 1, until the next call replaces it. */
+async function onActions(page: Page, handle: (route: Route, nth: number) => unknown) {
+  await page.unroute("**/*");
+  let nth = 0;
+  await page.route("**/*", (route) =>
+    route.request().method() === "POST" && route.request().headers()["next-action"]
+      ? handle(route, ++nth)
+      : route.fallback(),
+  );
+}
+
+const neverArrives = (route: Route) => route.abort("failed");
+
+/** The server does the work and answers; the browser never gets the answer. */
+async function answerLost(route: Route) {
+  const response = await route.fetch({ timeout: WIDE });
+  expect(await response.text()).toContain('"ok":true');
+  await route.abort("failed");
+}
+
+const serverCrashes = (route: Route) =>
+  route.fulfill({ status: 500, contentType: "text/plain", body: "boom-exception-text" });
+
+/** The next action is held: `arrived` is its route, for the test to answer. */
+async function holdAction(page: Page) {
+  let held!: (route: Route) => void;
+  const arrived = new Promise<Route>((resolve) => (held = resolve));
+  await onActions(page, (route) => held(route));
+  return { arrived };
+}
+
+/**
+ * Records what the page hands to Sentry, and whether `failure` was ever on screen. The local
+ * build has no DSN, so one is claimed here: without it nothing is reported at all.
+ */
+async function watchPage(page: Page, failure: string) {
+  await page.evaluate((failure) => {
+    const seen = { reports: [] as string[], failure: false };
+    Object.assign(window, { seen });
+
+    type Client = { getDsn: () => object; captureException: (error: unknown) => string };
+    type Carrier = { defaultCurrentScope: { getClient: () => Client } };
+    const sentry = (window as unknown as { __SENTRY__: Record<string, unknown> }).__SENTRY__;
+    const client = (sentry[sentry.version as string] as Carrier).defaultCurrentScope.getClient();
+    client.getDsn = () => ({});
+    client.captureException = (error) => String(seen.reports.push(String(error)));
+
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes(failure)) seen.failure = true;
+    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  }, failure);
+}
+
+const seen = (page: Page) =>
+  page.evaluate(() => (window as unknown as { seen: { reports: string[]; failure: boolean } }).seen);
+
+const WELCOME_FAILURE = "That did not go through";
+const IMPORT_FAILURE = "The import stopped";
+
+const welcome = (page: Page) => ({
+  bring: page.getByRole("button", { name: /^Bring(ing)? your library in/ }),
+  empty: page.getByRole("button", { name: /^(Start with an empty|Setting up your) library/ }),
+  panel: page.locator('section[role="alert"]', { hasText: WELCOME_FAILURE }),
+});
+
+async function expectWelcomeFailure(page: Page) {
+  const { bring, empty, panel } = welcome(page);
+  await expect(panel).toBeVisible();
+  await expect(panel.locator("p").first()).toHaveText(
+    "MediaSafe could not confirm your answer. Try again.",
+  );
+  await expectError(panel, panel.getByRole("heading"));
+  await expect(bring).toHaveText("Bring your library in");
+  await expect(bring).toBeEnabled();
+  await expect(empty).toHaveText("Start with an empty library");
+  await expect(empty).toBeEnabled();
+  await expect(page).toHaveURL(/\/welcome$/);
+}
+
+test("Welcome: a request that never arrives, a crash and a refusal each show the failure and free both buttons", async ({
+  page,
+}) => {
+  const userId = await signIn(page, { answeredImportOffer: false });
+  await page.goto("/welcome");
+  const { bring, empty, panel } = welcome(page);
+  await expect(bring).toBeEnabled();
+  await watchPage(page, WELCOME_FAILURE);
+
+  // Still on its way: both buttons wait, and no failure yet.
+  const held = await holdAction(page);
+  await bring.click();
+  const route = await held.arrived;
+  await expect(bring).toHaveText("Bringing your library in");
+  await expect(bring).toBeDisabled();
+  await expect(empty).toBeDisabled();
+  await expect(panel).toHaveCount(0);
+
+  await neverArrives(route);
+  await expectWelcomeFailure(page);
+  await expect(panel).toContainText("Reference");
+  expect((await seen(page)).reports).toHaveLength(1);
+  expect((await seen(page)).failure).toBe(true);
+  expect(await answeredAt(userId)).toBeNull();
+
+  await onActions(page, serverCrashes);
+  await bring.click();
+  await expect.poll(async () => (await seen(page)).reports.length).toBe(2);
+  await expectWelcomeFailure(page);
+  await expect(page.locator("body")).not.toContainText("boom-exception-text");
+
+  // A refusal is the server's own "not ok", written here over its real answer.
+  await onActions(page, async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    expect(body).toContain('{"ok":true}');
+    await route.fulfill({ response, body: body.replace('{"ok":true}', '{"ok":false,"reference":"refused-ref"}') });
+  });
+  await bring.click();
+  await expect(panel).toContainText("refused-ref");
+  await expectWelcomeFailure(page);
+
+  await page.unroute("**/*");
+  await bring.click();
+  await expect(page).toHaveURL(/\/import$/);
+});
+
+test("Welcome: an answer lost after the server saved it shows the failure, and a reload moves on", async ({
+  page,
+}) => {
+  const userId = await signIn(page, { answeredImportOffer: false });
+  await page.goto("/welcome");
+  const { empty, panel } = welcome(page);
+  await expect(empty).toBeEnabled();
+
+  await onActions(page, answerLost);
+  await empty.click();
+  await expectWelcomeFailure(page);
+  // No DSN in this build, so there is no reference to show.
+  await expect(panel).not.toContainText("Reference");
+  expect(await answeredAt(userId)).not.toBeNull();
+
+  await page.unroute("**/*");
+  await page.reload();
+  await expect(page).toHaveURL(/\/library$/);
+});
+
+for (const [how, end] of [
+  ["a session the server has ended", endSessions],
+  ["a cookie that is gone", (_: string, page: Page) => page.context().clearCookies()],
+] as const) {
+  test(`Welcome: ${how} goes to sign-in, with no failure and no report`, async ({ page }) => {
+    const userId = await signIn(page, { answeredImportOffer: false });
+    await page.goto("/welcome");
+    const { bring } = welcome(page);
+    await expect(bring).toBeEnabled();
+    await watchPage(page, WELCOME_FAILURE);
+
+    await end(userId, page);
+    await bring.click();
+
+    await expect(page).toHaveURL(/\/sign-in$/);
+    await expect(page.getByRole("button", { name: /Google/ })).toBeVisible();
+    expect(await seen(page)).toEqual({ reports: [], failure: false });
+  });
+}
+
+/* Two real shows with one watch each, and 24 ids TMDB does not have, so there are two chunks:
+ * the first holds the first real show, the second holds only the last. */
+const show1 = { tmdbId: 87108, episodeId: 1725580 };
+const show2 = { tmdbId: 1396, episodeId: 62085 };
+
+function importFile(shows: { tmdbId: number; episodeId: number }[], unknown = 0) {
+  const title = (tmdbId: number) => ({ tmdb_id: tmdbId, kind: "show", abandoned: false });
+  const [first, ...rest] = shows;
+  return {
+    name: "library.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        source: "e2e",
+        titles: [
+          title(first!.tmdbId),
+          ...Array.from({ length: unknown }, (_, i) => title(900_000_000 + i)),
+          ...rest.map((show) => title(show.tmdbId)),
+        ],
+        watches: shows.map((show) => ({
+          tmdb_id: show.tmdbId,
+          tmdb_episode_id: show.episodeId,
+          watched_at: null,
+          key: `${show.episodeId}:1`,
+        })),
+      }),
+    ),
+  };
+}
+
+const twoChunks = () => importFile([show1, show2], 24);
+const BOTH_WATCHES = [`${show1.episodeId}:1`, `${show2.episodeId}:1`].sort();
+
+async function openImport(page: Page) {
+  expect(
+    process.env.TMDB_READ_ACCESS_TOKEN,
+    "The import tests need TMDB_READ_ACCESS_TOKEN in .env: the server looks each title up on TMDB.",
+  ).toBeTruthy();
+  const userId = await signIn(page);
+  await page.goto("/import");
+  await expect(page.getByText("Choose your file")).toBeVisible();
+  await watchPage(page, IMPORT_FAILURE);
+  return userId;
+}
+
+const choose = (page: Page, file: ReturnType<typeof importFile>) =>
+  page.locator('input[type="file"]').setInputFiles(file);
+
+async function expectStopped(page: Page, counts: string) {
+  const panel = page.locator("section", { hasText: IMPORT_FAILURE });
+  await expect(panel).toBeVisible({ timeout: WIDE });
+  await expect(panel.locator("p").first()).toHaveText(
+    "Something went wrong partway through your file. What was already written stays written. Running it again is safe.",
+  );
+  await expectError(panel, panel.getByRole("heading", { name: IMPORT_FAILURE }));
+  await expect(panel.getByRole("status")).toHaveText(counts);
+  await expect(page.getByRole("heading", { name: "Importing your library" })).toHaveCount(0);
+  return { panel, again: panel.getByRole("button", { name: "Try again" }) };
+}
+
+async function expectDone(page: Page, counts: string) {
+  await expect(page.getByRole("heading", { name: "Import done" })).toBeVisible({ timeout: WIDE });
+  await expect(page.getByRole("status")).toHaveText(counts);
+}
+
+test("Import: a request that never arrives stops the run, in the first chunk, a later one and on Try again", async ({
+  page,
+}) => {
+  test.setTimeout(5 * WIDE);
+  const userId = await openImport(page);
+
+  // Still on its way: the run is on screen, and no failure yet.
+  const held = await holdAction(page);
+  await choose(page, twoChunks());
+  const route = await held.arrived;
+  const running = page.getByRole("heading", { name: "Importing your library" });
+  await expect(running).toBeVisible();
+  await expect(page.getByRole("heading", { name: IMPORT_FAILURE })).toHaveCount(0);
+
+  await neverArrives(route);
+  const first = await expectStopped(page, "0 of 26 titles · 0 watches · 0 marked dropped");
+  await expect(first.panel).toContainText("Reference");
+  expect((await seen(page)).reports).toHaveLength(1);
+  expect((await seen(page)).failure).toBe(true);
+  expect((await written(userId)).entries).toHaveLength(0);
+
+  await onActions(page, (route, nth) => (nth === 2 ? neverArrives(route) : route.fallback()));
+  await first.again.click();
+  const later = await expectStopped(page, "1 of 26 titles · 1 watches · 0 marked dropped");
+  expect((await written(userId)).entries).toHaveLength(1);
+
+  // A new run counts from zero, so the failed one shows nothing added.
+  await onActions(page, neverArrives);
+  await later.again.click();
+  await expect.poll(async () => (await seen(page)).reports.length).toBe(3);
+  const retried = await expectStopped(page, "0 of 26 titles · 0 watches · 0 marked dropped");
+
+  await onActions(page, serverCrashes);
+  await retried.again.click();
+  await expect.poll(async () => (await seen(page)).reports.length).toBe(4);
+  const crashed = await expectStopped(page, "0 of 26 titles · 0 watches · 0 marked dropped");
+  await expect(page.locator("body")).not.toContainText("boom-exception-text");
+
+  await page.unroute("**/*");
+  await crashed.again.click();
+  await expectDone(page, "1 of 26 titles · 1 watches · 0 marked dropped");
+  const held2 = await written(userId);
+  expect(held2.entries).toHaveLength(2);
+  expect(held2.watches).toEqual(BOTH_WATCHES);
+});
+
+test("Import: an answer lost after the server saved it stops the run, and Try again writes nothing twice", async ({
+  page,
+}) => {
+  test.setTimeout(5 * WIDE);
+  const userId = await openImport(page);
+
+  await onActions(page, (route, nth) => (nth === 2 ? answerLost(route) : route.fallback()));
+  await choose(page, twoChunks());
+  const stopped = await expectStopped(page, "1 of 26 titles · 1 watches · 0 marked dropped");
+  // The server did save the chunk whose answer never came back.
+  expect((await written(userId)).watches).toEqual(BOTH_WATCHES);
+
+  await page.unroute("**/*");
+  await stopped.again.click();
+  await expectDone(page, "0 of 26 titles · 0 watches · 0 marked dropped");
+  const after = await written(userId);
+  expect(after.entries).toHaveLength(2);
+  expect(new Set(after.entries).size).toBe(2);
+  expect(after.watches).toEqual(BOTH_WATCHES);
+});
+
+test("Import: a refused chunk says the same sentence", async ({ page }) => {
+  test.setTimeout(3 * WIDE);
+  await openImport(page);
+
+  // A watch of an episode its show does not have: the server refuses the whole chunk.
+  await choose(page, importFile([{ tmdbId: show1.tmdbId, episodeId: 999_999_999 }]));
+  await expectStopped(page, "0 of 1 titles · 0 watches · 0 marked dropped");
+});
+
+for (const [how, end] of [
+  ["a session the server has ended", endSessions],
+  ["a cookie that is gone", (_: string, page: Page) => page.context().clearCookies()],
+] as const) {
+  test(`Import: ${how} goes to sign-in, with no failure and no report`, async ({ page }) => {
+    test.setTimeout(3 * WIDE);
+    const userId = await openImport(page);
+
+    // Ended between the first chunk and the second.
+    await onActions(page, async (route, nth) => {
+      if (nth === 2) await end(userId, page);
+      await route.fallback();
+    });
+    await choose(page, twoChunks());
+
+    await expect(page).toHaveURL(/\/sign-in$/, { timeout: WIDE });
+    await expect(page.getByRole("button", { name: /Google/ })).toBeVisible();
+    expect(await seen(page)).toEqual({ reports: [], failure: false });
+  });
+}
