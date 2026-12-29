@@ -11,8 +11,9 @@
   ports, or one tests the other's build.
 - **Screen changes in a browser.** `tests/e2e/support/view-transition.ts` stops a view
   transition's own clock at a chosen millisecond, so a slide or a fade is looked at without
-  racing it. A press made while it is stopped goes through `page.mouse`, since a locator's click
-  waits for something to become pressable.
+  racing it. While a screen fades or slides its content can't be hit: a locator's click waits
+  and retries, scrolling as it does, so a test that stops a transition, or that cares where
+  something is scrolled, presses through `page.mouse` once the target can be hit.
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere
