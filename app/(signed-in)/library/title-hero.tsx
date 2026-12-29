@@ -143,8 +143,9 @@ export function TitleHero({
           {/* Title size on both widths (Charcoal §5.3), two lines at most and then the
               ellipsis (§8.6). `hyphens-auto` and `break-words` because the column beside a
               `108px` poster is about `222px`, and one long word at Title size can be wider than that.
-              The whole name stays in the DOM, so a screen reader hears all of it. */}
-          <h1 className="bill-title line-clamp-2 self-stretch break-words text-bill-xl text-text hyphens-auto">
+              The whole name stays in the DOM, so a screen reader hears all of it. `leading-[1.2]`
+              keeps an *Ü*'s dots and a *g*'s foot inside the box the clamp cuts to. */}
+          <h1 className="bill-title line-clamp-2 self-stretch break-words text-bill-xl leading-[1.2] text-text hyphens-auto">
             {name}
           </h1>
 
