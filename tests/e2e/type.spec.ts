@@ -55,6 +55,8 @@ const NAMES = [
   // Lower case with tall letters after the second line, so anything the box shows of a
   // third line would be measured.
   { label: "a title of many lines", text: "Grey" + " bold".repeat(60), lines: null },
+  // One word wider than the heading at every size measured.
+  { label: "a title of one long word", text: "Donaudampfschifffahrtsgesellschaftskapitänswitwe", lines: null },
 ] as const;
 
 /**
@@ -135,6 +137,11 @@ async function measure(heading: Locator, text: string | null) {
       inkTop: Math.min(...ink.map((line) => line.top)),
       inkBottom: Math.max(...ink.map((line) => line.bottom)),
       hiddenTop: hidden.length === 0 ? null : Math.min(...hidden.map((line) => line.top)),
+      longestWord: Math.max(
+        ...target.textContent!.split(" ").map((word) => context.measureText(word).width),
+      ),
+      width: element.clientWidth,
+      overAtTheSide: element.scrollWidth - element.clientWidth,
       belowTop: before.nextElementSibling.getBoundingClientRect().top,
     };
   }, text);
@@ -180,6 +187,10 @@ for (const [device, size] of SIZES) {
         expect(at.inkTop, `${name.label}: cut off at the top`).toBeGreaterThanOrEqual(
           at.boxTop - ROUNDING,
         );
+        if (name.label === "a title of one long word") {
+          expect(at.longestWord, "the word is wider than the heading").toBeGreaterThan(at.width);
+        }
+        expect(at.overAtTheSide, `${name.label}: cut off at the side`).toBeLessThanOrEqual(0);
         // The box cuts off the third line whole: none of it shows under the second.
         if (name.label === "a title of many lines") {
           expect(at.hiddenTop, "the name has a third line").not.toBeNull();

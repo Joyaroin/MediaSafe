@@ -128,7 +128,7 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
             (`tests/e2e/type.spec.ts`). */}
         <h2
           id="tonight-featured-title"
-          className="bill-title mt-[calc(0.375rem-0.1em)] -mb-[0.08em] line-clamp-2 pt-[0.1em] pb-[0.08em] text-display leading-none text-text"
+          className="bill-title mt-[calc(0.375rem-0.1em)] -mb-[0.08em] line-clamp-2 pt-[0.1em] pb-[0.08em] break-words text-display leading-none text-text hyphens-auto"
         >
           <Link
             href={`/titles/${entry.libraryEntryId}`}
