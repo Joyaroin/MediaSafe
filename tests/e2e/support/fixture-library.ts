@@ -111,8 +111,8 @@ export async function seedWatchingShow(userId: string): Promise<SeededTitle> {
  *
  * Issue #323's browser spec is the one caller: it has to scroll the rail horizontally to
  * prove a re-press puts it back at its start, and one card has nowhere to scroll to. Six
- * `138px` cards plus the track's `12px` gaps overflow the `500px` phone viewport
- * `poster-morph.spec.ts` already standardises on, with room to spare.
+ * `138px` cards plus the track's `12px` gaps overflow a `500px` phone viewport, with room
+ * to spare.
  */
 export async function seedWatchlistFilms(
   userId: string,
