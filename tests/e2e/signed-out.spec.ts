@@ -532,15 +532,14 @@ test("two writes lost at once say it once", async ({ page }) => {
   await routes[0]!.continue();
   await expect.poll(() => routes.length).toBe(2);
   await routes[1]!.continue();
+  // The second is sent from sign-in: its note is how we know its failure was caught, and
+  // the watcher would have seen a toast by then.
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { notes: number }).notes))
     .toBe(2);
 
-  // The second is sent from sign-in: it has answered once nothing is left on the wire, and
-  // the watcher would have seen its toast.
-  await page.unrouteAll({ behavior: "wait" });
-  await page.waitForLoadState("networkidle");
   await expectQuietSignIn(page, { lost: true });
+  await page.unrouteAll();
   await page.reload();
   await expectSignIn(page);
   await expect(sentence(page)).toHaveCount(0);
