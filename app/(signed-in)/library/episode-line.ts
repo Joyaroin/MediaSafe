@@ -9,12 +9,7 @@
  * whose rows are text — and `programme-note-episodes.tsx`'s docblock explains at length
  * why they are two components rather than one with the controls made optional. What that
  * argument justifies is two *components*, not two copies of the row's measurements.
- *
- * And these are measurements. `programme-note-episodes.tsx` records `getBoundingClientRect`
- * runs at three pane widths, over every state the owned row has, establishing that the row
- * does not resize when it is marked — the row's floor is that result, not a guess.
- * A second copy of them is a second row that was never measured, and it would drift from
- * the first silently, because nothing about a class string typed twice looks wrong.
+
  */
 
 /**
