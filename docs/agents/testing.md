@@ -9,6 +9,10 @@
 - **Playwright's port.** `playwright.config.ts` uses `TEST_PORT` when it is set and 3100 when it
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
   ports, or one tests the other's build.
+- **Many copies of one component on a page.** A browser spec can't render React itself, because
+  Playwright's JSX isn't React's. `tests/e2e/support/season-rows.tsx` renders the season bar's
+  server markup under `tsx`, and `up-next-season-progress.spec.ts` puts it into the running app's
+  page, under its stylesheet.
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere

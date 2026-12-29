@@ -279,7 +279,6 @@ test("with nothing left, the card is tossed and the empty screen fades in after 
   await written(page, () => mark(featured(page), done).click());
   await endHold(page);
 
-  console.log("DEBUG", await timesTossed(page), await page.evaluate(() => ({ stage: document.querySelector("[data-toss-stage]")?.innerHTML.slice(0, 600), anims: document.getAnimations().map((a) => (a as CSSAnimation).animationName) })));
   await expect(tossed(page)).toContainText(done.titleName);
   await expect(featured(page)).toHaveCount(0);
   await expect(page.locator("h1")).toHaveCount(1);

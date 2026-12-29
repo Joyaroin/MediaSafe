@@ -185,10 +185,10 @@ const ACCENT_CALL_SITES: Readonly<Record<string, AccentSite>> = {
     tokens: 1,
     reason: "the line round the Up next episode on a title's page",
   },
-  "app/(signed-in)/up-next/tonight-featured.tsx": {
+  "app/(signed-in)/up-next/season-bar.tsx": {
     meaning: "HOW_FAR_YOU_ARE",
-    tokens: 1,
-    reason: "Tonight's watched segments",
+    tokens: 2,
+    reason: "Tonight's watched segments, and the fill of a long season's one bar",
   },
   "app/(signed-in)/you/year-heatmap.tsx": {
     meaning: "HOW_FAR_YOU_ARE",
