@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import type { LibraryStateGroupEntry, UpNextEntry, UpNextRails } from "@/db/access";
 import { TonightSurface } from "./tonight-surface";
-import { UpNextHeading } from "./up-next-heading";
+import { TonightEmptied, TonightHeading } from "./tonight-arrivals";
 import { UpNextNothing } from "./up-next-nothing";
 
 /**
@@ -49,9 +49,11 @@ export async function UpNextWatching({
     return (
       <div className="pb-8 lg:px-10 lg:pt-8">
         <div className="px-gutter pt-5 lg:px-0 lg:pt-0">
-          <UpNextHeading />
+          <TonightHeading />
         </div>
-        <UpNextNothing libraryEmpty={await readLibraryIsEmpty()} />
+        <TonightEmptied>
+          <UpNextNothing libraryEmpty={await readLibraryIsEmpty()} />
+        </TonightEmptied>
       </div>
     );
   }

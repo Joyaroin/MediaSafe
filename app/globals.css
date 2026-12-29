@@ -504,8 +504,8 @@
   --dur-roll: 280ms; /* a line of text replaced in place          */
   --dur-travel: 420ms; /* something moving to another place, and a failure rewinding */
   /* Spec #638, section 7: the light that runs once along a finished season's bar, after
-     the segments have joined. `tests/motion-timing.test.ts` holds join and light inside
-     the mark's hold. Nothing reads it yet; the Tonight ticket (#648) will. */
+     the segments have joined (`.season-light`). `tests/motion-timing.test.ts` holds join
+     and light inside the mark's hold. */
   --dur-sweep: 700ms;
   /* Issue #301. Not a motion — nothing here travels or eases — but named and kept on
      this ramp for the same reason the ramp exists at all: a delay a reader can feel is
@@ -1435,6 +1435,89 @@
 
   .held-reveal {
     transition-duration: 1ms;
+  }
+}
+
+/* ── A finished season's light — #648 ───────────────────────────────────────────────
+   One band of white along the bar, left to right, once. It waits `--dur-travel` for the
+   segments to join and crosses in `--dur-sweep`. The sheet is as wide as the bar with the
+   band at its middle, so it starts and ends wholly outside the track, which clips it. */
+.season-light-track {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.season-light {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 35%, white 50%, transparent 65%);
+  animation: season-light var(--dur-sweep) var(--ease-in-out-soft) var(--dur-travel) both;
+}
+
+@keyframes season-light {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .season-light {
+    display: none;
+  }
+}
+
+/* ── The toss — #648 ────────────────────────────────────────────────────────────────
+   Tonight's finished pick goes left, turning and fading, and the next card rises from
+   behind it, both over `--dur-travel`. With nothing to feature, what stands in its place
+   fades in once the toss is over. All three follow from `card-toss.ts`'s `tossCard`, which
+   does nothing under reduced motion. Unlayered, so the copy's position wins over the card's
+   own classes. */
+.toss-away {
+  position: absolute;
+  z-index: 20;
+  min-height: 0;
+  margin: 0;
+  pointer-events: none;
+  animation: toss-away var(--dur-travel) var(--ease-in-out-soft) forwards;
+}
+
+/* A picture of the card as it was: nothing inside it plays again. */
+.toss-away *,
+.toss-away *::before,
+.toss-away *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@keyframes toss-away {
+  to {
+    opacity: 0;
+    transform: translate(-34%, 12%) rotate(-11deg);
+  }
+}
+
+.toss-rise {
+  animation: toss-rise var(--dur-travel) var(--ease-press) backwards;
+}
+
+@keyframes toss-rise {
+  from {
+    transform: scale(0.92) translateY(18px);
+  }
+}
+
+.toss-fade {
+  animation: toss-fade var(--dur-base) var(--ease-press) var(--dur-travel) backwards;
+}
+
+@keyframes toss-fade {
+  from {
+    opacity: 0;
   }
 }
 
