@@ -108,14 +108,22 @@ test("a picture that fails after the page is running ends as initials, or as a p
   expect(await size(face(page, "Helena Missing Photo"))).toEqual([84, 84]);
   const logo = service(page, "Netflix").locator("span").first();
   expect(await size(logo)).toEqual([40, 40]);
-  const before = (await member(page, "Zach Grenier").boundingBox())!;
+  // Where the tile sits in the row, by layout alone: the section may still be rising in.
+  const place = () =>
+    member(page, "Zach Grenier").evaluate((li: HTMLElement) => [
+      li.offsetLeft,
+      li.offsetTop - li.parentElement!.offsetTop,
+      li.offsetWidth,
+      li.offsetHeight,
+    ]);
+  const before = await place();
 
   pictures.open();
   await endsAsInitialsAndPlainName(page);
   await expect
     .poll(() => member(page, "Zach Grenier").locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0);
-  expect((await member(page, "Zach Grenier").boundingBox())!).toEqual(before);
+  expect(await place()).toEqual(before);
   expect(await size(logo)).toEqual([40, 40]);
 
   // A logo that was not on the page until *more* was pressed.
