@@ -262,6 +262,8 @@ test("a tick that was there when the page opened does not draw", async ({ page }
   await watchForDrawings(page);
   await row(page, rowShow).getByRole("link").click();
   await page.waitForURL(`**/titles/${rowShow.libraryEntryId}`);
+  // Tonight is gone, and its hold's timer with it, so the clock can run for the page to load.
+  await page.clock.resume();
 
   await expectSettled(page, 2);
   expect(await drawings(page)).toEqual([]);
