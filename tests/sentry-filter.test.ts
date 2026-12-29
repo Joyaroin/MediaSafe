@@ -153,7 +153,8 @@ afterAll(async () => {
 afterEach(() => {
   sent.length = 0;
   raw.length = 0;
-  Sentry.getIsolationScope().clearBreadcrumbs();
+  // Also the transaction name, `extra` and event processors a test put on it.
+  Sentry.getIsolationScope().clear();
   vi.restoreAllMocks();
 });
 
@@ -432,7 +433,32 @@ describe("the SDK's report of its own failure, which skips beforeSend", () => {
     for (const name of ["feed", "email", "sessionToken"] as const) {
       expect(wire(), name).not.toContain(SECRETS[name]);
     }
-    isolation.clear();
+  });
+
+  it("is left with its id alone when the filter throws on it", async () => {
+    const console_ = vi.spyOn(console, "error").mockImplementation(() => {});
+    const isolation = Sentry.getIsolationScope();
+    // Not a string, so cutting the transaction's query throws.
+    isolation.setTransactionName(404 as unknown as string);
+    isolation.setExtra("failure", SECRETS.email);
+    let threw = false;
+    isolation.addEventProcessor((event) => {
+      if (threw) return event;
+      threw = true;
+      throw new Error(SECRETS.sessionToken);
+    });
+
+    Sentry.captureException(new Error("the report that is lost"));
+    await Sentry.flush(2000);
+
+    const [event, ...others] = sentItems("event");
+    expect(others).toEqual([]);
+    // `sdk` is added afterwards, by the SDK: its own name and version.
+    expect(Object.keys(event).sort()).toEqual(["event_id", "sdk"]);
+    expect(console_.mock.calls).toEqual([["[sentry] the privacy filter failed, so a report was dropped"]]);
+    for (const name of ["email", "sessionToken"] as const) {
+      expect(wire(), name).not.toContain(SECRETS[name]);
+    }
   });
 });
 
