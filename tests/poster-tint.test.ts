@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest";
 import {
   BAND,
   bandFor,
-  GLOW,
-  glowFor,
+  LIFT,
+  liftColourFor,
   posterBandStyle,
-  posterGlowStyle,
+  posterLiftStyle,
   TITLE_SCRIM,
   titleScrimAlpha,
   titleScrimGradient,
@@ -29,7 +29,7 @@ import {
 } from "./support/contrast";
 
 /**
- * A poster's colour in the roles it plays — the glow, the band — and the scrims that keep
+ * A poster's colour in the roles it plays — the lift's shadow, the band — and the scrims that keep
  * text legible over artwork (handoff §10). Contrast is computed by `tests/contrast.test.ts`'s
  * own functions (`tests/support/contrast.ts`) against the same declarations. A poster can be
  * any colour, so each sweep is every hue at full and at low chroma, and every lightness a
@@ -59,18 +59,18 @@ function painted(wash: string): [number, number, number] {
   return gammaEncode(oklchToLinearSrgb(L / 100, C, H));
 }
 
-describe("the hover glow (issue #363)", () => {
+describe("the shadow a lifted poster casts (#646)", () => {
   it("keeps the poster's hue at a lightness both grounds can see", () => {
     const blue = "#1e3cdc";
-    const [L, C, H] = parseOklch(glowFor(blue));
-    expect(L).toBeCloseTo(GLOW.l * 100, 1);
-    expect(C).toBe(GLOW.maxChroma);
+    const [L, C, H] = parseOklch(liftColourFor(blue));
+    expect(L).toBeCloseTo(LIFT.l * 100, 1);
+    expect(C).toBe(LIFT.maxChroma);
     expect(H).toBeCloseTo(hexToOklch(blue).h, 0);
   });
 
-  it("is nothing at all for a title with no colour", () => {
-    expect(posterGlowStyle(null)).toBeUndefined();
-    expect(posterGlowStyle("#1e3cdc")).toEqual({ "--glow": glowFor("#1e3cdc") });
+  it("is given no colour for a title with none, which leaves the plain shadow", () => {
+    expect(posterLiftStyle(null)).toBeUndefined();
+    expect(posterLiftStyle("#1e3cdc")).toEqual({ "--lift-colour": liftColourFor("#1e3cdc") });
   });
 });
 
