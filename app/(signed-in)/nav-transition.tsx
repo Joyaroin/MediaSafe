@@ -1,92 +1,40 @@
 import { ViewTransition } from "react";
 
 /**
- * The phone's own enter/exit, wrapped once and used by every screen that participates.
+ * The shared transition wrapper: a screen, or its loading screen, goes inside it.
  *
- * ── Why this is a component and not a line in the layout ─────────────────────────────
+ * ── In the screen, never in the layout ───────────────────────────────────────────────
  *
- * It has to sit inside each `page.tsx`. A layout **persists across navigations within its
- * group**, so a `ViewTransition` placed in `(signed-in)/layout.tsx` would never unmount
- * and never mount — its enter and exit would simply never fire. Next's own guide says so
- * in as many words: *"Put the wrapper in each `page.tsx`, not the layout."* What is shared
- * here is the mapping, not the position.
+ * A layout persists across navigations within its group, so a `ViewTransition` in
+ * `(signed-in)/layout.tsx` would never unmount or mount, and its enter and exit would never
+ * fire. What is shared here is the mapping, not the position.
  *
- * ── `default: "none"` on both, and it is load-bearing twice over ─────────────────────
+ * ── `default="none"` ─────────────────────────────────────────────────────────────────
  *
- * A named or classed `ViewTransition` otherwise animates during **every** transition on
- * the page, not just its own. Without these two defaults, every one of these four pages
- * would slide during the poster morph (#141) and during any Suspense reveal — which is
- * both wrong to look at and a fight between two animations for the same pixels.
+ * Without it a wrapped screen animates during every transition on the page, not only its own.
+ * No navigation attaches a transition type, so the mapping names `default` alone.
  *
- * It is also what makes the slide phone-only with no media query in it. The only two
- * places that attached a phone-only type were `tab-bar.tsx`, which computed
- * `nav-forward`/`nav-back` from position in the bar, and the deleted
- * `masthead.tsx`'s Settings entrance, which spelled `nav-upward`; both were `lg:hidden`. A
- * desktop navigation — from `sidebar-nav.tsx`, which carries the same destinations and the same Settings link —
- * attaches no type at all, lands on `default`, and gets exactly the nothing it got before.
+ * ── `dormant`: inside the wrapper, taking no part yet — issue #651 ───────────────────
  *
- * **`nav-deeper` is deliberately not phone-only, and that is a difference worth stating.**
- * The lateral pair describes a move along a bar that only the phone has. Depth describes a
- * move *into* a title, which both devices make: the desktop programme note's episode rows
- * and the search rails' catalogue cards are real route changes at every width. The rule
- * *going deeper looks the same wherever the reader was* would be broken by a breakpoint,
- * so there is not one here either — the type is on the links, and the links are on both.
- */
-/**
- * ── Four types, three motions, one vocabulary — issues #293 and #294 ────────────────
+ * A dormant screen renders no `ViewTransition` at all. Mapping it to `"none"` would not be
+ * enough: React starts a view transition for any commit that inserts a `ViewTransition`,
+ * whatever its classes say, so a screen change that starts none would start one, and the
+ * next commit would wait for it to end.
  *
- * `nav-deeper` is the third entry and it is a transition *type* like the other two, not a
- * second mechanism bolted beside them. Opening a title or an episode is a different kind
- * of move from tapping a tab — one goes *into* something, the other goes *along* a row —
- * and the only thing the two need to disagree about is which class the stylesheet gets.
- *
- * Adding it here rather than as a second `<ViewTransition>` matters: two wrappers around
- * one page are two snapshots of the same pixels, and the browser pairs whichever it
- * finds first. One mapping, read by both halves of every wrapped page, is what keeps a
- * page that slides sideways and a page that scales deeper the same page.
- *
- * `nav-upward` is the fourth entry and the third *motion* — issue #294. The lateral pair
- * is one motion read in two directions, depth is one, and this is the last: a push out of
- * the four tabs, which is neither a move along them nor a move into something. Settings
- * borrowed `nav-forward` until #294, so the one navigation that leaves the bar looked
- * exactly like the four that stay on it.
- *
- * > **The upward type had exactly one caller, and that was a known cost recorded here
- * > rather than discovered later.** The deleted `masthead.tsx`'s Settings link was the
- * > only push out of the bar this application had — a whole transition type, a stylesheet block and a line
- * > of this mapping, for one `Link`. It was paid deliberately: the alternative was
- * > Settings keeping a lateral motion that says the wrong thing about the move the reader
- * > just made. If a second masthead push ever arrives it costs one `transitionTypes`
- * > array and nothing else — read that as this decision vindicated rather than as a
- * > coincidence. If none ever does, the price stated here is the whole price.
- *
- * Import, delete-account and every nested settings page get no motion of their own and
- * inherit the lateral default: they are already outside the bar, so a push out of it would
- * be claiming a move nobody made.
- *
- * `default: "none"` is unchanged by either addition and still does both of its jobs — see
- * above. A third type, or a fourth, does not make anything unclassified animate.
- */
-/**
- * One motion for every navigation.
- *
- * This map used to carry four named types — a lateral pair for the tab bar, `nav-deeper`
- * for opening a title or an episode, and `nav-upward` for Settings. All four are gone and
- * only the default remains, so no navigation carries a class and every one of them is
- * animated by the root pair in `app/globals.css`.
- *
- * The vocabularies were removed rather than retuned. Each was argued for on its own terms
- * and each was right about the meaning it carried; the complaint that the transitions felt
- * wrong survived all three of them, which is evidence about differentiation rather than
- * about any one motion's numbers. `globals.css` holds the full reasoning beside the
- * animation that replaced them.
- *
- * The default stays `"none"` rather than becoming a name, because a name here would be a
- * class nothing selects — one motion needs no vocabulary at all.
+ * The installed React has no `ViewTransition` outside a Next build, where the tests render
+ * screens directly, so without one the children render on their own.
  */
 const NAV_DIRECTIONS = { default: "none" } as const;
 
-export function NavTransition({ children }: { children: React.ReactNode }) {
+export function NavTransition({
+  children,
+  dormant = false,
+}: {
+  readonly children: React.ReactNode;
+  readonly dormant?: boolean;
+}) {
+  if (dormant || ViewTransition === undefined) return children;
+
   return (
     <ViewTransition enter={NAV_DIRECTIONS} exit={NAV_DIRECTIONS} default="none">
       {children}
