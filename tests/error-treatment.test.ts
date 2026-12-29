@@ -44,6 +44,12 @@ function buttonClass(markup: string, name: string): string | undefined {
   return markup.match(new RegExp(`<button[^>]*class="([^"]*)"[^>]*>${name}</button>`))?.[1];
 }
 
+/** Solid `text` with `ground` words, and no coral: what an error's own button wears. */
+function expectSolidText(classes: string | undefined): void {
+  expect(classes).toMatch(/(?<![\w:-])bg-text text-ground(?![\w-])/);
+  expect(classes).not.toMatch(/accent|danger/);
+}
+
 /** The treatment every error surface shares: the line, one hidden sign, and no danger text. */
 function expectError(markup: string): void {
   expect(markup).toContain("danger-line");
@@ -148,7 +154,7 @@ describe("an error has a danger line, a sign and text words", () => {
       createElement(RootFailure, { error: new Error("boom"), retry: noop }),
     );
 
-    expect(buttonClass(markup, "Try again")).toBe(ERROR_RECOVERY);
+    expectSolidText(buttonClass(markup, "Try again"));
     expect(markup).not.toContain("danger");
     expect(signs(markup)).toHaveLength(0);
   });
@@ -177,7 +183,10 @@ describe("an error's own button is solid text, never coral", () => {
       "Choose a different file",
     ],
   ])("%s", (_, element, name) => {
-    expect(buttonClass(renderToStaticMarkup(element), name)).toBe(ERROR_RECOVERY);
+    const classes = buttonClass(renderToStaticMarkup(element), name);
+
+    expectSolidText(classes);
+    expect(classes).toBe(ERROR_RECOVERY);
   });
 
   it("the lost-write toast, at the toast's compact height", () => {
@@ -185,6 +194,7 @@ describe("an error's own button is solid text, never coral", () => {
     const markup = renderToStaticMarkup(createElement(WriteFailureToasts));
     raised.resolve();
 
+    expectSolidText(buttonClass(markup, "Try again"));
     expect(buttonClass(markup, "Try again")).toBe(ERROR_RECOVERY_COMPACT);
   });
 
