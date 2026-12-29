@@ -22,8 +22,9 @@ interface Toss {
 
 let tossing: Toss | null = null;
 
-/** A card was tossed and no card has arrived since: what replaces it fades in. */
-let emptyOwed = false;
+/** The page a card was tossed on, while no card has arrived since: what replaces it there
+ *  fades in. A page left and come back to is another element, and owes nothing. */
+let emptyOwed: HTMLElement | null = null;
 
 export function tossCard(card: HTMLElement, entryId: string): void {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -67,12 +68,12 @@ export function tossCard(card: HTMLElement, entryId: string): void {
       for (const arriving of stage.querySelectorAll(".toss-rise, .toss-fade")) {
         for (const animation of arriving.getAnimations()) animation.finish();
       }
-      emptyOwed = false;
+      emptyOwed = null;
       gone();
     },
   };
   tossing = toss;
-  emptyOwed = true;
+  emptyOwed = stage;
 
   /* Read off the animation rather than `animationend`, which one that is cancelled or never
      starts does not send (`settleWhenDrawn` has the same reason). */
@@ -90,17 +91,17 @@ export function risesFromToss(entryId: string): boolean {
  */
 export function cardArrived(entryId: string): void {
   if (tossing?.entryId === entryId) tossing.cut();
-  emptyOwed = false;
+  emptyOwed = null;
 }
 
 /** Whether what is mounting where the card was fades in after the toss. */
 export function fadesInAfterToss(): boolean {
-  return emptyOwed;
+  return emptyOwed?.isConnected === true;
 }
 
 /** The empty screen has arrived: it is faded in once. */
 export function emptyArrived(): void {
-  emptyOwed = false;
+  emptyOwed = null;
 }
 
 /** The card as it looked, as a picture: no heading, no `id`, nothing to press or focus. */

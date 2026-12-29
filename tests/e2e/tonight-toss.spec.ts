@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page, type Route } from "@playwright/test";
 
-import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
+import { seedShowWithSeason, seedUnwatchedTitle, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
 
@@ -29,13 +29,14 @@ const LAST_ONE: Show = { episodes: 2 };
 const MORE: Show = { episodes: 3 };
 
 /**
- * A new account with these shows, the first the most recently watched and so featured, and
- * Tonight open on it with its clock stopped and every movement held where it starts.
+ * A new account with these shows, the first the most recently watched and so featured (and
+ * a film to watch, listed under them, with `film`), and Tonight open on it with its clock stopped and every movement held where it starts.
  */
 async function tonight(
   page: Page,
   context: BrowserContext,
   shows: readonly Show[],
+  { film = false }: { readonly film?: boolean } = {},
 ): Promise<SeededTitle[]> {
   const session = await seedFixtureSession();
   const seeded: SeededTitle[] = [];
@@ -48,6 +49,7 @@ async function tonight(
       }),
     );
   }
+  if (film) await seedUnwatchedTitle(session.userId, "film");
   await context.addCookies(toStorageState(session).cookies as never);
   await countAnswers(page);
 
@@ -236,14 +238,14 @@ for (const [device, size] of [
     await expect(featured(page)).toHaveCSS("animation-duration", "0.42s");
 
     // A picture and no more: not read out, not pressable, not focusable, over the next card.
-    await expect(tossed(page)).toHaveAttribute("aria-hidden", "true");
-    await expect(tossed(page)).toHaveJSProperty("inert", true);
-    await expect(tossed(page)).toHaveCSS("pointer-events", "none");
-    await expect(tossed(page)).toHaveCSS("z-index", "20");
-    await expect(page.locator("h1")).toHaveCount(1);
+    await expect.soft(tossed(page)).toHaveAttribute("aria-hidden", "true");
+    await expect.soft(tossed(page)).toHaveJSProperty("inert", true);
+    await expect.soft(tossed(page)).toHaveCSS("pointer-events", "none");
+    await expect.soft(tossed(page)).toHaveCSS("z-index", "20");
+    await expect.soft(page.locator("h1")).toHaveCount(1);
     const ids = await page.locator("[id]").evaluateAll((all) => all.map((one) => one.id));
     expect(ids.length).toBeGreaterThan(0);
-    expect(ids.filter((id, at) => ids.indexOf(id) !== at)).toEqual([]);
+    expect.soft(ids.filter((id, at) => ids.indexOf(id) !== at)).toEqual([]);
 
     // It starts where the card was, then goes left, turning and fading.
     const start = await drawn(tossed(page));
@@ -309,6 +311,31 @@ test("a slow write with nothing left brings no loading screen over the toss", as
   await expect(page.getByText("Nothing queued for tonight")).toBeAttached();
   await expect(tossed(page)).toHaveCount(1);
   expect(await timesLoading(page)).toBe(0);
+});
+
+test("with only a film left, the heading fades in after the toss, and not on a later visit", async ({
+  page,
+  context,
+}) => {
+  const [done] = await tonight(page, context, [LAST_ONE], { film: true });
+
+  await written(page, () => pressByKeyboard(mark(featured(page), done)));
+  await endHold(page);
+
+  await expect(tossed(page)).toHaveCount(1);
+  await expect(featured(page)).toHaveCount(0);
+  await expectKeyboardFocus(page.getByRole("heading", { level: 1, name: "Tonight" }));
+  const fading = page.locator(".toss-fade");
+  await expect(fading).toHaveText("Tonight");
+  await expect(fading).toHaveCSS("opacity", "0");
+
+  await page.clock.resume();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.waitForURL("**/library");
+  await page.getByRole("link", { name: "Tonight", exact: true }).click();
+  await page.waitForURL("**/up-next");
+  await expect(page.getByRole("heading", { level: 1, name: "Tonight" })).toBeVisible();
+  await expect(fading).toHaveCount(0);
 });
 
 test("the same show moving on an episode is not tossed: its line rolls", async ({
@@ -528,12 +555,12 @@ test("with reduced motion the next card and the joined bar show at once", async 
   // One frame or so, far short of --dur-travel: the bar is already whole.
   await page.clock.runFor(50);
   expect(await gap()).toBeLessThan(0.5);
-  await expect(featured(page).locator(".season-light")).toBeHidden();
+  await expect.soft(featured(page).locator(".season-light")).toBeHidden();
   await endHold(page);
 
   await expect(featured(page)).toContainText(next.titleName);
-  expect(await timesTossed(page)).toBe(0);
-  expect(await movements(featured(page))).toEqual([]);
+  expect.soft(await timesTossed(page)).toBe(0);
+  expect.soft(await movements(featured(page))).toEqual([]);
 
   await written(page, () => mark(featured(page), next).click());
   await endHold(page);
