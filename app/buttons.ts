@@ -16,8 +16,7 @@ import { IN_FLIGHT } from "./button-states";
  * - **Error** is *solid* — `text` with `ground` on it, never coral: an error's own main
  *   button (*Try again*, import's *Choose a different file*). Spec #638, section 3.
  *
- * The *outlined* treatment means *selected* and is not a button: it lives in
- * `app/selection.ts`, and no button wears it.
+ * *Selected* is not a button: its fill lives in `app/selection.ts`, and no button wears it.
  *
  * ── Heights, and the text that goes with each ────────────────────────────────────────
  *

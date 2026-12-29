@@ -284,7 +284,7 @@ function FeaturedArtwork({ picture }: { picture: CardPicture }) {
   return (
     <div
       aria-hidden="true"
-      className="absolute inset-0 -z-10 bg-[var(--band,var(--color-raised))]"
+      className="absolute inset-0 -z-10 bg-[var(--band,var(--color-sunk))]"
     >
       {src === null || failed === src ? null : (
         // eslint-disable-next-line @next/next/no-img-element -- the TMDB CDN, read with a plain <img> for `poster.tsx`'s stated reasons; cropped to the area, which `Poster`'s 2/3 box cannot do

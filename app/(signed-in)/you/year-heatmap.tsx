@@ -81,7 +81,7 @@ export function YearHeatmap({ heatmap }: { readonly heatmap: Heatmap }) {
         months
       </p>
 
-      <div ref={scroller} className="mt-3 overflow-x-auto p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div ref={scroller} className="-mx-0.5 mt-2.5 -mb-0.5 overflow-x-auto scroll-px-1.5 p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div aria-hidden="true" className={`grid w-max grid-flow-col ${COLUMNS} pb-1`}>
           {monthLabels(days.map((one) => one.day), leading).map((label, column) => (
             <span key={column} className="h-3 overflow-visible text-label leading-none whitespace-nowrap text-dim">

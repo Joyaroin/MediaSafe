@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { Poster } from "@/app/poster";
+import { RailTrack } from "@/app/rail-track";
 
 /**
  * One tile of an idle-Search rail: a poster that is a link, a name, and at most a dim line.
@@ -42,7 +43,7 @@ export function PosterRail({
       {/* The rail head keeps the page gutter while the track below bleeds to the edges.
           The aside sits at the end of the row rather than inside the heading: *Because you
           watched Breaking Bad* as one string wraps to two lines on a narrow phone. */}
-      <div className="flex items-baseline justify-between gap-3 px-gutter pb-3">
+      <div className="relative flex items-baseline justify-between gap-3 px-gutter pb-3">
         <h2 id={headingId} className="bill-title shrink-0 text-bill-lg text-text">
           {heading}
         </h2>
@@ -51,13 +52,14 @@ export function PosterRail({
         )}
       </div>
 
-      <ol
+      <RailTrack
         aria-labelledby={headingId}
-        // `overflow-x-auto` clips the y axis too, so a tile's focus ring (`globals.css`: 2px
-        // outline, 2px offset, so 4px out) was cut at the top and bottom (issue #604). `py-1.5`
-        // is the room for it (6px, so a 2px margin over the ring) and `-my-1.5` takes the same
-        // back, so the row's layout is unchanged.
-        className="stagger-rise -my-1.5 flex snap-x snap-mandatory items-start gap-3 overflow-x-auto scroll-pl-gutter px-gutter py-1.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        // `overflow-x-auto` clips the y axis too (issue #604), so the track keeps room to draw in:
+        // `24px` above a poster for its ring and its lift (`pt-6 -mt-6`), and `6px` below a
+        // tile's words for the ring, `3px` out and `2px` thick. From `lg` the sides are `24px`
+        // too (`px-6 -mx-0.5`); on a phone they are the gutter, which ends at the screen's edge.
+        // Each negative margin takes its padding back, so the row's layout is unchanged.
+        className="stagger-rise -mt-6 -mb-1.5 flex snap-x snap-mandatory items-start gap-3 overflow-x-auto scroll-px-gutter px-gutter pt-6 pb-1.5 [-ms-overflow-style:none] [scrollbar-width:none] lg:-mx-0.5 lg:scroll-px-6 lg:px-6 [&::-webkit-scrollbar]:hidden"
       >
         {tiles.map((tile, index) => (
           <li key={tile.key} className="w-28 shrink-0 snap-start">
@@ -80,7 +82,7 @@ export function PosterRail({
             </Link>
           </li>
         ))}
-      </ol>
+      </RailTrack>
     </section>
   );
 }

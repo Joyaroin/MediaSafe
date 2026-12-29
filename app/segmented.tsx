@@ -3,7 +3,7 @@
 import * as m from "motion/react-m";
 
 import { snappy } from "./motion";
-import { SELECTED, SELECTED_MARKER, UNSELECTED } from "./selection";
+import { OVER_MARKER, SELECTED, SELECTED_MARKER, UNSELECTED } from "./selection";
 
 /**
  * The segmented control — handoff §6, issue #397. Three controls drew it three ways before
@@ -11,20 +11,20 @@ import { SELECTED, SELECTED_MARKER, UNSELECTED } from "./selection";
  * them as a solid `text` thumb on a fully rounded track and the third as a row of chips.
  * This is the one shape all three take now.
  *
- * A `raised` track at `--radius-5` with `4px` inside it; each segment `44px` high at
- * `--radius-4` (the outer `16px` less the `4px` padding). The selected segment is
- * *outlined* (`app/selection.ts`), and its line travels between segments on `snappy`, the
- * way the thumb did — `layoutId` is the caller's, so two controls on one screen never
- * slide into each other.
+ * A `raised` track with a `hair` line at `--radius-5` with `4px` inside it; each segment `44px`
+ * high at `--radius-4` (the outer `16px` less the `4px` padding). The selected segment is
+ * filled with `sunk` (`app/selection.ts`), and the fill travels between segments on `snappy`,
+ * the way the thumb did — `layoutId` is the caller's, so two controls on one screen never
+ * slide into each other. A focused segment is lifted over its neighbours, so the fill of the
+ * one beside it cannot cover the edge of its ring.
  *
  * **Compact** is the Icons/List form that sits beside a heading: `36px` segments in a
  * `44px` track. A segment's hit area is stretched to the track's full height by a
  * `before:` box `4px` taller on each side, so the target stays `44px` where the segment
  * draws `36px` — the track is not a scroller, so nothing clips it.
  *
- * **On a card** (Settings' Appearance) the track is `ground` with a `1px` `hair` inset
- * (`hair-line`) rather than `raised`, which would vanish into the card it sits on — the
- * same swap `field-well` makes for a field.
+ * **On a card** (Settings' Appearance) the track is `ground` rather than `raised` — the same
+ * swap `field-well` makes for a field.
  */
 export function SegmentedControl<Value extends string>({
   label,
@@ -52,7 +52,7 @@ export function SegmentedControl<Value extends string>({
     <div
       role="group"
       aria-label={label}
-      className={`flex gap-1 rounded-[var(--radius-5)] p-1 ${onCard ? "hair-line bg-ground" : "bg-raised"} ${className}`}
+      className={`isolate flex gap-1 rounded-[var(--radius-5)] p-1 hair-line ${onCard ? "bg-ground" : "bg-raised"} ${className}`}
     >
       {options.map((option) => {
         const selected = option.value === value;
@@ -63,7 +63,7 @@ export function SegmentedControl<Value extends string>({
             type="button"
             aria-pressed={selected}
             onClick={() => onChange(option.value)}
-            className={`relative flex flex-1 items-center justify-center rounded-[var(--radius-4)] ${
+            className={`relative flex flex-1 items-center justify-center rounded-[var(--radius-4)] focus-visible:z-[3] ${
               compact
                 ? "h-9 px-3.5 text-item before:absolute before:inset-x-0 before:-inset-y-1 before:content-['']"
                 : "h-11 px-4 text-note"
@@ -71,12 +71,13 @@ export function SegmentedControl<Value extends string>({
           >
             {selected ? (
               <m.span
+                data-selection-fill=""
                 layoutId={layoutId}
                 className={`${SELECTED_MARKER} rounded-[var(--radius-4)]`}
                 transition={snappy}
               />
             ) : null}
-            {option.label}
+            <span className={OVER_MARKER}>{option.label}</span>
           </button>
         );
       })}

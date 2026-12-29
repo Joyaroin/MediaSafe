@@ -9,6 +9,7 @@ import { DESTRUCTIVE_BUTTON, ERROR_BUTTON, SECONDARY_BUTTON } from "@/app/button
 import RootFailure from "@/app/global-error";
 import { ReadFailure } from "@/errors/read-failure";
 import { ERROR_RECOVERY, ERROR_RECOVERY_COMPACT, GHOST_RECOVERY } from "@/errors/recovery-buttons";
+import { ReferenceLine } from "@/errors/reference-line";
 import { SignInFailure } from "@/errors/sign-in-failure";
 import { StandaloneSignInInstruction } from "@/errors/standalone-sign-in-instruction";
 import { writeFailures } from "@/errors/write-failure";
@@ -207,5 +208,20 @@ describe("an error's own button is solid text, never coral", () => {
   it("leaves a destructive button its line, with text words", () => {
     expect(DESTRUCTIVE_BUTTON).toContain("danger-line text-text");
     expect(DESTRUCTIVE_BUTTON).not.toMatch(/bg-danger|text-danger|accent/);
+  });
+});
+
+/** A press and *Copied* are held in `tests/e2e/selection-and-focus.spec.ts`. */
+describe("the reference id is a plain button with a copy icon — #642", () => {
+  const markup = renderToStaticMarkup(createElement(ReferenceLine, { reference: "abc123" }));
+  const button = markup.match(/<button[^>]*>.*?<\/button>/)?.[0] ?? "";
+
+  it("says the id, in a button, beside an icon hidden from screen readers", () => {
+    expect(button.replace(/<[^>]*>/g, "")).toBe("Reference abc123");
+    expect(button).toMatch(/<svg[^>]*aria-hidden="true"/);
+  });
+
+  it("says nothing was copied before a press", () => {
+    expect(markup).not.toContain("Copied");
   });
 });

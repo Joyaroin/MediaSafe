@@ -27,7 +27,7 @@ import { seasonHeading } from "./season-grouping";
  *
  * Under the softened poster is the band (`app/poster-tint.ts`'s `BAND`): the stored hue
  * at 52% lightness, one value for both themes. It replaced issue #361's pale wash. A
- * title with no stored colour has no band; the area shows `raised`, nothing guessed.
+ * title with no stored colour has no band; the area shows `sunk`, nothing guessed.
  *
  * Over both is a `ground` scrim, and it is **measured from the text, not the artwork**:
  * the head row is the band's own box, so the band ends where the text block ends, and the
@@ -179,7 +179,7 @@ export function TitleHero({
 /**
  * The band, the softened poster, and the scrim — the head row's own background, behind
  * the poster and the text (`-z-10` inside the row's `isolate`). The band reads `--band`
- * from the row, or `raised` when the title has none. `hero-recede-band` fades and folds
+ * from the row, or `sunk` when the title has none. `hero-recede-band` fades and folds
  * all three together as the page scrolls, which only ever leaves more `ground` behind
  * the text, never less.
  */
@@ -187,7 +187,7 @@ function HeroBand({ posterPath }: { posterPath: string | null }) {
   return (
     <div
       aria-hidden="true"
-      className="hero-recede-band absolute inset-0 -z-10 overflow-hidden bg-[var(--band,var(--color-raised))]"
+      className="hero-recede-band absolute inset-0 -z-10 overflow-hidden bg-[var(--band,var(--color-sunk))]"
     >
       {posterPath === null ? null : (
         // eslint-disable-next-line @next/next/no-img-element -- decoration behind the head, from the same TMDB CDN `poster.tsx` reads with a plain <img> for its own stated reasons

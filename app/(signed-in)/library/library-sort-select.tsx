@@ -51,7 +51,7 @@ export function SortSelect({
 
   return (
     <span
-      className={`${ICON_BUTTON} relative lg:w-auto lg:px-4 lg:text-item has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-text`}
+      className={`${ICON_BUTTON} relative lg:w-auto lg:px-4 lg:text-item has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-3 has-[select:focus-visible]:outline-text`}
     >
       <svg
         viewBox="0 0 24 24"

@@ -37,8 +37,9 @@
      sheet or a toast) is the accent with `--accent-ink` on it, at most one per surface;
      Search's per-row *Add* is the one exception, each the main action of its own row. A
      recorded watch is a filled tick.
-   - **Outlined** — a 1.5px inset `text` line (`selected-line`): what is currently
-     selected.
+   - **Picked** — what is currently selected is filled, not outlined: `sunk` for a segment or
+     the sidebar's current item, `text` with `ground` words for a chip (`app/selection.ts`). A
+     picked poster alone keeps a `text` outline.
    - **Quiet** — a `sunk` fill, on the page and on a card alike: every other action.
    - **Plain** — text alone, in `text` or `dim`.
    - **Danger** — a 1px inset line in `danger`, never a fill at rest, or an icon.
@@ -265,13 +266,6 @@
   .pressable:hover .poster-glow {
     box-shadow: 0 14px 30px -10px color-mix(in oklab, var(--glow) 85%, transparent);
   }
-}
-
-/* The library cell is `offscreen-skippable`, whose `content-visibility` contains paint to
-   the cell — which would cut the glow off flat at the poster's sides. The clip margin
-   gives it room, and only on a cell that has a glow to give room to. */
-.offscreen-skippable:has(.poster-glow) {
-  overflow-clip-margin: 24px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -637,9 +631,11 @@
     scrollbar-width: thin;
   }
 
+  /* The keyboard's ring (spec #638, section 5): `2px` of `text`, `3px` out, so it reaches `5px`
+     past what it is round. A field draws its own inset line instead (`field-well`). */
   :focus-visible {
     outline: 2px solid var(--color-text);
-    outline-offset: 2px;
+    outline-offset: 3px;
   }
 
   input {
@@ -731,21 +727,15 @@
   }
 }
 
-/* ── The three lines — issue #397 ────────────────────────────────────────────────────
-   Two lines, both inset `box-shadow`s for `field-well`'s reason: a border occupies layout,
-   so a chip gaining its selected line would grow by a pixel and a half and nudge its row.
+/* ── The two lines — issue #397 ──────────────────────────────────────────────────────
+   Both inset `box-shadow`s for `field-well`'s reason: a border occupies layout, so an element
+   gaining or losing its line would move its neighbours.
 
-   `selected-line` is **outlined**: `1.5px` of `text`, and it means *currently selected* —
-   a chip, a segment, the sidebar's current item. Nothing unselected wears it.
    `danger-line` is the **danger** frame: `1px` of `danger`, never a fill at rest. The
    lost-write toast, the failure panel and the destructive button wear it.
-   `hair-line` is the **outlined panel**'s edge — empty states and the standalone sign-in
-   instruction — and the segmented control's track on a card. A full `hair` line, not `plate-line`'s 9% ink:
-   a panel has no fill, so its edge is all there is of it. */
-@utility selected-line {
-  box-shadow: inset 0 0 0 1.5px var(--color-text);
-}
-
+   `hair-line` is a full `hair` line: the **outlined panel**'s edge — empty states and the
+   standalone sign-in instruction — an unpicked chip's and the segmented control's track's. Not
+   `plate-line`'s 9% ink: a panel has no fill, so its edge is all there is of it. */
 @utility danger-line {
   box-shadow: inset 0 0 0 1px var(--color-danger);
 }
@@ -1718,10 +1708,8 @@
 
   /* ── The depth, and the whole of it — issue #284 ─────────────────────────────────
      Scale alone reads flat at any amount, and until now nothing else about a control
-     acknowledged the press. A pressed surface also paints the ground tone over its own
-     raised for the length of the compression and returns on release. The step is a slight
-     one since #639, which left `--raised` all but `--ground`: a card is told apart by its
-     hairline, and the press is mostly the scale.
+     acknowledged the press. A pressed surface also paints `--sunk` over its own `raised`
+     for the length of the compression and returns on release (spec #638).
 
      **No shadow and no accent**, and neither is an omission. No card casts a shadow —
      its hairline is what tells it apart — and a filled face means *this was recorded* or
@@ -1730,7 +1718,7 @@
      one.
 
      **It does not overshoot.** `--ease-out-quart` and not the pop's curve: a colour has
-     no mass, so there is nothing for it to carry past `--ground` and come back from. The
+     no mass, so there is nothing for it to carry past `--sunk` and come back from. The
      same sentence already stood beside `filter` above and it holds unchanged here.
 
      ── `.bg-raised` is the discriminator, and it is not a convention ──────────────────
@@ -1760,7 +1748,7 @@
      layer they share, so there is no emission-order question here. */
   &.bg-raised:active,
   &.bg-raised[data-pressed="true"] {
-    background-color: var(--ground);
+    background-color: var(--sunk);
   }
 }
 
@@ -2363,6 +2351,29 @@
    `#638 section`. Everything here is unlayered, after every `@utility` above. */
 
 /* ── #638 section: selection (#642) ── start ─────────────────────────────────────── */
+
+/* The library grid's cell is `offscreen-skippable`, whose `content-visibility` contains paint
+   to the cell, which would cut a glow or a focus ring off flat at the poster's sides. The clip
+   margin is `24px` of room to draw in round every cell. A browser that does not know
+   `overflow-clip-margin` is given the ring by the second rule, which lifts the containment off
+   the one cell the keyboard is in. */
+.offscreen-skippable {
+  overflow-clip-margin: 24px;
+}
+.offscreen-skippable:has(:focus-visible) {
+  content-visibility: visible;
+}
+
+/* The browser scrolls a focused control just into view, flush with the edge, where `5px` of its
+   ring would be past it: under the screen's own edge, or under the phone's bar. */
+html {
+  scroll-padding-block: 5px;
+}
+@media (width < 64rem) {
+  html {
+    scroll-padding-bottom: calc(var(--tab-bar-height) + 5px);
+  }
+}
 
 /* ── #638 section: selection (#642) ── end ───────────────────────────────────────── */
 
