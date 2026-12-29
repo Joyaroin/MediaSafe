@@ -2,7 +2,7 @@ import { PosterLink } from "@/app/(signed-in)/library/poster-link";
 
 import { titleMetaLine } from "@/app/(signed-in)/library/title-meta-line";
 import { Poster } from "@/app/poster";
-import { posterGlowStyle } from "@/app/poster-tint";
+import { posterLiftStyle } from "@/app/poster-tint";
 import type { LibraryStateGroupEntry } from "@/db/access";
 import type { TitleKind } from "@/tmdb/mirror";
 
@@ -49,14 +49,11 @@ export function YouTitleTile({
     <PosterLink
       libraryEntryId={entry.libraryEntryId}
       posterPath={entry.posterPath}
-      className={`pressable group block ${compact ? COMPACT_TILE : TILE} text-left`}
+      className={`pressable lift-tile group block ${compact ? COMPACT_TILE : TILE} text-left`}
     >
-      {/* The glow is the wrapper's, not the poster's: `.poster` already spends its
-          `box-shadow` on the plate line (issue #363, `app/globals.css`). */}
-      <div
-        className={entry.posterColour === null ? undefined : "poster-glow"}
-        style={posterGlowStyle(entry.posterColour)}
-      >
+      {/* The wrapper lifts and casts the shadow, not the poster: `.poster` already spends
+          its `box-shadow` on the plate line (`.poster-lift`, `app/globals.css`). */}
+      <div className="poster-lift" style={posterLiftStyle(entry.posterColour)}>
         <Poster
           posterPath={entry.posterPath}
           name={entry.titleName}

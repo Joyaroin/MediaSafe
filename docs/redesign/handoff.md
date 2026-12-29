@@ -27,7 +27,9 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   line round the up next episode are coral, in place of `text`, a ramp from `hair` to `text` and the
   plate line. Progress bars on posters stay white (#640).
 - **Movement:** to be filled in by #648.
-- **Tilt:** to be filled in by #646.
+- **Tilt:** gone. Under a mouse a poster in a grid, rail or shelf lifts 7px instead, with a soft
+  shadow in its own colour (black in light and very faint in dark without one), in place of the tilt
+  and the hover glow. Nothing lifts on touch or with reduced motion (#646).
 
 Written 11 October 2026 against `main` at `efb4b59`. Design name: **Charcoal**.
 

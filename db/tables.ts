@@ -125,8 +125,8 @@ export const title = pgTable(
     }).defaultNow(),
     /**
      * The poster's dominant colour, as `#rrggbb` sRGB — issue #361. The title page hero,
-     * the featured Up next card and the poster hover glow are washed in it
-     * (`app/poster-tint.ts` clamps it per theme; it is never painted as stored).
+     * the featured Up next card and a lifted poster's shadow take its hue
+     * (`app/poster-tint.ts`; it is never painted as stored).
      *
      * **Derived, not borrowed.** TMDB does not publish it: it is extracted from the
      * poster image itself, with `sharp`, by `app/api/cron/nightly-sweep/fill-poster-colours.ts`
