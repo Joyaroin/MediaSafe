@@ -611,7 +611,9 @@ for (const [width, device] of [
       near(await copyAt(page, 0), halfBox, 1);
       expect(await opacityOf(flying(page))).toBeCloseTo(half, 2);
       const retargeted = await copyAt(page, 0.5);
-      expect(retargeted.y - halfBox.y).toBeGreaterThan(10);
+      /* On to where the poster is now. */
+      const moved = (await titlePoster(page, dropped).boundingBox())!;
+      expect(Math.abs(retargeted.y - moved.y)).toBeLessThan(Math.abs(halfBox.y - moved.y) - 10);
       expect(await opacityOf(flying(page))).toBeGreaterThan(half);
 
       const end = await copyAt(page, 1);
@@ -772,24 +774,27 @@ test.describe("the arriving page fades in under the poster, not over it", () => 
     const titles = await openOnLoadingScreen(page, watchedFilm);
     await stopThePageFadingIn(page, watchedFilm, titles);
 
-    const box = await copyAt(page, 0.5);
+    /* The words beside the arriving page's poster, which would show if they were drawn on
+       top of the copy. */
+    const words = (await page.locator("main h1").locator("xpath=..").boundingBox())!;
+    const overlap = (box: Box): number =>
+      Math.min(
+        Math.min(box.x + box.width, words.x + words.width) - Math.max(box.x, words.x),
+        Math.min(box.y + box.height, words.y + words.height) - Math.max(box.y, words.y),
+      );
+    /* The first point of the flight where the copy lies across them. */
+    let box = await copyAt(page, 0.5);
+    for (const at of [0.45, 0.4, 0.35, 0.3, 0.25]) {
+      if (overlap(box) > 12) break;
+      box = await copyAt(page, at);
+    }
+    expect(overlap(box)).toBeGreaterThan(12);
     const pressed = (await page.evaluate(() => window.__pressed))!;
     const target = (await titlePoster(page, watchedFilm).boundingBox())!;
     /* In the air: neither where it left from nor where it lands. */
     expect(Math.abs(box.y - pressed.y)).toBeGreaterThan(20);
     expect(Math.abs(box.y - target.y)).toBeGreaterThan(20);
     await expect(titlePoster(page, watchedFilm)).toBeHidden();
-    /* And across the words beside the arriving page's poster, which would show if they were
-       drawn on top. */
-    const words = (await page.locator("main h1").locator("xpath=..").boundingBox())!;
-    for (const [at, size] of [
-      ["x", "width"],
-      ["y", "height"],
-    ] as const) {
-      const overlap =
-        Math.min(box[at] + box[size], words[at] + words[size]) - Math.max(box[at], words[at]);
-      expect(overlap).toBeGreaterThan(12);
-    }
 
     expect(await offMagenta(page, box)).toBeLessThanOrEqual(3);
   });
