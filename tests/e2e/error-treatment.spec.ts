@@ -428,6 +428,11 @@ async function watchPage(page: Page, failure: string) {
 const seen = (page: Page) =>
   page.evaluate(() => (window as unknown as { seen: { reports: string[]; failure: boolean } }).seen);
 
+async function expectSignIn(page: Page) {
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+}
+
 const WELCOME_FAILURE = "That did not go through";
 const IMPORT_FAILURE = "The import stopped";
 
@@ -518,30 +523,47 @@ test("Welcome: an answer lost after the server saved it shows the failure, and a
   await expect(page).toHaveURL(/\/library$/);
 });
 
-for (const [how, end] of [
-  ["a session the server has ended", endSessions],
-  ["a cookie that is gone", (_: string, page: Page) => page.context().clearCookies()],
-] as const) {
-  test(`Welcome: ${how} goes to sign-in, with no failure and no report`, async ({ page }) => {
-    const userId = await signIn(page, { answeredImportOffer: false });
-    await page.goto("/welcome");
-    const { bring } = welcome(page);
-    await expect(bring).toBeEnabled();
-    await watchPage(page, WELCOME_FAILURE);
+test("Welcome: a session the server has ended goes to sign-in, with no failure and no report", async ({
+  page,
+}) => {
+  const userId = await signIn(page, { answeredImportOffer: false });
+  await page.goto("/welcome");
+  const { bring } = welcome(page);
+  await expect(bring).toBeEnabled();
+  await watchPage(page, WELCOME_FAILURE);
 
-    await end(userId, page);
-    await bring.click();
+  await endSessions(userId);
+  await bring.click();
 
-    await expect(page).toHaveURL(/\/sign-in$/);
-    await expect(page.getByRole("button", { name: /Google/ })).toBeVisible();
-    expect(await seen(page)).toEqual({ reports: [], failure: false });
-  });
-}
+  await expectSignIn(page);
+  expect(await seen(page)).toEqual({ reports: [], failure: false });
+});
+
+/* With no cookie the proxy answers the action, not `requireUserId()`: there is no redirect the
+ * router reads, so it fails like any other call. A reload goes to sign-in. */
+test("Welcome: a cookie that is gone shows the failure, and a reload goes to sign-in", async ({
+  page,
+}) => {
+  const userId = await signIn(page, { answeredImportOffer: false });
+  await page.goto("/welcome");
+  const { bring } = welcome(page);
+  await expect(bring).toBeEnabled();
+
+  await page.context().clearCookies();
+  await bring.click();
+  await expectWelcomeFailure(page);
+  expect(await answeredAt(userId)).toBeNull();
+
+  await page.reload();
+  await expectSignIn(page);
+});
 
 /* Two real shows with one watch each, and 24 ids TMDB does not have, so there are two chunks:
- * the first holds the first real show, the second holds only the last. */
-const show1 = { tmdbId: 87108, episodeId: 1725580 };
-const show2 = { tmdbId: 1396, episodeId: 62085 };
+ * the first holds the first real show, the second holds only the last. The local database is
+ * shared, so these are two nothing else seeds: a made-up row under a real id would have the
+ * server refuse the chunk. */
+const show1 = { tmdbId: 4613, episodeId: 334391 }; // Band of Brothers, S1E1
+const show2 = { tmdbId: 61617, episodeId: 1018596 }; // Over the Garden Wall, S1E1
 
 function importFile(shows: { tmdbId: number; episodeId: number }[], unknown = 0) {
   const title = (tmdbId: number) => ({ tmdb_id: tmdbId, kind: "show", abandoned: false });
@@ -679,23 +701,40 @@ test("Import: a refused chunk says the same sentence", async ({ page }) => {
   await expectStopped(page, "0 of 1 titles · 0 watches · 0 marked dropped");
 });
 
-for (const [how, end] of [
-  ["a session the server has ended", endSessions],
-  ["a cookie that is gone", (_: string, page: Page) => page.context().clearCookies()],
-] as const) {
-  test(`Import: ${how} goes to sign-in, with no failure and no report`, async ({ page }) => {
-    test.setTimeout(3 * WIDE);
-    const userId = await openImport(page);
+test("Import: a session the server has ended goes to sign-in, with no failure and no report", async ({
+  page,
+}) => {
+  test.setTimeout(3 * WIDE);
+  const userId = await openImport(page);
 
-    // Ended between the first chunk and the second.
-    await onActions(page, async (route, nth) => {
-      if (nth === 2) await end(userId, page);
-      await route.fallback();
-    });
-    await choose(page, twoChunks());
-
-    await expect(page).toHaveURL(/\/sign-in$/, { timeout: WIDE });
-    await expect(page.getByRole("button", { name: /Google/ })).toBeVisible();
-    expect(await seen(page)).toEqual({ reports: [], failure: false });
+  // Ended between the first chunk and the second.
+  await onActions(page, async (route, nth) => {
+    if (nth === 2) await endSessions(userId);
+    await route.fallback();
   });
-}
+  await choose(page, twoChunks());
+
+  await expect(page).toHaveURL(/\/sign-in$/, { timeout: WIDE });
+  await expectSignIn(page);
+  expect(await seen(page)).toEqual({ reports: [], failure: false });
+  expect((await written(userId)).entries).toHaveLength(1);
+});
+
+test("Import: a cookie that is gone stops the run, and a reload goes to sign-in", async ({ page }) => {
+  test.setTimeout(3 * WIDE);
+  const userId = await openImport(page);
+
+  await onActions(page, async (route, nth) => {
+    // Gone between the first chunk and the second.
+    if (nth === 2) await page.context().clearCookies();
+    await route.fallback();
+  });
+  await choose(page, twoChunks());
+
+  await expectStopped(page, "1 of 26 titles · 1 watches · 0 marked dropped");
+  expect((await written(userId)).entries).toHaveLength(1);
+
+  await page.unroute("**/*");
+  await page.reload();
+  await expectSignIn(page);
+});
