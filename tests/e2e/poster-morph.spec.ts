@@ -10,13 +10,13 @@ import { toStorageState } from "./support/storage-state";
 /**
  * Issue #305's first property: the title's loading screen (`titles/[entryId]/pending-poster.tsx`)
  * and its hero (`title-hero.tsx`) give their posters one `view-transition-name`, so the two
- * pair rather than the transition being skipped. One test opens the title from the library
- * grid and one from an Up next row. Neither the grid cell nor the row names its poster.
+ * pair rather than the transition being skipped. One test opens the title from the Library
+ * and one from an Up next row. Neither the Library's cell nor the row names its poster.
  *
  * ── Its own fixture account, not the shared one ───────────────────────────────────────
  *
  * `global-setup.ts` seeds the one account `pending-hold.spec.ts` depends on carrying **no**
- * library entries. These two tests need the opposite — a title genuinely in the library and
+ * library entries. These tests need the opposite — a title genuinely in the library and
  * genuinely on Up next — so this file mints and signs in as a second account of its own
  * (`test.use({ storageState })` below), rather than writing rows onto the account another
  * file's assertion already depends on being empty.
@@ -124,9 +124,10 @@ async function morphGroupEasing(page: Page): Promise<string | null> {
  *  named pair — the morph pairing rather than being skipped. */
 /**
  * **Waits for the pair rather than sampling for it, and that is the whole of this
- * helper.** Opening a title runs *two* transitions, not one: the first carries the grid
- * or row away and records an old snapshot with no new half yet, and the second is the one
- * that pairs — `::view-transition-group`, `-old` and `-new` all under the poster's name.
+ * helper.** Opening a title runs *two* transitions, not one: the first, into the loading
+ * screen, has no old half under the poster's name, and the second, from the loading screen
+ * to the page, is the one that pairs — `::view-transition-group`, `-old` and `-new` all
+ * under the poster's name.
  *
  * The heading this spec waits on belongs to the destination, so it becomes visible while
  * that second transition is still starting. Reading the observations at that moment sees
