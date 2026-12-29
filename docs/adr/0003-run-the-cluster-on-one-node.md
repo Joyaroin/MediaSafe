@@ -4,6 +4,8 @@
 - **Date:** 2026-11-09
 - **Amends:** [ADR 0002](0002-run-k3s-at-home-behind-a-cloudflare-tunnel.md), for which machines
   the cluster runs on and what runs where. Its tunnel, DNS, certificate and access decisions stand.
+- **Amended by:** [ADR 0004](0004-keep-cluster-secrets-in-git-with-sops.md): Vault is retired, so it
+  no longer runs on `hermit`, and cluster secrets move to SOPS-encrypted files in git.
 
 ## Context
 
