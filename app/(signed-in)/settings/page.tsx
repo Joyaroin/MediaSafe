@@ -200,7 +200,7 @@ export default async function SettingsPage() {
               the page states what would be, in real numbers, and refuses to do anything
               until the reader types the word.
 
-              The danger treatment (handoff §5.2): a `danger` line and `danger` words, never
+              The destructive button (handoff §5.2): a `danger` line and `text` words, never
               a fill at rest. It takes something away, and the line and the words say so
               without colour having to carry it alone.
             */}

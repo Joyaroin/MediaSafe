@@ -2,16 +2,18 @@
 
 import { useState, useSyncExternalStore } from "react";
 
-import { PLAIN_BUTTON, PRIMARY_BUTTON_COMPACT } from "@/app/buttons";
+import { PLAIN_BUTTON } from "@/app/buttons";
+import { ERROR_RECOVERY_COMPACT } from "./recovery-buttons";
 import { ReferenceLine } from "./reference-line";
+import { WarningSign } from "./warning-sign";
 import { type RaisedWriteFailure, writeFailures } from "./write-failure";
 
 /**
  * A persistent toast, `raised`, inside a `1px` inset `danger` line at `--radius-6` —
- * `420px` bottom-right on desktop, full-bleed above the tab bar on phone. Heading at
- * Control size (`text-bill-xs`, sans 600) in `text`, the affected title and episode named
- * in full, a filled *Try again*, a plain *Dismiss*, and a copyable reference id. It does
- * not auto-dismiss.
+ * `420px` bottom-right on desktop, full-bleed above the tab bar on phone. A warning sign
+ * beside the heading at Control size (`text-bill-xs`, sans 600) in `text`, the affected
+ * title and episode named in full, a solid `text` *Try again*, a plain *Dismiss*, and a
+ * copyable reference id. It does not auto-dismiss.
  *
  * **Framed in `danger`, not the accent — Charcoal, issue #397.** `danger` says *something
  * you did was lost*, and the line and the words say it together, so it is never colour
@@ -149,7 +151,10 @@ function WriteFailureToast({
       }}
       className="write-failure-toast-transition pointer-events-auto rounded-[var(--radius-6)] bg-raised danger-line p-4"
     >
-      <h2 className="text-bill-xs font-semibold text-text">That did not save</h2>
+      <h2 className="flex items-center gap-2 text-bill-xs font-semibold text-text">
+        <WarningSign className="h-4 w-4" />
+        That did not save
+      </h2>
 
       {/* Named in full, both of them, and set as their own block rather than folded into
           the sentence. Episodes have real names — "Season 2, Episode 4 —
@@ -168,7 +173,7 @@ function WriteFailureToast({
         {/* Retrying does not take the toast down — whether the retry succeeded is the
             caller's to know, and it says so by resolving. */}
         {failure.retry ? (
-          <button type="button" onClick={failure.retry} className={PRIMARY_BUTTON_COMPACT}>
+          <button type="button" onClick={failure.retry} className={ERROR_RECOVERY_COMPACT}>
             Try again
           </button>
         ) : null}

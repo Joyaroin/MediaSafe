@@ -10,6 +10,7 @@ import {
 } from "@/errors/failure-treatment";
 import { PRIMARY_BUTTON_LARGE, SECONDARY_BUTTON } from "@/app/buttons";
 import { ReferenceLine } from "@/errors/reference-line";
+import { WarningSign } from "@/errors/warning-sign";
 import { answerImportOfferAction } from "./actions";
 
 /**
@@ -87,7 +88,10 @@ export function WelcomeSurface() {
       {/* Under the two buttons, which stay where they are (handoff §8.11). */}
       {failed ? (
         <section role="alert" className={`mt-6 ${FAILURE_SECTION}`}>
-          <h2 className={FAILURE_HEADING}>That did not go through</h2>
+          <h2 className={FAILURE_HEADING}>
+            <WarningSign />
+            That did not go through
+          </h2>
           <p className={FAILURE_PROSE}>
             MediaSafe could not record your answer. Nothing has changed. Try again.
           </p>

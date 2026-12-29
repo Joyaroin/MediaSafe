@@ -1,6 +1,6 @@
 "use client";
 
-import { GHOST_RECOVERY } from "@/errors/recovery-buttons";
+import { ERROR_RECOVERY } from "@/errors/recovery-buttons";
 import { referenceFor } from "@/errors/reference";
 import { ReferenceLine } from "@/errors/reference-line";
 
@@ -50,7 +50,7 @@ export default function RootFailure({
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-4">
-            <button type="button" onClick={retry} className={GHOST_RECOVERY}>
+            <button type="button" onClick={retry} className={ERROR_RECOVERY}>
               Try again
             </button>
 

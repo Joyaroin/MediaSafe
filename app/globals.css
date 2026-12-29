@@ -27,9 +27,9 @@
    `tests/contrast.test.ts` holds every pairing the interface relies on to its floor, in
    both schemes. It cannot see two of spec #638's rules: **`--accent` never sets text, and
    `--danger` never sets text** — neither clears the text floor in both schemes, so text
-   beside them is `--text`. `tests/accent-sweep.test.ts` holds the accent to it; the call
-   sites that still set `--danger` as text are #641's to change. `app/accent-meaning.ts`
-   names what may spend the accent.
+   beside them is `--text`. `tests/accent-sweep.test.ts` holds the accent to it and
+   `tests/danger-sweep.test.ts` holds danger to it. `app/accent-meaning.ts` names what may
+   spend the accent.
 
    ── Treatments ──────────────────────────────────────────────────────────────────────
 
@@ -41,7 +41,8 @@
      selected.
    - **Quiet** — a `sunk` fill, on the page and on a card alike: every other action.
    - **Plain** — text alone, in `text` or `dim`.
-   - **Danger** — a 1px inset line in `danger`, never a fill at rest.
+   - **Danger** — a 1px inset line in `danger`, never a fill at rest, or an icon.
+   - **Error** — an error's own button: solid `text` with `ground` on it.
    ═══════════════════════════════════════════════════════════════════════════════════ */
 
 :root {
@@ -740,9 +741,9 @@
    `selected-line` is **outlined**: `1.5px` of `text`, and it means *currently selected* —
    a chip, a segment, the sidebar's current item. Nothing unselected wears it.
    `danger-line` is the **danger** frame: `1px` of `danger`, never a fill at rest. The
-   lost-write toast and the danger button wear it.
-   `hair-line` is the **outlined panel**'s edge — empty states and inline failures — and
-   the segmented control's track on a card. A full `hair` line, not `plate-line`'s 9% ink:
+   lost-write toast, the failure panel and the destructive button wear it.
+   `hair-line` is the **outlined panel**'s edge — empty states and the standalone sign-in
+   instruction — and the segmented control's track on a card. A full `hair` line, not `plate-line`'s 9% ink:
    a panel has no fill, so its edge is all there is of it. */
 @utility selected-line {
   box-shadow: inset 0 0 0 1.5px var(--color-text);
@@ -767,6 +768,14 @@
    `tests/contrast.test.ts` holds the label on it. */
 @utility filled-pointed {
   background-color: color-mix(in oklab, var(--color-accent) 85%, var(--color-text));
+}
+
+/* The **solid** `text` button under a pointer — an error's *Try again*. `text` is already at
+   the end of its scale, with no room to go darker in light or lighter in dark by much, so it
+   comes back towards `ground`, by as little as can still be seen.
+   `tests/contrast.test.ts` holds both the change and the label on it. */
+@utility solid-pointed {
+  background-color: color-mix(in oklab, var(--color-text) 90%, var(--color-ground));
 }
 
 /* What makes a surface *a card* to `field-well` above: being raised. `.bg-raised` is the

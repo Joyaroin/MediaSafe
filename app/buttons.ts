@@ -2,18 +2,21 @@ import { THE_BUTTON_REGISTER } from "./accent-meaning";
 import { IN_FLIGHT } from "./button-states";
 
 /**
- * The buttons — issue #357's three kinds, redrawn by issue #397 and recoloured by #639.
+ * The buttons — issue #357's kinds, redrawn by issue #397 and recoloured by #639. #641 added
+ * the error's solid one.
  *
  * - **Primary** is *filled* — the accent with `accent-ink` on it. The one main action on a
- *   surface (a screen, a dialog, a sheet or a toast), and nothing else. Search's per-row
- *   *Add* pill is the one exception: each is the main action of its own row.
+ *   surface (a screen, a dialog or a sheet), and nothing else. Search's per-row *Add* pill
+ *   is the one exception: each is the main action of its own row.
  * - **Secondary** is *quiet* — `sunk`, on the page and on a card alike
  *   (`quiet-fill`, `app/globals.css`). Every other action.
  * - **Plain** is text alone — links, tertiary actions, *Dismiss*.
- * - **Destructive** is *danger* — a `1px` inset `danger` line and `danger` text, never a
- *   fill at rest, so it cannot be mistaken for the filled action beside it.
+ * - **Destructive** is a `1px` inset `danger` line and `text` words, never a fill at rest,
+ *   so it cannot be mistaken for the filled action beside it. A pointer fills it with `sunk`.
+ * - **Error** is *solid* — `text` with `ground` on it, never coral: an error's own main
+ *   button (*Try again*, import's *Choose a different file*). Spec #638, section 3.
  *
- * The fifth treatment, *outlined*, means *selected* and is not a button: it lives in
+ * The *outlined* treatment means *selected* and is not a button: it lives in
  * `app/selection.ts`, and no button wears it.
  *
  * ── Heights, and the text that goes with each ────────────────────────────────────────
@@ -39,7 +42,8 @@ const FILLED = THE_BUTTON_REGISTER.solid;
 const PRIMARY = `${FILLED} not-disabled:hover:filled-pointed`;
 const SECONDARY = "quiet-fill text-text";
 const PLAIN = "text-text hover:text-dim";
-const DESTRUCTIVE = "danger-line text-danger hover:bg-danger hover:text-ground";
+const DESTRUCTIVE = "danger-line text-text hover:quiet-fill";
+const ERROR = "bg-text text-ground hover:solid-pointed";
 
 export const PRIMARY_BUTTON_LARGE = `${BASE} ${LARGE} ${PRIMARY}`;
 export const PRIMARY_BUTTON = `${BASE} ${REGULAR} ${PRIMARY}`;
@@ -47,6 +51,9 @@ export const PRIMARY_BUTTON_COMPACT = `${BASE} ${COMPACT} ${PRIMARY}`;
 
 export const SECONDARY_BUTTON = `${BASE} ${REGULAR} ${SECONDARY}`;
 export const SECONDARY_BUTTON_COMPACT = `${BASE} ${COMPACT} ${SECONDARY}`;
+
+export const ERROR_BUTTON = `${BASE} ${REGULAR} ${ERROR}`;
+export const ERROR_BUTTON_COMPACT = `${BASE} ${COMPACT} ${ERROR}`;
 
 /** Text alone, at the `44px` floor — the lost-write toast's *Dismiss*. */
 export const PLAIN_BUTTON = `${BASE} ${COMPACT} ${PLAIN}`;
@@ -63,8 +70,8 @@ export const ICON_BUTTON_SQUARE = `${BASE} h-12 w-12 ${SECONDARY}`;
  *  because the artwork can be anything and §10 puts that pair at 4:1 over the worst of it. */
 export const ICON_BUTTON_OVER_ARTWORK = `${BASE} h-11 w-11 rounded-[var(--radius-full)] bg-black/50 text-white hover:bg-black/60`;
 
-/** One row of a menu — the title page's *…* menu. Colour is the caller's: text, or danger.
- *  Its hover is the quiet fill, so it still shows inside the raised dialog it opens in. */
+/** One row of a menu — the title page's *…* menu. The words are `text`; a destructive item
+ *  adds a `danger` icon. Its hover is the quiet fill, so it still shows inside the raised dialog it opens in. */
 export const MENU_ITEM =
   "flex h-11 w-full items-center rounded-[var(--radius-4)] px-3 text-left text-item hover:quiet-fill";
 
@@ -104,9 +111,8 @@ export const DIALOG_FRAME =
 
 /**
  * The outlined panel — handoff §6. No fill, a `1px` `hair` line, `--radius-6`, `20px` in.
- * It holds the empty states and the inline failures (`errors/failure-treatment.ts`), so
- * the two share a frame and differ by their words and their heading — never by an alarm
- * colour, which the error discipline would not let them use to tell each other apart.
+ * It holds the empty states and the standalone sign-in instruction. A failure does not
+ * wear it: `errors/failure-treatment.ts` draws its own with a `danger` line.
  */
 export const OUTLINED_PANEL = "rounded-[var(--radius-6)] hair-line p-5";
 

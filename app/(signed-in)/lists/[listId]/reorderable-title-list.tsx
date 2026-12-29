@@ -261,9 +261,9 @@ export function ReorderableTitleList({
                   type="button"
                   onClick={() => onTakeOff(title)}
                   aria-label={`Take ${title.name} off this list`}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-full)] text-dim transition-colors duration-[var(--dur-fast)] hover:text-danger"
+                  className="group/take-off flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-full)] text-dim"
                 >
-                  <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                  <svg viewBox="0 0 24 24" className="h-4 w-4 transition-[stroke] duration-[var(--dur-fast)] group-hover/take-off:stroke-danger" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                     <path d="M6 6l12 12M18 6L6 18" />
                   </svg>
                 </button>

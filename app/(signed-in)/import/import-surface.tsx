@@ -9,9 +9,10 @@ import {
   FAILURE_PROSE,
   FAILURE_SECTION,
 } from "@/errors/failure-treatment";
-import { GHOST_RECOVERY, SOLID_RECOVERY } from "@/errors/recovery-buttons";
+import { ERROR_RECOVERY } from "@/errors/recovery-buttons";
 import { referenceFor } from "@/errors/reference";
 import { ReferenceLine } from "@/errors/reference-line";
+import { WarningSign } from "@/errors/warning-sign";
 import { chunkImportFile } from "@/import/chunking";
 import { readNativeImportFile, type NativeImportFile } from "@/import/native-format";
 import { applyImportChunkAction, type SkippedTitle } from "./actions";
@@ -210,11 +211,14 @@ function InvalidFile({
 }) {
   return (
     <section className={FAILURE_SECTION}>
-      <h2 className={FAILURE_HEADING}>This file could not be read</h2>
+      <h2 className={FAILURE_HEADING}>
+        <WarningSign />
+        This file could not be read
+      </h2>
       <p className={FAILURE_PROSE}>{message}</p>
 
       <div className="mt-6 flex flex-wrap items-center gap-4">
-        <button type="button" onClick={chooseAgain} className={GHOST_RECOVERY}>
+        <button type="button" onClick={chooseAgain} className={ERROR_RECOVERY}>
           Choose a different file
         </button>
         {reference === null ? null : <ReferenceLine reference={reference} />}
@@ -294,7 +298,7 @@ function Running({ totalTitles, titlesAdded, watchesAdded, abandonedAdded }: Pro
 
 /**
  * The *halt* failure mode, rendered with `errors/failure-treatment.ts`'s
- * outlined panel — the same one `ReadFailure` uses — rather than the write-failure toast.
+ * failure panel — the same one `ReadFailure` uses — rather than the write-failure toast.
  *
  * That is a deliberate departure from `AGENTS.md`'s blast-radius table, which files "one
  * write was lost" under the toast. The ticket itself overrides it: *"Import's failures are
@@ -306,7 +310,7 @@ function Running({ totalTitles, titlesAdded, watchesAdded, abandonedAdded }: Pro
  * ruled out, inline is the one that fits — full-page belongs to a signed-out reader, and
  * the offline banner belongs to the whole app being unreachable, not one chunk.
  *
- * *Try again* is filled: once the run has stopped it is the one way on (handoff §8.12).
+ * *Try again* is solid: once the run has stopped it is the one way on (handoff §8.12).
  */
 function Halted({
   totalTitles,
@@ -323,7 +327,10 @@ function Halted({
 }) {
   return (
     <section className={FAILURE_SECTION}>
-      <h2 className={FAILURE_HEADING}>The import stopped</h2>
+      <h2 className={FAILURE_HEADING}>
+        <WarningSign />
+        The import stopped
+      </h2>
       <p className={FAILURE_PROSE}>
         Something went wrong partway through your file. What was already written stays
         written, and the rest has not been touched. Running it again is safe.
@@ -339,7 +346,7 @@ function Halted({
       </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-4">
-        <button type="button" onClick={retry} className={SOLID_RECOVERY}>
+        <button type="button" onClick={retry} className={ERROR_RECOVERY}>
           Try again
         </button>
         {reference === null ? null : <ReferenceLine reference={reference} />}
