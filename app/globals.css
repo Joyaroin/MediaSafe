@@ -2439,11 +2439,10 @@ html {
 
 /* ── #638 section: slides (#649) ── start ─────────────────────────────────────── */
 
-/* The one movement between screens, with one rule for its direction
-   (`app/nav-route.ts`'s `screenChange`). `forward` moves both screens left and `back` moves
-   both right, over `--dur-slow`: the whole width on a phone, and `14%` with a cross-fade
-   from `lg:`. Each screen is clipped to its own column, so neither passes over the
-   sidebar. */
+/* The slide, with one rule for its direction (`app/nav-route.ts`'s `screenChange`).
+   `forward` moves both screens left and `back` moves both right, the whole width of the
+   screen, over `--dur-slow`. Screens slide below `lg:` alone: from it `app/screen-change.ts`
+   asks for no slide, so every change there is the fade. */
 ::view-transition-group(.slide-forward),
 ::view-transition-group(.slide-back) {
   overflow: clip;
@@ -2464,29 +2463,6 @@ html {
 ::view-transition-new(.slide-forward),
 ::view-transition-new(.slide-back) {
   animation: var(--dur-slow) var(--ease-out-quart) both slide-in;
-}
-
-@media (width >= 64rem) {
-  ::view-transition-old(.slide-forward),
-  ::view-transition-new(.slide-back) {
-    --slide-to: -14%;
-  }
-  ::view-transition-new(.slide-forward),
-  ::view-transition-old(.slide-back) {
-    --slide-to: 14%;
-  }
-  ::view-transition-old(.slide-forward),
-  ::view-transition-old(.slide-back) {
-    animation:
-      var(--dur-slow) var(--ease-out-quart) both slide-out,
-      var(--dur-slow) var(--ease-out-quart) both nav-fade reverse;
-  }
-  ::view-transition-new(.slide-forward),
-  ::view-transition-new(.slide-back) {
-    animation:
-      var(--dur-slow) var(--ease-out-quart) both slide-in,
-      var(--dur-slow) var(--ease-out-quart) both nav-fade;
-  }
 }
 
 @keyframes slide-out {

@@ -22,8 +22,12 @@ vi.mock("react", async () => ({
 
 const types = () => addTransitionType.mock.calls.map(([type]) => type);
 
-function at(pathname: string): void {
-  vi.stubGlobal("window", { location: new URL(pathname, "http://app.test") });
+/** A window `width` wide that answers the app's one question about it. `lg:` is 1024. */
+function at(pathname: string, width = 390): void {
+  vi.stubGlobal("window", {
+    location: new URL(pathname, "http://app.test"),
+    matchMedia: (query: string) => ({ matches: query === "(width < 64rem)" && width < 1024 }),
+  });
 }
 
 afterEach(() => {
@@ -46,6 +50,15 @@ describe("a navigation by a link or the router", () => {
     announceScreenChange("/library?view=lists", "push");
 
     expect(types()).toEqual(["slide-back"]);
+  });
+
+  it("is given no type from `lg:`, where every change fades", () => {
+    at("/up-next", 1024);
+    announceScreenChange("/library", "push");
+    at("/library", 1360);
+    announceScreenChange("/coming-up", "replace");
+
+    expect(types()).toEqual([]);
   });
 
   it("is given no type where the screen fades", () => {
@@ -119,6 +132,7 @@ describe("the app's back button", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    at("/settings");
   });
 
   afterEach(async () => {
@@ -138,6 +152,18 @@ describe("the app's back button", () => {
     await page.end();
     expect(page.dataset).toEqual({});
     expect(page.skipTransition).not.toHaveBeenCalled();
+  });
+
+  it("fades from `lg:`, where nothing slides, and still walks", async () => {
+    at("/settings", 1024);
+    const page = browser();
+    walkBack("back");
+
+    expect(page.back).toHaveBeenCalledTimes(1);
+    expect(page.seen).toEqual(["screen-fade"]);
+    page.arrive();
+    await page.end();
+    expect(page.dataset).toEqual({});
   });
 
   it("fades where the direction is a fade", async () => {

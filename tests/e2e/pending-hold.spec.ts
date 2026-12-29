@@ -28,10 +28,11 @@ import { toStorageState } from "./support/storage-state";
  * ── The two navigations, and why they are real rather than mocked ──────────────────────
  *
  * The hold is for a navigation with no slide (#649): a slide draws its loading screen from
- * the first frame, which `navigation-motion.spec.ts` shows. So the fast case opens a title,
- * which only ever fades, from Tonight; its name paints only once the read has completed.
+ * the first frame, which `navigation-motion.spec.ts` shows. The fast case opens a title from
+ * Tonight, which fades in a window of any width; its name paints only once the read has
+ * completed.
  *
- * The slow case goes from Tonight to the Library, a slide, and reads that the bars show.
+ * The slow case goes from Tonight to the Library and reads that the bars show.
  * The fixture account there carries no library entries, so `/library` resolves to
  * `EmptyLibrary` ("Your library is empty").
  */

@@ -11,7 +11,8 @@
   ports, or one tests the other's build.
 - **Screen changes in a browser.** `tests/e2e/support/view-transition.ts` stops a view
   transition's own clock at a chosen millisecond, so a slide or a fade is looked at without
-  racing it. While a screen fades or slides its content can't be hit: a locator's click waits
+  racing it. Screens slide below `lg:` alone, so a test of a slide sets a phone's viewport;
+  Playwright's default, Desktop Chrome, is wider. While a screen fades or slides its content can't be hit: a locator's click waits
   and retries, scrolling as it does, so a test that stops a transition, or that cares where
   something is scrolled, presses through `page.mouse` once the target can be hit.
 - **Many copies of one component on a page.** A browser spec can't render React itself, because

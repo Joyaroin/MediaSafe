@@ -13,10 +13,12 @@ import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
 import {
   drawnStrength,
+  duration,
   freezeTransition,
   furthestPixel,
   recordTransitions,
   releaseTransition,
+  runningTransition,
   seekTransition,
   settled,
   slideOffsets,
@@ -27,7 +29,8 @@ import {
 /**
  * Moving between screens, as it is drawn: the fade, and issue #649's slide. Which way each
  * pair of places goes is `tests/nav-transitions.test.ts`'s to sweep; here a browser shows
- * that the answer reaches the screen.
+ * that the answer reaches the screen. Screens slide below `lg:` alone, so a test of a slide
+ * sets a phone's viewport; the default one is wider.
  *
  * Every look at a change is taken with its clock stopped, so nothing here depends on how
  * fast the machine is. The one property about time is #305's, the first test.
@@ -127,14 +130,14 @@ async function directionOf(page: Page, act: () => Promise<unknown>) {
   };
 }
 
-/** `forward`: the new screen comes from the right and the old one goes left. */
+/** `forward`: the new screen comes from the right, its whole width away, and the old one
+ *  goes left. */
 function expectSlide(
   seen: Awaited<ReturnType<typeof directionOf>>,
   way: "forward" | "back",
-  distance: number,
 ): void {
   const sign = way === "forward" ? 1 : -1;
-  expect(seen.from, `the arriving screen's start, going ${way}`).toEqual([sign * distance]);
+  expect(seen.from, `the arriving screen's start, going ${way}`).toEqual([sign * 100]);
   expect(seen.leaving, `one screen leaving, going ${way}`).toHaveLength(1);
   expect(seen.leaving[0] * sign, `the leaving screen's side, going ${way}`).toBeLessThan(0);
 }
@@ -142,6 +145,18 @@ function expectSlide(
 function expectFade(seen: Awaited<ReturnType<typeof directionOf>>): void {
   expect(seen.from, "a screen slid in").toEqual([]);
   expect(seen.leaving, "a screen slid out").toEqual([]);
+}
+
+/** Holds back the answer to Coming up's own read, until the returned function is called. */
+async function holdComingUp(page: Page): Promise<() => void> {
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/coming-up**", async (route) => {
+    const headers = route.request().headers();
+    if (headers["rsc"] === "1" && !headers["next-router-prefetch"]) await answered;
+    await route.continue();
+  });
+  return answer;
 }
 
 test("the navigation's motion begins against the press, not hundreds of milliseconds later", async ({
@@ -192,46 +207,121 @@ test("a fade shows the arriving page part-faded", async ({ page }) => {
   expect(faded, `drawn at ${faded} of ${whole} part-way through`).toBeLessThan(whole * 0.85);
 });
 
-test("along the bar, a later tab slides left and an earlier one right, 14% on a desktop", async ({
+test("from `lg:` nothing slides: every change of screen is the fade, over its own time", async ({
   page,
 }) => {
-  await open(page, "/up-next");
+  await recordTransitions(page);
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await open(page, "/you");
+  await page.evaluate(() => window.scrollTo(0, 20));
+  expect(await page.evaluate(() => window.scrollY), "You did not scroll").toBe(20);
 
-  expectSlide(await directionOf(page, () => sidebarLink(page, "/library").click()), "forward", 14);
-  await expect(page).toHaveURL(/\/library$/);
-  expectSlide(await directionOf(page, () => sidebarLink(page, "/coming-up").click()), "back", 14);
-  await expect(page).toHaveURL(/\/coming-up$/);
+  const out = await duration(page, "--dur-fast");
+  const into = await duration(page, "--dur-quick");
+  const fade = [`nav-fade:${out}`, `nav-fade:${into}`, `nav-rise:${into}`].sort();
+
+  async function isTheFade(what: string, act: () => Promise<unknown>, arrived: Locator) {
+    const before = (await transitions(page)).length;
+    await act();
+    await expect(arrived).toBeVisible();
+    await settled(page);
+    const changes = (await transitions(page)).slice(before);
+    expect(changes.length, `${what} drew no transition`).toBeGreaterThan(0);
+    for (const change of changes) expect([...new Set(change)].sort(), what).toEqual(fade);
+  }
+
+  const settings = page.getByRole("link", { name: "Settings" });
+  const toSettings = () => pressAt(page, settings);
+  await isTheFade("You to Settings", toSettings, heading(page, "Settings"));
+  await isTheFade(
+    "the app's back button",
+    () => backButton(page, "You").click(),
+    heading(page, YOU),
+  );
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(20);
+
+  await isTheFade("You to Settings again", toSettings, heading(page, "Settings"));
+  const backToSettings = page.getByRole("link", { name: "Back to Settings" });
+  await isTheFade(
+    "Settings to deleting the account",
+    () => page.locator('a[href="/settings/delete-account"]').click(),
+    backToSettings,
+  );
+  await isTheFade("back to Settings", () => backToSettings.click(), heading(page, "Settings"));
+  await isTheFade(
+    "Settings to import",
+    () => page.locator('main a[href="/import"]').click(),
+    heading(page, "Import"),
+  );
+  await isTheFade(
+    "import to a destination",
+    () => sidebarLink(page, "/coming-up").click(),
+    heading(page, "Coming up"),
+  );
+  await isTheFade(
+    "along the bar, to a later tab",
+    () => sidebarLink(page, "/library").click(),
+    heading(page, "Library"),
+  );
+  await isTheFade(
+    "along the bar, to an earlier tab",
+    () => sidebarLink(page, "/coming-up").click(),
+    heading(page, "Coming up"),
+  );
+});
+
+test("from `lg:` a slow read's loading screen fades in and keeps its hold", async ({ page }) => {
+  const answer = await holdComingUp(page);
+  await open(page, "/up-next");
+  const hold = await duration(page, "--dur-pending-hold");
+
+  await freezeTransition(page, { atMs: 0 });
+  await sidebarLink(page, "/coming-up").click();
+  await waitForFrozen(page);
+  // The setup: the change under way is the fade, to the loading screen.
+  expect((await runningTransition(page)).join()).toContain("nav-fade");
+  expect(await slideOffsets(page)).toEqual({ arriving: [], leaving: [] });
+  const loading = page.locator('main [role="status"]');
+  await expect(loading).toHaveCount(1);
+  await expect(loading).toHaveCSS("animation-delay", `${hold / 1000}s`);
+  await releaseTransition(page);
+  await settled(page, { loading: true });
+
+  answer();
+  await expect(loading).toHaveCount(0);
 });
 
 test("on a phone the slide is the whole width, both ways along the bar", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await open(page, "/up-next");
 
-  expectSlide(await directionOf(page, () => barLink(page, "/library").click()), "forward", 100);
-  expectSlide(await directionOf(page, () => barLink(page, "/coming-up").click()), "back", 100);
+  expectSlide(await directionOf(page, () => barLink(page, "/library").click()), "forward");
+  await expect(page).toHaveURL(/\/library$/);
+  expectSlide(await directionOf(page, () => barLink(page, "/coming-up").click()), "back");
+  await expect(page).toHaveURL(/\/coming-up$/);
 });
 
 test("a deeper screen slides forward, and leaving it for a destination slides back", async ({
   page,
 }) => {
+  await page.setViewportSize(PHONE);
   await open(page, "/you");
 
   expectSlide(
     await directionOf(page, () => page.getByRole("link", { name: "Settings" }).click()),
     "forward",
-    14,
   );
   await expect(heading(page, "Settings")).toBeVisible();
 
   const deleteAccount = page.locator('a[href="/settings/delete-account"]');
-  expectSlide(await directionOf(page, () => deleteAccount.click()), "forward", 14);
+  expectSlide(await directionOf(page, () => deleteAccount.click()), "forward");
   const backToSettings = page.getByRole("link", { name: "Back to Settings" });
-  expectSlide(await directionOf(page, () => backToSettings.click()), "back", 14);
+  expectSlide(await directionOf(page, () => backToSettings.click()), "back");
 
   const importLink = page.locator('main a[href="/import"]');
-  expectSlide(await directionOf(page, () => importLink.click()), "forward", 14);
+  expectSlide(await directionOf(page, () => importLink.click()), "forward");
   await expect(heading(page, "Import")).toBeVisible();
-  expectSlide(await directionOf(page, () => sidebarLink(page, "/search").click()), "back", 14);
+  expectSlide(await directionOf(page, () => barLink(page, "/search").click()), "back");
 });
 
 test("the app's back button slides back from Settings and keeps the place it left", async ({
@@ -243,16 +333,17 @@ test("the app's back button slides back from Settings and keeps the place it lef
   expect(await page.evaluate(() => window.scrollY), "You did not scroll").toBe(20);
 
   const settings = page.getByRole("link", { name: "Settings" });
-  expectSlide(await directionOf(page, () => pressAt(page, settings)), "forward", 100);
+  expectSlide(await directionOf(page, () => pressAt(page, settings)), "forward");
   await expect(heading(page, "Settings")).toBeVisible();
 
   const back = backButton(page, "You");
-  expectSlide(await directionOf(page, () => back.click()), "back", 100);
+  expectSlide(await directionOf(page, () => back.click()), "back");
   await expect(heading(page, YOU)).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(20);
 });
 
 test("the browser's own back never slides", async ({ page }) => {
+  await page.setViewportSize(PHONE);
   await recordTransitions(page);
   await open(page, "/you");
   await page.getByRole("link", { name: "Settings" }).click();
@@ -271,6 +362,7 @@ test("the browser's own back never slides", async ({ page }) => {
 });
 
 test("opening a title and leaving it, by its button or a tab, is a fade", async ({ page }) => {
+  await page.setViewportSize(PHONE);
   await open(page, "/up-next");
 
   expectFade(await directionOf(page, () => titleLink(page).click()));
@@ -281,25 +373,20 @@ test("opening a title and leaving it, by its button or a tab, is a fade", async 
   await titleLink(page).click();
   await expect(heading(page, show.titleName)).toBeVisible();
   await settled(page);
-  expectFade(await directionOf(page, () => sidebarLink(page, "/coming-up").click()));
+  expectFade(await directionOf(page, () => barLink(page, "/coming-up").click()));
 });
 
 test("a slow read slides its loading screen in, drawn from the first frame, and fades the page in", async ({
   page,
 }) => {
-  let answer!: () => void;
-  const answered = new Promise<void>((resolve) => (answer = resolve));
-  await page.route("**/coming-up**", async (route) => {
-    const headers = route.request().headers();
-    if (headers["rsc"] === "1" && !headers["next-router-prefetch"]) await answered;
-    await route.continue();
-  });
+  await page.setViewportSize(PHONE);
+  const answer = await holdComingUp(page);
   await open(page, "/up-next");
 
   await freezeTransition(page, { atMs: 0 });
-  await sidebarLink(page, "/coming-up").click();
+  await barLink(page, "/coming-up").click();
   await waitForFrozen(page);
-  expect((await slideOffsets(page)).arriving).toEqual([14]);
+  expect((await slideOffsets(page)).arriving).toEqual([100]);
   // The loading screen, not the page: the read has not answered.
   const loading = page.locator('main [role="status"]');
   await expect(loading).toHaveCount(1);
@@ -319,6 +406,7 @@ test("a slow read slides its loading screen in, drawn from the first frame, and 
 });
 
 test("a read that fails slides in and says so in place", async ({ page }) => {
+  await page.setViewportSize(PHONE);
   await recordTransitions(page);
   await open(page, "/library?view=lists");
   const row = page.getByRole("link", { name: /Gone list/ });
@@ -340,7 +428,10 @@ for (const bar of [
   { name: "the sidebar", size: { width: 1280, height: 720 }, link: sidebarLink, named: false },
   { name: "the phone bar", size: PHONE, link: barLink, named: true },
 ]) {
-  test(`a press on ${bar.name} mid-slide goes there at once, and the last press wins`, async ({
+  // Beside the sidebar the screens fade, and above the phone bar they slide.
+  const screensSliding = bar.named ? 1 : 0;
+
+  test(`a press on ${bar.name} mid-change goes there at once, and the last press wins`, async ({
     page,
   }) => {
     await page.setViewportSize(bar.size);
@@ -349,8 +440,9 @@ for (const bar of [
     await freezeTransition(page, { atMs: 60 });
     await bar.link(page, "/library").click();
     await waitForFrozen(page);
-    // The setup: the slide is running, and where the bar has a name the browser can't hit it.
-    expect((await slideOffsets(page)).arriving).toHaveLength(1);
+    // The setup: the change is running, and where the bar has a name the browser can't hit it.
+    expect(await runningTransition(page)).not.toEqual([]);
+    expect((await slideOffsets(page)).arriving).toHaveLength(screensSliding);
     expect(await pressable(bar.link(page, "/coming-up"))).toBe(!bar.named);
 
     // A modified press asks for a new tab, so this screen stays.
@@ -369,7 +461,7 @@ for (const bar of [
     await expect(page).toHaveURL(/\/search$/);
   });
 
-  test(`${bar.name} holds still while the screens slide`, async ({ page }) => {
+  test(`${bar.name} holds still while the screens change`, async ({ page }) => {
     await page.setViewportSize(bar.size);
     await open(page, "/up-next");
     const chrome = bar.named ? page.locator("nav.phone-tab-bar") : page.locator("aside");
@@ -378,7 +470,8 @@ for (const bar of [
     await freezeTransition(page, { atMs: 60 });
     await bar.link(page, "/library").click();
     await waitForFrozen(page);
-    expect((await slideOffsets(page)).leaving).toHaveLength(1);
+    expect(await runningTransition(page)).not.toEqual([]);
+    expect((await slideOffsets(page)).leaving).toHaveLength(screensSliding);
     await page.mouse.move(bar.size.width - 1, 1);
     if (!bar.named) {
       // The marker is already on the tab gone to: it jumps rather than travels.
@@ -395,16 +488,17 @@ for (const bar of [
 
     // The bars are frosted at 95%, so a trace of what is behind them shows through; a
     // screen passing over one would be far past that.
-    expect(await furthestPixel(during, after), `${bar.name} during the slide`).toBeLessThan(24);
+    expect(await furthestPixel(during, after), `${bar.name} during the change`).toBeLessThan(24);
   });
 }
 
 test("the browser's back mid-slide goes back at once, with no slide", async ({ page }) => {
+  await page.setViewportSize(PHONE);
   await recordTransitions(page);
   await open(page, "/up-next");
 
   await freezeTransition(page, { atMs: 60 });
-  await sidebarLink(page, "/library").click();
+  await barLink(page, "/library").click();
   await waitForFrozen(page);
   expect((await slideOffsets(page)).arriving).toHaveLength(1);
   await expect(page).toHaveURL(/\/library$/);
@@ -421,6 +515,7 @@ test("the browser's back mid-slide goes back at once, with no slide", async ({ p
 test("a back press whose walk never happens moves nothing and leaves the screen usable", async ({
   page,
 }) => {
+  await page.setViewportSize(PHONE);
   await recordTransitions(page);
   await open(page, "/you");
   await page.getByRole("link", { name: "Settings" }).click();
@@ -458,16 +553,17 @@ test("a back press whose walk never happens moves nothing and leaves the screen 
   expect((await transitions(page)).slice(before).flat().join()).not.toContain("slide-");
 
   // And the next screen change is an ordinary one.
-  await sidebarLink(page, "/library").click();
+  await barLink(page, "/library").click();
   await expect(heading(page, "Library")).toBeVisible();
 });
 
 test("with reduced motion nothing slides, and every screen still arrives", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize(PHONE);
   await recordTransitions(page);
   await open(page, "/up-next");
 
-  await sidebarLink(page, "/library").click();
+  await barLink(page, "/library").click();
   await expect(heading(page, "Library")).toBeVisible();
   await settled(page);
 

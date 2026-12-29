@@ -8,12 +8,18 @@ import { screenChange, type ScreenChange } from "./nav-route";
  * A link or a `router.push` is typed as it starts: Next tells `instrumentation-client.ts`
  * about it inside the React transition that carries it, so it is answered in one place and
  * no link has to say which way it goes. `app/(signed-in)/nav-transition.tsx` turns the type
- * into the class `app/globals.css` slides; with no type a screen fades.
+ * into the class `app/globals.css` slides; with no type a screen fades. Screens slide below
+ * `lg:` alone, so from it no navigation is given a type and the back button's walk fades.
  *
  * A walk through history is different. React renders a `popstate` at once, with no view
  * transition, so the app's own back button starts one itself (`walkBack`). The browser's
  * back and forward start none, and never slide.
  */
+
+/** Whether screens slide in a window of this width. */
+function slides(): boolean {
+  return window.matchMedia("(width < 64rem)").matches;
+}
 
 /** A navigation by a link or the router has started: `url` is where it goes. */
 export function announceScreenChange(url: string, type: "push" | "replace" | "traverse"): void {
@@ -21,7 +27,7 @@ export function announceScreenChange(url: string, type: "push" | "replace" | "tr
 
   const to = new URL(url, window.location.href).pathname;
   const change = screenChange(window.location.pathname, to);
-  if (change !== "fade") React.addTransitionType?.(`slide-${change}`);
+  if (change !== "fade" && slides()) React.addTransitionType?.(`slide-${change}`);
 }
 
 /** How long a walk through history has to draw its screen before the back button gives up
@@ -40,7 +46,7 @@ export function takeOwnPopstate(): boolean {
 
 /**
  * The app's back button: `history.back()`, inside a view transition so that the screen
- * moves. `data-app-back` on the document element is what names the screen for it, and says
+ * slides or fades. `data-app-back` on the document element is what names the screen for it, and says
  * how it moves (`app/globals.css`). The walk itself, and the scroll position it restores,
  * are the browser's own.
  */
@@ -54,7 +60,7 @@ export function walkBack(change: ScreenChange): void {
   const root = document.documentElement;
   const leaving = document.querySelector("main");
   walking = true;
-  root.dataset.appBack = change === "back" ? "slide-back" : "screen-fade";
+  root.dataset.appBack = change === "back" && slides() ? "slide-back" : "screen-fade";
 
   const transition = document.startViewTransition(
     () =>

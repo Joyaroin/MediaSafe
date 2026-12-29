@@ -68,8 +68,7 @@ const PRIMARY = DESTINATIONS.map(({ href, label }) => ({
 
 
 /* `44px` high, a `20px` icon and a `15px` label. The current item's fill is
-   `<CurrentMarker />`, which jumps to the new destination: one thing travels at a time, and
-   during a screen change that is the screen (spec #638, section 7). */
+   `<CurrentMarker />`, which jumps to the new destination (spec #638, section 7). */
 const ITEM =
   "relative flex h-11 items-center gap-3 rounded-[var(--radius-4)] px-3 text-note focus-visible:z-[3]";
 const CURRENT = `${ITEM} ${SELECTED}`;

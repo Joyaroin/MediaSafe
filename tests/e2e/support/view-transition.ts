@@ -95,6 +95,26 @@ export async function drawnStrength(page: Page, target: Locator): Promise<number
   return strongest;
 }
 
+/** What the running transition is animating, as `recordTransitions` writes it. */
+export async function runningTransition(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    document.getAnimations().flatMap((one) => {
+      const effect = one.effect as KeyframeEffect | null;
+      return one instanceof CSSAnimation && effect?.pseudoElement?.startsWith("::view-transition")
+        ? [`${one.animationName}:${effect.getComputedTiming().duration}`]
+        : [];
+    }),
+  );
+}
+
+/** A duration on the stylesheet's ramp, in milliseconds. */
+export async function duration(page: Page, token: string): Promise<number> {
+  return page.evaluate((name) => {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return parseFloat(value) * (value.endsWith("ms") ? 1 : 1000);
+  }, token);
+}
+
 /** Puts a stopped transition's own animations at another instant. */
 export async function seekTransition(page: Page, atMs: number): Promise<void> {
   await page.evaluate((ms) => {

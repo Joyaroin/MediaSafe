@@ -138,7 +138,8 @@ const DEEPER = /^\/(settings|settings\/delete-account|import|lists\/[^/]+)$/;
  * it. **Every other pair is a `fade`**, the same pathname twice included.
  *
  * The browser's own back and forward are not a question for this function: nothing asks it
- * about them (`app/screen-change.ts`).
+ * about them. Whether a screen slides at all in this window is `app/screen-change.ts`'s to
+ * say.
  */
 export function screenChange(from: string, to: string): ScreenChange {
   const order = DESTINATIONS.map(({ href }): string => href);
