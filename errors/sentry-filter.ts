@@ -119,7 +119,7 @@ function scrub<T>(value: T, depth = 0): T {
 function keptRequest(request: NonNullable<ErrorEvent["request"]>): ErrorEvent["request"] {
   const headers = Object.entries(request.headers ?? {})
     .filter(([name]) => KEPT_HEADERS.has(name.toLowerCase()))
-    .map(([name, value]) => [name, scrubText(value)]);
+    .map(([name, value]) => [name, scrub(value)]);
 
   return {
     ...(request.method && { method: request.method }),
