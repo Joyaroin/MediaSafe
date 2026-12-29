@@ -82,8 +82,8 @@ import {
  *
  * ── The end of a season, and of a title — #648 ───────────────────────────────────────
  *
- * Once a finished season's segments have joined, a light runs once along the bar; a season
- * long enough to be one bar already has it run then. When the
+ * Once a finished season's segments have joined, a light runs once along the bar; along a
+ * very long season's one bar it runs at the same moment. When the
  * hold ends on a title with nothing left to watch, the card is tossed aside and the next
  * rises from behind it (`card-toss.ts`). A card that changes title for any other reason just
  * changes. Keyboard focus follows the control it was on (`kept-focus.ts`).

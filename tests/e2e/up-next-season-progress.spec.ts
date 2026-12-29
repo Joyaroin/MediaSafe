@@ -33,11 +33,13 @@ async function account(
   context: BrowserContext,
   episodes: number,
   watched: number,
+  nextSeason = 0,
 ): Promise<SeededTitle> {
   const session = await seedFixtureSession();
   const show = await seedShowWithSeason(session.userId, {
     episodes,
     watched: Array.from({ length: watched }, (_, index) => index + 1),
+    nextSeason,
   });
   await context.clearCookies();
   await context.addCookies(toStorageState(session).cookies as never);
@@ -620,6 +622,23 @@ test("finishing a long season fills the bar, then light runs along it, inside th
   await expect(row(page)).not.toHaveAttribute("data-joined", "");
   await land(page);
   await expectBarAt(page, episodes - 1, episodes);
+});
+
+test("a card moving on into a long season changes its segments for a bar", async ({
+  page,
+  context,
+}) => {
+  await account(context, 5, 4, 90);
+  await open(page);
+  expect(await drawing(page)).toMatchObject({ bar: false, segments: 5 });
+
+  await written(page, () => mark(page).click());
+  await expect(row(page)).toHaveAttribute("data-joined", "");
+  await page.clock.runFor(HOLD_MS);
+
+  await expectBarAt(page, 0, 90);
+  expect(await drawing(page)).toMatchObject({ bar: true, segments: 0, height: 4, coral: 0 });
+  await expect(row(page)).not.toHaveAttribute("data-joined", "");
 });
 
 test("with reduced motion the bar shows each result at once, and runs no light", async ({
