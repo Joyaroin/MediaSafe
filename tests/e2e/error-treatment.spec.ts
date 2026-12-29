@@ -109,7 +109,7 @@ test("a lost write raises one toast with all three cues and a solid Try again", 
   await page.goto(`/titles/${show.libraryEntryId}`);
   await dropActions(page);
 
-  await page.getByLabel("More actions").click();
+  await page.getByLabel("More actions").filter({ visible: true }).click();
   await page.getByRole("button", { name: "Give up on this show" }).click();
 
   const toast = page.getByRole("alert").filter({ hasText: "That did not save" });
@@ -157,6 +157,33 @@ test("a duplicate list name is text with the sign, and the field keeps its dange
     .toContain(await token(well, "danger"));
 });
 
+test("a list name as long as the field takes, with no space in it, wraps inside the error", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/lists");
+  const field = page.getByRole("textbox", { name: "List name" });
+  const long = "W".repeat(60);
+  await field.fill(long);
+  await page.getByRole("button", { name: "New list" }).click();
+  await expect(page.getByRole("link", { name: new RegExp(long) })).toBeVisible();
+  await field.fill(long);
+  await page.getByRole("button", { name: "New list" }).click();
+
+  const error = page.getByRole("alert").filter({ hasText: "You already have a list called" });
+  await expect(error).toContainText(long);
+  await expect(error.locator("[data-warning-sign]")).toBeVisible();
+  const box = await error.evaluate((node) => ({
+    over: node.scrollWidth - node.clientWidth,
+    right: node.getBoundingClientRect().right,
+    lines: node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight),
+  }));
+  // The name really was too wide for one line.
+  expect(box.lines).toBeGreaterThan(2);
+  expect(box.over).toBeLessThanOrEqual(0);
+  expect(box.right).toBeLessThanOrEqual(390);
+});
+
 const openList = async (page: Page, name: string) => {
   await page.goto("/library?view=lists");
   await page.getByRole("link", { name: new RegExp(name) }).click();
@@ -165,7 +192,7 @@ const openList = async (page: Page, name: string) => {
 
 test("a destructive menu item has a danger icon and text words", async ({ page }) => {
   await openList(page, LIST);
-  await page.getByLabel(`More for ${LIST}`).click();
+  await page.getByLabel(`More for ${LIST}`).filter({ visible: true }).click();
 
   const item = page.getByRole("button", { name: "Delete list" });
   await expect(item).toHaveCSS("color", await token(item, "text"));
@@ -184,7 +211,7 @@ test("renaming a list to a name already taken says so in text, with the sign", a
   await expect(page.getByRole("link", { name: /Rainy days/ })).toBeVisible();
   await openList(page, "Rainy days");
 
-  await page.getByLabel("More for Rainy days").click();
+  await page.getByLabel("More for Rainy days").filter({ visible: true }).click();
   await page.getByRole("button", { name: "Rename" }).click();
   await page.getByRole("textbox", { name: "List name" }).fill(LIST);
   await page.getByRole("button", { name: "Save" }).click();
@@ -232,7 +259,7 @@ test("the title menu's Remove has a danger icon, and its page's button keeps tex
   page,
 }) => {
   await page.goto(`/titles/${show.libraryEntryId}`);
-  await page.getByLabel("More actions").click();
+  await page.getByLabel("More actions").filter({ visible: true }).click();
 
   const item = page.getByRole("link", { name: /Remove .* from your library/ });
   await expect(item).toHaveCSS("color", await token(item, "text"));
