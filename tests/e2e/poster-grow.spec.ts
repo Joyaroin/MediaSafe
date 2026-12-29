@@ -238,13 +238,21 @@ async function nextFrames(page: Page): Promise<void> {
 
 const flying = (page: Page) => page.locator("body > .poster-grow");
 
-/** Where the initials of a poster with no artwork are drawn, the letters themselves. */
+/** The initials of a poster with no artwork, as drawn: the letters' centre and width, and as
+ *  `height` their type size. Not the height of the letters' box, which the font rounds. */
 const initialsOf = (poster: Locator): Promise<Box> =>
   poster.locator(":scope > span").evaluate((span) => {
     const letters = document.createRange();
     letters.selectNodeContents(span);
-    const { x, y, width, height } = letters.getBoundingClientRect();
-    return { x, y, width, height };
+    const box = letters.getBoundingClientRect();
+    const tile = span.parentElement!;
+    const scale = tile.getBoundingClientRect().width / parseFloat(getComputedStyle(tile).width);
+    return {
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+      width: box.width,
+      height: parseFloat(getComputedStyle(span).fontSize) * scale,
+    };
   });
 
 /** The title page's poster, or its loading screen's. */
