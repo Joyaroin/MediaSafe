@@ -2,7 +2,7 @@
 
 import * as m from "motion/react-m";
 import Link from "next/link";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 import { CheckmarkIcon } from "@/app/(signed-in)/library/checkmark-icon";
 import { DrawnTick, useDrawsMark } from "@/app/(signed-in)/library/watch-mark-motion";
@@ -18,11 +18,13 @@ import {
   tonightScrimVars,
   tonightTitleScrimGradient,
 } from "@/app/poster-tint";
-import { smooth } from "@/app/motion";
+import { join, smooth } from "@/app/motion";
 import { Roll } from "@/app/roll";
 import type { UpNextEntry } from "@/db/access";
+import { cardArrived, risesFromToss, tossCard } from "./card-toss";
 import { episodeCode } from "./episode-card-line";
 import { finishFactsFor, finishLine, WATCHED } from "./finish-line";
+import { useKeptFocus } from "./kept-focus";
 import { UndoRing, useHold } from "./up-next-card";
 import { markLabel, pressWithPulse, shownFor } from "./up-next-episode-row";
 import {
@@ -74,15 +76,31 @@ import {
  * that finishes a season rolls the line into the finish line, and the
  * segments close their gaps into one bar for the hold.
  *
- * The narrowing and the joining are Motion's layout animation on `smooth` — a size changing
- * is never animated as a `width` or a `gap` — and the rolls are CSS on `--dur-roll`. Under
- * reduced motion `MotionConfig` drops the layout animation and the rolls run for `1ms`:
- * everything changes at once.
+ * The narrowing and the joining are Motion's layout animation, on `smooth` and on `join` — a
+ * size changing is never animated as a `width` or a `gap` — and the rolls are CSS on
+ * `--dur-roll`. Under reduced motion `MotionConfig` drops the layout animation and the rolls
+ * run for `1ms`: everything changes at once.
+ *
+ * ── The end of a season, and of a title — #648 ───────────────────────────────────────
+ *
+ * Once a finished season's segments have joined, a light runs once along the bar. When the
+ * hold ends on a title with nothing left to watch, the card is tossed aside and the next
+ * rises from behind it (`card-toss.ts`). A card that changes title for any other reason just
+ * changes. Keyboard focus follows the control it was on (`kept-focus.ts`).
  */
 export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
   const mark = useUpNextMark(entry);
+  const [card, focus] = useKeptFocus<HTMLElement>(cardControl);
+  const [rises, setRises] = useState(() => risesFromToss(entry.libraryEntryId));
+  useLayoutEffect(() => cardArrived(entry.libraryEntryId), [entry.libraryEntryId]);
 
-  useHold(mark.held?.episodeId ?? null, mark.settle);
+  useHold(mark.held?.episodeId ?? null, () => {
+    /* The card is copied before `settle` takes it away. */
+    if (mark.finished && card.current !== null) {
+      tossCard(card.current, entry.libraryEntryId);
+    }
+    mark.settle();
+  });
 
   const markable = entry.queue.episodes.length > 0;
   const shown = markable ? shownFor(entry, mark) : null;
@@ -103,9 +121,14 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
 
   return (
     <section
+      ref={card}
+      {...focus}
+      onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget) setRises(false);
+      }}
       data-featured=""
       aria-labelledby="tonight-featured-title"
-      className={`relative isolate flex min-h-[344px] flex-col justify-end overflow-hidden pt-14 lg:min-h-[480px] lg:rounded-[var(--radius-6)] xl:h-full xl:pt-16 ${TONIGHT_SCRIM_LAYOUT}`}
+      className={`relative isolate flex min-h-[344px] flex-col justify-end overflow-hidden pt-14 lg:min-h-[480px] lg:rounded-[var(--radius-6)] xl:h-full xl:pt-16 ${TONIGHT_SCRIM_LAYOUT}${rises ? " toss-rise" : ""}`}
       style={{ ...tonightScrimVars(), ...posterBandStyle(entry.posterColour) }}
     >
       <FeaturedArtwork picture={featuredPicture(entry, showing)} />
@@ -226,6 +249,7 @@ function FeaturedMark({
         {mark.undoable === null ? null : (
           <button
             type="button"
+            data-card-action=""
             onClick={mark.undo}
             aria-label={`Undo marking ${queuedEpisodeFullName(mark.held)} watched`}
             className={`held-reveal ml-auto ${SECONDARY_BUTTON}`}
@@ -244,6 +268,7 @@ function FeaturedMark({
       layoutId={shape}
       transition={smooth}
       type="button"
+      data-card-action=""
       onClick={press.mark}
       disabled={press.pending}
       aria-label={markLabel(entry.titleName, press.episode)}
@@ -256,6 +281,14 @@ function FeaturedMark({
       </m.span>
     </m.button>
   );
+}
+
+/** What keyboard focus goes to on the card: *Undo* during the hold, *Mark watched* otherwise,
+ *  and the title on a card with neither. Nothing while the button is still disabled. */
+function cardControl(card: HTMLElement): HTMLElement | null {
+  const action = card.querySelector<HTMLButtonElement>("[data-card-action]");
+  if (action === null) return card.querySelector("h2 a");
+  return action.disabled ? null : action;
 }
 
 /** `PRIMARY_BUTTON_LARGE`'s own corner, `--radius-5`, as Motion needs it: a number. */
@@ -319,7 +352,9 @@ const ARTWORK_WIDTH = 780;
  *
  * `joined` is a season's finish (issue #407): the gaps close and the segments become one
  * bar for the hold. Each segment is a Motion `layout` element, so closing the gap is their
- * positions and sizes animating on `smooth` — the `gap` itself is never animated.
+ * positions and sizes animating on `join`, over `--dur-travel` — the `gap` itself is never
+ * animated. Then a light runs once along the bar (`season-light`, #648). The light sits
+ * beside the segments, not among them.
  */
 function SeasonSegments({
   progress,
@@ -329,24 +364,31 @@ function SeasonSegments({
   joined: boolean;
 }) {
   return (
-    <div
-      role="img"
-      aria-label={`${progress.watched} of ${progress.released} episodes this season watched`}
-      data-joined={joined ? "" : undefined}
-      className={`mt-2.5 flex ${joined ? "gap-0" : "gap-1"}`}
-    >
-      {Array.from({ length: progress.released }, (_, index) => (
-        <m.span
-          key={index}
-          layout
-          transition={smooth}
-          data-watched={index < progress.watched ? "" : undefined}
-          className={`h-1 flex-1 transition-colors duration-[var(--dur-roll)] ${
-            index < progress.watched ? HOW_FAR_YOU_ARE.fill : "segment-rest"
-          }`}
-          style={{ borderRadius: joined ? 0 : SEGMENT_RADIUS }}
-        />
-      ))}
+    <div className="relative mt-2.5">
+      <div
+        role="img"
+        aria-label={`${progress.watched} of ${progress.released} episodes this season watched`}
+        data-joined={joined ? "" : undefined}
+        className={`flex ${joined ? "gap-0" : "gap-1"}`}
+      >
+        {Array.from({ length: progress.released }, (_, index) => (
+          <m.span
+            key={index}
+            layout
+            transition={join}
+            data-watched={index < progress.watched ? "" : undefined}
+            className={`h-1 flex-1 transition-colors duration-[var(--dur-roll)] ${
+              index < progress.watched ? HOW_FAR_YOU_ARE.fill : "segment-rest"
+            }`}
+            style={{ borderRadius: joined ? 0 : SEGMENT_RADIUS }}
+          />
+        ))}
+      </div>
+      {joined ? (
+        <span aria-hidden="true" data-season-light="" className="season-light-track">
+          <span className="season-light" />
+        </span>
+      ) : null}
     </div>
   );
 }

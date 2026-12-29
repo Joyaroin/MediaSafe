@@ -120,7 +120,14 @@ describe("the moments (handoff §11.2)", () => {
 
   it("joins the season's segments by layout, never by animating the gap", () => {
     expect(FEATURED).toMatch(/joined=\{finish !== null\}/);
-    expect(FEATURED).toMatch(/<m\.span\s+key=\{index\}\s+layout/);
+    // On `join`, whose number `tests/motion-timing.test.ts` holds to --dur-travel.
+    expect(FEATURED).toMatch(/<m\.span\s+key=\{index\}\s+layout\s+transition=\{join\}/);
+  });
+
+  it("times the toss and the rise on --dur-travel, and the fade after them", () => {
+    expect(block("\n.toss-away {")).toContain("var(--dur-travel)");
+    expect(block("\n.toss-rise {")).toContain("var(--dur-travel)");
+    expect(block("\n.toss-fade {")).toMatch(/var\(--dur-base\)[^;]*var\(--dur-travel\)/);
   });
 
   it("sets the finish line in the sans, upright", () => {
@@ -161,6 +168,13 @@ describe("every new moment has its still version", () => {
     for (const name of ["roll-in", "roll-out", "tick-rewind", "tab-nod"]) {
       expect(reduced, name).toMatch(new RegExp(`\\.${name}\\b[^{]*\\{?[\\s\\S]*?animation-duration:\\s*1ms`));
     }
+  });
+
+  it("runs no light and tosses no card", () => {
+    expect(reduced).toMatch(/\.season-light\s*\{\s*display:\s*none;/);
+    expect(at("app/(signed-in)/up-next/card-toss.ts")).toMatch(
+      /prefers-reduced-motion: reduce\)"\)\.matches\) return;/,
+    );
   });
 
   it("draws no tick: it is whole at once", () => {
