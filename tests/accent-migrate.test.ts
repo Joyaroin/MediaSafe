@@ -185,8 +185,8 @@ describe("the dialogs that borrowed the failure frame are re-narrowed", () => {
 
 describe("genuine failure surfaces keep their failure treatment", () => {
   it("errors/write-failure-toast.tsx frames the lost-write toast in danger, not the accent", () => {
-    // Charcoal (issue #397): the accent is the text colour now, so the frame that says
-    // *something you did was lost* is the `danger` line.
+    // Charcoal (issue #397): the frame that says *something you did was lost* is the
+    // `danger` line, and never the accent.
     const toast = code(source("errors/write-failure-toast.tsx"));
     expect(toast).toContain("bg-raised danger-line p-4");
     expect(toast).toContain("text-bill-xs font-semibold text-text");

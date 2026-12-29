@@ -83,18 +83,8 @@ export const HOLDABLE = "select-none [-webkit-touch-callout:none]";
 
 /**
  * The ring on a selected cell or tile — **`text`, and not the accent issue #197 asked
- * for** (since Charcoal the two are one colour, but selection is still not one of
- * `app/accent-meaning.ts`'s meanings; `globals.css`'s outlined treatment is what selection
- * draws now).
- *
- * `app/globals.css`'s accent block refuses it in as many words — *"Not focus, selection or
- * the caret … they use brightness and border weight off `--text`, so a colour spent on
- * focus state is not a colour that also means 'this was marked'"* — and the collision it
- * guards against is not hypothetical at either call site: the bill paints **Watching** in
- * the accent inside the very cell this ring would sit in, and a group heading was
- * Up next's one accent role on the screen a group tile sits on. An accent ring around either
- * would be two accent roles at once, which the rule names as the exact failure it exists to
- * prevent.
+ * for**. Selection is not one of `app/accent-meaning.ts`'s meanings, and an accent ring would
+ * claim one of them for a title that was only picked.
  *
  * `outline`, not a border and not a shadow: a `2px` border occupies layout and would move a
  * selected cell's contents against its neighbours'; *no drop shadows at all*

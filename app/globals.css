@@ -1713,17 +1713,16 @@
 
   /* ── The depth, and the whole of it — issue #284 ─────────────────────────────────
      Scale alone reads flat at any amount, and until now nothing else about a control
-     acknowledged the press. The depth it gains here is the one this stylesheet already
-     has and the only one it has: the `--raised` / `--ground` step the handoff's Geometry
-     table calls *the only lift there is*. A pressed surface paints the ground tone over
-     its own raised for the length of the compression and returns on release — it stops
-     floating, which is what a surface under a thumb should do.
+     acknowledged the press. A pressed surface also paints the ground tone over its own
+     raised for the length of the compression and returns on release. The step is a slight
+     one since #639, which left `--raised` all but `--ground`: a card is told apart by its
+     hairline, and the press is mostly the scale.
 
-     **No shadow and no accent**, and neither is an omission. There are no drop shadows
-     anywhere in this application — the tone step is what replaced them — and a filled
-     face means *this was recorded* or *the one main action*, so a control that fills
-     under a thumb is claiming something it has not done. The top of this file rations the
-     filled face by meaning; a press is not one.
+     **No shadow and no accent**, and neither is an omission. No card casts a shadow —
+     its hairline is what tells it apart — and a filled face means *this was recorded* or
+     *the one main action*, so a control that fills under a thumb is claiming something it
+     has not done. The top of this file rations the filled face by meaning; a press is not
+     one.
 
      **It does not overshoot.** `--ease-out-quart` and not the pop's curve: a colour has
      no mass, so there is nothing for it to carry past `--ground` and come back from. The
