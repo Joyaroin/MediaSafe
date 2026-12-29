@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { HOLD_MS } from "@/app/(signed-in)/up-next/up-next-card";
+import { join as seasonJoin } from "@/app/motion";
 
 /**
  * **The timing rule** (#638, section 7; built by #639): a movement that answers a mark has
@@ -11,13 +12,14 @@ import { HOLD_MS } from "@/app/(signed-in)/up-next/up-next-card";
  *
  * Two movements answer a mark:
  *
- * - **A season finishing**, not built yet: with #648 its segments will join over
- *   `--dur-travel` (they join on a spring today), then a light will run over `--dur-sweep`,
- *   one after the other.
+ * - **A season finishing** (#648): its segments join over `--dur-travel`, then a light runs
+ *   over `--dur-sweep`, one after the other. The join is Motion's, so its time is a number in
+ *   `app/motion.ts`, held to the token here.
  * - **The tick**: it draws itself over `--dur-travel`.
  *
- * The durations are read from `app/globals.css` as text, and the hold is the constant the
- * app counts down, so a longer token or a shorter hold fails here.
+ * The durations are read from `app/globals.css` as text, the join from the transition the
+ * segments are given, and the hold is the constant the app counts down, so a longer token or
+ * number, or a shorter hold, fails here.
  */
 
 const CSS = readFileSync(join(__dirname, "../app/globals.css"), "utf8").replace(
@@ -36,7 +38,17 @@ function duration(name: string): number {
 
 describe("every movement that answers a mark ends before the hold does", () => {
   it("a season's join and then its light", () => {
-    expect(duration("dur-travel") + duration("dur-sweep")).toBeLessThan(HOLD_MS);
+    // Read off the rule that draws the light: its duration, then what it waits for the join.
+    const light = CSS.match(
+      /animation:\s*season-light\s+var\(--([\w-]+)\)\s+var\(--[\w-]+\)\s+var\(--([\w-]+)\)/,
+    );
+    expect(light, "season-light is timed and delayed by duration tokens").not.toBeNull();
+    const [, sweep, wait] = light!;
+    const joining = seasonJoin.duration * 1000;
+
+    expect(joining, "the join in app/motion.ts is --dur-travel").toBe(duration("dur-travel"));
+    expect(duration(wait), "the light starts when the join is over").toBe(joining);
+    expect(duration(wait) + duration(sweep)).toBeLessThan(HOLD_MS);
   });
 
   it("the tick drawing", () => {

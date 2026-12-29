@@ -12,7 +12,9 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   in place of the outlined panel with no alarm colour. Its own main button is solid `text`, not
   coral. A destructive button or menu item keeps `text` words, with a `danger` line or icon.
   No text is set in `danger` (#641). The did-not-start page gets the solid button only, and the
-  offline banner stays plain `text` and `ground`.
+  offline banner stays plain `text` and `ground`. #659 changed the wording of a failed answer on
+  Welcome and of an import that stopped, so for those two the app is right and the states board is
+  not.
 - **Selection:** a fill, in place of the outlined selection: `sunk` for a segment or the sidebar's
   current item, `text` with `ground` words for a chip, and on the phone bar the coral icon alone. A
   picked poster keeps its outline. Keyboard focus is a 2px `text` ring, 3px out; a field keeps its
@@ -30,7 +32,12 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
 - **How far you are:** Tonight's watched segments, You's heatmap (from `sunk` to coral) and an inset
   line round the up next episode are coral, in place of `text`, a ramp from `hair` to `text` and the
   plate line. Progress bars on posters stay white (#640).
-- **Movement:** to be filled in by #648.
+  A season whose segments would be under 4px wide on Tonight's row is one bar instead (#674).
+- **Movement:** a marked tick draws itself (#645), so section 11.2's *Mark from a row* no longer
+  pops: `check-pop` is gone. On Tonight a finished pick is tossed aside and the next rises from
+  behind it, and a finished season's segments join over `--dur-travel` before a light runs once
+  along the bar (#648). With reduced motion the result shows at once. The spec's section 7 also
+  brings a slide between screens back, on trial, in place of no directional slides.
 - **Tilt:** gone. Under a mouse a poster in a grid, rail or shelf lifts 7px instead, with a soft
   shadow in its own colour (black in light and very faint in dark without one), in place of the tilt
   and the hover glow. Nothing lifts on touch or with reduced motion (#646).
@@ -504,7 +511,7 @@ Reference: `tint-rule`.
 - set OKLCH lightness to 52%;
 - cap chroma at 0.17, then reduce chroma until the colour is inside sRGB (do not leave gamut mapping to the browser, which clips and shifts lightness);
 - one value for both themes;
-- a title with no stored colour gets no band: the area shows `raised`. Nothing is guessed.
+- a title with no stored colour gets no band: the area shows `sunk`. Nothing is guessed.
 
 | Stored | Band | White on band |
 | --- | --- | --- |
@@ -677,7 +684,7 @@ Each slice should merge on its own with everything green. A merge to `main` depl
 ### Slice 4. Title tint
 
 - **What to build.** Section 10: `BAND`, the text-over-artwork floors as a tested rule, and the band with its scrim on the title hero in place of the wash.
-- **Acceptance criteria.** A test sweeps every hue and finds white on the band at 4.5:1 or better, and finds the floors met for the title hero's scrim against white and black. A title with no stored colour shows `raised`. The hero recede and poster morph still work.
+- **Acceptance criteria.** A test sweeps every hue and finds white on the band at 4.5:1 or better, and finds the floors met for the title hero's scrim against white and black. A title with no stored colour shows `sunk`. The hero recede and poster morph still work.
 - **Blocked by.** Slices 1, 2 and 3.
 
 ### Slice 5. Navigation

@@ -1,0 +1,757 @@
+import { expect, test, type BrowserContext, type Locator, type Page, type Route } from "@playwright/test";
+
+import { seedShowWithSeason, seedUnwatchedTitle, type SeededTitle } from "./support/fixture-library";
+import { seedFixtureSession } from "./support/fixture-session";
+import { toStorageState } from "./support/storage-state";
+
+/**
+ * *The finished pick is tossed aside, and light runs along a finished season* (spec #638,
+ * section 7; #648), played in a browser.
+ *
+ * Nothing here depends on how fast the machine is: the page's clock is stopped, so a hold
+ * ends when a test says so, and the toss, the rise, the fade and the light are paused and
+ * moved by hand. A tossed card is noted as it is added to the page, so *no toss* is a fact
+ * about the whole test rather than about the moment it looked.
+ *
+ * Every test seeds its own account: each one marks its library away.
+ */
+
+test.use({ storageState: { cookies: [], origins: [] } });
+
+/** `HOLD_MS`, `up-next-card.tsx`. */
+const HOLD_MS = 1_200;
+
+interface Show {
+  /** Episodes in its one season; the first is watched. Two leaves one press to finish it. */
+  readonly episodes: number;
+}
+const LAST_ONE: Show = { episodes: 2 };
+const MORE: Show = { episodes: 3 };
+
+/**
+ * A new account with these shows, the first the most recently watched and so featured (and
+ * a film to watch, listed under them, with `film`), and Tonight open on it with its clock stopped and every movement held where it starts.
+ */
+async function tonight(
+  page: Page,
+  context: BrowserContext,
+  shows: readonly Show[],
+  { film = false }: { readonly film?: boolean } = {},
+): Promise<SeededTitle[]> {
+  const session = await seedFixtureSession();
+  const seeded: SeededTitle[] = [];
+  for (const [at, show] of shows.entries()) {
+    seeded.push(
+      await seedShowWithSeason(session.userId, {
+        episodes: show.episodes,
+        watched: [1],
+        watchedAt: new Date(Date.now() - (at + 1) * 24 * 60 * 60 * 1000),
+      }),
+    );
+  }
+  if (film) await seedUnwatchedTitle(session.userId, "film");
+  await context.addCookies(toStorageState(session).cookies as never);
+  await countAnswers(page);
+
+  await page.clock.install();
+  await page.goto("/up-next");
+  await expect(featured(page)).toContainText(seeded[0].titleName);
+  await page.waitForLoadState("networkidle");
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  await page.addStyleTag({
+    content: `.toss-away, .toss-rise, .toss-fade, .season-light { animation-play-state: paused !important; }
+      .poster-flight { transition-duration: 1000s !important; }`,
+  });
+  await page.evaluate(() => {
+    const seen = window as unknown as { tossed: number; loading: number };
+    seen.tossed = 0;
+    seen.loading = 0;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          if (node.matches("[data-tossed]")) seen.tossed += 1;
+          const status = node.matches("[role=status]") ? node : node.querySelector("[role=status]");
+          if (status?.textContent?.startsWith("Reading")) seen.loading += 1;
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  return seeded;
+}
+
+const featured = (page: Page) => page.locator("[data-featured]");
+const tossed = (page: Page) => page.locator("[data-tossed]");
+/** The screen's heading while it fades in after a toss, and how much of it shows. */
+const fadingHeading = (page: Page) => page.locator(".toss-fade:has(> h1)");
+const headingOpacity = async (page: Page) =>
+  (await drawn(page.locator(":has(> h1)"))).opacity;
+const timesTossed = (page: Page) =>
+  page.evaluate(() => (window as unknown as { tossed: number }).tossed);
+const timesLoading = (page: Page) =>
+  page.evaluate(() => (window as unknown as { loading: number }).loading);
+const row = (page: Page, show: SeededTitle) =>
+  page.locator("li", { has: page.getByRole("link", { name: new RegExp(show.titleName) }) });
+const markName = (show: SeededTitle, episode: number) =>
+  `Mark ${show.titleName}, Season 1, Episode ${episode} — Fixture Episode ${episode}, watched`;
+const mark = (scope: Locator, show: SeededTitle, episode = 2) =>
+  scope.getByRole("button", { name: markName(show, episode) });
+const undo = (scope: Locator) => scope.getByRole("button", { name: /^Undo marking/ });
+
+/** Presses a button as a keyboard does. */
+async function pressByKeyboard(button: Locator) {
+  await button.focus();
+  await button.press("Enter");
+}
+
+/** Where keyboard focus shows, or a pointer's press left nothing. */
+async function expectKeyboardFocus(target: Locator) {
+  await expect(target).toBeFocused();
+  expect(await target.evaluate((element) => element.matches(":focus-visible"))).toBe(true);
+}
+const focusIsNowhere = (page: Page) =>
+  page.evaluate(() => document.activeElement === document.body);
+
+const isAction = (route: Route) =>
+  route.request().method() === "POST" && route.request().headers()["next-action"] !== undefined;
+
+/** Counts the writes the page has had answered in full, by reading a copy of each answer to
+ *  its end. Playwright's own `response.finished()` does not resolve for these. */
+const countAnswers = (page: Page) =>
+  page.addInitScript(() => {
+    const seen = window as unknown as { answered: number };
+    seen.answered = 0;
+    const send = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await send(input, init);
+      if (new Headers(init?.headers).has("next-action")) {
+        void response
+          .clone()
+          .text()
+          .then(() => (seen.answered += 1));
+      }
+      return response;
+    };
+  });
+const answered = (page: Page) =>
+  page.evaluate(() => (window as unknown as { answered: number }).answered);
+
+/** Waits for one more write to be answered than `before`, and for the page to take it in. */
+async function answeredAfter(page: Page, before: number) {
+  await expect.poll(() => answered(page)).toBeGreaterThan(before);
+  /* A turn of the event loop behind whatever React queued for the answer. */
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => done();
+        channel.port2.postMessage(null);
+      }),
+  );
+}
+
+/** Presses, and waits for the write it sends. */
+async function written(page: Page, press: () => Promise<void>) {
+  const before = await answered(page);
+  await press();
+  await answeredAfter(page, before);
+}
+
+const endHold = (page: Page) => page.clock.runFor(HOLD_MS);
+
+/** Holds every write on the wire; `lose()` then fails them all. */
+async function holdWrites(page: Page) {
+  const held: Route[] = [];
+  await page.route("**/*", (route) => {
+    if (!isAction(route)) return route.fallback();
+    held.push(route);
+  });
+  return {
+    async land() {
+      await expect.poll(() => held.length).toBeGreaterThan(0);
+      const before = await answered(page);
+      for (const route of held.splice(0)) await route.continue();
+      await answeredAfter(page, before);
+    },
+    async lose() {
+      await expect.poll(() => held.length).toBeGreaterThan(0);
+      for (const route of held.splice(0)) await route.abort();
+    },
+  };
+}
+const lostToast = (page: Page) => page.getByRole("alert").getByText("That did not save");
+
+/** The element's one running movement, moved to a fraction of its own time (delay apart). */
+const seek = (element: Locator, fraction: number) =>
+  element.evaluate((node, fraction) => {
+    const [movement] = node.getAnimations();
+    const { delay, duration } = movement.effect!.getTiming();
+    movement.currentTime = Number(delay) + Number(duration) * fraction;
+  }, fraction);
+
+const finish = (element: Locator) =>
+  element.evaluate((node) => {
+    for (const movement of node.getAnimations()) movement.finish();
+  });
+
+/** The names of the CSS movements an element is playing. */
+const movements = (element: Locator) =>
+  element.evaluate((node) =>
+    node.getAnimations().map((one) => (one as CSSAnimation).animationName),
+  );
+
+const drawn = (element: Locator) =>
+  element.evaluate((node) => {
+    const style = getComputedStyle(node);
+    const box = node.getBoundingClientRect();
+    const matrix = new DOMMatrixReadOnly(style.transform);
+    return {
+      left: box.left,
+      right: box.right,
+      scale: matrix.a,
+      turn: matrix.b,
+      down: matrix.f,
+      opacity: Number(style.opacity),
+    };
+  });
+
+for (const [device, size] of [
+  ["phone", { width: 390, height: 844 }],
+  ["desktop", { width: 1280, height: 800 }],
+] as const) {
+  test(`on a ${device}, a finished title is tossed left and the next rises from behind it`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize(size);
+    const [done, next] = await tonight(page, context, [LAST_ONE, MORE]);
+    const before = await drawn(featured(page));
+
+    await written(page, () => mark(featured(page), done).click());
+    // Short of the hold, nothing has moved.
+    await page.clock.runFor(HOLD_MS - 100);
+    await expect(undo(featured(page))).toBeVisible();
+    expect(await timesTossed(page)).toBe(0);
+    await page.clock.runFor(100);
+
+    await expect(tossed(page)).toContainText(done.titleName);
+    await expect(featured(page)).toContainText(next.titleName);
+    expect(await movements(tossed(page))).toEqual(["toss-away"]);
+    expect(await movements(featured(page))).toEqual(["toss-rise"]);
+    await expect(tossed(page)).toHaveCSS("animation-duration", "0.42s");
+    await expect(featured(page)).toHaveCSS("animation-duration", "0.42s");
+
+    // A picture and no more: not read out, not pressable, not focusable, over the next card.
+    await expect.soft(tossed(page)).toHaveAttribute("aria-hidden", "true");
+    await expect.soft(tossed(page)).toHaveJSProperty("inert", true);
+    await expect.soft(tossed(page)).toHaveCSS("pointer-events", "none");
+    await expect.soft(tossed(page)).toHaveCSS("z-index", "20");
+    await expect.soft(page.locator("h1")).toHaveCount(1);
+    const ids = await page.locator("[id]").evaluateAll((all) => all.map((one) => one.id));
+    expect(ids.length).toBeGreaterThan(0);
+    expect.soft(ids.filter((id, at) => ids.indexOf(id) !== at)).toEqual([]);
+
+    // It starts where the card was, then goes left, turning and fading.
+    const start = await drawn(tossed(page));
+    expect(Math.abs(start.left - before.left)).toBeLessThan(1);
+    expect(start.opacity).toBe(1);
+    await seek(tossed(page), 0.5);
+    const half = await drawn(tossed(page));
+    expect(half.left).toBeLessThan(start.left);
+    expect(half.turn).toBeLessThan(0);
+    expect(half.opacity).toBeGreaterThan(0);
+    expect(half.opacity).toBeLessThan(1);
+
+    // The next card starts lower and smaller, and ends at rest.
+    const low = await drawn(featured(page));
+    expect(low.scale).toBeCloseTo(0.92, 2);
+    expect(low.down).toBeGreaterThan(0);
+    await finish(featured(page));
+    expect(await drawn(featured(page))).toMatchObject({ scale: 1, down: 0 });
+
+    await finish(tossed(page));
+    await expect(tossed(page)).toHaveCount(0);
+  });
+}
+
+test("with nothing left, the card is tossed and the empty screen fades in after it", async ({
+  page,
+  context,
+}) => {
+  const [done] = await tonight(page, context, [LAST_ONE]);
+
+  await written(page, () => mark(featured(page), done).click());
+  await endHold(page);
+
+  await expect(tossed(page)).toContainText(done.titleName);
+  await expect(featured(page)).toHaveCount(0);
+  await expect(page.locator("h1")).toHaveCount(1);
+  const empty = page.locator(".toss-fade", { hasText: "Nothing queued for tonight" });
+  await expect(empty).toHaveCount(1);
+  // Held before its delay: not there until the toss's own time is up.
+  await expect(empty).toHaveCSS("animation-delay", "0.42s");
+  await expect(empty).toHaveCSS("opacity", "0");
+  await finish(empty);
+  await expect(page.getByText("Nothing queued for tonight")).toBeVisible();
+  await expect(page.locator(".toss-fade", { hasText: "Nothing queued" })).toHaveCount(0);
+});
+
+test("a slow write with nothing left brings no loading screen over the toss", async ({
+  page,
+  context,
+}) => {
+  const [done] = await tonight(page, context, [LAST_ONE]);
+  const writes = await holdWrites(page);
+
+  await mark(featured(page), done).click();
+  await expect(undo(featured(page))).toBeVisible();
+  await page.clock.runFor(HOLD_MS);
+  await expect(tossed(page)).toHaveCount(1);
+  // The write is answered with the card still in the air, and the server's render with it.
+  await writes.land();
+  await page.clock.runFor(100);
+
+  // Whichever the render brought, the empty screen or the loading one.
+  const empty = page.getByText("Nothing queued for tonight");
+  await expect
+    .poll(async () => (await timesLoading(page)) + (await empty.count()))
+    .toBeGreaterThan(0);
+  expect(await timesLoading(page)).toBe(0);
+  await expect(empty).toBeAttached();
+  await expect(tossed(page)).toHaveCount(1);
+  // The heading that came with it still waits for the toss.
+  await expect(fadingHeading(page)).toHaveCSS("opacity", "0");
+});
+
+for (const [when, moveFade] of [
+  ["part-way through its fade", (fade: Locator) => seek(fade, 0.5)],
+  ["once its fade is over", finish],
+] as const) {
+  test(`the empty screen arriving ${when} leaves the heading on screen as it is`, async ({
+    page,
+    context,
+  }) => {
+    const [done] = await tonight(page, context, [LAST_ONE]);
+    const writes = await holdWrites(page);
+
+    await pressByKeyboard(mark(featured(page), done));
+    await expect(undo(featured(page))).toBeVisible();
+    await page.clock.runFor(HOLD_MS);
+    await finish(tossed(page));
+    await expect(tossed(page)).toHaveCount(0);
+    await moveFade(fadingHeading(page));
+    await expect.poll(() => headingOpacity(page)).toBeGreaterThan(0);
+
+    await writes.land();
+    await page.clock.runFor(100);
+
+    await expect(page.getByText("Nothing queued for tonight")).toBeVisible();
+    expect(await headingOpacity(page)).toBe(1);
+    await expect(page.locator(".toss-fade")).toHaveCount(0);
+    await expectKeyboardFocus(page.getByRole("heading", { level: 1, name: "Tonight" }));
+  });
+}
+
+test("a film marked after the toss empties the screen without a fade", async ({
+  page,
+  context,
+}) => {
+  const [done] = await tonight(page, context, [LAST_ONE], { film: true });
+
+  await written(page, () => mark(featured(page), done).click());
+  await endHold(page);
+  await finish(tossed(page));
+  await finish(fadingHeading(page));
+  await expect(page.locator(".toss-fade")).toHaveCount(0);
+  await page.clock.runFor(5_000);
+  expect(await headingOpacity(page)).toBe(1);
+
+  await written(page, () =>
+    page.getByRole("button", { name: /^Mark E2E Fixture Unwatched film .* watched$/ }).click(),
+  );
+  await endHold(page);
+
+  await expect(page.getByText("Nothing queued for tonight")).toBeAttached();
+  expect(await headingOpacity(page)).toBe(1);
+  await expect(page.locator(".toss-fade")).toHaveCount(0);
+});
+
+test("with only a film left, the heading fades in after the toss, and not on a later visit", async ({
+  page,
+  context,
+}) => {
+  const [done] = await tonight(page, context, [LAST_ONE], { film: true });
+
+  await written(page, () => pressByKeyboard(mark(featured(page), done)));
+  await endHold(page);
+
+  await expect(tossed(page)).toHaveCount(1);
+  await expect(featured(page)).toHaveCount(0);
+  await expectKeyboardFocus(page.getByRole("heading", { level: 1, name: "Tonight" }));
+  const fading = page.locator(".toss-fade");
+  await expect(fading).toHaveText("Tonight");
+  await expect(fading).toHaveCSS("opacity", "0");
+
+  await page.clock.resume();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.waitForURL("**/library");
+  await page.getByRole("link", { name: "Tonight", exact: true }).click();
+  await page.waitForURL("**/up-next");
+  await expect(page.getByRole("heading", { level: 1, name: "Tonight" })).toBeVisible();
+  await expect(fading).toHaveCount(0);
+});
+
+test("the same show moving on an episode is not tossed: its line rolls", async ({
+  page,
+  context,
+}) => {
+  const [show] = await tonight(page, context, [MORE, MORE]);
+
+  await written(page, () => mark(featured(page), show).click());
+  await endHold(page);
+
+  await expect(mark(featured(page), show, 3)).toBeVisible();
+  await expect(featured(page).locator(".roll-in", { hasText: "Fixture Episode 3" })).toHaveCount(1);
+  expect(await timesTossed(page)).toBe(0);
+  expect(await movements(featured(page))).toEqual([]);
+});
+
+test("another show taking over is not tossed", async ({ page, context }) => {
+  const [first, second] = await tonight(page, context, [MORE, MORE]);
+
+  await written(page, () => mark(row(page, second), second).click());
+  await endHold(page);
+
+  await expect(featured(page)).toContainText(second.titleName);
+  await expect(featured(page)).not.toContainText(first.titleName);
+  expect(await timesTossed(page)).toBe(0);
+  expect(await movements(featured(page))).toEqual([]);
+});
+
+test("a finished season's segments join, then light runs once along the bar", async ({
+  page,
+  context,
+}) => {
+  const [done] = await tonight(page, context, [LAST_ONE, MORE]);
+  const bar = featured(page).getByRole("img", { name: /episodes this season watched/ });
+  const segments = bar.locator("span");
+  const gap = async () =>
+    (await drawn(segments.nth(1))).left - (await drawn(segments.nth(0))).right;
+  expect(await gap()).toBeCloseTo(4, 0);
+  await expect(featured(page).locator(".season-light")).toHaveCount(0);
+
+  await mark(featured(page), done).click();
+  await expect(featured(page).locator("[data-joined]")).toHaveCount(1);
+  // Part-way through --dur-travel the gap is closing; once it is up, the bar is one.
+  await page.clock.runFor(150);
+  expect(await gap()).toBeGreaterThan(0.5);
+  await page.clock.runFor(400);
+  await expect.poll(gap).toBeLessThan(0.5);
+  // The light is beside the segments, not one of them.
+  await expect(segments).toHaveCount(2);
+
+  const light = featured(page).locator(".season-light");
+  await expect(light).toHaveCSS("animation-delay", "0.42s");
+  await expect(light).toHaveCSS("animation-duration", "0.7s");
+  await expect(light).toHaveCSS("animation-iteration-count", "1");
+  const track = await drawn(featured(page).locator(".season-light-track"));
+  // Wholly left of the bar, then across it, then wholly right of it.
+  await seek(light, 0);
+  expect((await drawn(light)).right).toBeLessThanOrEqual(track.left + 1);
+  await seek(light, 0.5);
+  expect(Math.abs((await drawn(light)).left - track.left)).toBeLessThan(2);
+  await seek(light, 0.999);
+  expect((await drawn(light)).left).toBeGreaterThanOrEqual(track.right - 2);
+});
+
+test("Undo in the hold cancels the join, the light and the toss: the card stays", async ({
+  page,
+  context,
+}) => {
+  const [done] = await tonight(page, context, [LAST_ONE, MORE]);
+
+  await written(page, () => mark(featured(page), done).click());
+  await expect(featured(page).locator(".season-light")).toHaveCount(1);
+  await written(page, () => undo(featured(page)).click());
+  await expect(featured(page).locator("[data-joined]")).toHaveCount(0);
+  await expect(featured(page).locator(".season-light")).toHaveCount(0);
+  await endHold(page);
+
+  await expect(mark(featured(page), done)).toBeEnabled();
+  expect(await timesTossed(page)).toBe(0);
+});
+
+test("a write lost in the hold leaves the card where it is", async ({ page, context }) => {
+  const [done] = await tonight(page, context, [LAST_ONE, MORE]);
+  const writes = await holdWrites(page);
+
+  await mark(featured(page), done).click();
+  await expect(featured(page).locator(".season-light")).toHaveCount(1);
+  await writes.lose();
+  await expect(lostToast(page)).toBeVisible();
+  await expect(featured(page).locator(".season-light")).toHaveCount(0);
+  await page.clock.runFor(HOLD_MS * 2);
+
+  await expect(mark(featured(page), done)).toBeVisible();
+  expect(await timesTossed(page)).toBe(0);
+});
+
+test("a write lost after the hold brings the card back without a toss", async ({
+  page,
+  context,
+}) => {
+  const [done, next] = await tonight(page, context, [LAST_ONE, MORE]);
+  const writes = await holdWrites(page);
+
+  await mark(featured(page), done).click();
+  await expect(undo(featured(page))).toBeVisible();
+  await page.clock.runFor(HOLD_MS);
+  await expect(featured(page)).toContainText(next.titleName);
+  await expect(tossed(page)).toHaveCount(1);
+
+  // Lost with the card still in the air.
+  await writes.lose();
+  await expect(lostToast(page)).toBeVisible();
+  await expect(featured(page)).toContainText(done.titleName);
+  await expect(tossed(page)).toHaveCount(0);
+  expect(await movements(featured(page))).toEqual([]);
+  expect(await timesTossed(page)).toBe(1);
+});
+
+test("with a row's poster flying to its tab, the card changes without a toss", async ({
+  page,
+  context,
+}) => {
+  // A third row stays behind: the list's last row goes with the list, and flies nowhere.
+  const [done, leaving, next] = await tonight(page, context, [LAST_ONE, LAST_ONE, MORE, MORE]);
+
+  await written(page, () => mark(row(page, leaving), leaving).click());
+  await page.clock.runFor(300);
+  await written(page, () => mark(featured(page), done).click());
+  // The row's hold ends first, and its poster is in the air when the card's does.
+  await page.clock.runFor(HOLD_MS - 300);
+  await expect(page.locator(".poster-flight")).toHaveCount(1);
+  await expect(undo(featured(page))).toBeVisible();
+  await page.clock.runFor(300);
+
+  await expect(featured(page)).toContainText(next.titleName);
+  await expect(page.locator(".poster-flight")).toHaveCount(1);
+  expect(await timesTossed(page)).toBe(0);
+  expect(await movements(featured(page))).toEqual([]);
+});
+
+test("a row's poster that sets off mid-toss ends the toss, and flies", async ({
+  page,
+  context,
+}) => {
+  // `leaving` is third, so that it is still a row when `next` has taken the card, and a
+  // fourth stays behind it.
+  const [done, next, leaving] = await tonight(page, context, [LAST_ONE, MORE, LAST_ONE, MORE]);
+
+  await written(page, () => mark(featured(page), done).click());
+  await page.clock.runFor(300);
+  await written(page, () => mark(row(page, leaving), leaving).click());
+  await page.clock.runFor(HOLD_MS - 300);
+  await expect(tossed(page)).toHaveCount(1);
+  await expect(page.locator(".poster-flight")).toHaveCount(0);
+  await page.clock.runFor(300);
+
+  await expect(page.locator(".poster-flight")).toHaveCount(1);
+  await expect(tossed(page)).toHaveCount(0);
+  await expect(featured(page)).toContainText(next.titleName);
+  expect(await drawn(featured(page))).toMatchObject({ scale: 1, down: 0 });
+});
+
+test("a press on the next card during the toss marks that card", async ({ page, context }) => {
+  const [done, next] = await tonight(page, context, [LAST_ONE, MORE]);
+
+  await written(page, () => mark(featured(page), done).click());
+  await endHold(page);
+  await expect(tossed(page)).toHaveCount(1);
+
+  // Through the card in the air, which is over the button.
+  await written(page, () => mark(featured(page), next).click());
+  await expect(undo(featured(page))).toBeVisible();
+  await expect(featured(page)).toContainText(next.titleName);
+  await expect(tossed(page)).toHaveCount(1);
+  await endHold(page);
+  await expect(mark(featured(page), next, 3)).toBeVisible();
+
+  await page.clock.resume();
+  await page.reload();
+  await expect(mark(featured(page), next, 3)).toBeVisible();
+  await expect(page.getByText(done.titleName)).toHaveCount(0);
+});
+
+test("leaving Tonight mid-toss takes the card with the screen", async ({ page, context }) => {
+  const [done, next] = await tonight(page, context, [LAST_ONE, MORE]);
+
+  await written(page, () => mark(featured(page), done).click());
+  await endHold(page);
+  await expect(tossed(page)).toHaveCount(1);
+
+  await page.clock.resume();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.waitForURL("**/library");
+  await expect(tossed(page)).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Tonight", exact: true }).click();
+  await page.waitForURL("**/up-next");
+  await expect(featured(page)).toContainText(next.titleName);
+  await expect(tossed(page)).toHaveCount(0);
+  expect(await movements(featured(page))).toEqual([]);
+});
+
+test("with reduced motion the next card and the joined bar show at once", async ({
+  page,
+  context,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const [done, next] = await tonight(page, context, [LAST_ONE, LAST_ONE]);
+  const segments = () =>
+    featured(page).getByRole("img", { name: /episodes this season watched/ }).locator("span");
+  const gap = async () =>
+    (await drawn(segments().nth(1))).left - (await drawn(segments().nth(0))).right;
+
+  await written(page, () => mark(featured(page), done).click());
+  await expect(featured(page).locator("[data-joined]")).toHaveCount(1);
+  // One frame or so, far short of --dur-travel: the bar is already whole.
+  await page.clock.runFor(50);
+  expect(await gap()).toBeLessThan(0.5);
+  await expect.soft(featured(page).locator(".season-light")).toBeHidden();
+  await endHold(page);
+
+  await expect(featured(page)).toContainText(next.titleName);
+  expect.soft(await timesTossed(page)).toBe(0);
+  expect.soft(await movements(featured(page))).toEqual([]);
+
+  await written(page, () => mark(featured(page), next).click());
+  await endHold(page);
+  await expect(page.getByText("Nothing queued for tonight")).toBeVisible();
+  await expect(page.locator(".toss-fade")).toHaveCount(0);
+  expect(await timesTossed(page)).toBe(0);
+});
+
+test("keyboard focus stays on Undo, then on the next Mark watched, then on the heading", async ({
+  page,
+  context,
+}) => {
+  const [first, second] = await tonight(page, context, [MORE, LAST_ONE]);
+
+  // The same show moves on.
+  await written(page, () => pressByKeyboard(mark(featured(page), first)));
+  await expectKeyboardFocus(undo(featured(page)));
+  await endHold(page);
+  await expectKeyboardFocus(mark(featured(page), first, 3));
+
+  // It finishes, and another is next.
+  await written(page, () => mark(featured(page), first, 3).press("Enter"));
+  await expectKeyboardFocus(undo(featured(page)));
+  await endHold(page);
+  await expect(tossed(page)).toHaveCount(1);
+  await expectKeyboardFocus(mark(featured(page), second));
+
+  // That one finishes, and nothing is left.
+  await written(page, () => mark(featured(page), second).press("Enter"));
+  await expectKeyboardFocus(undo(featured(page)));
+  await endHold(page);
+  await expect(featured(page)).toHaveCount(0);
+  await expect(page.getByText("Nothing queued for tonight")).toBeAttached();
+  await expectKeyboardFocus(page.getByRole("heading", { level: 1, name: "Tonight" }));
+});
+
+test("keyboard focus goes back to Mark watched after Undo", async ({ page, context }) => {
+  const [done] = await tonight(page, context, [LAST_ONE, MORE]);
+
+  await written(page, () => pressByKeyboard(mark(featured(page), done)));
+  await expectKeyboardFocus(undo(featured(page)));
+  // The button is disabled while the Undo is on the wire, and takes the focus when it is not.
+  await written(page, () => undo(featured(page)).press("Enter"));
+
+  await expectKeyboardFocus(mark(featured(page), done));
+});
+
+test("keyboard focus goes back to Mark watched when the write is lost in the hold", async ({
+  page,
+  context,
+}) => {
+  const [done] = await tonight(page, context, [LAST_ONE, MORE]);
+  const writes = await holdWrites(page);
+
+  await pressByKeyboard(mark(featured(page), done));
+  await expectKeyboardFocus(undo(featured(page)));
+  await writes.lose();
+
+  await expect(lostToast(page)).toBeVisible();
+  await expectKeyboardFocus(mark(featured(page), done));
+});
+
+test("keyboard focus follows the card that comes back when the write is lost after the hold", async ({
+  page,
+  context,
+}) => {
+  const [done, next] = await tonight(page, context, [LAST_ONE, MORE]);
+  const writes = await holdWrites(page);
+
+  await pressByKeyboard(mark(featured(page), done));
+  await expectKeyboardFocus(undo(featured(page)));
+  await page.clock.runFor(HOLD_MS);
+  await expectKeyboardFocus(mark(featured(page), next));
+  await writes.lose();
+
+  await expect(lostToast(page)).toBeVisible();
+  await expectKeyboardFocus(mark(featured(page), done));
+});
+
+test("focus the reader has moved elsewhere stays there when the hold ends", async ({
+  page,
+  context,
+}) => {
+  const [done, next, third] = await tonight(page, context, [LAST_ONE, MORE, MORE]);
+
+  await written(page, () => pressByKeyboard(mark(featured(page), done)));
+  await expectKeyboardFocus(undo(featured(page)));
+  const elsewhere = row(page, third).getByRole("link");
+  for (let presses = 0; presses < 12; presses += 1) {
+    if (await elsewhere.evaluate((element) => element === document.activeElement)) break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(elsewhere).toBeFocused();
+  await endHold(page);
+
+  await expect(featured(page)).toContainText(next.titleName);
+  await expect(elsewhere).toBeFocused();
+});
+
+test("a pointer's press moves no focus, in the hold or after it", async ({ page, context }) => {
+  const [first, second] = await tonight(page, context, [LAST_ONE, MORE]);
+
+  await written(page, () => mark(featured(page), first).click());
+  await expect(undo(featured(page))).toBeVisible();
+  expect(await focusIsNowhere(page)).toBe(true);
+  await endHold(page);
+  await expect(featured(page)).toContainText(second.titleName);
+  expect(await focusIsNowhere(page)).toBe(true);
+
+  await written(page, () => mark(featured(page), second).click());
+  await written(page, () => undo(featured(page)).click());
+  await expect(mark(featured(page), second)).toBeEnabled();
+  expect(await focusIsNowhere(page)).toBe(true);
+});
+
+test("a title opened from the card by keyboard owes no focus on the way back", async ({
+  page,
+  context,
+}) => {
+  const [first] = await tonight(page, context, [MORE]);
+  await page.clock.resume();
+
+  await featured(page).getByRole("link", { name: new RegExp(first.titleName) }).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL(`**/titles/${first.libraryEntryId}`);
+  await page.getByRole("link", { name: "Tonight", exact: true }).click();
+  await page.waitForURL("**/up-next");
+
+  await expect(mark(featured(page), first)).toBeVisible();
+  await expect(mark(featured(page), first)).not.toBeFocused();
+});
