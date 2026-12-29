@@ -47,8 +47,9 @@ export function takeOwnPopstate(): boolean {
 /**
  * The app's back button: `history.back()`, inside a view transition so that the screen
  * slides or fades. `data-app-back` on the document element is what names the screen for it, and says
- * how it moves (`app/globals.css`). The walk itself, and the scroll position it restores,
- * are the browser's own.
+ * how it moves; `data-app-drawn` joins it once the walk has drawn, so that the screen gone
+ * back to is named apart from the one left (`app/globals.css`). The walk itself, and the
+ * scroll position it restores, are the browser's own.
  */
 export function walkBack(change: ScreenChange): void {
   if (walking) return;
@@ -71,6 +72,7 @@ export function walkBack(change: ScreenChange): void {
         const finish = () => {
           observer.disconnect();
           clearTimeout(limit);
+          root.dataset.appDrawn = "";
           drawn();
         };
         const limit = setTimeout(() => {
@@ -87,6 +89,7 @@ export function walkBack(change: ScreenChange): void {
   const over = () => {
     walking = false;
     delete root.dataset.appBack;
+    delete root.dataset.appDrawn;
   };
   // A skipped transition rejects `ready`; that is not a failure to report.
   transition.ready.catch(() => {});

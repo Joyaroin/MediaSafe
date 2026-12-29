@@ -412,7 +412,7 @@ for (const screen of [
       await releaseTransition(page);
       await settled(page);
 
-      expect(await furthestPixel(before, first), `${side.name} scrolled`).toBeLessThan(24);
+      expect.soft(await furthestPixel(before, first), `${side.name} scrolled`).toBeLessThan(24);
       expect(await scrollY()).toBe(youAt);
     }
   });

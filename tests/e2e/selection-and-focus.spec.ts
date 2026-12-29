@@ -648,7 +648,7 @@ test("the sidebar's fill passes under every destination's icon and words, from a
   await current.focus();
   expect(await current.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
 
-  // Held over each destination by hand: the real trip is over in a few frames of a navigation.
+  // Held over each destination by hand: the sidebar's fill jumps, and this is about its layer.
   const names = await nav.locator("a").allTextContents();
   expect(names.length).toBe(5);
   for (const [n, option] of names.entries()) {

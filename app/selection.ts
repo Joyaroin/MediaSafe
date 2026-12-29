@@ -9,7 +9,8 @@
  * weight, and every caller also sets `aria-pressed`, `aria-checked` or `aria-current`.
  *
  * The fill is its own element (`SELECTED_MARKER`, `SELECTED_CHIP_MARKER`) rather than the
- * option's background, so that it can travel between options under a `layoutId`. The label
+ * option's background, so that it can travel between options where a control gives it a
+ * `layoutId`; the sidebar's has none, and jumps. The label
  * sits over it (`OVER_MARKER`), so a fill on its way past another option runs under that
  * option's words. The caller gives the fill its radius, because it takes the shape of what it
  * marks.

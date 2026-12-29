@@ -2282,11 +2282,10 @@
   animation: none;
 }
 
-/* The transition overlay swallows pointer events for its whole duration, so a tap landing
-   mid-slide is a tap that does nothing. A reader moving quickly through four tabs is
-   exactly the case here, and losing their second tap would make the animation feel like
-   lag. Hit-testing still skips the named chrome above while the transition runs, which is
-   the other reason to keep these short. */
+/* The transition's overlay takes no pointer events, so a press goes through it to what is
+   live underneath, such as the sidebar. It saves no press on what the transition has
+   captured: a press on the screen is not taken while it changes, and one on the named phone
+   bar is handed to its link by `app/screen-change-presses.tsx`. */
 ::view-transition {
   pointer-events: none;
 }
@@ -2483,33 +2482,36 @@ html {
 }
 
 /* What slides in is whatever is ready, so a loading screen is drawn from the slide's first
-   frame rather than after `--dur-pending-hold`. A change with no slide keeps the hold, and so
+   frame rather than after `--dur-pending-hold`. The app's back button's transition has no
+   type, so its slide is matched by its mark. A change with no slide keeps the hold, and so
    does a reader who asked for reduced motion, where nothing slides. The delay coming back
    when the slide ends hides nothing: a slide that runs its length is longer than the hold. */
 @media (prefers-reduced-motion: no-preference) {
-  :root:active-view-transition-type(slide-forward, slide-back) .route-pending-hold {
+  :root:active-view-transition-type(slide-forward, slide-back) .route-pending-hold,
+  :root[data-app-back="slide-back"] .route-pending-hold {
     animation-delay: 0s;
   }
 }
 
 /* The app's back button's own transition (`app/screen-change.ts`), since React starts none
-   for a walk through history. The screen is named here instead, the leaving and the
-   arriving one alike, so the two share one group; the bars stay as they are in every other
-   change. */
+   for a walk through history. The screen is named here instead: `app-leaving`, and, once
+   the walk has drawn the one gone back to (`data-app-drawn`), `app-arriving`. Under two
+   names each is drawn where its own screen was scrolled to. The bars stay as they are in
+   every other change. */
 :root[data-app-back] {
   view-transition-name: none;
 }
 :root[data-app-back] main {
-  view-transition-name: app-screen;
+  view-transition-name: app-leaving;
+}
+:root[data-app-back][data-app-drawn] main {
+  view-transition-name: app-arriving;
 }
 :root[data-app-back="slide-back"] main {
   view-transition-class: slide-back;
 }
 :root[data-app-back="screen-fade"] main {
   view-transition-class: screen-fade;
-}
-::view-transition-group(app-screen) {
-  animation: none;
 }
 
 /* ── #638 section: slides (#649) ── end ───────────────────────────────────────── */
