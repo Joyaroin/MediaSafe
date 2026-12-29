@@ -14,7 +14,7 @@ import { placeNotStarted } from "./not-started";
 import { TonightList } from "./tonight-list";
 import { TonightNotStarted } from "./tonight-not-started";
 import { useEntriesOnRail } from "./up-next-mark";
-import { UpNextHeading } from "./up-next-heading";
+import { TonightHeading } from "./tonight-arrivals";
 
 /**
  * Tonight, when there is anything on it — Charcoal, issue #400 (handoff §8.1).
@@ -45,7 +45,8 @@ import { UpNextHeading } from "./up-next-heading";
  *
  * No artwork area at all: the screen title is a normal Screen heading and the list starts
  * under it. That is a library of old friends, pending titles and films, or one whose
- * Ongoing shows were all marked away since the page loaded.
+ * Ongoing shows were all marked away since the page loaded — the last of those tossed
+ * aside, with the heading fading in behind it (`card-toss.ts`, #648).
  *
  * ── The desktop ──────────────────────────────────────────────────────────────────────
  *
@@ -116,7 +117,7 @@ export function TonightSurface({
     >
       {featured === null ? (
         <div className="px-gutter pt-5 lg:px-0 lg:pt-0">
-          <UpNextHeading />
+          <TonightHeading />
         </div>
       ) : (
         <div className="xl:row-span-2">
