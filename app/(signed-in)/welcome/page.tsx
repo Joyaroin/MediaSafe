@@ -4,6 +4,7 @@ import { PosterFrames } from "@/app/poster-frames";
 import { Wordmark } from "@/app/press-mark";
 import { requireImportOfferAnswered, requireUserId } from "@/lib/session";
 import { WelcomeSurface } from "./welcome-surface";
+import { NavTransition } from "../nav-transition";
 
 /**
  * **Bring your library in** — the first real screen after first sign-in, and not the
@@ -44,26 +45,28 @@ export default async function WelcomePage() {
     // Sign-in's composition (handoff §8.11), inside the signed-in layout: the tab bar
     // shows below with no tab current, and from `lg:` the sidebar carries the wordmark,
     // so this one is the phone's alone.
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-gutter pb-9 pt-3 lg:pt-12">
-      <div className="lg:hidden">
-        <Wordmark markClassName="h-6 w-6" nameClassName="text-row font-semibold leading-none" />
-      </div>
+    <NavTransition>
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-gutter pb-9 pt-3 lg:pt-12">
+        <div className="lg:hidden">
+          <Wordmark markClassName="h-6 w-6" nameClassName="text-row font-semibold leading-none" />
+        </div>
 
-      <div className="flex flex-1 items-center py-8">
-        <PosterFrames glyph="import" />
-      </div>
+        <div className="flex flex-1 items-center py-8">
+          <PosterFrames glyph="import" />
+        </div>
 
-      <h1 className="screen-title text-screen text-text">Bring your library in</h1>
+        <h1 className="screen-title text-screen text-text">Bring your library in</h1>
 
-      <p className="mt-3.5 text-note leading-relaxed text-dim">
-        MediaSafe can bring in your whole library from an export file in one pass — every
-        title and every watch — instead of adding titles one at a time. You can also start
-        with an empty library and add titles as you go, from Search.
-      </p>
+        <p className="mt-3.5 text-note leading-relaxed text-dim">
+          MediaSafe can bring in your whole library from an export file in one pass — every
+          title and every watch — instead of adding titles one at a time. You can also start
+          with an empty library and add titles as you go, from Search.
+        </p>
 
-      <div className="mt-6">
-        <WelcomeSurface />
-      </div>
-    </main>
+        <div className="mt-6">
+          <WelcomeSurface />
+        </div>
+      </main>
+    </NavTransition>
   );
 }

@@ -19,8 +19,8 @@ import { NavTransition } from "../../nav-transition";
  */
 export default function DeleteAccountLoading() {
   return (
-    <NavTransition dormant>
-      <main className="arrive-fast mx-auto w-full max-w-2xl px-gutter py-8 lg:py-12">
+    <NavTransition>
+      <main className="mx-auto w-full max-w-2xl px-gutter py-8 lg:py-12">
         <div className={DELETE_ACCOUNT_CARD}>
           <DeleteAccountHeading />
 

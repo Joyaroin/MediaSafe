@@ -491,7 +491,7 @@
 
      `--ease-press` is NOT the press, despite reading like it. It is
      the arrival curve #88 cut for the watch strike and the name has
-     been wrong since; it times the root's own fade-and-rise. **It no longer times the poster morph** — issue #338 gives
+     been wrong since. **It no longer times the poster morph** — issue #338 gives
      the morph its own sampled spring, `--spring-poster` above, rather
      than reusing this hand-picked one. */
   --dur-fast: 140ms; /* immediate feedback, and every exit          */
@@ -996,7 +996,7 @@
 
 /* The open state carries its own, slower transition — read on the *new* style at the
    moment the attribute is added, exactly as `nav-transitions.test.ts` already holds the
-   view-transition root pair to: arriving is where the character lives, leaving is where
+   screen fade to: arriving is where the character lives, leaving is where
    impatience does. `--ease-press` is the same confident arrival curve `arrive`/`rise-in`
    already draw everywhere else, so a dialog settling and a row settling read as one hand. */
 .dialog-transition[open] {
@@ -2055,11 +2055,6 @@
    resemble each other — `--ease-press` was never the spring, only a stand-in for its
    shape.
 
-   The root cross-fade underneath it is deliberately *shorter* than the morph. The poster
-   is the subject and should be the last thing to settle; the page it is travelling over
-   has no business competing for that attention, and a full-length fade on the whole
-   document is what makes a view transition feel like a slideshow.
-
    ── Scoped to posters, not to every group — issue #338 ────────────────────────────
    `::view-transition-group(*)` used to mean exactly that: *every* named group, including
    `root`, `phone-masthead` and `phone-tab-bar`. The chrome pair only escaped it because a
@@ -2080,22 +2075,6 @@
      #338: only the shape of the curve moved, not its length. */
   animation-duration: var(--dur-quick);
   animation-timing-function: var(--spring-poster);
-}
-
-::view-transition-old(root) {
-  animation: var(--dur-fast) var(--ease-out-quart) both nav-fade reverse;
-}
-
-/* The one motion, retuned rather than multiplied (UI overhaul). The rise now settles on
-   `--spring-poster` — the same curve the poster morph lands on — so the arriving screen and
-   the poster travelling into it read as one movement instead of a fade with a poster in
-   it. It does not scale: a page growing under a poster that is landing at its final size
-   is a page sliding out from under it, which read as the morph jerking at the end. Still `--dur-quick`, still one motion for every
-   navigation: what read as flat was the curve, not the lack of a second vocabulary. */
-::view-transition-new(root) {
-  animation:
-    var(--dur-quick) var(--ease-out-quart) both nav-fade,
-    var(--dur-quick) var(--spring-poster) both nav-rise;
 }
 
 /* ── Arriving ───────────────────────────────────────────────────────────────────────
@@ -2122,21 +2101,6 @@
 
 /* A panel that swaps has further to travel than a section filling in, and it is replacing
    something rather than joining it — so it takes the sheet's own heavier settle. */
-/* A route's loading screen arriving — the UI overhaul. Next commits a loading screen with no
-   view transition (only the page that replaces it gets one), so without this the tap was a
-   hard cut. `--dur-fast`, the leaving half of the one motion, and opacity only: short
-   enough to be over before the page replaces it, so the loading poster is never caught
-   half-faded in the snapshot that page's transition takes. */
-@utility arrive-fast {
-  animation: nav-fade var(--dur-fast) var(--ease-out-quart) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .arrive-fast {
-    animation-duration: 1ms;
-  }
-}
-
 @utility arrive-panel {
   animation: rise-in var(--dur-slow) var(--ease-press) backwards;
   animation-duration: 420ms;
@@ -2253,32 +2217,39 @@
   }
 }
 
-/* ── One motion, everywhere — the transition vocabulary collapses ───────────────────
+/* ── The fade between screens ───────────────────────────────────────────────────────
 
-   This replaces three: `nav-forward`/`nav-back` (a 60px directional slide for the tab
-   bar), `nav-deeper` (a scale-up for opening a title or an episode), and `nav-upward`
-   (Settings arriving from below). Each was argued for on its own terms and each was
-   right about the *meaning* it carried — a move along the bar, a move into something, a
-   step out of the four.
+   A short fade with a small rise on the arriving screen, and nothing on the leaving one but
+   a shorter fade: `--dur-fast` out against `--dur-quick` in, and `10px` of rise. Three
+   earlier vocabularies (a directional slide on the tab bar, a scale-up into a title, a
+   rise from below for Settings) were each removed because Adham found the transitions off
+   with them; spec #638 brings a slide back, in its own section below.
 
-   **It is removed because the differentiation was the problem.** Three separate rounds of
-   "the transitions are off" produced three fixes, and every one of them added a
-   distinction; the complaint survived all three. At that point the evidence is not that
-   the vocabularies were tuned wrong, it is that a screen change carrying an argument
-   about *what kind* of change it is has to be read, and reading it is what registers as
-   wrong. Adham's instruction was to change the behaviour completely across everything,
-   and this is that: one motion, the same motion, wherever the screen changes.
+   **The two screens are what move, not `root`** (issue #649). `app/(signed-in)/nav-transition.tsx`
+   gives each the `screen-fade` class. React hides `root` when only wrapped content changes, so
+   rules on `root` alone showed nothing. `root` is held still here for any change where React
+   leaves it showing. */
+::view-transition-old(.screen-fade) {
+  animation: var(--dur-fast) var(--ease-out-quart) both nav-fade reverse;
+}
 
-   **What it is.** A short fade with a small rise on the arriving screen, and nothing on
-   the leaving one but a shorter fade. `--dur-fast` out against `--dur-quick` in, the
-   asymmetry this file has always held — arriving is where the character lives, leaving is
-   where impatience does — with both halves now well under the old `--dur-base` slide.
-   `10px` of rise, not `60px` of travel: enough to read as arrival, not far enough to be a
-   journey the eye has to follow.
+/* The rise settles on `--spring-poster`, the curve the poster morph lands on, so the
+   arriving screen and a poster travelling into it read as one movement. It does not scale: a
+   page growing under a poster that is landing at its final size is a page sliding out from
+   under it. */
+::view-transition-new(.screen-fade) {
+  animation:
+    var(--dur-quick) var(--ease-out-quart) both nav-fade,
+    var(--dur-quick) var(--spring-poster) both nav-rise;
+}
 
-   The types are gone rather than remapped, so `tab-bar.tsx`, `masthead.tsx` and the
-   drill-in links attach nothing and every navigation falls to the root pair below. There
-   is no direction to derive, so there is nothing that can derive it wrongly. */
+::view-transition-old(root) {
+  display: none;
+}
+::view-transition-new(root) {
+  animation: none;
+}
+
 @keyframes nav-fade {
   from {
     opacity: 0;
@@ -2311,11 +2282,10 @@
   animation: none;
 }
 
-/* The transition overlay swallows pointer events for its whole duration, so a tap landing
-   mid-slide is a tap that does nothing. A reader moving quickly through four tabs is
-   exactly the case here, and losing their second tap would make the animation feel like
-   lag. Hit-testing still skips the named chrome above while the transition runs, which is
-   the other reason to keep these short. */
+/* The transition's overlay takes no pointer events, so a press goes through it to what is
+   live underneath, such as the sidebar. It saves no press on what the transition has
+   captured: a press on the screen is not taken while it changes, and one on the named phone
+   bar is handed to its link by `app/screen-change-presses.tsx`. */
 ::view-transition {
   pointer-events: none;
 }
@@ -2475,8 +2445,13 @@ html[data-poster-growing] [data-title-poster] .poster {
   box-shadow: none;
 }
 
-/* A group of its own, so a screen's fade goes on under the copy and not over it. Only the
-   live copy is drawn: a second, older picture of it would be a second poster. */
+/* A group of its own, raised with the title posters' above the screens' and below the phone
+   bar's 100, so a screen's fade goes on under the copy and not over it. Only the live copy is
+   drawn: a second, older picture of it would be a second poster. */
+::view-transition-group(poster-grow),
+::view-transition-group(*.poster) {
+  z-index: 1;
+}
 .poster-grow {
   view-transition-name: poster-grow;
 }
@@ -2501,5 +2476,81 @@ html[data-poster-growing] [data-title-poster] .poster {
 /* ── #638 section: Tonight (#648) ── end ───────────────────────────────────────── */
 
 /* ── #638 section: slides (#649) ── start ─────────────────────────────────────── */
+
+/* The slide, with one rule for its direction (`app/nav-route.ts`'s `screenChange`).
+   `forward` moves both screens left and `back` moves both right, the whole width of the
+   screen, over `--dur-slow`. Screens slide below `lg:` alone: from it `app/screen-change.ts`
+   asks for no slide, so every change there is the fade. */
+::view-transition-group(.slide-forward),
+::view-transition-group(.slide-back) {
+  overflow: clip;
+}
+
+::view-transition-old(.slide-forward),
+::view-transition-new(.slide-back) {
+  --slide-to: -100%;
+}
+::view-transition-new(.slide-forward),
+::view-transition-old(.slide-back) {
+  --slide-to: 100%;
+}
+::view-transition-old(.slide-forward),
+::view-transition-old(.slide-back) {
+  animation: var(--dur-slow) var(--ease-out-quart) both slide-out;
+}
+::view-transition-new(.slide-forward),
+::view-transition-new(.slide-back) {
+  animation: var(--dur-slow) var(--ease-out-quart) both slide-in;
+}
+
+@keyframes slide-out {
+  from {
+    translate: 0;
+  }
+  to {
+    translate: var(--slide-to);
+  }
+}
+@keyframes slide-in {
+  from {
+    translate: var(--slide-to);
+  }
+  to {
+    translate: 0;
+  }
+}
+
+/* What slides in is whatever is ready, so a loading screen is drawn from the slide's first
+   frame rather than after `--dur-pending-hold`. The app's back button's transition has no
+   type, so its slide is matched by its mark. A change with no slide keeps the hold, and so
+   does a reader who asked for reduced motion, where nothing slides. The delay coming back
+   when the slide ends hides nothing: a slide that runs its length is longer than the hold. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:active-view-transition-type(slide-forward, slide-back) .route-pending-hold,
+  :root[data-app-back="slide-back"] .route-pending-hold {
+    animation-delay: 0s;
+  }
+}
+
+/* The app's back button's own transition (`app/screen-change.ts`), since React starts none
+   for a walk through history. The screen is named here instead: `app-leaving`, and, once
+   the walk has drawn the one gone back to (`data-app-drawn`), `app-arriving`. Under two
+   names each is drawn where its own screen was scrolled to. The bars stay as they are in
+   every other change. */
+:root[data-app-back] {
+  view-transition-name: none;
+}
+:root[data-app-back] main {
+  view-transition-name: app-leaving;
+}
+:root[data-app-back][data-app-drawn] main {
+  view-transition-name: app-arriving;
+}
+:root[data-app-back="slide-back"] main {
+  view-transition-class: slide-back;
+}
+:root[data-app-back="screen-fade"] main {
+  view-transition-class: screen-fade;
+}
 
 /* ── #638 section: slides (#649) ── end ───────────────────────────────────────── */

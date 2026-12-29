@@ -224,13 +224,29 @@ test.describe("the mixed library", () => {
     await page.setViewportSize(PHONE);
     const selectedBar = page.getByRole("navigation", { name: "Selected titles" });
 
+    // The loaded page fades in from its loading screen (#649), and can't be hit until it
+    // has: a hold begun then is lost.
+    const canBeHit = (target: Locator) =>
+      target.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        const fading = !!(document as { activeViewTransition?: unknown }).activeViewTransition;
+        return el.contains(hit) && !fading;
+      });
+
     // The row: hold past the hold time, and nothing is selected.
     await page.goto("/library?view=show");
     const inRow = cell(section(page, "Not started"), notStarted[1]);
+    await expect.poll(() => canBeHit(inRow)).toBe(true);
     const rowBox = await inRow.boundingBox();
     expect(rowBox).not.toBeNull();
+    // Heard on the cell alone, so the mark says the press landed inside it.
+    await inRow.evaluate((el) =>
+      el.addEventListener("pointerdown", () => el.setAttribute("data-was-pressed", "")),
+    );
     await page.mouse.move(rowBox!.x + rowBox!.width / 2, rowBox!.y + rowBox!.height / 2);
     await page.mouse.down();
+    await expect(inRow).toHaveAttribute("data-was-pressed", "");
     await page.waitForTimeout(900);
     await expect(selectedBar).toHaveCount(0);
     await page.mouse.up();
@@ -239,6 +255,7 @@ test.describe("the mixed library", () => {
     // makes the row's nothing a result and not a gesture this harness cannot make.
     await page.goto("/library?view=show&section=not-started");
     const inGrid = cell(page, notStarted[1]);
+    await expect.poll(() => canBeHit(inGrid)).toBe(true);
     const gridBox = await inGrid.boundingBox();
     expect(gridBox).not.toBeNull();
     await page.mouse.move(gridBox!.x + gridBox!.width / 2, gridBox!.y + gridBox!.height / 2);

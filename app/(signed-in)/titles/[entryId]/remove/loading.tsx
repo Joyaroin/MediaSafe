@@ -1,5 +1,6 @@
 import { PendingLine } from "@/app/pending-line";
 import { BackToLibrary, RemoveTitleHeading } from "./remove-frame";
+import { NavTransition } from "../../../nav-transition";
 
 /**
  * The counts are still being read, so there is nothing here to confirm yet.
@@ -31,14 +32,16 @@ import { BackToLibrary, RemoveTitleHeading } from "./remove-frame";
  */
 export default function RemoveTitleLoading() {
   return (
-    <main className="arrive-fast mx-auto w-full max-w-3xl px-gutter py-12 lg:py-16">
-      <RemoveTitleHeading />
+    <NavTransition>
+      <main className="mx-auto w-full max-w-3xl px-gutter py-12 lg:py-16">
+        <RemoveTitleHeading />
 
-      <div className="mt-8">
-        <PendingLine shape="form" held />
-      </div>
+        <div className="mt-8">
+          <PendingLine shape="form" held />
+        </div>
 
-      <BackToLibrary />
-    </main>
+        <BackToLibrary />
+      </main>
+    </NavTransition>
   );
 }

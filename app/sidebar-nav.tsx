@@ -1,10 +1,8 @@
 "use client";
 
-import * as m from "motion/react-m";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { smooth } from "./motion";
 import { WHERE_YOU_ARE_ICON } from "./accent-meaning";
 import { OVER_MARKER, SELECTED, SELECTED_MARKER, UNSELECTED } from "./selection";
 import { DESTINATIONS } from "./destinations";
@@ -70,8 +68,7 @@ const PRIMARY = DESTINATIONS.map(({ href, label }) => ({
 
 
 /* `44px` high, a `20px` icon and a `15px` label. The current item's fill is
-   `<CurrentMarker />`, one `layoutId` element that Motion slides down the column between
-   destinations rather than repainting a fill in a new cell. */
+   `<CurrentMarker />`, which jumps to the new destination (spec #638, section 7). */
 const ITEM =
   "relative flex h-11 items-center gap-3 rounded-[var(--radius-4)] px-3 text-note focus-visible:z-[3]";
 const CURRENT = `${ITEM} ${SELECTED}`;
@@ -79,11 +76,9 @@ const NOT_CURRENT = `${ITEM} ${UNSELECTED}`;
 
 function CurrentMarker() {
   return (
-    <m.span
+    <span
       data-selection-fill=""
-      layoutId="sidebar-current"
       className={`${SELECTED_MARKER} rounded-[var(--radius-4)]`}
-      transition={smooth}
     />
   );
 }

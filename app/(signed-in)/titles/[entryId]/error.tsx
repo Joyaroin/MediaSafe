@@ -3,6 +3,7 @@
 import { BackBar } from "@/app/(signed-in)/back-bar";
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceForBoundary } from "@/errors/reference";
+import { NavTransition } from "../../nav-transition";
 
 /**
  * Title detail did not load, on the phone route. `app/(signed-in)/library/error.tsx`
@@ -25,12 +26,14 @@ export default function TitleDetailReadFailure({
   const reference = referenceForBoundary(error);
 
   return (
-    <main className="flex w-full flex-1 flex-col">
-      <BackBar />
+    <NavTransition>
+      <main className="flex w-full flex-1 flex-col">
+        <BackBar />
 
-      <div className="px-gutter py-5">
-        <ReadFailure reference={reference} retry={retry} />
-      </div>
-    </main>
+        <div className="px-gutter py-5">
+          <ReadFailure reference={reference} retry={retry} />
+        </div>
+      </main>
+    </NavTransition>
   );
 }

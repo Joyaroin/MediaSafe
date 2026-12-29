@@ -1,6 +1,7 @@
 import { BackBar } from "@/app/(signed-in)/back-bar";
 import { TitleHeroSkeleton } from "@/app/(signed-in)/library/title-hero-skeleton";
 import { PendingTitlePoster } from "./pending-poster";
+import { NavTransition } from "../../nav-transition";
 
 /**
  * A title's own page, pending — the hero's own layout (`title-hero-skeleton.tsx`), with the
@@ -12,9 +13,11 @@ import { PendingTitlePoster } from "./pending-poster";
  */
 export default function TitleDetailLoading() {
   return (
-    <main className="arrive-fast relative -mt-3 flex w-full flex-1 flex-col lg:mt-0">
-      <BackBar overArtwork />
-      <TitleHeroSkeleton poster={<PendingTitlePoster />} />
-    </main>
+    <NavTransition>
+      <main className="relative -mt-3 flex w-full flex-1 flex-col lg:mt-0">
+        <BackBar overArtwork />
+        <TitleHeroSkeleton poster={<PendingTitlePoster />} />
+      </main>
+    </NavTransition>
   );
 }

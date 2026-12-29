@@ -3,6 +3,7 @@
 import { BackBar } from "@/app/(signed-in)/back-bar";
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceForBoundary } from "@/errors/reference";
+import { NavTransition } from "../../../nav-transition";
 
 /**
  * Title detail did not load, for a title you do not own. The segment boundary for this
@@ -24,12 +25,14 @@ export default function UnownedTitleReadFailure({
   const reference = referenceForBoundary(error);
 
   return (
-    <main className="flex w-full flex-1 flex-col">
-      <BackBar />
+    <NavTransition>
+      <main className="flex w-full flex-1 flex-col">
+        <BackBar />
 
-      <div className="px-gutter py-5">
-        <ReadFailure reference={reference} retry={retry} />
-      </div>
-    </main>
+        <div className="px-gutter py-5">
+          <ReadFailure reference={reference} retry={retry} />
+        </div>
+      </main>
+    </NavTransition>
   );
 }

@@ -4,6 +4,7 @@ import path from "node:path";
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
+import sharp from "sharp";
 
 import { createPool, requireDatabaseUrl } from "@/db/driver";
 import * as schema from "@/db/schema";
@@ -16,6 +17,13 @@ import {
 } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
+import {
+  duration,
+  freezeTransition,
+  runningTransition,
+  settled,
+  waitForFrozen,
+} from "./support/view-transition";
 
 /**
  * Issue #647: a pressed poster grows into its place on the title page, as a copy flown by
@@ -273,6 +281,8 @@ async function copyAt(page: Page, fraction: number): Promise<Box> {
       (one) => (one.effect as KeyframeEffect).target?.isConnected,
     );
     for (const moving of [window.__grow!.at(-1)!, ...inside]) {
+      /* `freezeTransition` finishes it, and a finished one would run on from a new time. */
+      moving.pause();
       moving.currentTime = at * Number(moving.effect!.getTiming().duration);
     }
   }, fraction);
@@ -632,6 +642,111 @@ test.describe("a title that only fades", () => {
     await nextFrames(page);
     expect(await page.evaluate(() => window.__copies)).toBe(0);
     await nothingLeft(page);
+  });
+});
+
+test.describe("the arriving page fades in under the poster, not over it", () => {
+  test.use(PHONE);
+
+  /** The title's poster is one flat colour, so any of the page drawn over it shows. */
+  async function paintMagenta(page: Page, title: SeededTitle): Promise<void> {
+    await page.route(
+      (url) => url.host === "image.tmdb.org" && url.pathname.endsWith(title.posterPath!),
+      (route) =>
+        route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="#f0f"/></svg>',
+        }),
+    );
+  }
+
+  /**
+   * How far from the poster's own colour the most changed pixel on screen is, over the whole
+   * of `box` but its rounded edges. The page draws nothing in places, so one pixel would not do.
+   */
+  async function offMagenta(page: Page, box: Box): Promise<number> {
+    const inset = 8;
+    const { data, info } = await sharp(
+      await page.screenshot({
+        clip: {
+          x: box.x + inset,
+          y: box.y + inset,
+          width: box.width - 2 * inset,
+          height: box.height - 2 * inset,
+        },
+      }),
+    )
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let furthest = 0;
+    for (let at = 0; at < data.length; at += info.channels) {
+      furthest = Math.max(furthest, 255 - data[at], data[at + 1], 255 - data[at + 2]);
+    }
+    return furthest;
+  }
+
+  /** You, a press on `title` with its read held, and the change to the loading screen over. */
+  async function openOnLoadingScreen(page: Page, title: SeededTitle) {
+    await paintMagenta(page, title);
+    await openFetched(page, "/you", title);
+    const titles = await holdTitles(page);
+    await linkTo(page, title).tap();
+    await flightStarted(page);
+    await titles.asked();
+    await settled(page, { loading: true });
+    await expect(page.locator("h1")).toHaveCount(0);
+    return titles;
+  }
+
+  /** Answers the read and stops the loading screen's change to the page late in its fade. */
+  async function stopThePageFadingIn(
+    page: Page,
+    title: SeededTitle,
+    titles: Awaited<ReturnType<typeof holdTitles>>,
+  ): Promise<void> {
+    await freezeTransition(page, { atMs: 150, arriving: title.titleName });
+    await titles.answer();
+    await waitForFrozen(page);
+    /* It is the screen's own fade that was stopped. */
+    expect(await runningTransition(page)).toContain(
+      `nav-rise:${await duration(page, "--dur-quick")}`,
+    );
+    await nextFrames(page);
+  }
+
+  test("over the copy in the air", async ({ page }) => {
+    const titles = await openOnLoadingScreen(page, watchedFilm);
+    await stopThePageFadingIn(page, watchedFilm, titles);
+
+    const box = await copyAt(page, 0.5);
+    const pressed = (await page.evaluate(() => window.__pressed))!;
+    const target = (await titlePoster(page, watchedFilm).boundingBox())!;
+    /* In the air: neither where it left from nor where it lands. */
+    expect(Math.abs(box.y - pressed.y)).toBeGreaterThan(20);
+    expect(Math.abs(box.y - target.y)).toBeGreaterThan(20);
+    await expect(titlePoster(page, watchedFilm)).toBeHidden();
+    /* And across a button of the arriving page, which would show if it were drawn on top. */
+    const button = (await page.locator("main button", { hasText: "Watch again" }).boundingBox())!;
+    for (const [at, size] of [
+      ["x", "width"],
+      ["y", "height"],
+    ] as const) {
+      const overlap =
+        Math.min(box[at] + box[size], button[at] + button[size]) - Math.max(box[at], button[at]);
+      expect(overlap).toBeGreaterThan(12);
+    }
+
+    expect(await offMagenta(page, box)).toBeLessThanOrEqual(3);
+  });
+
+  test("over the poster the copy has landed on", async ({ page }) => {
+    const titles = await openOnLoadingScreen(page, watchedFilm);
+    await land(page, watchedFilm);
+    await stopThePageFadingIn(page, watchedFilm, titles);
+
+    await nothingLeft(page);
+    const box = (await titlePoster(page, watchedFilm).boundingBox())!;
+    expect(await offMagenta(page, box)).toBeLessThanOrEqual(3);
   });
 });
 

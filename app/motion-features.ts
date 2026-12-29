@@ -13,11 +13,10 @@ import { domMax } from "motion/react";
  * ── `domMax` and not `domAnimation`, and the reason is `layoutId` ────────────────────
  *
  * `domAnimation` is the smaller of the two and covers animation and gestures, which would
- * be enough for the sheet and the pager. It does **not** cover layout animation, and three
- * surfaces here depend on exactly that: the sidebar's travelling marker
- * (`sidebar-nav.tsx`), the library's chip ground (`chip.tsx`) and the Films/Shows control
- * (`kind-mode-control.tsx`) all pair elements by `layoutId` and let Motion measure the
- * distance between them. Loading `domAnimation` would not fail loudly; those three would
+ * be enough for the sheet and the pager. It does **not** cover layout animation, and
+ * surfaces here depend on exactly that: the chips' fill (`chip.tsx`) and the segmented
+ * controls' (`segmented.tsx`) pair elements by `layoutId` and let Motion measure the
+ * distance between them. Loading `domAnimation` would not fail loudly; they would
  * simply stop travelling and start cutting, which is the kind of regression that gets
  * noticed a month later.
  *

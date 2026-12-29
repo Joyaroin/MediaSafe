@@ -1,0 +1,97 @@
+import * as React from "react";
+
+import { screenChange, type ScreenChange } from "./nav-route";
+
+/**
+ * How a screen change gets its movement (issue #649).
+ *
+ * A link or a `router.push` is typed as it starts: Next tells `instrumentation-client.ts`
+ * about it inside the React transition that carries it, so it is answered in one place and
+ * no link has to say which way it goes. `app/(signed-in)/nav-transition.tsx` turns the type
+ * into the class `app/globals.css` slides; with no type a screen fades. Screens slide below
+ * `lg:` alone, so from it no navigation is given a type and the back button's walk fades.
+ *
+ * A walk through history is different. React renders a `popstate` at once, with no view
+ * transition, so the app's own back button starts one itself (`walkBack`). The browser's
+ * back and forward start none, and never slide.
+ */
+
+/** Whether screens slide in a window of this width. */
+function slides(): boolean {
+  return window.matchMedia("(width < 64rem)").matches;
+}
+
+/** A navigation by a link or the router has started: `url` is where it goes. */
+export function announceScreenChange(url: string, type: "push" | "replace" | "traverse"): void {
+  if (type === "traverse") return;
+
+  const to = new URL(url, window.location.href).pathname;
+  const change = screenChange(window.location.pathname, to);
+  if (change !== "fade" && slides()) React.addTransitionType?.(`slide-${change}`);
+}
+
+/** How long a walk through history has to draw its screen before the back button gives up
+ *  on moving it. A walk answers at once; this only ends one that never happens. */
+export const APP_BACK_LIMIT_MS = 1000;
+
+let walking = false;
+let ownPopstate = false;
+
+/** Whether the `popstate` being handled is the app's own back button's; asked once. */
+export function takeOwnPopstate(): boolean {
+  const own = ownPopstate;
+  ownPopstate = false;
+  return own;
+}
+
+/**
+ * The app's back button: `history.back()`, inside a view transition so that the screen
+ * slides or fades. `data-app-back` on the document element is what names the screen for it, and says
+ * how it moves; `data-app-drawn` joins it once the walk has drawn, so that the screen gone
+ * back to is named apart from the one left (`app/globals.css`). The walk itself, and the
+ * scroll position it restores, are the browser's own.
+ */
+export function walkBack(change: ScreenChange): void {
+  if (walking) return;
+  if (document.startViewTransition === undefined) {
+    history.back();
+    return;
+  }
+
+  const root = document.documentElement;
+  const leaving = document.querySelector("main");
+  walking = true;
+  root.dataset.appBack = change === "back" && slides() ? "slide-back" : "screen-fade";
+
+  const transition = document.startViewTransition(
+    () =>
+      new Promise<void>((drawn) => {
+        const observer = new MutationObserver(() => {
+          if (document.querySelector("main") !== leaving) finish();
+        });
+        const finish = () => {
+          observer.disconnect();
+          clearTimeout(limit);
+          root.dataset.appDrawn = "";
+          drawn();
+        };
+        const limit = setTimeout(() => {
+          ownPopstate = false;
+          transition.skipTransition();
+          finish();
+        }, APP_BACK_LIMIT_MS);
+        observer.observe(document.body, { childList: true, subtree: true });
+        ownPopstate = true;
+        history.back();
+      }),
+  );
+
+  const over = () => {
+    walking = false;
+    delete root.dataset.appBack;
+    delete root.dataset.appDrawn;
+  };
+  // A skipped transition rejects `ready`; that is not a failure to report.
+  transition.ready.catch(() => {});
+  transition.finished.then(over, over);
+}

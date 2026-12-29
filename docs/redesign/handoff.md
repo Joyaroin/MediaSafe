@@ -19,6 +19,9 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   current item, `text` with `ground` words for a chip, and on the phone bar the coral icon alone. A
   picked poster keeps its outline. Keyboard focus is a 2px `text` ring, 3px out; a field keeps its
   inset line. Nothing is underlined (#642).
+- **Changing screen:** below `lg:`, a slide along the bar's order, and to and from a list,
+  Settings, import and deleting the account, in place of the one fade. A title still fades, and so
+  does every change from `lg:`. A trial until Adham has seen it (#649).
 - **Type:** Instrument Sans everywhere, in place of Instrument Serif titles and the italic serif
   finish line. Headings, screen titles and numerals are weight 650 at 0.8 of the sizes below, and
   the word *Tonight* over the artwork is never under 24px (#644).
@@ -34,7 +37,7 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   pops: `check-pop` is gone. On Tonight a finished pick is tossed aside and the next rises from
   behind it, and a finished season's segments join over `--dur-travel` before a light runs once
   along the bar (#648). With reduced motion the result shows at once. The spec's section 7 also
-  brings a slide between screens back, on trial, in place of no directional slides.
+  brings a slide between screens back below `lg:`, on trial, in place of no directional slides.
 - **Tilt:** gone. Under a mouse a poster in a grid, rail or shelf lifts 7px instead, with a soft
   shadow, in place of the tilt and the hover glow. The shadow is in the title's own colour in Library
   and on You, and plain in Search, lists and Coming up: black in light and very faint in dark, as for

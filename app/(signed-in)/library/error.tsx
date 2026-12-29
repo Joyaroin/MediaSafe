@@ -3,6 +3,7 @@
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceForBoundary } from "@/errors/reference";
 import { LibraryHeading } from "./library-heading";
+import { NavTransition } from "../nav-transition";
 
 /**
  * The library did not load.
@@ -39,12 +40,14 @@ export default function LibraryReadFailure({
   const reference = referenceForBoundary(error);
 
   return (
-    <main className="flex w-full flex-1 flex-col">
-      <LibraryHeading />
+    <NavTransition>
+      <main className="flex w-full flex-1 flex-col">
+        <LibraryHeading />
 
-      <div className="px-gutter">
-        <ReadFailure reference={reference} retry={retry} />
-      </div>
-    </main>
+        <div className="px-gutter">
+          <ReadFailure reference={reference} retry={retry} />
+        </div>
+      </main>
+    </NavTransition>
   );
 }

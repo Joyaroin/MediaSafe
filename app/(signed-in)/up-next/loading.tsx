@@ -11,8 +11,8 @@ import { NavTransition } from "../nav-transition";
  */
 export default function UpNextLoading() {
   return (
-    <NavTransition dormant>
-      <main className="arrive-fast flex w-full flex-1 flex-col">
+    <NavTransition>
+      <main className="flex w-full flex-1 flex-col">
         <div className="w-full pb-8 lg:max-w-6xl lg:px-10 lg:pt-8">
           <SkeletonRegion className="gap-0">
             <div className="pending-card relative flex min-h-[344px] flex-col justify-end gap-3 px-gutter pt-6 pb-5 lg:min-h-[480px] lg:rounded-[var(--radius-6)]">

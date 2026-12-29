@@ -2,6 +2,7 @@ import { BackBar } from "@/app/(signed-in)/back-bar";
 import { TitleHeroSkeleton } from "@/app/(signed-in)/library/title-hero-skeleton";
 import { HERO_POSTER_MEASURE } from "@/app/(signed-in)/library/hero-poster-measure";
 import { PosterBlock } from "@/app/skeleton";
+import { NavTransition } from "@/app/(signed-in)/nav-transition";
 
 /**
  * An unowned title's detail, still reading — a route whose heading is itself the answer.
@@ -13,20 +14,22 @@ import { PosterBlock } from "@/app/skeleton";
  */
 export default function UnownedTitleLoading() {
   return (
-    <main className="arrive-fast relative -mt-3 flex w-full flex-1 flex-col lg:mt-0">
-      <BackBar overArtwork />
+    <NavTransition>
+      <main className="relative -mt-3 flex w-full flex-1 flex-col lg:mt-0">
+        <BackBar overArtwork />
 
-      {/* The hero's own layout, as on an owned title's page — nothing was carried here, so
-          the poster is a block in the hero's own measure rather than a picture. */}
-      <TitleHeroSkeleton
-        poster={
-          <div className="shrink-0 route-pending-hold">
-            <div className={HERO_POSTER_MEASURE}>
-              <PosterBlock className="w-full" radius="var(--radius-4)" />
+        {/* The hero's own layout, as on an owned title's page — nothing was carried here, so
+            the poster is a block in the hero's own measure rather than a picture. */}
+        <TitleHeroSkeleton
+          poster={
+            <div className="shrink-0 route-pending-hold">
+              <div className={HERO_POSTER_MEASURE}>
+                <PosterBlock className="w-full" radius="var(--radius-4)" />
+              </div>
             </div>
-          </div>
-        }
-      />
-    </main>
+          }
+        />
+      </main>
+    </NavTransition>
   );
 }

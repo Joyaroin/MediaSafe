@@ -142,7 +142,23 @@ test("returning from a title still restores Coming up's rail offset", async ({ p
     .toBeGreaterThan(0);
   const leftAt = await upcomingFilmsRail(page).evaluate((el) => el.scrollLeft);
 
-  await film.click();
+  /**
+   * **A real press where the card is, not `film.click()`.** A screen's content fades in as it
+   * loads (#649) and can't be hit while it does; `click()` then retries, scrolling the card
+   * to another alignment each time, and that scroll is the rail's offset gone.
+   */
+  await expect
+    .poll(() =>
+      film.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return el.contains(
+          document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+        );
+      }),
+    )
+    .toBe(true);
+  const card = (await film.boundingBox())!;
+  await page.mouse.click(card.x + card.width / 2, card.y + card.height / 2);
   await expect(page.getByRole("heading", { name: filmNames[3], level: 1 })).toBeVisible();
 
   await page.goBack();
