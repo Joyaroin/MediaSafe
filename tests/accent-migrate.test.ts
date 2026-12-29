@@ -18,6 +18,8 @@ import {
   SOLID_RECOVERY,
   SOLID_RECOVERY_COMPACT,
 } from "@/errors/recovery-buttons";
+import RootFailure from "@/app/global-error";
+import { OfflineBanner } from "@/errors/offline-banner";
 
 /** `SortSelect` calls `useRouter()`, which throws outside a mounted Next.js
  *  app router — `tests/library-surface.test.ts` hits the same wall for the same component
@@ -26,6 +28,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: () => {} }),
   usePathname: () => "/library",
 }));
+/** `global-error.tsx` imports the stylesheet and the font loader, which only the Next build
+ *  can resolve. */
+vi.mock("@/app/fonts", () => ({ fontVariables: "" }));
 
 /**
  * Issue #311 — the migrate step #300 §12 asks for, once #310 named the three meanings and
@@ -48,7 +53,8 @@ vi.mock("next/navigation", () => ({
  * treatment, so a regression here cannot quietly widen into an actual failure surface
  * losing its own. Charcoal (issue #397) changed three of these on purpose: the toast is
  * framed in `danger`, the failure treatment is the outlined panel, and the dialog frame is
- * `bg-raised`.
+ * `bg-raised`. Spec #638 (#650) took the offline banner and the root failure off the accent:
+ * both are `text` and `ground`.
  */
 
 const ROOT = join(__dirname, "..");
@@ -187,10 +193,11 @@ describe("genuine failure surfaces keep their failure treatment", () => {
     expect(toast).not.toMatch(/\bborder-accent\b|\btext-accent\b/);
   });
 
-  it("errors/offline-banner.tsx still paints the sticky banner solid accent", () => {
-    const banner = source("errors/offline-banner.tsx");
-    expect(banner).toMatch(/\bbg-accent\b/);
-    expect(banner).toMatch(/\btext-accent-ink\b/);
+  it("errors/offline-banner.tsx paints the sticky banner solid black or white", () => {
+    const markup = renderToStaticMarkup(createElement(OfflineBanner));
+
+    expect(markup).toMatch(/class="[^"]*\bbg-text\b[^"]*\btext-ground\b[^"]*"/);
+    expect(markup).not.toMatch(/accent|danger/);
   });
 
   it("errors/failure-treatment.ts rules the read-failure/sign-in/sign-out treatment as the outlined panel", () => {
@@ -207,7 +214,13 @@ describe("genuine failure surfaces keep their failure treatment", () => {
     );
   });
 
-  it("app/global-error.tsx still frames the root failure in the accent", () => {
-    expect(source("app/global-error.tsx")).toMatch(/border-t-2 border-accent/);
+  it("app/global-error.tsx sets the root failure in text, under a text rule", () => {
+    const markup = renderToStaticMarkup(
+      createElement(RootFailure, { error: new Error("boom"), retry: () => {} }),
+    );
+
+    expect(markup).toMatch(/<main class="[^"]*\bborder-t-2 border-text\b/);
+    expect(markup).toMatch(/<h1 class="[^"]*\btext-text\b[^"]*">MediaSafe did not start/);
+    expect(markup).not.toMatch(/accent|danger/);
   });
 });

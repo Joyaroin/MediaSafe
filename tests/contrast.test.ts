@@ -7,7 +7,10 @@ import {
   APCA_CONTENT_TEXT_FLOOR,
   apcaLc,
   declaredOnce,
+  gammaEncode,
   hexToSrgb,
+  oklchToLinearSrgb,
+  parseOklch,
   resolvedSrgb,
   wcagContrast,
 } from "./support/contrast";
@@ -123,6 +126,50 @@ describe("a quiet button, an artwork placeholder and a loading block are sunk", 
   it("and no card repaints a quiet button or a loading block", () => {
     expect(css).not.toContain("--quiet-fill");
     expect(css.match(/\.pending-bar\b[^{}]*\{[^{}]*background/g)).toBeNull();
+  });
+});
+
+/**
+ * The filled button under a pointer is no token: it is `--accent` mixed towards `--text` in
+ * oklab (`filled-pointed`, `app/globals.css`). Held to what a reader would notice: it gets
+ * darker in light and lighter in dark, and the label on it stays readable.
+ */
+describe("the filled button under a pointer", () => {
+  const css = readFileSync(join(__dirname, "../app/globals.css"), "utf8");
+  const share = Number(
+    css.match(
+      /@utility filled-pointed\s*\{\s*background-color: color-mix\(in oklab, var\(--color-accent\) (\d+)%, var\(--color-text\)\);/,
+    )?.[1],
+  ) / 100;
+
+  /** The mix as a screen paints it, and its oklab lightness. */
+  const pointed = (scheme: "" | "dark-") => {
+    const lab = (name: string) => {
+      const [l, c, h] = parseOklch(declaredOnce(`${scheme}${name}`));
+      return [l / 100, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)];
+    };
+    const accent = lab("accent");
+    const text = lab("text");
+    const [L, a, b] = accent.map((value, i) => value * share + text[i] * (1 - share));
+    return {
+      lightness: L,
+      rest: accent[0],
+      srgb: gammaEncode(oklchToLinearSrgb(L, Math.hypot(a, b), (Math.atan2(b, a) * 180) / Math.PI)),
+    };
+  };
+
+  it("is darker in light and lighter in dark", () => {
+    const light = pointed("");
+    const dark = pointed("dark-");
+
+    expect(light.lightness).toBeLessThan(light.rest);
+    expect(dark.lightness).toBeGreaterThan(dark.rest);
+  });
+
+  it.each(["", "dark-"] as const)("keeps its %saccent-ink label at 4.5:1", (scheme) => {
+    expect(
+      wcagContrast(resolvedSrgb(`${scheme}accent-ink`), pointed(scheme).srgb),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 });
 

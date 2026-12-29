@@ -19,12 +19,6 @@
  * **The accent never sets text**: it does not clear the text floor in both schemes. So none
  * of the three offers a text class, and an icon takes its colour from its own export
  * (`…_ICON`), so that a sweep can tell an icon from a word.
- *
- * ── On its way out ──────────────────────────────────────────────────────────────────
- *
- * `RECORDS_A_WATCH` is not one of the three: spec #638 takes a recorded watch off the
- * accent. It stays exported while the filled tick and the finish line still read it; #650
- * takes those off, and then it goes.
  */
 
 /** What a class list built from a meaning claims to a reader. */
@@ -68,16 +62,3 @@ export const WHERE_YOU_ARE: AccentMeaning = {
   claims: "this is the destination you are on",
 };
 export const WHERE_YOU_ARE_ICON: AccentIcon = "text-accent";
-
-/**
- * Leaving (see the top of this file). A watch was recorded because of a press here: the
- * filled tick (`watch-mark-motion.tsx`'s `WATCHED_TICK`) and the finish line's ink.
- */
-export const RECORDS_A_WATCH: AccentMeaning & {
-  readonly ink: "text-accent";
-  readonly solid: "bg-accent text-accent-ink";
-} = {
-  claims: "this was written — a watch exists in the database because of a press here",
-  ink: "text-accent",
-  solid: "bg-accent text-accent-ink",
-};

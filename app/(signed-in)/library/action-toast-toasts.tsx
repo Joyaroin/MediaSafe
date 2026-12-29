@@ -7,7 +7,7 @@ import { actionToasts } from "./action-toast-store";
 
 /**
  * The action toast — issue #307. Framed like the dialogs since issue #357 (a hairline, not
- * the accent — the accent is for the one main action and for watches). Once the same `border-2 border-accent bg-ground` treatment
+ * the accent). Once the same `border-2 border-accent bg-ground` treatment
  * `errors/write-failure-toast.tsx` draws for a lost write, spent here for the opposite
  * event: a watch that landed, with one press to take it back before the offer times out.
  *

@@ -140,9 +140,7 @@ const REGISTER_PROPERTY = "--press-register";
 /**
  * **The third register — issue #283.** The recording checkmark presses harder than any
  * other control in the application: `0.900` in, `1.045` past rest. It is the act the
- * product is built around and the most repeated gesture in it, and the accent is already
- * rationed to exactly that act — so the loudest press and the only sanctioned
- * use of colour now mark the same thing rather than two different things.
+ * product is built around and the most repeated gesture in it.
  *
  * It is a **third value of the one property**, declared the same way at the call site, so
  * everything the register already guarantees holds unchanged: one keyframe, one spring,
@@ -660,11 +658,7 @@ describe("the press answers the gesture the product is built around", () => {
   /**
    * **It is scale and the pop and nothing else.** The tone step (#284) is qualified by
    * `.bg-raised`, so a bare 44px hit box gets no ground painted under it and no backplate
-   * the design never drew — and neither hit box may reach for the accent under a thumb,
-   * because colour in this world means *this was recorded* and a control that tints while
-   * being pressed is claiming to have written something it has not. The accent stays on
-   * the glyph, which is what marks the recorded state. `tests/palette.test.ts` proves no
-   * press rule anywhere raises a shadow; this is the call sites' half of it.
+   * the design never drew — and neither hit box may reach for the accent under a thumb.
    */
   it("tints nothing and raises no shadow at either recording hit box", () => {
     for (const classes of [recordingHitBox(), checkHitBox()]) {
@@ -680,7 +674,7 @@ describe("the press answers the gesture the product is built around", () => {
         expect(token, `${token} is a shadow`).not.toMatch(/shadow/);
       }
 
-      // The accent may appear on the glyph and never on the pressed state of the box.
+      // Never on the pressed state of the box.
       expect(classes).not.toMatch(/active:[\w[\]-]*accent/);
     }
   });

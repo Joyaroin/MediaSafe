@@ -13,28 +13,25 @@ import { describe, expect, it } from "vitest";
  *
  * ── What counts as an accent use ─────────────────────────────────────────────────────
  *
- * Every `text-accent`, `bg-accent`, `border-accent` or `decoration-accent` token (with or
- * without a variant prefix — `hover:`, `group-hover:`…), every `text-accent-ink`, every
- * `var(--color-accent)` (the one form a Tailwind class cannot reach — `press-mark.tsx`'s
- * SVG `fill`), and every `.ink`/`.solid` read off one of `app/accent-meaning.ts`'s two
- * constants. Read from source with comments blanked first, for `tests/palette.test.ts`'s
- * own reason: this codebase discusses the accent at length in prose, and a raw scan finds
- * the discussion and reports it as a use. `errors/recovery-buttons.ts`'s own docblock
- * names `text-accent`/`bg-accent`+`text-accent-ink` in backticks a few lines above the
- * real declarations — the exact sentence a stripped scan has to not count twice.
+ * Every utility class that ends in `-accent` or `-accent-ink` (with or without variant
+ * prefixes), every `var(--accent)` or `var(--color-accent)`, and every read of one of
+ * `app/accent-meaning.ts`'s meanings or icon exports. Read from source with comments
+ * blanked first, because this codebase discusses the accent at length in prose, and from
+ * TypeScript with the `import` statements blanked too, so naming a meaning at the top of a
+ * file is not a use of it. `app/globals.css` is read as well as the components; the lines
+ * that declare the accent tokens are not uses.
  *
  * ── Two ways to pass, and nothing else ───────────────────────────────────────────────
  *
- * A call site either **declares** one of the two meanings — imports the constant from
- * `app/accent-meaning.ts` and reads `.ink`/`.solid` off it, the way #310 and #311 already
- * migrated seven of them — or it is a **documented literal exception**: named in
- * `ACCENT_CALL_SITES` below with a reason, the way the role table already carries the
- * brand mark, the failure system and a surface's primary action as roles that predate and
- * were never part of the disagreement. What a call site may not do is neither — reach
- * for the token with no entry here — and the whole-tree walk below is what catches that:
- * it is not a fixed list of files somebody remembered to update, it is every `.ts`/`.tsx`
- * file under `app/`, `errors/` and `lib/`, same as `tests/palette.test.ts`'s shadow sweep
- * and `tests/press-spring.test.ts`'s register sweep.
+ * A call site either **declares** a meaning — every use in the file is read off it, or off
+ * its `_ICON` export — or it is named in `ACCENT_CALL_SITES` below with a reason. The
+ * stylesheet cannot import, so its entry names the meaning and keeps the literal. The walk
+ * covers every `.ts`/`.tsx` file under `app/`, `errors/` and `lib/`.
+ *
+ * ── The accent never sets text ───────────────────────────────────────────────────────
+ *
+ * No entry can excuse it. An icon takes its colour from its meaning's `_ICON` export, so a
+ * `text-accent` typed by hand, or a `color:` declaration reading the accent, is text.
  */
 
 const ROOT = join(__dirname, "..");
@@ -61,10 +58,12 @@ function relative(path: string): string {
  *  progress rather than this tree. */
 const SHIPPING_DIRECTORIES = ["app", "errors", "lib"];
 
-/** `app/accent-meaning.ts` is excluded: it is the declaration site the
- *  meanings' `ink`/`solid` literals live in, and a sweep that swept its own source would
- *  be checking the manifest against itself. */
+/** `app/accent-meaning.ts` is excluded: it is the declaration site the meanings' literals
+ *  live in, and a sweep that swept its own source would be checking the manifest against
+ *  itself. */
 const DECLARATION_FILE = join("app", "accent-meaning.ts");
+
+const STYLESHEET = "app/globals.css";
 
 function sourceFiles(): string[] {
   const found: string[] = [];
@@ -81,127 +80,110 @@ function sourceFiles(): string[] {
   return found.filter((path) => relative(path) !== DECLARATION_FILE);
 }
 
-/**
- * Every accent token in a file's stripped source, in the order they appear.
- *
- * `(?:text|bg|border|decoration)-accent(?:-ink)?` catches every Tailwind spelling with an
- * optional variant prefix (`hover:`, `group-hover:`…) folded into the match rather than
- * dropped, so `hover:bg-accent` and `bg-accent` are counted as the distinct occurrences
- * they are — two tokens in one template literal is two chances to drift, not one.
- * `(?:RECORDS_A_WATCH|THE_BUTTON_REGISTER)\.(?:ink|solid)` is a
- * *declared* use — the call site imported the meaning rather than typing the token — and
- * `var\(--color-accent\)` is the one form a Tailwind class cannot reach at all.
- */
-const ACCENT_TOKEN =
-  /(?:[\w-]+:)*(?:text|bg|border|decoration)-accent(?:-ink)?\b|(?:RECORDS_A_WATCH|THE_BUTTON_REGISTER)\.(?:ink|solid)|var\(--color-accent\)/g;
-
-function accentTokens(path: string): string[] {
-  return [...code(source(relative(path))).matchAll(ACCENT_TOKEN)].map((match) => match[0]);
+/** What is left of a TypeScript file once its comments and imports are gone. */
+function typescript(text: string): string {
+  return code(text).replace(/\bimport\b[^;]*?\bfrom\s*["'][^"']+["'];?/g, "");
 }
 
-type Meaning = "RECORDS_A_WATCH" | "THE_BUTTON_REGISTER" | "LITERAL_EXCEPTION";
+/** What is left of the stylesheet once its comments and the accent's own token
+ *  declarations are gone. */
+function stylesheet(text: string): string {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(?<![\w-])--(?:dark-|color-)?accent(?:-ink)?\s*:[^;]*;/g, "");
+}
+
+const MEANING_NAMES = "THE_BUTTON_REGISTER|HOW_FAR_YOU_ARE|WHERE_YOU_ARE";
+
+/** `var(--accent)`, `var(--color-accent)`, `var(--dark-accent)` and their `-ink`s. */
+const ACCENT_VAR = String.raw`var\(\s*--(?:color-|dark-)?accent(?:-ink)?\b[^)]*\)`;
+
+/**
+ * Every accent use in already stripped source, in order. The utility alternative folds
+ * variant prefixes into the match, so `hover:bg-accent` and `bg-accent` are two uses.
+ */
+const ACCENT_TOKEN = new RegExp(
+  [
+    String.raw`(?:[\w-]+:)*(?:text|bg|border(?:-[trblxyse])?|decoration|outline|ring|inset-ring|ring-offset|fill|stroke|from|via|to|shadow|inset-shadow|caret|divide|placeholder|accent)-accent(?:-ink)?\b`,
+    String.raw`\b(?:${MEANING_NAMES})(?:_ICON\b|\.\w+|\b)`,
+    ACCENT_VAR,
+  ].join("|"),
+  "g",
+);
+
+/**
+ * The accent setting text: the text utility by name or through a variable, and a `color`
+ * declaration — in the stylesheet or an inline style — that reads it. `accent-ink` is not
+ * the accent: it is what the filled button's label is set in.
+ */
+const ACCENT_AS_TEXT = new RegExp(
+  [
+    String.raw`(?:[\w-]+:)*text-accent(?![\w-])`,
+    String.raw`(?:[\w-]+:)*text-[\[(][^\])\s]*--(?:color-|dark-)?accent(?![\w-])[^\s"'\x60]*`,
+    String.raw`(?<![\w-])(?:color|-webkit-text-fill-color|WebkitTextFillColor)\s*:\s*[^;{}]*var\(\s*--(?:color-|dark-)?accent(?![\w-])`,
+  ].join("|"),
+  "g",
+);
+
+const matches = (pattern: RegExp, text: string): string[] =>
+  [...text.matchAll(pattern)].map((match) => match[0]);
+
+/** A shipping file as the two patterns read it. */
+function stripped(file: string): string {
+  return file === STYLESHEET ? stylesheet(source(file)) : typescript(source(file));
+}
+
+const accentTokens = (file: string): string[] => matches(ACCENT_TOKEN, stripped(file));
+
+type Meaning = "THE_BUTTON_REGISTER" | "HOW_FAR_YOU_ARE" | "WHERE_YOU_ARE" | "LITERAL_EXCEPTION";
 
 interface AccentSite {
-  /** One of the two sanctioned meanings, or a documented literal exception. */
+  /** One of the three sanctioned meanings, or a documented literal exception. */
   readonly meaning: Meaning;
-  /** How many accent tokens `accentTokens()` finds in this file. Not merely "has some" —
-   *  a call site gaining or losing one is the failure #312's acceptance criteria name by
-   *  name, and a file-level presence check would miss both. */
+  /** How many uses the sweep finds in this file. Not merely "has some": a call site gaining
+   *  or losing one must fail. */
   readonly tokens: number;
-  /** Named, not merely tagged — `#312`'s acceptance criteria: "documented places where the
-   *  accent is a literal are named as explicit exceptions rather than silently skipped." */
   readonly reason: string;
 }
 
-/**
- * The frozen manifest. Built from the tree on 2026-09-02, against the state #311 left it
- * in — never from the older hand-kept list, which #310's docblock already found stale
- * (it cites `rating-control.tsx` and `up-next-tile.tsx`, and neither exists in this tree).
- *
- * **Declared meanings** (`RECORDS_A_WATCH`, `THE_BUTTON_REGISTER`; the live edge was retired
- * by #409)
- * cover a call site that imports the constant, and — where `AccentMeaning` has no form to
- * reach for, such as a hover state — that constant's own literal companion in the same
- * string. `errors/recovery-buttons.ts`'s ghost outline is the worked example: the border
- * and the hover pair are typed, because `AccentMeaning` exports no `hover:`-prefixed form,
- * but they are the button register's own hover state and not a fourth meaning.
- *
- * **Literal exceptions** are every other role the table already names and nothing ever
- * contested — the brand mark, the failure system, a surface's primary action, and the two
- * screens' rail-heading register. The two amendments the table recorded by number are both
- * gone: #251's pager rule left with the pager (#399), and #252's countdown went dim when
- * Charcoal redrew Coming up (#401).
- */
+/** The frozen manifest. */
 const ACCENT_CALL_SITES: Readonly<Record<string, AccentSite>> = {
-  // ── The two sanctioned meanings ────────────────────────────────────────────────────
+  // ── The one main action ────────────────────────────────────────────────────────────
 
   "app/buttons.ts": {
     meaning: "THE_BUTTON_REGISTER",
     tokens: 1,
     reason: "the primary button — issue #357's one solid main action per surface",
   },
-  "app/(signed-in)/library/watch-mark-motion.tsx": {
-    meaning: "RECORDS_A_WATCH",
+  "app/globals.css": {
+    meaning: "THE_BUTTON_REGISTER",
     tokens: 1,
-    reason:
-      "WATCHED_TICK — the filled tick, the one face of the tick that says a watch exists " +
-      "(Charcoal, issue #397). The not-watched and Up next faces are rings in dim and " +
-      "text, and the quiet recording controls that kept accent hovers are gone.",
-  },
-  "app/(signed-in)/up-next/up-next-episode-row.tsx": {
-    meaning: "RECORDS_A_WATCH",
-    tokens: 1,
-    reason:
-      "the finish line in place of the episode line while a row holds on a season's last " +
-      "episode — the UI overhaul's 'Watched', narrowed to the finish by issue #407",
-  },
-  "app/(signed-in)/up-next/tonight-featured.tsx": {
-    meaning: "RECORDS_A_WATCH",
-    tokens: 1,
-    reason:
-      "the finish line in place of the episode line while Tonight's featured episode holds " +
-      "on a season's last episode (Charcoal, issues #400 and #407)",
+    reason: "filled-pointed, the filled button's face under a pointer",
   },
 
-  // ── Literal exceptions: the brand mark ─────────────────────────────────────────────
+  // ── How far you are ────────────────────────────────────────────────────────────────
+
+  "app/(signed-in)/library/title-hero.tsx": {
+    meaning: "HOW_FAR_YOU_ARE",
+    tokens: 1,
+    reason: "the title page's season progress bar",
+  },
+
+  // ── Literal exceptions ─────────────────────────────────────────────────────────────
 
   "app/press-mark.tsx": {
     meaning: "LITERAL_EXCEPTION",
     tokens: 1,
     reason:
-      "the wordmark's struck bar, fill=\"var(--color-accent)\" — an SVG fill attribute " +
-      "cannot read a Tailwind class: 'the brand mark … permanent'.",
-  },
-
-  // ── Literal exceptions: the failure system ─────────────────────────────────────────
-
-  "app/global-error.tsx": {
-    meaning: "LITERAL_EXCEPTION",
-    tokens: 2,
-    reason: "the root failure boundary's 2px rule and heading — the failure system",
-  },
-  "errors/offline-banner.tsx": {
-    meaning: "LITERAL_EXCEPTION",
-    tokens: 2,
-    reason: "the sticky offline banner — the failure system",
-  },
-
-  // ── Literal exceptions: the rail-heading register ──────────────────────────────────
-
-
-  // ── Literal exceptions: everything else, one call site apiece ─────────────────────
-
-  "app/(signed-in)/library/title-hero.tsx": {
-    meaning: "LITERAL_EXCEPTION",
-    tokens: 1,
-    reason:
-      "the watched-progress bar fill — its own docblock: 'how far through you are right " +
-      "now is the most literal reading of live on this page'",
+      "the wordmark's struck bar, fill=\"var(--color-accent)\" — the logo, which spec #638 " +
+      "gives fixed colours of its own (#643)",
   },
   "app/(signed-in)/settings/delete-account/page.tsx": {
     meaning: "LITERAL_EXCEPTION",
     tokens: 1,
-    reason: "hover:decoration-accent on the outbound 'Google connected apps' link",
+    reason:
+      "hover:decoration-accent on the outbound 'Google connected apps' link, which spec " +
+      "#638 turns into a button (#642)",
   },
 };
 
@@ -219,8 +201,8 @@ describe("every accent use in the shipping tree is classified, and no others", (
     ).toBe(true);
   });
 
-  const found = files
-    .map((path) => ({ file: relative(path), tokens: accentTokens(path) }))
+  const found = [...files.map(relative), STYLESHEET]
+    .map((file) => ({ file, tokens: accentTokens(file) }))
     .filter((site) => site.tokens.length > 0);
 
   it("finds every file the manifest expects, and no file the manifest does not", () => {
@@ -236,7 +218,7 @@ describe("every accent use in the shipping tree is classified, and no others", (
   it.each(Object.entries(ACCENT_CALL_SITES))(
     "%s carries exactly the accent uses the manifest counts",
     (file, site) => {
-      const tokens = accentTokens(join(ROOT, file));
+      const tokens = accentTokens(file);
       expect(
         tokens.length,
         `${file}: found ${JSON.stringify(tokens)}, manifest says ${site.tokens}`,
@@ -244,24 +226,75 @@ describe("every accent use in the shipping tree is classified, and no others", (
     },
   );
 
-  it("names every literal exception with a reason, rather than skipping it silently", () => {
-    for (const [file, site] of Object.entries(ACCENT_CALL_SITES)) {
-      if (site.meaning !== "LITERAL_EXCEPTION") continue;
-      expect(site.reason.length, `${file} must document why it is a literal exception`).toBeGreaterThan(
-        10,
-      );
+  it.each(
+    Object.entries(ACCENT_CALL_SITES).filter(
+      ([file, site]) => file !== STYLESHEET && site.meaning !== "LITERAL_EXCEPTION",
+    ),
+  )("%s names its meaning at every use", (file, site) => {
+    for (const token of accentTokens(file)) {
+      expect(token).toMatch(new RegExp(`^${site.meaning}(?:_ICON$|\\.)`));
     }
   });
 
-  it("classifies every declared site as one of the two sanctioned meanings, never a third", () => {
-    const SANCTIONED: readonly Meaning[] = [
-      "RECORDS_A_WATCH",
-      "THE_BUTTON_REGISTER",
-      "LITERAL_EXCEPTION",
-    ];
-    for (const site of Object.values(ACCENT_CALL_SITES)) {
-      expect(SANCTIONED).toContain(site.meaning);
+  it("names every literal exception with a reason, rather than skipping it silently", () => {
+    for (const [file, site] of Object.entries(ACCENT_CALL_SITES)) {
+      expect(site.reason.length, `${file} must document why`).toBeGreaterThan(10);
     }
+  });
+
+  it.each([...files.map(relative), STYLESHEET])("%s sets no text in the accent", (file) => {
+    expect(matches(ACCENT_AS_TEXT, stripped(file))).toEqual([]);
+  });
+});
+
+/** The two patterns, held to sources that are not in the tree. */
+describe("what the sweep catches", () => {
+  const uses = (text: string) => matches(ACCENT_TOKEN, typescript(text));
+  const asText = (text: string) => matches(ACCENT_AS_TEXT, typescript(text));
+
+  it.each([
+    'const a = "bg-accent";',
+    'const a = "hover:border-t-accent";',
+    'const a = "inset-ring inset-ring-accent";',
+    'const a = "fill-accent";',
+    'const a = "bg-[var(--color-accent)]";',
+    'const a = "bg-[color-mix(in_oklab,var(--accent)_14%,transparent)]";',
+  ])("a use that names no meaning: %s", (text) => {
+    expect(uses(text)).toHaveLength(1);
+  });
+
+  it.each([
+    "HOW_FAR_YOU_ARE.fill",
+    "HOW_FAR_YOU_ARE.line",
+    "THE_BUTTON_REGISTER.solid",
+    "THE_BUTTON_REGISTER_ICON",
+    "HOW_FAR_YOU_ARE_ICON",
+    "WHERE_YOU_ARE_ICON",
+  ])("a declared use: %s", (name) => {
+    const text = `import { x } from "@/app/accent-meaning";\nconst a = ${name};`;
+    expect(uses(text)).toEqual([name]);
+  });
+
+  it.each([
+    'const a = "text-accent";',
+    'const a = "group-hover:text-accent";',
+    'const a = "text-[var(--color-accent)]";',
+    'const a = "text-(--accent)";',
+    'const a = { color: "var(--color-accent)" };',
+  ])("the accent as text: %s", (text) => {
+    expect(asText(text)).toHaveLength(1);
+  });
+
+  it("the accent as text in the stylesheet, and not its token declarations", () => {
+    expect(matches(ACCENT_AS_TEXT, stylesheet(".a { color: var(--color-accent); }"))).toHaveLength(1);
+    expect(matches(ACCENT_TOKEN, stylesheet(":root { --accent: var(--dark-accent); }"))).toEqual([]);
+  });
+
+  it("leaves a fill, and the ink on a fill, out of the text rule", () => {
+    expect(asText('const a = "bg-accent text-accent-ink";')).toEqual([]);
+    expect(matches(ACCENT_AS_TEXT, stylesheet(".a { background-color: var(--color-accent); }"))).toEqual(
+      [],
+    );
   });
 });
 
@@ -269,10 +302,7 @@ describe("comments are blanked before matching, so prose about the accent cannot
   it("does not count a token merely quoted inside a comment", () => {
     // `app/buttons.ts`'s docblock talks about the accent in prose; only its one real
     // declaration — the primary button's `THE_BUTTON_REGISTER.solid` — may count.
-    const stripped = code(source("app/buttons.ts"));
-    expect([...stripped.matchAll(ACCENT_TOKEN)]).toHaveLength(
-      ACCENT_CALL_SITES["app/buttons.ts"].tokens,
-    );
+    expect(accentTokens("app/buttons.ts")).toHaveLength(ACCENT_CALL_SITES["app/buttons.ts"].tokens);
   });
 
   it("blanks a block comment to spaces of the same length, so an offset still lands on the right line", () => {
@@ -283,15 +313,6 @@ describe("comments are blanked before matching, so prose about the accent cannot
 
   it("blanks a line comment the same way", () => {
     const blanked = code('const cls = "bg-accent"; // never border-accent, only bg-accent');
-    expect([...blanked.matchAll(ACCENT_TOKEN)]).toHaveLength(1);
-  });
-});
-
-describe("app/accent-meaning.ts declares the two meanings the sweep enforces", () => {
-  it("is excluded from the sweep as the declaration site, and declares both, and no live edge", () => {
-    const declared = source(DECLARATION_FILE);
-    expect(declared).toContain("export const RECORDS_A_WATCH");
-    expect(declared).not.toContain("export const LIVE_EDGE_OF_THE_RECORD");
-    expect(declared).toContain("export const THE_BUTTON_REGISTER");
+    expect(matches(ACCENT_TOKEN, blanked)).toHaveLength(1);
   });
 });

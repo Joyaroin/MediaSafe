@@ -5,8 +5,8 @@ import { useSyncExternalStore } from "react";
 import { browserConnectivitySource, createConnectivityStore } from "./connectivity";
 
 /**
- * States: *a sticky full-width `accent` banner with `accent-ink` label type at the
- * very top of the page.*
+ * States: *a sticky full-width banner at the very top of the page*, `ground` label type on
+ * `text`: plain black and white (spec #638).
  *
  * Blast radius decides placement: a read failure is inline because it affects
  * one region, a write failure is a toast because it affects one action, and losing the
@@ -45,7 +45,7 @@ export function OfflineBanner() {
       role="status"
       aria-live="polite"
       data-open={state === "online" ? undefined : "true"}
-      className="offline-banner-transition code-line sticky top-0 z-50 w-full bg-accent px-4 py-2 text-center text-accent-ink"
+      className="offline-banner-transition code-line sticky top-0 z-50 w-full bg-text px-4 py-2 text-center text-ground"
     >
       {/* One plain sentence, and it is honest about the consequence. The rules rule
           out an offline queue, a read cache and a service worker, so nothing is being

@@ -127,8 +127,6 @@ describe("the unowned episode list", () => {
     // assertion below is what rules it (and any control) out structurally instead.
     expect(markup).not.toMatch(/<button|<form|<input/);
     expect(markup).not.toMatch(/Rewatch|Unwatch|Watched|Up next/);
-    // The accent means a watch was recorded (`app/globals.css`, issue #134); the up-next
-    // chip is the only thing that draws it on an episode row, and there is no up next here.
     expect(markup).not.toMatch(/accent|signal/);
   });
 });

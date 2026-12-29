@@ -1,7 +1,5 @@
-import { RECORDS_A_WATCH } from "@/app/accent-meaning";
-
 /**
- * The sweep — issue #139. A wash of the accent across the row's own bounding box
+ * The sweep — issue #139. A wash of `text` across the row's own bounding box
  * (`app/globals.css`'s `watch-sweep`), a full-row `<span>` belonging directly inside the
  * row's own `relative` `<li>` (`programme-note-episodes.tsx`'s `EpisodeLine` / `FilmRow`).
  *
@@ -15,7 +13,7 @@ export function WatchSweep({ onSettled }: { readonly onSettled: () => void }) {
 /**
  * The watched episode name's settled appearance on title detail — issue #139. The sweep
  * fades to nothing over its own animation (`watch-sweep-in`'s `100%` keyframe), so nothing
- * accent-coloured survives once it settles; what says *watched* from here is the name
+ * of it survives once it settles; what says *watched* from here is the name
  * alone, dimmed — no strike, no decoration. `text-dim` is the whole of it.
  */
 export const WATCHED_NAME = "text-dim";
@@ -31,8 +29,7 @@ export const WATCHED_NAME = "text-dim";
  *   a recorded watch, the one place outside a primary button it is allowed to.
  *
  * Watched is never colour alone: it is a filled shape against a ring, and the state is in
- * each button's accessible name. The accent-era docblocks below keep their history; where
- * they say *vermilion*, *accent* or *hairline* about a face, these three lines replace it.
+ * each button's accessible name.
  */
 const TICK =
   "flex size-6.5 items-center justify-center rounded-[var(--radius-full)] transition-colors duration-[var(--dur-fast)]";
@@ -40,7 +37,7 @@ const TICK =
 /** The watched face alone, for a tick that is not itself a control — the Up next card's,
  *  while it holds after a mark. `SETTLED_GLYPH` below is this plus the hover that says
  *  pressing it takes the watch back. */
-export const WATCHED_TICK = `${TICK} border-[1.5px] border-text ${RECORDS_A_WATCH.solid}`;
+export const WATCHED_TICK = `${TICK} border-[1.5px] border-text bg-text text-ground`;
 
 /**
  * **The settled watch mark, which is also the control that takes it back.** This is the
@@ -74,17 +71,8 @@ export const WATCHED_TICK = `${TICK} border-[1.5px] border-text ${RECORDS_A_WATC
  * So the mark itself became the button: one `44px` hit box in every row state, and the
  * `w-48` slot collapses to `w-11`. `EPISODE_NAME_CELL` gets the difference.
  *
- * ── The treatment, and the one colour rule it is obeying ─────────────────────────────
- *
- * Dim, filled, and emphatically **not** accent. `app/globals.css` rations the accent to
- * three roles and *Live* — recording a watch — is the first of them; a settled mark is a
- * watch that was already recorded, so painting this vermilion would spend the accent on
- * every row of a finished season and leave the one unrecorded episode indistinguishable.
- * `bg-hair` with the glyph in `text-ground` is the fill, which is the same tone step the
- * whole application uses for depth and the only one it has.
- *
  * **It hollows out on hover** rather than lighting up: the fill drops away and the check
- * is left in `text-dim` inside its own hairline ring. That is the row saying *this can be
+ * is left inside its ring. That is the row saying *this can be
  * pressed* without ever claiming to be the recording control, which is the thing directly
  * above it in every unwatched row.
  *
@@ -133,15 +121,9 @@ export const SETTLED_GLYPH = `${WATCHED_TICK} group-hover:bg-transparent group-h
  * and reached from nowhere else but here and the Up next card's own check.
  *
  * **Why this control and not the others.** Recording a watch is the act the product is
- * built around and the most repeated gesture in it, and the
- * accent is already rationed to exactly that act — this is the one place in the application allowed to be
- * vermilion, and it is now the one place allowed to move this far. The motion and the
- * colour come to say the same thing rather than two different things.
+ * built around and the most repeated gesture in it.
  *
- * **It is scale and the pop and nothing else.** No tint under the thumb: colour continues
- * to mean *this was recorded*, and a control that took the accent while being pressed
- * would be claiming to have written something it has not — the accent on `RECORDING_GLYPH`
- * below is the rest state and it is what marks the recorded one. No shadow either, because
+ * **It is scale and the pop and nothing else.** No tint under the thumb. No shadow either, because
  * the application's one depth vocabulary is the raised/ground tone step and a bare 44px hit
  * box has no ground of its own to settle toward (`globals.css`'s tone rule is qualified by
  * `.bg-raised`, which this box deliberately does not wear).
@@ -155,30 +137,11 @@ export const RECORDING_HIT_BOX =
   "pressable [--press-register:2] group -my-2 flex h-11 w-11 shrink-0 items-center justify-center";
 
 /**
- * The recording control's visible chip — the old `RECORDING_CONTROL`'s `1px` `accent`
- * border and `accent` text drawn around `CheckmarkIcon` instead of its own text. Sized to
- * the glyph (`p-1` around `h-4 w-4`) rather than to a label, because there is no longer a
- * label to hold — `26px` square, unchanged from the `26.2px` box `MarkUpToIcon`'s own
- * docblock already paired it with.
+ * The recording control's visible chip: a ring around `CheckmarkIcon`, sized to the glyph
+ * (`p-1` around `h-4 w-4`) rather than to a label — `26px` square.
  *
- * **Issue #313: hover no longer inverts to solid.** It used to, on the same reasoning
- * `GHOST_RECOVERY` inverts on hover elsewhere — but this is not that register. `§3` rations
- * the accent to *recording a watch*, and `errors/recovery-buttons.ts`'s ghost pair inverting
- * under a pointer is fine precisely because none of those fourteen controls claim to have
- * *written* anything by filling; this one does. An unwatched row's checkmark going
- * `bg-accent`/`text-accent-ink` on a hover — no press, no write, sometimes no pointer device
- * at all — painted the one colour reserved for *this was written* on a press
- * that had not happened, the exact reasoning `RECORDING_HIT_BOX`'s own docblock already
- * gives for why a *press* may not tint: *"a control that took the accent while being pressed
- * would be claiming to have written something it has not."* Hover is a weaker gesture than a
- * press and was making a stronger claim.
- *
- * `group-hover:bg-hair` replaces the fill: the same neutral tone step `SETTLED_GLYPH` uses
- * for its own ground, so the box still visibly answers a pointer — it still reads as
- * pressable — without spending the reserved colour on it. The border and the glyph stay
- * `RECORDS_A_WATCH.ink`, unchanged at rest and on hover alike: this is still the one control
- * allowed to be vermilion, because pressing it is what records the watch. Only the fill that
- * used to arrive on hover is gone.
+ * **Issue #313: a hover fills it `hair`, never solid.** The solid face says a watch was
+ * recorded, and pointing records nothing.
  *
  * `group-hover:`, not `hover:`, is unchanged and for its original reason: the element a
  * pointer sits over is `RECORDING_HIT_BOX`, `9px` wider than this on every side, so the
@@ -186,13 +149,6 @@ export const RECORDING_HIT_BOX =
  * of these with `errors/recovery-buttons.ts`'s `IN_FLIGHT`, on the hit box — a `filter:
  * brightness()` dims everything it paints, chip included, so `IN_FLIGHT` needs no second
  * copy here.
- *
- * **Declares `RECORDS_A_WATCH` — issue #313, the migration `app/accent-meaning.ts`'s own
- * docblock left to whichever ticket next opened this file.** `border-accent` stays a
- * literal: `AccentMeaning` exports no border form, the same gap `errors/recovery-buttons.ts`'s
- * ghost pair fills the same way. `tests/accent-sweep.test.ts`'s manifest holds this file to
- * eight accent tokens now, down from ten — the two the hover fill used to spend are gone,
- * not migrated, because there is no fill left to declare.
  */
 export const RECORDING_GLYPH = `${TICK} border-[1.5px] border-dim text-dim group-hover:bg-hair`;
 
