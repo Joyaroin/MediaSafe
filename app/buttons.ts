@@ -2,8 +2,8 @@ import { THE_BUTTON_REGISTER } from "./accent-meaning";
 import { IN_FLIGHT } from "./button-states";
 
 /**
- * The buttons — issue #357's three kinds, redrawn by issue #397, recoloured by #639, and
- * given two more for what takes something away and for an error's own button.
+ * The buttons — issue #357's kinds, redrawn by issue #397 and recoloured by #639. #641 added
+ * the error's solid one.
  *
  * - **Primary** is *filled* — the accent with `accent-ink` on it. The one main action on a
  *   surface (a screen, a dialog or a sheet), and nothing else. Search's per-row *Add* pill
