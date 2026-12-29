@@ -115,9 +115,9 @@ flowchart LR
 ```
 
 1. CI runs on every pull request: typecheck, ESLint (including this repo's own rules), a
-   production build, squawk over the migration SQL, and five named test suites: routes, fixtures,
-   conversion, corners and cache (the last against a Valkey service container). It does not run
-   the full test suite.
+   production build, squawk over the migration SQL, and seven named test suites: routes, fixtures,
+   conversion, corners, colours, timing and cache (the last against a Valkey service container).
+   It does not run the full test suite.
 2. A merge to `main` builds a container image tagged with the commit SHA, pushes it to GHCR,
    and commits that tag to the gitops repo's staging values.
 3. Argo CD notices the commit, runs pending database migrations as a Job **before** any new pod
