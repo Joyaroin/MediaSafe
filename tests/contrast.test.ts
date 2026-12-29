@@ -173,6 +173,43 @@ describe("the filled button under a pointer", () => {
   });
 });
 
+/**
+ * The solid `text` button under a pointer — an error's *Try again* — is `--text` mixed back
+ * towards `--ground` (`solid-pointed`, `app/globals.css`): `text` is at the end of its scale
+ * already. Held to what a reader would notice: the change can be seen, by the same 1.2:1 as
+ * any fill that says something is there, and the `ground` label on it keeps the text floor.
+ */
+describe("the solid text button under a pointer", () => {
+  const css = readFileSync(join(__dirname, "../app/globals.css"), "utf8");
+  const share =
+    Number(
+      css.match(
+        /@utility solid-pointed\s*\{\s*background-color: color-mix\(in oklab, var\(--color-text\) (\d+)%, var\(--color-ground\)\);/,
+      )?.[1],
+    ) / 100;
+
+  /** The mix as a screen paints it: both are greys, so only lightness moves. */
+  const pointed = (scheme: "" | "dark-") => {
+    const [text] = parseOklch(declaredOnce(`${scheme}text`));
+    const [ground] = parseOklch(declaredOnce(`${scheme}ground`));
+    return gammaEncode(oklchToLinearSrgb((text * share + ground * (1 - share)) / 100, 0, 0));
+  };
+
+  it.each(["", "dark-"] as const)("differs from the resting %sfill enough to be seen", (scheme) => {
+    expect(wcagContrast(resolvedSrgb(`${scheme}text`), pointed(scheme))).toBeGreaterThanOrEqual(1.2);
+  });
+
+  it("keeps its ground label at 4.5:1 in light", () => {
+    expect(wcagContrast(resolvedSrgb("ground"), pointed(""))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("keeps its ground label at the APCA text floor in dark", () => {
+    expect(Math.abs(apcaLc(resolvedSrgb("dark-ground"), pointed("dark-")))).toBeGreaterThanOrEqual(
+      APCA_CONTENT_TEXT_FLOOR,
+    );
+  });
+});
+
 describe("the gap between the two standards is real, not asserted past", () => {
   /**
    * The shipped pre-refit dark `--dim` is the worked example: 5.87:1 by WCAG 2 while

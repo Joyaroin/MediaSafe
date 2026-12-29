@@ -51,10 +51,9 @@ vi.mock("@/app/fonts", () => ({ fontVariables: "" }));
  * Genuine failure surfaces — `errors/write-failure-toast.tsx`, `errors/offline-banner.tsx`,
  * `errors/failure-treatment.ts`, `app/global-error.tsx` — are asserted by their exact
  * treatment, so a regression here cannot quietly widen into an actual failure surface
- * losing its own. Charcoal (issue #397) changed three of these on purpose: the toast is
- * framed in `danger`, the failure treatment is the outlined panel, and the dialog frame is
- * `bg-raised`. Spec #638 (#650) took the offline banner and the root failure off the accent:
- * both are `text` and `ground`.
+ * losing its own. Charcoal (issue #397) framed the toast in `danger` and made the dialog
+ * frame `bg-raised`. Spec #638 (#650) took the offline banner and the root failure off the
+ * accent, both `text` and `ground`, and #641 gave the failure treatment its `danger` line.
  */
 
 const ROOT = join(__dirname, "..");
@@ -189,7 +188,7 @@ describe("genuine failure surfaces keep their failure treatment", () => {
     // *something you did was lost* is the `danger` line.
     const toast = code(source("errors/write-failure-toast.tsx"));
     expect(toast).toContain("bg-raised danger-line p-4");
-    expect(toast).toContain("text-bill-xs font-semibold text-text");
+    expect(toast).toMatch(/text-bill-xs font-semibold text-text/);
     expect(toast).not.toMatch(/\bborder-accent\b|\btext-accent\b/);
   });
 
@@ -200,15 +199,15 @@ describe("genuine failure surfaces keep their failure treatment", () => {
     expect(markup).not.toMatch(/accent|danger/);
   });
 
-  it("errors/failure-treatment.ts rules the read-failure/sign-in/sign-out treatment as the outlined panel", () => {
-    // Charcoal (issue #397): the accent top rule and accent heading are gone. An inline
-    // failure is the outlined panel with a Row heading in `text`.
+  it("errors/failure-treatment.ts rules the failure treatment as a danger line and a text heading", () => {
+    // Spec #638: the `danger` line in place of the outlined panel's `hair` one. No accent.
     expect(source("errors/failure-treatment.ts")).toContain(
-      "export const FAILURE_SECTION = OUTLINED_PANEL;",
+      'export const FAILURE_SECTION = "rounded-[var(--radius-6)] danger-line p-5";',
     );
-    expect(source("errors/failure-treatment.ts")).toContain(
-      'export const FAILURE_HEADING = "text-row font-semibold text-text";',
+    expect(source("errors/failure-treatment.ts")).toMatch(
+      /export const FAILURE_HEADING = "[^"]*\btext-row font-semibold\b[^"]*\btext-text";/,
     );
+    // The plain panel is still the empty states' own.
     expect(source("app/buttons.ts")).toContain(
       'export const OUTLINED_PANEL = "rounded-[var(--radius-6)] hair-line p-5";',
     );

@@ -105,24 +105,30 @@ describe("the empty library, an empty section, and a failed read", () => {
    */
 
   /**
-   * Charcoal (issue #397) frames all three in the one outlined panel (handoff §6), so a
-   * frame no longer tells them apart — it used to be centring for the two empty states and
-   * an accent top rule for the failure. What tells them apart now is the voice of the
-   * heading and the reference id below: the two empty states head in the serif
-   * (`bill-title`), the failure at Row size in the sans, and only the failure carries a
-   * reference.
+   * An error is told from an empty state by three things (spec #638, section 3): the
+   * `danger` line, the warning sign and *Try again*. An empty state has none of them.
    */
-  it("share one frame, the outlined panel", () => {
-    for (const markup of [empty, zero, failed]) expect(markup).toContain("hair-line");
-    expect(empty).not.toContain("text-center");
-    expect(zero).not.toContain("text-center");
+  it("give the failure a danger line, a warning sign and Try again", () => {
+    expect(failed).toContain("danger-line");
+    expect(failed).toContain("data-warning-sign");
+    expect(failed).toContain("Try again");
+  });
+
+  it("give the empty states none of the three, on the outlined panel", () => {
+    for (const markup of [empty, zero]) {
+      expect(markup).toContain("hair-line");
+      expect(markup).not.toContain("danger");
+      expect(markup).not.toContain("data-warning-sign");
+      expect(markup).not.toContain("Try again");
+      expect(markup).not.toContain("text-center");
+    }
   });
 
   it("head the two empty states in the serif, and the failure alone in the sans at Row size", () => {
     expect(empty).toContain("bill-title");
     expect(zero).toContain("bill-title");
     expect(failed).not.toContain("bill-title");
-    expect(failed).toContain("text-row font-semibold");
+    expect(failed).toMatch(/<h2[^>]*text-row font-semibold/);
     expect(empty).not.toContain("text-row");
     expect(zero).not.toContain("text-row");
   });
