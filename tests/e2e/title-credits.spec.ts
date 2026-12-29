@@ -25,6 +25,8 @@ const AUTH = path.join(__dirname, ".auth", "title-credits.json");
 let userId: string;
 
 test.use({ storageState: AUTH, viewport: PHONE, hasTouch: true });
+// Room for a `WAIT` inside a test, which the default limit is no longer than.
+test.describe.configure({ timeout: 90_000 });
 
 test.beforeAll(async () => {
   mkdirSync(path.dirname(AUTH), { recursive: true });
