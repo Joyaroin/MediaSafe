@@ -269,7 +269,7 @@ describe("the library entry cell", () => {
      * a full-bleed poster would be a ground nobody can see.
      *
      * *No shadow, no lift* survives all of it and is the half that has never
-     * moved — the tone step is the only lift this application has.
+     * moved — a card is told apart by its hairline, and this is not a card.
      */
     expect(one).not.toContain("rounded-[18px]");
     expect(one).not.toContain("bg-raised");
@@ -434,8 +434,8 @@ describe("a library cell with no selection provider above it", () => {
   });
 
   it("spends no accent at all — the bar is white over the artwork since Charcoal", () => {
-    // Handoff §6: *a `3px` white bar along the poster's bottom edge*. The accent is the
-    // text colour now, so the bar no longer spends it.
+    // Handoff §6: *a `3px` white bar along the poster's bottom edge*. Coral has no contrast
+    // floor over artwork, so a bar drawn on a poster stays white (spec #638, section 2).
     expect(plain).not.toContain("accent");
     const withBar = cell({ progress: { watched: 2, released: 4 } });
     expect(withBar).toContain("bg-[var(--poster-ink,white)]");

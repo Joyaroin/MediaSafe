@@ -1,9 +1,9 @@
 /**
  * *Mark this episode watched*, drawn — issue #217. A single tick.
  *
- * Rectilinear, filled, `currentColor`, in the same vocabulary as `nav-icons.tsx` — *there
- * is no icon set; the handful that exist are hand-drawn rectilinear SVGs sharing one
- * vocabulary with the press mark.* The tick is a polygon rather than a stroke: one filled
+ * Rectilinear, filled, `currentColor`, in the same vocabulary as `nav-icons.tsx`. There is
+ * no icon set, and the press mark is a drawing of its own: the safe dial, in round strokes
+ * (`app/press-mark.tsx`). The tick is a polygon rather than a stroke: one filled
  * shape, not a stroked path, keeps every glyph built from the same two primitives.
  *
  * It carries no title and no label of its own — the button that holds it is what is

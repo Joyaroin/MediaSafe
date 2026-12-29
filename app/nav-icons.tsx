@@ -125,9 +125,9 @@ export function YouIcon({ className }: { className?: string }) {
   );
 }
 
-/** Three struck rules with sliders on them — the same rectilinear vocabulary as the press
- *  mark, and the same drawing the deleted `masthead.tsx` used inline before this file
- *  existed. */
+/** Three struck rules with sliders on them — the same rectilinear vocabulary as
+ *  `LibraryIcon`, and the same drawing the deleted `masthead.tsx` used inline before this
+ *  file existed. */
 export function SettingsIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">

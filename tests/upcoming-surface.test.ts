@@ -423,9 +423,9 @@ describe("the films you are waiting for", () => {
 
   /**
    * **One dim line, and no accent.** The countdown was accented under its own amendment
-   * (#252) to tell it from the date above it. Charcoal resolves the accent to the text
-   * colour, so that no longer worked; the Rail joins the two on one dim line (§8.2) and
-   * the `·` does the telling apart. Nothing about the card is chromatic.
+   * (#252) to tell it from the date above it. The accent never sets text now (spec #638,
+   * section 1); the Rail joins the two on one dim line (§8.2) and the `·` does the telling
+   * apart. Nothing about the card is chromatic.
    */
   it("sets the date and the countdown on one dim line, with no accent", () => {
     const markup = renderFilms([filmOn("2026-09-05")]);

@@ -95,10 +95,10 @@ describe("the episode list", () => {
     ]);
 
     /**
-     * **Charcoal (issue #403) reverses the chip.** With the accent equal to `text`, an
-     * inverted number reads as nothing, so §8.6 marks up next with the row itself — raised
-     * and rounded — and an *Up next* label under the name, which sits under the name and
-     * not in the trailing slot, so `TRAILING`'s arithmetic is untouched.
+     * **Charcoal (issue #403) reverses the chip.** The number is not inverted: §8.6 marks up
+     * next with the row itself — raised and rounded — and an *Up next* label under the
+     * name, which sits under the name and not in the trailing slot, so `TRAILING`'s
+     * arithmetic is untouched.
      *
      * Exactly one row is raised and exactly one label says so: the watched row is neither.
      */
