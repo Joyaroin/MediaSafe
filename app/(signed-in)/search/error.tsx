@@ -3,6 +3,7 @@
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceForBoundary } from "@/errors/reference";
 import { SearchHeading } from "./search-heading";
+import { NavTransition } from "../nav-transition";
 
 /**
  * Search did not load — issue #302, and the only tab route this was missing on.
@@ -34,12 +35,14 @@ export default function SearchReadFailure({
   const reference = referenceForBoundary(error);
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-gutter pt-5 pb-12 lg:pb-16">
-      <SearchHeading />
+    <NavTransition>
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-gutter pt-5 pb-12 lg:pb-16">
+        <SearchHeading />
 
-      <div className="mt-6">
-        <ReadFailure reference={reference} retry={retry} />
-      </div>
-    </main>
+        <div className="mt-6">
+          <ReadFailure reference={reference} retry={retry} />
+        </div>
+      </main>
+    </NavTransition>
   );
 }

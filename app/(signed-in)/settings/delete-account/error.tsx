@@ -7,6 +7,7 @@ import {
   DELETE_ACCOUNT_CARD,
   DeleteAccountHeading,
 } from "./delete-account-frame";
+import { NavTransition } from "../../nav-transition";
 
 /**
  * The counts did not load — and so there is nothing on this page to confirm.
@@ -44,16 +45,18 @@ export default function DeleteAccountReadFailure({
   const reference = referenceForBoundary(error);
 
   return (
-    <main className="mx-auto w-full max-w-2xl px-gutter py-8 lg:py-12">
-      <div className={DELETE_ACCOUNT_CARD}>
-        <DeleteAccountHeading />
+    <NavTransition>
+      <main className="mx-auto w-full max-w-2xl px-gutter py-8 lg:py-12">
+        <div className={DELETE_ACCOUNT_CARD}>
+          <DeleteAccountHeading />
 
-        <div className="mt-5">
-          <ReadFailure reference={reference} retry={retry} />
+          <div className="mt-5">
+            <ReadFailure reference={reference} retry={retry} />
+          </div>
+
+          <BackToSettings />
         </div>
-
-        <BackToSettings />
-      </div>
-    </main>
+      </main>
+    </NavTransition>
   );
 }

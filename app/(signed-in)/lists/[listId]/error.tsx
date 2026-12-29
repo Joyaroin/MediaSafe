@@ -3,6 +3,7 @@
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceForBoundary } from "@/errors/reference";
 import { BackToListsBar } from "../back-to-lists-bar";
+import { NavTransition } from "../../nav-transition";
 
 /**
  * A list did not load. The segment boundary for `[listId]` — same shape as
@@ -23,12 +24,14 @@ export default function ListDetailReadFailure({
   const reference = referenceForBoundary(error);
 
   return (
-    <main className="flex w-full flex-1 flex-col">
-      <BackToListsBar />
+    <NavTransition>
+      <main className="flex w-full flex-1 flex-col">
+        <BackToListsBar />
 
-      <div className="px-gutter py-5">
-        <ReadFailure reference={reference} retry={retry} />
-      </div>
-    </main>
+        <div className="px-gutter py-5">
+          <ReadFailure reference={reference} retry={retry} />
+        </div>
+      </main>
+    </NavTransition>
   );
 }

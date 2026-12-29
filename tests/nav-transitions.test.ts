@@ -44,10 +44,10 @@ const ruleFor = (side: "old" | "new", target: string) =>
     new RegExp(`::view-transition-${side}\\(${target.replace(".", "\\.")}\\)\\s*\\{[^}]*\\}`),
   )![0];
 
-/** Every screen and loading screen under the signed-in shell. `lists/page.tsx` is a redirect
+/** Every screen, loading screen and failed screen under the signed-in shell. `lists/page.tsx` is a redirect
  *  and draws no screen. */
 const SCREENS = readdirSync("app/(signed-in)", { recursive: true, encoding: "utf8" })
-  .filter((file) => /(^|\/)(page|loading)\.tsx$/.test(file) && file !== "lists/page.tsx")
+  .filter((file) => /(^|\/)(page|loading|error)\.tsx$/.test(file) && file !== "lists/page.tsx")
   .map((file) => `app/(signed-in)/${file}`);
 
 /** One address of every kind of place, and `screenChange`'s answer for every pair of them,
@@ -348,10 +348,11 @@ describe("the poster morph's spring is scoped to posters, not to every group", (
 });
 
 describe("where the wrapper lives", () => {
-  it("is in every screen and loading screen", () => {
+  it("is in every screen, loading screen and failed screen", () => {
     // The sweep's setup: it found the screens at all.
     expect(SCREENS).toContain("app/(signed-in)/settings/page.tsx");
     expect(SCREENS).toContain("app/(signed-in)/titles/[entryId]/loading.tsx");
+    expect(SCREENS).toContain("app/(signed-in)/lists/[listId]/error.tsx");
 
     for (const screen of SCREENS) {
       expect(readFileSync(screen, "utf8"), `${screen} is not wrapped`).toContain("<NavTransition>");

@@ -1,4 +1,11 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
 import { expect, test, type Page } from "@playwright/test";
+
+import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
+import { seedFixtureSession } from "./support/fixture-session";
+import { toStorageState } from "./support/storage-state";
 
 /**
  * Issue #304 — the first of the three browser-only properties named, and the only one this ticket builds: that a navigation resolving
@@ -18,14 +25,15 @@ import { expect, test, type Page } from "@playwright/test";
  * opacity or races a timer against the network; it listens for the one DOM event the
  * browser itself only raises when the bars would have become visible.
  *
- * ── Why Up next → Library, and why it is real navigation rather than a mock ───────────
+ * ── The two navigations, and why they are real rather than mocked ──────────────────────
  *
- * Both are radius-1 `loading.tsx` boundaries reachable from the sidebar
- * without a click through any intermediate screen. The fixture account carries no library
- * entries, so `/library` resolves to `EmptyLibrary` ("Your library is empty") once the read
- * completes — a marker that only ever paints once the navigation is genuinely finished,
- * on a real seeded account behind a minted session, against the real route the reader's
- * own browser would hit.
+ * The hold is for a navigation with no slide (#649): a slide draws its loading screen from
+ * the first frame, which `navigation-motion.spec.ts` shows. So the fast case opens a title,
+ * which only ever fades, from Tonight; its name paints only once the read has completed.
+ *
+ * The slow case goes from Tonight to the Library, a slide, and reads that the bars show.
+ * The fixture account there carries no library entries, so `/library` resolves to
+ * `EmptyLibrary` ("Your library is empty").
  */
 
 declare global {
@@ -103,16 +111,29 @@ const libraryLink = (page: Page) =>
   page.locator('aside nav[aria-label="Primary"] a[href="/library"]');
 const emptyLibraryMarker = (page: Page) => page.getByText("Your library is empty");
 
-test("a navigation resolving faster than the delay paints no pending bars", async ({
-  page,
-}) => {
-  await page.goto("/up-next");
-  await watchForRevealedPending(page);
+test.describe("a navigation with no slide", () => {
+  const session = path.join(__dirname, ".auth", "pending-hold-session.json");
+  let show: SeededTitle;
 
-  await libraryLink(page).click();
-  await expect(emptyLibraryMarker(page)).toBeVisible();
+  test.beforeAll(async () => {
+    const reader = await seedFixtureSession();
+    show = await seedShowWithSeason(reader.userId, { episodes: 2, watched: [1] });
+    mkdirSync(path.dirname(session), { recursive: true });
+    writeFileSync(session, JSON.stringify(toStorageState(reader), null, 2));
+  });
 
-  expect(await page.evaluate(() => window.__pendingRevealed)).toBe(false);
+  test.use({ storageState: session });
+
+  test("faster than the delay paints no pending bars", async ({ page }) => {
+    await page.goto("/up-next");
+    await page.waitForLoadState("networkidle");
+    await watchForRevealedPending(page);
+
+    await page.locator('main a[href^="/titles/"]').first().click();
+    await expect(page.getByRole("heading", { level: 1, name: show.titleName })).toBeVisible();
+
+    expect(await page.evaluate(() => window.__pendingRevealed)).toBe(false);
+  });
 });
 
 test("a navigation slower than the delay does show the pending state", async ({ page }) => {

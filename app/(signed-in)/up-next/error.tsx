@@ -3,6 +3,7 @@
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceForBoundary } from "@/errors/reference";
 import { UpNextHeading } from "./up-next-heading";
+import { NavTransition } from "../nav-transition";
 
 /**
  * Up next did not load. The same shape `app/(signed-in)/library/error.tsx` and
@@ -24,14 +25,16 @@ export default function UpNextReadFailure({
   const reference = referenceForBoundary(error);
 
   return (
-    <main className="flex w-full flex-1 flex-col">
-      <div className="px-gutter pt-5 lg:px-10 lg:pt-8">
-        <UpNextHeading />
-      </div>
+    <NavTransition>
+      <main className="flex w-full flex-1 flex-col">
+        <div className="px-gutter pt-5 lg:px-10 lg:pt-8">
+          <UpNextHeading />
+        </div>
 
-      <div className="px-gutter py-5 lg:px-10">
-        <ReadFailure reference={reference} retry={retry} />
-      </div>
-    </main>
+        <div className="px-gutter py-5 lg:px-10">
+          <ReadFailure reference={reference} retry={retry} />
+        </div>
+      </main>
+    </NavTransition>
   );
 }

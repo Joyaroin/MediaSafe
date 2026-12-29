@@ -12,11 +12,10 @@ declare global {
   }
 }
 
-/** A selector's text that the arriving screen must hold before its transition is stopped. */
 interface Freeze {
   /** How far into each of the transition's animations to stop, in milliseconds. */
   readonly atMs: number;
-  /** Stop only the transition whose new DOM holds this text; earlier ones run as they are. */
+  /** Stop only the transition whose new screen's heading holds this; earlier ones run. */
   readonly arriving?: string;
 }
 
@@ -36,7 +35,8 @@ export async function freezeTransition(page: Page, { atMs, arriving = "" }: Free
             one instanceof CSSAnimation &&
             ((one.effect as KeyframeEffect).pseudoElement ?? "").startsWith("::view-transition"),
         );
-        if (ofTransition.length === 0 || !document.body.textContent?.includes(text)) {
+        const heading = document.querySelector("main h1")?.textContent ?? "";
+        if (ofTransition.length === 0 || !heading.includes(text)) {
           requestAnimationFrame(look);
           return;
         }
@@ -91,4 +91,112 @@ export async function drawnStrength(page: Page, target: Locator): Promise<number
     }
   }
   return strongest;
+}
+
+/** Puts a stopped transition's own animations at another instant. */
+export async function seekTransition(page: Page, atMs: number): Promise<void> {
+  await page.evaluate((ms) => {
+    for (const one of document.getAnimations()) {
+      const effect = one.effect as KeyframeEffect | null;
+      if (one instanceof CSSAnimation && effect?.pseudoElement?.startsWith("::view-transition")) {
+        one.currentTime = ms;
+      }
+    }
+  }, atMs);
+}
+
+/**
+ * Where the screens of a stopped transition are: how far sideways the arriving one and the
+ * leaving one are drawn, as a percentage of their own width. Empty where nothing slides.
+ */
+export async function slideOffsets(
+  page: Page,
+): Promise<{ readonly arriving: number[]; readonly leaving: number[] }> {
+  return page.evaluate(() => {
+    const of = (name: string): number[] =>
+      document
+        .getAnimations()
+        .filter((one) => one instanceof CSSAnimation && one.animationName === name)
+        .map((one) => {
+          const pseudo = (one.effect as KeyframeEffect).pseudoElement!;
+          return parseFloat(getComputedStyle(document.documentElement, pseudo).translate) || 0;
+        });
+    return { arriving: of("slide-in"), leaving: of("slide-out") };
+  });
+}
+
+declare global {
+  interface Window {
+    /** One entry per view transition: its screens' animations, as `name:duration`. */
+    __changes?: string[][];
+  }
+}
+
+/** Records what every view transition of the page's life animated. Call before `goto`. */
+export async function recordTransitions(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.__changes = [];
+    const start = Document.prototype.startViewTransition;
+    Document.prototype.startViewTransition = function (...args) {
+      const transition = start.apply(this, args);
+      transition.ready.then(
+        () => {
+          window.__changes!.push(
+            document.getAnimations().flatMap((one) => {
+              const effect = one.effect as KeyframeEffect | null;
+              return one instanceof CSSAnimation &&
+                effect?.pseudoElement?.startsWith("::view-transition")
+                ? [`${one.animationName}:${effect.getComputedTiming().duration}`]
+                : [];
+            }),
+          );
+        },
+        () => {},
+      );
+      return transition;
+    };
+  });
+}
+
+/** The transitions recorded since the page loaded. */
+export function transitions(page: Page): Promise<string[][]> {
+  return page.evaluate(() => window.__changes ?? []);
+}
+
+/**
+ * Waits until a screen change is wholly over: no loading screen left, and no view transition
+ * running, for two frames together. A read that arrives later starts its own transition,
+ * after the change's first one has ended.
+ */
+export async function settled(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let quiet = 0;
+        const look = (): void => {
+          const busy =
+            document.querySelector("main .route-pending-hold") !== null ||
+            document
+              .getAnimations()
+              .some((one) =>
+                (one.effect as KeyframeEffect | null)?.pseudoElement?.startsWith(
+                  "::view-transition",
+                ),
+              );
+          quiet = busy ? 0 : quiet + 1;
+          if (quiet < 3) requestAnimationFrame(look);
+          else resolve();
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+}
+
+/** The largest difference in any channel of any pixel between two screenshots of one box. */
+export async function furthestPixel(one: Buffer, other: Buffer): Promise<number> {
+  const [a, b] = await Promise.all([one, other].map((shot) => sharp(shot).raw().toBuffer()));
+  expect(a.length, "the two screenshots are not of one size").toBe(b.length);
+  let furthest = 0;
+  for (let at = 0; at < a.length; at += 1) furthest = Math.max(furthest, Math.abs(a[at] - b[at]));
+  return furthest;
 }

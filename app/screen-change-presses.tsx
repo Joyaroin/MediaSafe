@@ -51,10 +51,18 @@ export function ScreenChangePresses(): null {
         return;
       }
       const target = event.target as Element;
-      const fellThrough = target === document.documentElement || target === document.body;
-      const link = fellThrough
-        ? barLinkAt(event.clientX, event.clientY)
-        : target.closest<HTMLAnchorElement>(BAR_LINK);
+      let link = target.closest<HTMLAnchorElement>(BAR_LINK);
+      let fellThrough = false;
+      if (link === null) {
+        // A hit test that skips the named bar lands on something behind it: an element the
+        // bar or the screen is inside. A toast or a dialog drawn over the bar holds neither.
+        const under = barLinkAt(event.clientX, event.clientY);
+        const screen = document.querySelector("main");
+        if (under !== null && (target.contains(under) || target.contains(screen))) {
+          link = under;
+          fellThrough = true;
+        }
+      }
       // `inert` is the phone bar while selecting; a press does nothing to it.
       if (link === null || link.closest("[inert]") !== null) return;
 

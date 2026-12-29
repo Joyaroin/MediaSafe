@@ -1,7 +1,8 @@
 import { ViewTransition } from "react";
 
 /**
- * The shared transition wrapper: a screen, or its loading screen, goes inside it.
+ * The shared transition wrapper: a screen, its loading screen or its failed screen goes
+ * inside it.
  *
  * ── In the screen, never in the layout ───────────────────────────────────────────────
  *

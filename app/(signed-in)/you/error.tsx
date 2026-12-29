@@ -3,6 +3,7 @@
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceForBoundary } from "@/errors/reference";
 import { YouHeading } from "./you-heading";
+import { NavTransition } from "../nav-transition";
 
 /**
  * You did not load — same shape as `lists/error.tsx` and `library/error.tsx`, for the
@@ -31,12 +32,14 @@ export default function YouReadFailure({
   const reference = referenceForBoundary(error);
 
   return (
-    <main className="flex w-full flex-1 flex-col">
-      <YouHeading />
+    <NavTransition>
+      <main className="flex w-full flex-1 flex-col">
+        <YouHeading />
 
-      <div className="px-gutter lg:px-10">
-        <ReadFailure reference={reference} retry={retry} />
-      </div>
-    </main>
+        <div className="px-gutter lg:px-10">
+          <ReadFailure reference={reference} retry={retry} />
+        </div>
+      </main>
+    </NavTransition>
   );
 }

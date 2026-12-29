@@ -3,6 +3,7 @@
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceForBoundary } from "@/errors/reference";
 import { BackToLibrary, RemoveTitleHeading } from "./remove-frame";
+import { NavTransition } from "../../../nav-transition";
 
 /**
  * The counts did not load — and so there is nothing on this page to confirm.
@@ -46,14 +47,16 @@ export default function RemoveTitleReadFailure({
   const reference = referenceForBoundary(error);
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-gutter py-12 lg:py-16">
-      <RemoveTitleHeading />
+    <NavTransition>
+      <main className="mx-auto w-full max-w-3xl px-gutter py-12 lg:py-16">
+        <RemoveTitleHeading />
 
-      <div className="mt-8">
-        <ReadFailure reference={reference} retry={retry} />
-      </div>
+        <div className="mt-8">
+          <ReadFailure reference={reference} retry={retry} />
+        </div>
 
-      <BackToLibrary />
-    </main>
+        <BackToLibrary />
+      </main>
+    </NavTransition>
   );
 }
