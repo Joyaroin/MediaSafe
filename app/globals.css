@@ -519,8 +519,7 @@
 
      `--ease-press` is NOT the press, despite reading like it. It is
      the arrival curve #88 cut for the watch strike and the name has
-     been wrong since; it times the root's own fade-and-rise and the
-     sweep. **It no longer times the poster morph** — issue #338 gives
+     been wrong since; it times the root's own fade-and-rise. **It no longer times the poster morph** — issue #338 gives
      the morph its own sampled spring, `--spring-poster` above, rather
      than reusing this hand-picked one. */
   --dur-fast: 140ms; /* immediate feedback, and every exit          */
@@ -971,7 +970,7 @@
   }
 }
 
-/* The same rule the sweep and the poster morph already follow: the content still
+/* The same rule the poster morph already follows: the content still
    arrives, it just stops travelling to get here. Opacity is kept — it is what makes the
    arrival legible at all — and only the movement is dropped. */
 @media (prefers-reduced-motion: reduce) {
@@ -1270,50 +1269,32 @@
   box-shadow: inset 0 0 0 1px var(--color-hair);
 }
 
-/* ── The sweep — issue #139, title detail's episode row ──────────────────────────────
-   A wash of `text` across the row it marks,
-   scaling in from the left and fading out over the same run, so nothing of it is left once
-   it settles — the row itself, dimmed, is what says *watched* from here. `position: absolute; inset: 0` inside the
-   row's own `relative` `<li>` (`programme-note-episodes.tsx`) is what keeps it out of
-   flow.
-
-   Issue #88 built this row's watch as a material event with two motions, a strike and a
-   stamp, timed off `--ease-press` — that pair's own `watch-strike`/`watch-stamp`
-   utilities retired with issue #138, which retired the last surface still drawing them,
-   the phone home's dominant card. `~200ms` on `--ease-press`, roughly half of the old
-   strike's `420ms` — "quiet and immediate", not a performance to sit through.
-   `WatchSweep`'s own `onAnimationEnd` is what ends `marking` and starts `settled`. */
-@utility watch-sweep {
-  position: absolute;
-  inset: 0;
-  background: var(--color-text);
-  transform: scaleX(0);
-  transform-origin: left center;
-  pointer-events: none;
-  animation: watch-sweep-in 200ms var(--ease-press) forwards;
-}
-
-@keyframes watch-sweep-in {
-  0% {
-    transform: scaleX(0);
-    opacity: 0.3;
-  }
-  100% {
-    transform: scaleX(1);
-    opacity: 0;
+/* ── The tick draws itself — issue #645 ──────────────────────────────────────────────
+   The stroke is laid down over `--dur-travel` on the arrive curve. `pathLength={1}` on the
+   path (`checkmark-icon.tsx`) makes the stroke one unit long whatever the tick's size.
+   `--tick-from` is where a lost write's rewind takes the stroke up again
+   (`watch-mark-motion.tsx`'s `DrawnTick`). A title page's row settles when this is over. */
+@utility tick-draw {
+  & path {
+    stroke-dasharray: 1;
+    animation: tick-draw var(--dur-travel) var(--ease-press) backwards;
   }
 }
 
-/* The same unconditional-event, no-lingering-animation rule as the strike and stamp
-   above: the state flip is instant already, this only shortens how long the wash takes
-   to reach the fully-transparent end it always reaches. */
+@keyframes tick-draw {
+  from {
+    stroke-dashoffset: var(--tick-from, 1);
+  }
+}
+
+/* No drawing: the tick is whole at once, and its row settles. */
 @media (prefers-reduced-motion: reduce) {
-  .watch-sweep {
-    animation-duration: 1ms;
+  .tick-draw path {
+    animation: none;
   }
 }
 
-/* The hold — the UI overhaul's replacement for the sweep on Up next's cards. The card
+/* The hold — the UI overhaul's longer pause on Up next's cards. The card
    washes in `text` the moment a watch is recorded
    and stays washed for `HOLD_MS` (`up-next-card.tsx`), so the confirmation is a state the
    reader can see rather than a flash they have to catch. A tint and not the filled face,
@@ -1346,28 +1327,8 @@
   }
 }
 
-/* The filled check arriving: a small overshoot, the press register's pop in miniature. */
-@utility check-pop {
-  animation: check-pop var(--dur-pop) var(--ease-press) backwards;
-}
-
-@keyframes check-pop {
-  0% {
-    transform: scale(0.6);
-    opacity: 0;
-  }
-  60% {
-    transform: scale(1.12);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .watch-hold::before,
-  .check-pop {
+  .watch-hold::before {
     animation-duration: 1ms;
   }
 }
@@ -1490,7 +1451,7 @@
 /* ── A row leaving for another tab — issue #407 ──────────────────────────────────────
    A copy of the row's poster travels to the tab it now belongs to and fades as it lands
    (`app/poster-flight.ts`), and that tab's icon nods, scale only. The poster's time is
-   `--dur-travel` on the travel curve; the nod is the tick's pop, `--dur-pop`. Under
+   `--dur-travel` on the travel curve; the nod's is `--dur-pop`. Under
    reduced motion neither runs — `poster-flight.ts` does not start them. */
 @utility poster-flight {
   position: fixed;
@@ -1531,8 +1492,7 @@
 }
 
 /* ── Both progress bars follow the mark — issue #335 ─────────────────────────────────
-   The state that drives each bar's fill already updates at the sweep's settle
-   (`poster-progress-bar.tsx`, `title-hero.tsx`'s `WatchedBar`), and each fill carries a
+   Each bar's fill (`poster-progress-bar.tsx`, `title-hero.tsx`'s `WatchedBar`) carries a
    transition on the ramp, declared at its call site. Issue #407 moved that transition off
    `width` — handoff §11.4 never animates a size — and onto `transform`: the fill is the
    track's full width, slid left by what is not yet watched, and the track clips it, so
@@ -1540,8 +1500,7 @@
    `progress-fill` carries no rule of its own; it exists only so this block has one
    selector to reach both bars.
 
-   Same shape as the sweep just above: the same unconditional-event, no-lingering-
-   animation rule. The fill still lands on the mark's new value — it just stops
+   The fill still lands on the mark's new value — it just stops
    travelling to get there. */
 @media (prefers-reduced-motion: reduce) {
   .progress-fill {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { CheckmarkIcon } from "@/app/(signed-in)/library/checkmark-icon";
+import { DrawnTick, useDrawsMark } from "@/app/(signed-in)/library/watch-mark-motion";
 import { stillSrc } from "@/app/(signed-in)/library/episode-still";
 import { PRIMARY_BUTTON_LARGE, SECONDARY_BUTTON } from "@/app/buttons";
 import { posterSrc } from "@/app/poster";
@@ -202,6 +203,7 @@ function FeaturedMark({
   press: UpNextMark;
 }) {
   const shape = `featured-mark-${entry.libraryEntryId}`;
+  const draws = useDrawsMark(mark.held !== null);
 
   if (mark.held !== null) {
     return (
@@ -215,7 +217,7 @@ function FeaturedMark({
           style={{ borderRadius: FEATURED_TICK_RADIUS }}
         >
           <m.span layout transition={smooth} className="flex">
-            <CheckmarkIcon className="h-6 w-6" />
+            <DrawnTick className="h-6 w-6" draw={draws} />
           </m.span>
           {mark.undoable === null ? null : <UndoRing outset={5} />}
         </m.span>

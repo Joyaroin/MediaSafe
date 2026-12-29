@@ -9,18 +9,10 @@
  * whose rows are text — and `programme-note-episodes.tsx`'s docblock explains at length
  * why they are two components rather than one with the controls made optional. What that
  * argument justifies is two *components*, not two copies of the row's measurements.
- *
- * And these are measurements. `programme-note-episodes.tsx` records `getBoundingClientRect`
- * runs at three pane widths, over every state the owned row has, establishing that the row
- * does not resize when it is marked — the row's floor is that result, not a guess.
- * A second copy of them is a second row that was never measured, and it would drift from
- * the first silently, because nothing about a class string typed twice looks wrong.
  */
 
 /**
- * The row. `programme-note-episodes.tsx` adds `relative` to this — its sweep is absolutely
- * positioned inside the row and must not take up flow space — and the unowned row, having
- * no sweep, does not.
+ * The row.
  *
  * `56px` (Charcoal §8.6's board), up from the `44px` floor the earlier rows were measured
  * onto. The tick's `44px` target and a `16px` name with an *Up next* label under it both

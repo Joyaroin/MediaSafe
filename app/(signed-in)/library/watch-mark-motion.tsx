@@ -1,20 +1,81 @@
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+
+import { CheckmarkIcon } from "./checkmark-icon";
+
 /**
- * The sweep — issue #139. A wash of `text` across the row's own bounding box
- * (`app/globals.css`'s `watch-sweep`), a full-row `<span>` belonging directly inside the
- * row's own `relative` `<li>` (`programme-note-episodes.tsx`'s `EpisodeLine` / `FilmRow`).
- *
- * `onAnimationEnd` fires the row's own `settle()` call, once — whichever surface showing
- * this episode gets there first (`watch-marks.ts`'s `settle`).
+ * Calls `settle` once every animation inside `tick` is over: finished, cancelled, or none at
+ * all. Read off the animations rather than off `animationend`, which a drawing that never
+ * starts or is cancelled does not send.
  */
-export function WatchSweep({ onSettled }: { readonly onSettled: () => void }) {
-  return <span className="watch-sweep" aria-hidden onAnimationEnd={onSettled} />;
+export function settleWhenDrawn(tick: Element, settle: () => void): void {
+  const drawing = tick.getAnimations({ subtree: true }).map((one) => one.finished);
+  void Promise.allSettled(drawing).then(settle);
 }
 
 /**
- * The watched episode name's settled appearance on title detail — issue #139. The sweep
- * fades to nothing over its own animation (`watch-sweep-in`'s `100%` keyframe), so nothing
- * of it survives once it settles; what says *watched* from here is the name
- * alone, dimmed — no strike, no decoration. `text-dim` is the whole of it.
+ * Whether the tick for the mark now showing should draw — issue #645. `false` for a mark that
+ * was already there when this surface appeared: its tick is simply solid.
+ */
+export function useDrawsMark(showing: boolean): boolean {
+  const [wasThere, setWasThere] = useState(showing);
+  if (wasThere && !showing) setWasThere(false);
+  return !wasThere;
+}
+
+/**
+ * The tick, drawing itself (`app/globals.css`'s `tick-draw`) when `draw` is set.
+ *
+ * `onDrawn` is called once the drawing is over, or at once where there is none. `stoppedAt`
+ * is told how far the stroke had got when this tick goes, and a tick handed that as `from`
+ * takes the stroke up there: a lost write's rewind does not jump to a whole tick.
+ */
+export function DrawnTick({
+  className,
+  draw,
+  onDrawn,
+  stoppedAt,
+  from,
+}: {
+  readonly className: string;
+  readonly draw: boolean;
+  readonly onDrawn?: () => void;
+  readonly stoppedAt?: RefObject<string | null>;
+  readonly from?: RefObject<string | null>;
+}) {
+  const tick = useRef<HTMLSpanElement>(null);
+
+  /* Before paint, so the first frame of the rewind is already where the drawing was. */
+  useLayoutEffect(() => {
+    if (draw && from?.current != null) {
+      tick.current?.style.setProperty("--tick-from", from.current);
+    }
+  }, [draw, from]);
+
+  /* A layout effect's clean-up, which runs while the stroke is still in the document. */
+  useLayoutEffect(() => {
+    const drawn = tick.current;
+    return () => {
+      const stroke = drawn?.querySelector("path");
+      if (stoppedAt && stroke) stoppedAt.current = getComputedStyle(stroke).strokeDashoffset;
+    };
+  }, [stoppedAt]);
+
+  /* Held from the first render: one tick answers one mark. */
+  const [settle] = useState(() => onDrawn);
+  useEffect(() => {
+    if (tick.current && settle) settleWhenDrawn(tick.current, settle);
+  }, [settle]);
+
+  return (
+    <span ref={tick} className={draw ? "tick-draw flex" : "flex"}>
+      <CheckmarkIcon className={className} />
+    </span>
+  );
+}
+
+/**
+ * The watched episode name's settled appearance on title detail — issue #139. What says
+ * *watched* is the name alone, dimmed — no strike, no decoration. `text-dim` is the whole of it.
  */
 export const WATCHED_NAME = "text-dim";
 

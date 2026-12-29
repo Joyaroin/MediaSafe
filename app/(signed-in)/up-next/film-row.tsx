@@ -4,13 +4,14 @@ import * as m from "motion/react-m";
 import Link from "next/link";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
 
-import { CheckmarkIcon } from "@/app/(signed-in)/library/checkmark-icon";
 import { titleMetaLine } from "@/app/(signed-in)/library/title-meta-line";
 import { useWatchMark } from "@/app/(signed-in)/library/use-watch-mark";
 import { watchMarks, type WatchMarkView } from "@/app/(signed-in)/library/watch-marks";
 import {
+  DrawnTick,
   RECORDING_GLYPH,
   RECORDING_HIT_BOX,
+  useDrawsMark,
   WATCHED_TICK,
 } from "@/app/(signed-in)/library/watch-mark-motion";
 import { exit, smooth } from "@/app/motion";
@@ -34,9 +35,9 @@ import { useSwipeToMark } from "./use-swipe-to-mark";
  * how the list knows which rows are still standing without asking this one
  * (`useFilmsStanding`).
  *
- * The motion is the episode row's (issue #407): the tick fills and pops with the ring
- * draining round it while *Undo* is offered, a lost write empties it slowly, and when the
- * hold ends the row closes as its poster travels to Library.
+ * The motion is the episode row's (issues #407, #645): the tick fills and draws itself with
+ * the ring draining round it while *Undo* is offered, a lost write empties it slowly, and
+ * when the hold ends the row closes as its poster travels to Library.
  */
 export function FilmRow({
   film,
@@ -75,6 +76,10 @@ export function FilmRow({
      rewinds rather than snapping empty. */
   const [pressed, setPressed] = useState(false);
   const lost = pressed && !watched && !pending;
+
+  const draws = useDrawsMark(held || leaving);
+  /* How far the held tick's stroke had got, for the rewind if its write is lost. */
+  const stoppedAt = useRef<string | null>(null);
 
   const link = useRef<HTMLAnchorElement>(null);
   useFlightOnLeave(link, leaving ? "/library" : null);
@@ -131,6 +136,8 @@ export function FilmRow({
 
       {held || leaving ? (
         <HeldControl
+          draws={draws}
+          stoppedAt={stoppedAt}
           onUndo={
             leaving
               ? null
@@ -158,7 +165,7 @@ export function FilmRow({
                   : RECORDING_GLYPH
             }
           >
-            <CheckmarkIcon className="h-4 w-4" />
+            <DrawnTick className="h-4 w-4" draw={lost} from={stoppedAt} />
           </span>
         </button>
       )}

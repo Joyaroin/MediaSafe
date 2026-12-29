@@ -248,7 +248,8 @@ export interface WatchMarks {
    * toast, with no *Try again*, as `undo` does.
    */
   undoUpTo(press: UpToPress, naming: WatchNaming): Promise<void>;
-  /** The strike animation ended, on whichever surface got there first. */
+  /** The mark has been shown — a tick drawn, or a hold over — on whichever surface got
+   *  there first. */
   settle(subject: WatchSubject): void;
 }
 
@@ -600,7 +601,7 @@ export function createWatchMarks({
     }
 
     /* The mark is still there, so the screen says so again. `settled` and not `marking`:
-       there is no sweep to replay for a watch that was recorded a while ago. */
+       there is no tick to draw again for a watch that was recorded a while ago. */
     apply(one, {
       watched: true,
       // The write did not land, so the row it was taking back is still there — one more
@@ -643,9 +644,9 @@ export function createWatchMarks({
    * other's toast down. `upToWrites` is that separate home, keyed by the episode
    * pressed.
    *
-   * ── Rows arrive settled, and nothing sweeps ──────────────────────────────────────
+   * ── Rows arrive settled, and nothing draws ───────────────────────────────────────
    *
-   * The phase goes straight to `settled` rather than through `marking`. The sweep marks
+   * The phase goes straight to `settled` rather than through `marking`. The drawing marks
    * *the event of recording one watch*; sixty-two of them would dramatise a migration as
    * an evening's viewing (issue #196), and the rows are history rather than something
    * that just happened.
@@ -908,8 +909,8 @@ export function createWatchMarks({
     settle(subject) {
       const one = marks.get(idOf(subject));
       // Guarded, so it cannot re-settle an episode a failure has already put back to
-      // `unwatched`, and so the second surface's animation ending is a no-op rather than
-      // a second transition.
+      // `unwatched`, and so the second surface's call is a no-op rather than a second
+      // transition.
       if (!one || one.view.phase !== "marking") return;
       apply(one, { phase: "settled" });
     },
