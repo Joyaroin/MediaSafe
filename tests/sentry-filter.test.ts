@@ -1,0 +1,655 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { inspect } from "node:util";
+
+import * as Sentry from "@sentry/nextjs";
+import { DrizzleQueryError } from "drizzle-orm/errors";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { sentryFilter } from "@/errors/sentry-filter";
+import { referenceFor } from "@/errors/reference";
+
+/**
+ * Issue #696 — nothing private about a reader reaches Sentry.
+ *
+ * The server config is imported as the app imports it, so the SDK runs with the app's own
+ * options; only the transport is swapped for one that keeps what it was handed. The DSN
+ * points at a closed local port. Every value here is made up.
+ */
+
+const { sent, inits, printed } = vi.hoisted(() => {
+  // A closed port: were the fake transport ever bypassed, nothing would leave the machine.
+  process.env.SENTRY_DSN = "http://e2e@127.0.0.1:9/1";
+  // Kept from before the SDK wraps `console`: it calls `beforeBreadcrumb` with its own
+  // wrapper taken off, so a spy put on afterwards would not see that line.
+  const printed: unknown[][] = [];
+  const error = console.error;
+  console.error = (...args: unknown[]) => {
+    printed.push(args);
+    error(...args);
+  };
+  return {
+    printed,
+    sent: [] as unknown[],
+    inits: [] as Array<Record<string, unknown>>,
+  };
+});
+
+vi.mock("@sentry/nextjs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@sentry/nextjs")>();
+  // Node's ESM view of the SDK's CommonJS build names only some exports; the rest are on
+  // `default`, which the bundled app does not need.
+  const whole = { ...(actual as unknown as { default: typeof actual }).default, ...actual };
+  return {
+    ...whole,
+    init: (options: Parameters<typeof actual.init>[0]) => {
+      inits.push(options as Record<string, unknown>);
+      // Only the first config starts the SDK: the server one, imported first below.
+      if (inits.length > 1) return undefined;
+      return whole.init({
+        ...options,
+        transport: () => ({
+          send: async (envelope: unknown) => {
+            sent.push(envelope);
+            return {};
+          },
+          flush: async () => true,
+        }),
+      });
+    },
+  };
+});
+
+/** Made-up values, assembled here so no literal in the repo looks like a secret. */
+const made = (name: string) => ["made", "up", name].join("-");
+const SECRETS = {
+  sessionToken: made("session-token"),
+  email: `${made("reader")}@example.test`,
+  cookie: made("cookie"),
+  bearer: made("cron-secret"),
+  feed: made("feed-secret"),
+  lastWatched: made("last-watched-secret"),
+  query: made("search-words"),
+  body: made("posted-body"),
+  referer: made("referer"),
+  otherHeader: made("other-header"),
+  detail: made("detail-address"),
+  echoed: made("echoed-value"),
+  nested: made("nested-param"),
+  listName: made("list-name"),
+} as const;
+
+const SQL = 'select "id" from "session" where "session"."token" = $1';
+
+/** A failed query as drizzle throws it, over an error shaped as Postgres's. */
+function failedQuery(params: unknown[], cause: Error = new Error("connect refused")): Error {
+  return new DrizzleQueryError(SQL, params, cause);
+}
+
+function postgresError(message: string, detail?: string): Error {
+  return Object.assign(new Error(message), { code: "23505", detail });
+}
+
+type SentEvent = {
+  event_id: string;
+  message?: string;
+  transaction?: string;
+  user?: unknown;
+  request?: { url?: string; method?: string; headers?: Record<string, string> };
+  tags?: Record<string, unknown>;
+  extra?: Record<string, unknown>;
+  contexts?: Record<string, Record<string, unknown>>;
+  breadcrumbs?: Array<{ category?: string; message?: string; data?: Record<string, unknown> }>;
+  exception?: { values: Array<{ type: string; value: string; stacktrace?: { frames: unknown[] } }> };
+};
+
+function sentItems(type: string): SentEvent[] {
+  return sent.flatMap((envelope) =>
+    (envelope as [unknown, Array<[{ type: string }, SentEvent]>])[1]
+      .filter(([header]) => header.type === type)
+      .map(([, payload]) => payload),
+  );
+}
+
+/** Everything that would have left, envelope headers included. */
+const wire = () => JSON.stringify(sent);
+
+/** What each event held before the filter saw it, to prove a test planted what it claims. */
+const raw: string[] = [];
+
+let server: Server;
+let origin: string;
+/** What the next request to `server` does. */
+let onRequest: (path: string, method: string, headers: Record<string, string>) => Promise<void>;
+
+beforeAll(async () => {
+  await import("@/sentry.server.config");
+
+  Sentry.getGlobalScope().addEventProcessor((event) => {
+    const { request, exception, extra, contexts, transaction, breadcrumbs } = event;
+    raw.push(JSON.stringify({ request, exception, extra, contexts, transaction, breadcrumbs }));
+    return event;
+  });
+
+  // The handler runs in the request's own async context, as Next's do, so the SDK's
+  // request data is on whatever it reports.
+  server = createServer(async (request, response) => {
+    request.resume();
+    // Not for the requests the handler itself makes, which are there for their breadcrumbs.
+    if (request.headers["x-inner"] === undefined) {
+      await onRequest(request.url!, request.method!, request.headers as Record<string, string>);
+    }
+    response.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  await Sentry.close(1000);
+});
+
+afterEach(() => {
+  sent.length = 0;
+  raw.length = 0;
+  // Also the transaction name, `extra` and event processors a test put on it.
+  Sentry.getIsolationScope().clear();
+  vi.restoreAllMocks();
+});
+
+describe("a failed query on a secret link, reported by onRequestError", () => {
+  let events: SentEvent[];
+  let before: string;
+  let envelopes: string;
+
+  beforeAll(async () => {
+    onRequest = async (path, method, headers) => {
+      const inner = { headers: { "x-inner": "1" } };
+      // Real outgoing requests to both secret links: the SDK's own fetch breadcrumbs.
+      await fetch(`${origin}/api/calendar/${SECRETS.feed}.ics?q=${SECRETS.query}`, inner);
+      await fetch(`${origin}/api/last-watched/${SECRETS.lastWatched}`, inner);
+      // The browser's shapes of the same.
+      Sentry.addBreadcrumb({
+        category: "fetch",
+        data: { url: `/api/calendar/${SECRETS.feed}?q=${SECRETS.query}`, method: "GET" },
+      });
+      Sentry.addBreadcrumb({
+        category: "navigation",
+        data: {
+          from: `/search?q=${SECRETS.query}`,
+          to: `/api/last-watched/${SECRETS.lastWatched}`,
+        },
+      });
+
+      // Put straight on the scope, which `beforeBreadcrumb` never sees.
+      Sentry.getIsolationScope().addBreadcrumb({
+        category: "ui.input",
+        message: `input[name="${SECRETS.listName}"]`,
+        data: { arguments: [SECRETS.sessionToken] },
+      });
+
+      const nested = new Error("Could not add the title.", {
+        cause: failedQuery(
+          [SECRETS.nested, SECRETS.sessionToken],
+          postgresError(
+            `invalid input syntax for type uuid: "${SECRETS.echoed}"`,
+            `Key (email)=(${SECRETS.detail}) already exists.`,
+          ),
+        ),
+      });
+      const pool = postgresError(
+        'duplicate key value violates unique constraint "user_email_unique"',
+        `Key (email)=(${SECRETS.detail}) already exists.`,
+      );
+      // Console breadcrumbs: a failed query handed to `console`, and one printed out whole,
+      // causes and `detail` included.
+      console.error("[cache] get failed; answering as a miss", failedQuery([SECRETS.nested]));
+      console.error(inspect(nested));
+      console.log({ params: [SECRETS.sessionToken], at: "object" });
+
+      Sentry.withScope((scope) => {
+        scope.setExtra("failure", {
+          query: SQL,
+          params: [SECRETS.sessionToken],
+          message: failedQuery([SECRETS.email]).message,
+          detail: `Key (email)=(${SECRETS.detail}) already exists.`,
+        });
+        scope.setContext("failed", { said: String(failedQuery([SECRETS.email])), pool });
+        Sentry.captureRequestError(
+          new Error(`A list name must be 1-100 characters; got "${SECRETS.listName}".`, {
+            cause: nested,
+          }),
+          { path, method, headers },
+          { routerKind: "App Router", routePath: "/api/calendar/[feed]", routeType: "route" },
+        );
+      });
+      Sentry.captureRequestError(
+        failedQuery([SECRETS.sessionToken, SECRETS.email], pool),
+        { path, method, headers },
+        { routerKind: "App Router", routePath: "/api/calendar/[feed]", routeType: "route" },
+      );
+      // An event that takes its request and transaction name from the SDK alone.
+      Sentry.captureException(failedQuery([SECRETS.email]));
+    };
+
+    await fetch(`${origin}/api/calendar/${SECRETS.feed}?q=${SECRETS.query}`, {
+      method: "POST",
+      body: SECRETS.body,
+      headers: {
+        cookie: `better-auth.session_token=${SECRETS.cookie}`,
+        authorization: `Bearer ${SECRETS.bearer}`,
+        referer: `${origin}/search?q=${SECRETS.referer}`,
+        "x-other": SECRETS.otherHeader,
+        "user-agent": "made-up-agent",
+      },
+    });
+    await Sentry.flush(2000);
+    // Told apart by what they hold: the order they are sent in is the SDK's affair.
+    const all = sentItems("event");
+    const last = (event: SentEvent) => event.exception!.values.at(-1)!.value;
+    events = [
+      all.find((event) => last(event).startsWith("A list name"))!,
+      all.find((event) => last(event).startsWith("Failed query:") && event.contexts?.nextjs)!,
+      all.find((event) => last(event).startsWith("Failed query:") && !event.contexts?.nextjs)!,
+    ];
+    expect(all).toHaveLength(3);
+    before = raw.join("\n");
+    envelopes = wire();
+  });
+
+  it("had every private value in what the SDK gathered", () => {
+    // No body here: with these options the SDK does not gather one. The browser-shaped
+    // request further down plants it. Breadcrumbs are filtered as they are added, so what
+    // shows they were planted is that each kind arrived, below.
+    for (const name of [
+      "sessionToken",
+      "email",
+      "cookie",
+      "bearer",
+      "feed",
+      "query",
+      "referer",
+      "otherHeader",
+      "nested",
+      "echoed",
+      "detail",
+      "listName",
+    ] as const) {
+      expect(before, name).toContain(SECRETS[name]);
+    }
+    const crumbs = events[0].breadcrumbs!;
+    expect(crumbs.filter((crumb) => crumb.category === "console")).toHaveLength(3);
+    expect(crumbs.filter((crumb) => crumb.category === "http")).toHaveLength(2);
+    expect(crumbs.map((crumb) => crumb.category)).toContain("fetch");
+    expect(crumbs.map((crumb) => crumb.category)).toContain("navigation");
+    expect(crumbs.map((crumb) => crumb.category)).toContain("ui.input");
+    // The nested cause arrived as its own exceptions, the failed query among them.
+    expect(events[0].exception!.values.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("holds none of them anywhere in what would have been sent", () => {
+    for (const [name, value] of Object.entries(SECRETS)) {
+      expect(envelopes, name).not.toContain(value);
+    }
+  });
+
+  it("keeps the method, the path, host and user-agent from the request, and nothing else", () => {
+    for (const event of events) {
+      expect(event.request).toEqual({
+        method: "POST",
+        url: "/api/calendar/[Filtered]",
+        headers: { host: new URL(origin).host, "user-agent": "made-up-agent" },
+      });
+      expect(event.user).toBeUndefined();
+    }
+    expect(events[0].contexts!.nextjs.request_path).toBe("/api/calendar/[Filtered]");
+    expect(events[0].contexts!.nextjs.router_path).toBe("/api/calendar/[feed]");
+    expect(events[0].transaction).toBe("POST /api/calendar/[feed]");
+    expect(events[2].transaction).toBe("POST /api/calendar/[Filtered]");
+  });
+
+  it("keeps the SQL, the stack and the rest of each breadcrumb", () => {
+    const values = events[1].exception!.values;
+    const failed = values.find((value) => value.value.startsWith("Failed query:"))!;
+    expect(failed.value).toBe(`Failed query: ${SQL}\nparams: [Filtered]`);
+    expect(failed.stacktrace!.frames.length).toBeGreaterThan(0);
+    expect(values.map((value) => value.value)).toContain(
+      'duplicate key value violates unique constraint "user_email_unique"',
+    );
+    expect((events[0].extra!.failure as { query: string }).query).toBe(SQL);
+    expect(events[0].contexts!.failed.said).toContain(SQL);
+
+    const crumbs = events[0].breadcrumbs!;
+    const [logged, printed] = crumbs.filter((crumb) => crumb.category === "console");
+    expect(logged.message).toBe(
+      `[cache] get failed; answering as a miss Error: Failed query: ${SQL}\nparams: [Filtered]`,
+    );
+    expect(printed.message).toContain("Could not add the title.");
+    expect(printed.message).toContain(SQL);
+    expect(crumbs.find((crumb) => crumb.category === "http")!.data).toMatchObject({
+      url: `${origin}/api/calendar/[Filtered]`,
+      status_code: 200,
+    });
+    expect(crumbs.find((crumb) => crumb.category === "navigation")!.data).toEqual({
+      from: "/search",
+      to: "/api/last-watched/[Filtered]",
+    });
+  });
+});
+
+describe("what a report keeps", () => {
+  it("is sent under the reference id the reader sees, with the digest and our own tags", async () => {
+    const error = failedQuery([SECRETS.sessionToken]);
+    const reference = referenceFor(error, {
+      digest: "1234567890",
+      surface: "nightly-sweep",
+      cache_handler: "get",
+      tmdbId: "550",
+    });
+    Sentry.captureMessage("Nightly sweep: 3 of 4 refreshed, 1 skipped", {
+      level: "warning",
+      tags: { surface: "nightly-sweep" },
+    });
+    await Sentry.flush(2000);
+
+    const all = sentItems("event");
+    expect(reference).toMatch(/^[0-9a-f]{32}$/);
+    const event = all.find((one) => one.event_id === reference)!;
+    const message = all.find((one) => one.message !== undefined)!;
+    expect(event.tags).toMatchObject({
+      digest: "1234567890",
+      surface: "nightly-sweep",
+      cache_handler: "get",
+      tmdbId: "550",
+    });
+    expect(event.exception!.values.at(-1)!.value).toContain(SQL);
+    expect(event.exception!.values.at(-1)!.stacktrace!.frames.length).toBeGreaterThan(0);
+    expect(message.message).toBe("Nightly sweep: 3 of 4 refreshed, 1 skipped");
+    expect(wire()).not.toContain(SECRETS.sessionToken);
+  });
+});
+
+describe("tracing", () => {
+  const traced = (sampled: "0" | "1") =>
+    Sentry.continueTrace(
+      { sentryTrace: `${"a".repeat(32)}-${"b".repeat(16)}-${sampled}`, baggage: undefined },
+      () =>
+        Sentry.startSpan({ name: `GET /api/calendar/${SECRETS.feed}` }, async () => {
+          Sentry.captureException(new Error("during a span"));
+        }),
+    );
+
+  it("sends no transaction, even when a caller's headers ask for one", async () => {
+    await traced("1");
+    await Sentry.flush(2000);
+
+    expect(sentItems("event")).toHaveLength(1);
+    expect(sentItems("transaction")).toEqual([]);
+    expect(wire()).not.toContain(SECRETS.feed);
+  });
+
+  it("masks the secret link in an envelope's trace header", async () => {
+    // The header is written from the caller's `baggage` when a request carries one.
+    const trace = "a".repeat(32);
+    const transaction = encodeURIComponent(`GET /api/calendar/${SECRETS.feed}`);
+    Sentry.continueTrace(
+      {
+        sentryTrace: `${trace}-${"b".repeat(16)}-0`,
+        baggage: `sentry-trace_id=${trace},sentry-transaction=${transaction}`,
+      },
+      () => Sentry.captureException(new Error("in a continued trace")),
+    );
+    await Sentry.flush(2000);
+
+    type Envelope = [{ trace?: { transaction?: string } }, Array<[{ type: string }]>];
+    const [header] = (sent as Envelope[]).find(([, items]) => items[0][0].type === "event")!;
+    expect(header.trace!.transaction).toBe("GET /api/calendar/[Filtered]");
+    expect(wire()).not.toContain(SECRETS.feed);
+  });
+});
+
+describe("the SDK's report of its own failure, which skips beforeSend", () => {
+  it("is filtered too", async () => {
+    const isolation = Sentry.getIsolationScope();
+    isolation.setTransactionName(`GET /api/calendar/${SECRETS.feed}`);
+    isolation.setExtra("failure", String(failedQuery([SECRETS.email])));
+    let threw = false;
+    isolation.addEventProcessor((event) => {
+      if (threw) return event;
+      threw = true;
+      throw new Error(`Failed query: ${SQL}\nparams: ${SECRETS.sessionToken}`);
+    });
+
+    Sentry.captureException(new Error("the report that is lost"));
+    await Sentry.flush(2000);
+
+    const [event, ...others] = sentItems("event");
+    expect(others).toEqual([]);
+    // The SDK's own report, holding what the scope planted.
+    expect(JSON.stringify(event.exception)).toContain('"type":"internal"');
+    expect(event.extra!.failure).toContain(SQL);
+    expect(event.transaction).toBe("GET /api/calendar/[Filtered]");
+    for (const name of ["feed", "email", "sessionToken"] as const) {
+      expect(wire(), name).not.toContain(SECRETS[name]);
+    }
+  });
+
+  it("is left with its id alone when the filter throws on it", async () => {
+    const console_ = vi.spyOn(console, "error").mockImplementation(() => {});
+    const isolation = Sentry.getIsolationScope();
+    // Not a string, so cutting the transaction's query throws.
+    isolation.setTransactionName(404 as unknown as string);
+    isolation.setExtra("failure", SECRETS.email);
+    let threw = false;
+    isolation.addEventProcessor((event) => {
+      if (threw) return event;
+      threw = true;
+      throw new Error(SECRETS.sessionToken);
+    });
+
+    Sentry.captureException(new Error("the report that is lost"));
+    await Sentry.flush(2000);
+
+    const [event, ...others] = sentItems("event");
+    expect(others).toEqual([]);
+    // `sdk` is added afterwards, by the SDK: its own name and version.
+    expect(Object.keys(event).sort()).toEqual(["event_id", "sdk"]);
+    expect(console_.mock.calls).toEqual([["[sentry] the privacy filter failed, so a report was dropped"]]);
+    for (const name of ["email", "sessionToken"] as const) {
+      expect(wire(), name).not.toContain(SECRETS[name]);
+    }
+  });
+});
+
+describe("a filter that throws", () => {
+  const LINE = "[sentry] the privacy filter failed, so a report was dropped";
+
+  it("sends nothing and says so in one line with nothing from the event", async () => {
+    const console_ = vi.spyOn(console, "error").mockImplementation(() => {});
+    let planted = 0;
+    Sentry.withScope((scope) => {
+      scope.addEventProcessor((event) => {
+        planted++;
+        event.request = {
+          get headers(): Record<string, string> {
+            throw new Error(SECRETS.cookie);
+          },
+        };
+        return event;
+      });
+      Sentry.captureException(new Error(SECRETS.email));
+    });
+    await Sentry.flush(2000);
+
+    expect(planted).toBe(1);
+    expect(sentItems("event")).toEqual([]);
+    expect(wire()).not.toContain(SECRETS.email);
+    expect(console_.mock.calls).toEqual([[LINE]]);
+  });
+
+  it("drops a breadcrumb it cannot filter, without a breadcrumb of its own line", async () => {
+    printed.length = 0;
+    Sentry.addBreadcrumb({
+      category: "fetch",
+      data: {
+        get url(): string {
+          throw new Error(SECRETS.cookie);
+        },
+      },
+    });
+    Sentry.captureException(new Error("after the breadcrumb"));
+    await Sentry.flush(2000);
+
+    expect(printed).toEqual([[LINE]]);
+    expect(sentItems("event")[0].breadcrumbs ?? []).toEqual([]);
+  });
+});
+
+describe("each spelling a private value comes in", () => {
+  const send = (message: string) => sentryFilter.beforeSend({ type: undefined, message })!.message;
+  const value = made("value");
+
+  it.each([
+    ["a failed query", `Failed query: ${SQL}\nparams: ${value},2`, `Failed query: ${SQL}\nparams: [Filtered]`],
+    ["one on a single line", `Failed query: ${SQL} params: ${value}`, `Failed query: ${SQL} params: [Filtered]`],
+    ["the values on their own line", `${SQL}\nparams: ${value}`, `${SQL}\nparams: [Filtered]`],
+    ["printed as an object", `{ query: 'q', params: [ '${value}' ] }`, "{ query: 'q', params: [Filtered]"],
+    ["printed as JSON", `{"params":["${value}"]}`, `{"params": [Filtered]`],
+    ["detail, as Node prints it", `{ code: '23505', detail: '${value}' }`, "{ code: '23505', detail: [Filtered]"],
+    ["where, as Node prints it", `{ where: "$1 = '${value}'" }`, "{ where: [Filtered]"],
+    ["a duplicate key", `Key (lower(email))=(${value}) already exists.`, "Key [Filtered]"],
+    ["a refused row", `Failing row contains (1, ${value}).`, "Failing row contains [Filtered]"],
+    ["an echoed value", `invalid input syntax for type uuid: "a "${value}"`, 'invalid input syntax for type uuid: "[Filtered]"'],
+    ["one cut short", `invalid input syntax for type json: "${value}`, 'invalid input syntax for type json: "[Filtered]"'],
+    ["out of range", `value "${value}" is out of range for type integer`, 'value "[Filtered]" is out of range for type integer'],
+    ["out of range, unnamed", `"${value}" is out of range for type double precision`, '"[Filtered]" is out of range for type double precision'],
+    ["a time zone", `time zone "${value}" not recognized`, 'time zone "[Filtered]" not recognized'],
+    ["a refused name", `got "${value}".`, 'got "[Filtered]".'],
+    ["a secret link in a sentence", `GET /api/calendar/${value}.ics answered 500`, "GET /api/calendar/[Filtered] answered 500"],
+    ["a query string in a sentence", `GET https://x.example/search?q=${value} answered 500`, "GET https://x.example/search answered 500"],
+  ])("%s", (_name, message, kept) => {
+    expect(send(message)).toBe(kept);
+  });
+
+  it("drops the named properties wherever they sit, and keeps the SQL and our source", () => {
+    const event = sentryFilter.beforeSend({
+      type: undefined,
+      extra: {
+        list: [{ query: SQL, params: [value], parameters: [value], where: value, detail: value }],
+        arguments: [value],
+      },
+      contexts: { failed: { cookie: value, cookies: value, authorization: value, headers: { a: value } } },
+      exception: {
+        values: [
+          {
+            stacktrace: {
+              frames: [{ vars: { token: value }, context_line: `fetch("/a?b=" + id)` }],
+            },
+          },
+        ],
+      },
+    })!;
+
+    expect(event.extra).toEqual({ list: [{ query: SQL }] });
+    expect(event.contexts).toEqual({ failed: {} });
+    expect(event.exception!.values![0].stacktrace!.frames).toEqual([
+      { context_line: `fetch("/a?b=" + id)` },
+    ]);
+  });
+
+  it("cuts a path field at its query, whatever the query holds", () => {
+    const event = sentryFilter.beforeSend({
+      type: undefined,
+      transaction: `GET /search?q=a "${value}`,
+      contexts: { nextjs: { request_path: `/search?q=a "${value}` } },
+    })!;
+
+    expect(event.transaction).toBe("GET /search");
+    expect(event.contexts!.nextjs!.request_path).toBe("/search");
+    const crumb = sentryFilter.beforeBreadcrumb({ data: { url: `/search?q=a "${value}` } })!;
+    expect(crumb.data).toEqual({ url: "/search" });
+  });
+
+  it("keeps a breadcrumb's named data alone", () => {
+    const crumb = sentryFilter.beforeBreadcrumb({
+      category: "console",
+      data: { logger: "console", arguments: [value], other: value },
+    })!;
+
+    expect(crumb.data).toEqual({ logger: "console" });
+  });
+});
+
+describe("what a DOM breadcrumb and a browser report carry", () => {
+  const crumb = (message: string) => sentryFilter.beforeBreadcrumb({ category: "ui.click", message })!;
+
+  it("drops the labels that name a reader's titles and lists", () => {
+    expect(crumb(`div.rail > button.btn[aria-label="Remove ${SECRETS.listName} from your library"]`).message).toBe(
+      "div.rail > button.btn[Filtered]",
+    );
+    // A quote inside the name, and a second labelled ancestor.
+    const two = crumb(
+      `li[title="a "] ${SECRETS.listName}"] > img.poster[alt="${SECRETS.listName}"]`,
+    ).message!;
+    expect(two).not.toContain(SECRETS.listName);
+    // Cut off before its closing bracket.
+    expect(crumb(`a[name="${SECRETS.listName}`).message).toBe("a[Filtered]");
+  });
+
+  it("keeps the path alone from a browser's request, without the referrer", () => {
+    const event = sentryFilter.beforeSend({
+      type: undefined,
+      request: {
+        url: `https://mediasafe.example/api/calendar/${SECRETS.feed}?q=${SECRETS.query}#x`,
+        headers: { "User-Agent": "made-up-agent", Referer: SECRETS.referer },
+        query_string: SECRETS.query,
+        cookies: { session: SECRETS.cookie },
+        data: SECRETS.body,
+      },
+      user: { ip_address: "192.0.2.1" },
+      extra: { arguments: [SECRETS.body] },
+    })!;
+
+    expect(event.request).toEqual({
+      url: "/api/calendar/[Filtered]",
+      headers: { "User-Agent": "made-up-agent" },
+    });
+    expect(event.user).toBeUndefined();
+    expect(event.extra).toEqual({});
+  });
+
+  it.each([
+    ["", ""],
+    ["   ", "   "],
+    ["<> ****", "<> ****"],
+    ["/api/calendar/", "/api/calendar/"],
+  ])("leaves %j as it is", (message, kept) => {
+    expect(sentryFilter.beforeSend({ type: undefined, message })!.message).toBe(kept);
+  });
+
+  it("filters an absurdly long message without stalling", () => {
+    const long = `${"/".repeat(200_000)}${': "'.repeat(50_000)}params: [${SECRETS.sessionToken.repeat(10_000)}`;
+    const event = sentryFilter.beforeSend({ type: undefined, message: long })!;
+    expect(event.message).not.toContain(SECRETS.sessionToken);
+  });
+});
+
+describe("the three configs", () => {
+  beforeAll(async () => {
+    await import("@/sentry.server.config");
+    await import("@/sentry.edge.config");
+    await import("@/instrumentation-client");
+  });
+
+  it("each use the filter's hooks", () => {
+    expect(inits).toHaveLength(3);
+    for (const options of inits) {
+      expect(options.beforeSend).toBe(sentryFilter.beforeSend);
+      expect(options.beforeBreadcrumb).toBe(sentryFilter.beforeBreadcrumb);
+      expect(options.beforeSendTransaction).toBe(sentryFilter.beforeSendTransaction);
+      expect(options.integrations).toBe(sentryFilter.integrations);
+      expect(options.tracesSampleRate).toBe(0);
+    }
+  });
+});
