@@ -80,7 +80,7 @@ export interface CastMember {
    * of names. It is borrowed like every other fact here and can be replaced by a refresh.
    *
    * `null` is common and not an error: TMDB has no photograph for a great many credited
-   * performers, and the card that draws this falls back to their initials.
+   * performers, and `title-credits.tsx` falls back to their initials.
    */
   readonly profilePath: string | null;
 }
