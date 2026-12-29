@@ -582,6 +582,8 @@ describe("marking watched up to an episode", () => {
     const rows = COVERED.map((subject) => surface(subject));
 
     const press = marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
+    // Already settled while the write is on its way, which is when a tick would draw.
+    expect(rows.map((row) => row.view()?.phase)).toEqual(["settled", "settled", "settled"]);
     answerUpTo[0]({ ok: true });
     await press;
 
