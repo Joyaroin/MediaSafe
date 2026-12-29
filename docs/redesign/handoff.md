@@ -39,8 +39,9 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   along the bar (#648). With reduced motion the result shows at once. The spec's section 7 also
   brings a slide between screens back below `lg:`, on trial, in place of no directional slides.
 - **Tilt:** gone. Under a mouse a poster in a grid, rail or shelf lifts 7px instead, with a soft
-  shadow in its own colour (black in light and very faint in dark without one), in place of the tilt
-  and the hover glow. Nothing lifts on touch or with reduced motion (#646).
+  shadow, in place of the tilt and the hover glow. The shadow is in the title's own colour in Library
+  and on You, and plain in Search, lists and Coming up: black in light and very faint in dark, as for
+  a title without a colour. Nothing lifts on touch or with reduced motion (#646).
 
 Written 11 October 2026 against `main` at `efb4b59`. Design name: **Charcoal**.
 
