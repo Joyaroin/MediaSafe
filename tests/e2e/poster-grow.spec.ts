@@ -67,6 +67,8 @@ let awaitedFilm: SeededTitle;
 let bareFilm: SeededTitle;
 /** Deleted by the test that opens it. */
 let gone: SeededTitle;
+/** A dropped film: Library draws its poster at half opacity. */
+let dropped: SeededTitle;
 let listId: string;
 
 test.describe.configure({ timeout: 90_000 });
@@ -95,6 +97,7 @@ test.beforeAll(async () => {
   watchedFilm = await seedFilm(user, { watched: true });
   awaitedFilm = await seedFilm(user, { released: false });
   bareFilm = await seedFilm(user, { watched: true });
+  dropped = await seedFilm(user, { abandoned: true });
 
   const pool = createPool(requireDatabaseUrl());
   try {
@@ -275,6 +278,21 @@ async function copyAt(page: Page, fraction: number): Promise<Box> {
   }, fraction);
   await nextFrames(page);
   return (await flying(page).boundingBox())!;
+}
+
+const opacityOf = (element: Locator): Promise<number> =>
+  element.evaluate((one) => Number(getComputedStyle(one).opacity));
+
+/** Waits out the CSS transitions on the copy and inside it, which `copyAt` does not step. */
+async function fadesDone(page: Page): Promise<void> {
+  await flying(page).evaluate((copy) =>
+    Promise.all(
+      copy
+        .getAnimations({ subtree: true })
+        .filter((one) => one instanceof CSSTransition)
+        .map((one) => one.finished),
+    ),
+  );
 }
 
 function near(actual: Box, expected: Box, within: number): void {
@@ -463,8 +481,82 @@ for (const [width, device] of [
       expect(half.height).toBeGreaterThan(start.height);
       expect(half.height).toBeLessThan(end.height);
 
+      /* The initials are the picture here, so they don't fade with what is drawn over one. */
+      await fadesDone(page);
+      await expect(flying(page).locator("[data-initials]")).toHaveCSS("opacity", "1");
+
       await land(page, bare);
       near(await initialsOf(titlePoster(page, bare)), end, 1);
+    });
+
+    test("a finished title's tick fades on the way and is gone at the landing", async ({
+      page,
+    }) => {
+      await open(page, "/library?view=film");
+      const cell = libraryCell(page, watchedFilm);
+      await cell.scrollIntoViewIfNeeded();
+      await drawn(cell);
+      /* Held, so the copy sits on the pressed poster and has not set off. */
+      const titles = await holdTitles(page);
+      await (device.hasTouch ? cell.tap() : cell.click());
+      await titles.asked();
+      const tick = flying(page).locator('[aria-label="Finished"]');
+      await expect(tick).toHaveCSS("opacity", "1");
+      expect(await page.evaluate(() => window.__grow!.length)).toBe(0);
+
+      await titles.answer();
+      await flightStarted(page);
+      await expect(page.locator("h1", { hasText: watchedFilm.titleName })).toBeVisible(PATIENCE);
+      /* The title's larger picture, which `sharpen` adds over the copy's own. */
+      await expect(flying(page).locator("img[data-sharp]")).toHaveCount(1, PATIENCE);
+      await copyAt(page, 1);
+      await fadesDone(page);
+
+      await expect(tick).toHaveCSS("opacity", "0");
+      const pictures = flying(page).locator("img");
+      await expect(pictures).toHaveCount(2);
+      for (const picture of await pictures.all()) {
+        await expect(picture).toHaveCSS("opacity", "1");
+      }
+      await land(page, watchedFilm);
+    });
+
+    test("a dropped title's poster flies from its own opacity to the title poster's", async ({
+      page,
+    }) => {
+      await open(page, "/library?view=film");
+      /* Its section is closed on every visit. */
+      await page.getByRole("button", { name: "Dropped", exact: true }).click();
+      const cell = libraryCell(page, dropped);
+      await cell.scrollIntoViewIfNeeded();
+      await drawn(cell);
+      await (device.hasTouch ? cell.tap() : cell.click());
+      await flightStarted(page);
+      await expect(page.locator("h1", { hasText: dropped.titleName })).toBeVisible(PATIENCE);
+      await nextFrames(page);
+
+      await copyAt(page, 0);
+      expect(await opacityOf(flying(page))).toBe(0.5);
+      const halfBox = await copyAt(page, 0.5);
+      const half = await opacityOf(flying(page));
+      expect(half).toBeGreaterThan(0.5);
+      expect(half).toBeLessThan(1);
+
+      /* The title's poster moves, and the flight is aimed at it again. */
+      await page
+        .locator(`[data-title-poster="${dropped.libraryEntryId}"]`)
+        .evaluate((box) => (box.style.translate = "0 60px"));
+      await nextFrames(page);
+      const retargeted = await copyAt(page, 0.5);
+      expect(retargeted.y - halfBox.y).toBeGreaterThan(10);
+      expect(await opacityOf(flying(page))).toBeCloseTo(half, 5);
+
+      const end = await copyAt(page, 1);
+      near(end, (await titlePoster(page, dropped).boundingBox())!, 1);
+      const own = await opacityOf(titlePoster(page, dropped));
+      expect(own).toBeGreaterThan(0.5);
+      expect(await opacityOf(flying(page))).toBe(own);
+      await land(page, dropped);
     });
   });
 }

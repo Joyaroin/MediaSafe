@@ -134,6 +134,8 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
     transformOrigin: "top left",
   });
   const startRadius = cornerOf(source);
+  /* Library draws a dropped title's poster at half opacity, the title page does not. */
+  const startOpacity = getComputedStyle(source).opacity;
   follow(copy, source);
   document.body.append(copy);
 
@@ -173,11 +175,16 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
 
     const scaleX = to.width / from.width;
     const frames: Keyframe[] = [
-      { transform: "translate(0px, 0px) scale(1, 1)", borderRadius: `${startRadius}px` },
+      {
+        transform: "translate(0px, 0px) scale(1, 1)",
+        borderRadius: `${startRadius}px`,
+        opacity: startOpacity,
+      },
       {
         transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${scaleX}, ${to.height / from.height})`,
         /* The corner is scaled with the box, so it is set smaller by the same amount. */
         borderRadius: `${cornerOf(target) / scaleX}px`,
+        opacity: getComputedStyle(target).opacity,
       },
     ];
     /* The initials end at the title page's size. They are scaled with the box, so, like the

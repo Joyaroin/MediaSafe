@@ -2488,8 +2488,8 @@ html[data-poster-growing] [data-title-poster] .poster {
   display: none;
 }
 
-/* What the pressed poster carried over its artwork, its progress bar, fades on the way. */
-.poster-grow[data-flying] > div {
+/* What the pressed poster carried over its artwork fades on the way. */
+.poster-grow[data-flying] > :not(img, [data-initials]) {
   opacity: 0;
   transition: opacity var(--dur-travel) var(--ease-in-out-soft);
 }
