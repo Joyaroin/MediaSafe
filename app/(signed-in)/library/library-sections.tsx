@@ -82,7 +82,9 @@ function SectionBlock({
   const [open, setOpen] = useState(false);
 
   return (
-    <section aria-labelledby={headingId} className="mt-6 first:mt-2">
+    // `last:pb-1.5` leaves a closed *Dropped*, the last thing on the page, `6px` under its head
+    // row, so the page can scroll its ring clear of the phone's bar.
+    <section aria-labelledby={headingId} className="mt-6 first:mt-2 last:pb-1.5">
       <div className="relative flex min-h-11 items-center justify-between gap-3 px-gutter lg:px-10">
         {/* The uppercase 11px `label-line` register the film groups used: these name a
             region of one screen, and a heading that competes with the screen title would

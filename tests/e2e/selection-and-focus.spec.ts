@@ -97,7 +97,11 @@ const DESKTOP = { width: 1360, height: 900 };
 /** The entrance animations have run: a tile still rising is not where it will be. */
 async function settled(page: Page): Promise<void> {
   await page.waitForFunction(
-    () => document.getAnimations().every((one) => one.playState !== "running"),
+    // A scroll-driven animation (the title page's receding head) never stops running.
+    () =>
+      document
+        .getAnimations()
+        .every((one) => !(one.timeline instanceof DocumentTimeline) || one.playState !== "running"),
     undefined,
     { timeout: 30_000 },
   );
@@ -164,7 +168,13 @@ async function focusDrawn(page: Page): Promise<string[]> {
         box.bottom > edge.bottom + margin + 0.5;
       if (cut) problems.push(`cut by ${up.tagName}.${up.className}`);
     }
-    if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) {
+    // Half a pixel of slack: scroll positions are whole and boxes are not.
+    if (
+      box.left < -0.5 ||
+      box.top < -0.5 ||
+      box.right > innerWidth + 0.5 ||
+      box.bottom > innerHeight + 0.5
+    ) {
       problems.push(`off screen ${JSON.stringify(box)}`);
     }
 
