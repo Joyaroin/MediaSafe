@@ -9,6 +9,7 @@ import {
   expectSignIn,
   seen,
   signIn,
+  signInElsewhere,
   watchPage,
   withDb,
 } from "./support/ended-session";
@@ -37,6 +38,7 @@ async function expectQuietSignIn(page: Page, { lost }: { lost: boolean }) {
   await expectSignIn(page);
   await expect(sentence(page)).toHaveCount(lost ? 1 : 0);
   expect(await seen(page)).toEqual({ reports: [], failure: false });
+  for (const failure of FAILURES) await expect(page.getByText(failure)).toHaveCount(0);
 }
 
 /** Ends the session, then presses. */
@@ -68,6 +70,35 @@ const onActions = (page: Page, handle: (route: Route) => unknown) =>
       ? handle(route)
       : route.fallback(),
   );
+
+/** Holds every server action. `next()` is the one in hand, once it has been asked for. */
+async function holdActions(page: Page) {
+  const held: Route[] = [];
+  await onActions(page, (route) => held.push(route));
+  return {
+    next: async () => {
+      await expect.poll(() => held.length).toBeGreaterThan(0);
+      return held.shift()!;
+    },
+  };
+}
+
+/** Holds the page load of sign-in that a lost write asks for, until the returned call. */
+async function holdSignIn(page: Page) {
+  const held: Route[] = [];
+  let open = false;
+  await page.route("**/sign-in", (route) =>
+    open || !route.request().isNavigationRequest() ? route.fallback() : held.push(route),
+  );
+  return {
+    asked: (times = 1) => expect.poll(() => held.length).toBe(times),
+    release: async () => {
+      open = true;
+      // One the browser has given up on since can't be answered.
+      for (const route of held) await route.continue().catch(() => {});
+    },
+  };
+}
 
 /* ── The title page ─────────────────────────────────────────────────────────────────── */
 
@@ -511,37 +542,149 @@ test("a redirect that loads a whole page keeps the sentence", async ({ page }) =
 
 test("two writes lost at once say it once", async ({ page }) => {
   const userId = await onSettings(page);
-  const routes: Route[] = [];
-  await onActions(page, (route) => routes.push(route));
+  const actions = await holdActions(page);
+  const signInPage = await holdSignIn(page);
   await watchPage(page, FAILURES);
-  // Counts the notes left, so the test knows each of the two writes left its own.
-  await page.evaluate(() => {
-    const counted = Object.assign(window, { notes: 0 });
-    const set = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key, value) {
-      if (key === "mediasafe:lost-change") counted.notes += 1;
-      set.call(this, key, value);
-    };
-  });
   await endSessions(userId);
   await page.getByRole("button", { name: "Make a calendar link" }).click();
   await page.getByRole("switch", { name: /Sharing is/ }).click();
 
   // Next sends one action at a time, so the second is asked for once the first has answered.
-  await expect.poll(() => routes.length).toBe(1);
-  await routes[0]!.continue();
-  await expect.poll(() => routes.length).toBe(2);
-  await routes[1]!.continue();
-  // The second is sent from sign-in: its note is how we know its failure was caught, and
-  // the watcher would have seen a toast by then.
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { notes: number }).notes))
-    .toBe(2);
+  await (await actions.next()).continue();
+  const second = await actions.next();
+  const failed = answered(page);
+  await second.continue();
+  // It fails while sign-in is still loading, in the document that would raise its toast. The
+  // page can't be asked while its next load is held, so the watcher is given time to tell.
+  await (await failed).finished();
+  await page.waitForTimeout(500);
+  await signInPage.release();
 
   await expectQuietSignIn(page, { lost: true });
-  await page.unrouteAll();
   await page.reload();
   await expectSignIn(page);
+  await expect(sentence(page)).toHaveCount(0);
+});
+
+test("a read and a write lost at once: the write is still said", async ({ page }) => {
+  const { userId } = await onTitle(page);
+  const again = page.getByRole("button", { name: "Try again" }).first();
+  await expect(again).toBeVisible();
+  const actions = await holdActions(page);
+  await watchPage(page, FAILURES);
+  await endSessions(userId);
+  await again.click();
+  await page.getByRole("button", { name: /^Mark .* watched$/ }).first().click();
+
+  await (await actions.next()).continue();
+  await (await actions.next()).continue();
+  await expectQuietSignIn(page, { lost: true });
+});
+
+/* ── The reader leaves before the answer ────────────────────────────────────────────── */
+
+/** On a title's page, reached from the library, so *Back* stays in the same document. */
+async function onTitleFromLibrary(page: Page) {
+  const userId = await signIn(page);
+  const show = await seedShowWithSeason(userId, { episodes: 2, watched: [1] });
+  await page.goto("/library");
+  await page.getByRole("button", { name: new RegExp(show.titleName) }).click();
+  await expect(page).toHaveURL(new RegExp(`/titles/${show.libraryEntryId}`));
+  const mark = page.getByRole("button", { name: /^Mark .* watched$/ }).first();
+  await expect(mark).toBeVisible();
+  // The fixture show's TMDB id is made up: its details have failed to load before we watch.
+  await expect(page.getByRole("button", { name: "Try again" }).first()).toBeVisible();
+  return { userId, show, mark };
+}
+
+/*
+ * Next drops a redirect that comes once the reader has gone Back, but its window listener for
+ * a rejected promise nothing caught goes to sign-in for one, so the reader does get there.
+ */
+test("a mark answered after Back is still said on sign-in", async ({ page }) => {
+  const { userId, mark } = await onTitleFromLibrary(page);
+  const actions = await holdActions(page);
+  await watchPage(page, FAILURES);
+  await endSessions(userId);
+  await mark.click();
+  const answer = await actions.next();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/library$/);
+  await answer.continue();
+
+  await expectQuietSignIn(page, { lost: true });
+  await page.reload();
+  await expectSignIn(page);
+  await expect(sentence(page)).toHaveCount(0);
+});
+
+test("Back pressed while sign-in loads still ends there, and it is said", async ({ page }) => {
+  const { userId, mark } = await onTitleFromLibrary(page);
+  const signInPage = await holdSignIn(page);
+  await watchPage(page, FAILURES);
+  await endSessions(userId);
+  await mark.click();
+  await signInPage.asked();
+
+  // Not waited for: what it goes to is the sign-in page still held here.
+  const back = page.goBack().catch(() => {});
+  await signInPage.asked(2);
+  await signInPage.release();
+  await back;
+
+  await expectQuietSignIn(page, { lost: true });
+});
+
+test("a mark answered once sign-in is on screen does not make a later drop a sign-out", async ({
+  page,
+}) => {
+  const { userId, show, mark } = await onTitleFromLibrary(page);
+  const actions = await holdActions(page);
+  await watchPage(page, FAILURES);
+  const signInAgain = await signInElsewhere(page);
+  const sessions = await endSessions(userId);
+  await mark.click();
+  const answer = await actions.next();
+
+  await page.getByRole("link", { name: "Library" }).filter({ visible: true }).first().click();
+  await expectSignIn(page);
+  await expect(sentence(page)).toHaveCount(0);
+  await answer.continue();
+  await expectQuietSignIn(page, { lost: true });
+
+  await signInAgain(sessions);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/titles/${show.libraryEntryId}`));
+  await page.unrouteAll();
+  await onActions(page, (route) => route.abort("failed"));
+  await moreActions(page);
+  await page.getByRole("button", { name: "Give up on this show" }).click();
+
+  await expect(page.getByRole("alert").filter({ hasText: "That did not save" })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/titles/${show.libraryEntryId}`));
+});
+
+test("a reader signed in again before sign-in loads is told by a toast, once", async ({ page }) => {
+  const userId = await onSettings(page);
+  const signInPage = await holdSignIn(page);
+  const signInAgain = await signInElsewhere(page);
+  const sessions = await endSessions(userId);
+  await page.getByRole("button", { name: "Make a calendar link" }).click();
+  await signInPage.asked();
+  await signInAgain(sessions);
+  await signInPage.release();
+
+  await expect(page).toHaveURL(/\/up-next$/);
+  const toast = page.getByRole("alert").filter({ hasText: "That did not save" });
+  await expect(toast).toHaveCount(1);
+  await expect(toast).toContainText("Your last change");
+  await expect(toast.getByRole("button", { name: "Try again" })).toHaveCount(0);
+
+  await page.goto("/settings");
+  await expect(page.getByRole("button", { name: "Make a calendar link" })).toBeVisible();
+  await expect(toast).toHaveCount(0);
+  await signOut(page);
   await expect(sentence(page)).toHaveCount(0);
 });
 
@@ -559,8 +702,8 @@ test("a Try again pressed after the session ended goes to sign-in, with no secon
   await toast.getByRole("button", { name: "Try again" }).click();
   await expectSignIn(page);
   await expect(sentence(page)).toHaveCount(1);
-  // The first write really was lost, so its toast stays until it is dismissed.
-  await expect(toast).toHaveCount(1);
+  // The write the toast was about is the one the sentence is about.
+  await expect(toast).toHaveCount(0);
 });
 
 test("a dropped connection on New list and Delete list still surfaces as it did", async ({

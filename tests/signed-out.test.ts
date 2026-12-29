@@ -9,6 +9,7 @@ import {
   forgetLostChange,
   rethrowFromRead,
   rethrowFromWrite,
+  takeLostChange,
 } from "@/errors/signed-out";
 import { createWriteFailureStore } from "@/errors/write-failure";
 
@@ -37,13 +38,15 @@ function thrownBy(run: () => unknown): unknown {
 const toSignIn = () => thrownBy(() => redirect("/sign-in"));
 
 let storage: Map<string, string>;
-let location: { pathname: string };
-let pageShows: (() => void)[];
+let location: { pathname: string; replace: ReturnType<typeof vi.fn> };
+/** What the helper listens for on the window. */
+let listeners: Map<string, () => void>;
 
 beforeEach(() => {
   storage = new Map();
-  location = { pathname: "/settings" };
-  pageShows = [];
+  location = { pathname: "/settings", replace: vi.fn() };
+  listeners = new Map();
+  vi.stubGlobal("performance", { timeOrigin: 1 });
   vi.stubGlobal("window", {
     sessionStorage: {
       getItem: (key: string) => storage.get(key) ?? null,
@@ -51,7 +54,7 @@ beforeEach(() => {
       removeItem: (key: string) => storage.delete(key),
     },
     location,
-    addEventListener: (_type: string, listener: () => void) => pageShows.push(listener),
+    addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
   });
 });
 
@@ -65,8 +68,20 @@ afterEach(() => {
 const isSignInRedirect = (error: unknown) =>
   (error as { digest?: string }).digest?.startsWith("NEXT_REDIRECT;replace;/sign-in;") === true;
 
-/** Whether sign-in, arrived at now, says a change was lost. */
+/** The browser loads a page: the address and the document are new. */
+function load(pathname: string): void {
+  location.pathname = pathname;
+  vi.stubGlobal("performance", { timeOrigin: performance.timeOrigin + 1 });
+}
+
+/** Whether sign-in, loaded now, says a change was lost. */
 function arriveAtSignIn(): boolean {
+  load("/sign-in");
+  return signInSaysSo();
+}
+
+/** The same for sign-in as Next draws it, in the document the reader was in. */
+function signInSaysSo(): boolean {
   const arrival = createArrival();
   const leave = arrival.subscribe(() => {});
   const shown = arrival.read();
@@ -79,6 +94,40 @@ describe("the helper round a write", () => {
     const error = toSignIn();
     expect(thrownBy(() => rethrowFromWrite(error))).toBe(error);
     expect(arriveAtSignIn()).toBe(true);
+  });
+
+  it("loads sign-in as a page, once for all the writes lost with it", () => {
+    thrownBy(() => rethrowFromWrite(toSignIn()));
+    thrownBy(() => rethrowFromWrite(toSignIn()));
+    expect(location.replace.mock.calls).toEqual([["/sign-in"]]);
+  });
+
+  it("loads it again when Back calls the load off", () => {
+    thrownBy(() => rethrowFromWrite(toSignIn()));
+    listeners.get("popstate")!();
+    expect(location.replace.mock.calls).toEqual([["/sign-in"], ["/sign-in"]]);
+  });
+
+  it("does not load it on a Back pressed after the page has said so", () => {
+    thrownBy(() => rethrowFromWrite(toSignIn()));
+    const { timeOrigin } = performance;
+    arriveAtSignIn();
+    vi.stubGlobal("performance", { timeOrigin });
+    listeners.get("popstate")!();
+    expect(location.replace).toHaveBeenCalledOnce();
+  });
+
+  it("is said by the sign-in Next draws meanwhile, and kept for the page", () => {
+    thrownBy(() => rethrowFromWrite(toSignIn()));
+    location.pathname = "/sign-in";
+    expect(signInSaysSo()).toBe(true);
+    // A write queued behind it, which fails there.
+    thrownBy(() => rethrowFromWrite(new Error("An unexpected response.")));
+    expect(signInSaysSo()).toBe(true);
+    expect(takeLostChange()).toBe(false);
+
+    expect(arriveAtSignIn()).toBe(true);
+    expect(arriveAtSignIn()).toBe(false);
   });
 
   it.each([
@@ -146,13 +195,27 @@ describe("an action that fails once the reader has been sent to sign-in", () => 
   it("ends once sign-in is on screen: back on another page a failure is a failure", () => {
     thrownBy(() => rethrowFromWrite(toSignIn()));
     arriveAtSignIn();
+    location.pathname = "/library";
+    expect(() => rethrowFromWrite(dropped)).not.toThrow();
+    expect(() => rethrowFromRead(dropped)).not.toThrow();
+  });
+
+  it.each([
+    ["a write", () => rethrowFromWrite(toSignIn())],
+    ["a read", () => rethrowFromRead(toSignIn())],
+  ])("does not begin at %s answered on sign-in: elsewhere a failure is a failure", (_name, late) => {
+    location.pathname = "/sign-in";
+    thrownBy(late);
+    expect(location.replace).not.toHaveBeenCalled();
+
+    location.pathname = "/library";
     expect(() => rethrowFromWrite(dropped)).not.toThrow();
     expect(() => rethrowFromRead(dropped)).not.toThrow();
   });
 
   it("ends for a page brought back from the back-forward cache", () => {
     thrownBy(() => rethrowFromWrite(toSignIn()));
-    for (const shown of pageShows) shown();
+    listeners.get("pageshow")!();
     expect(() => rethrowFromWrite(dropped)).not.toThrow();
   });
 });
@@ -162,6 +225,11 @@ describe("the helper round a read", () => {
     const error = toSignIn();
     expect(thrownBy(() => rethrowFromRead(error))).toBe(error);
     expect(arriveAtSignIn()).toBe(false);
+  });
+
+  it("leaves the page to Next", () => {
+    thrownBy(() => rethrowFromRead(toSignIn()));
+    expect(location.replace).not.toHaveBeenCalled();
   });
 
   it("leaves a dropped connection to the caller", () => {
@@ -176,8 +244,17 @@ describe("the note on sign-in", () => {
     expect(arriveAtSignIn()).toBe(false);
   });
 
+  it("is taken by a signed-in page in place of sign-in, and by neither again", () => {
+    thrownBy(() => rethrowFromWrite(toSignIn()));
+    load("/up-next");
+    expect(takeLostChange()).toBe(true);
+    expect(takeLostChange()).toBe(false);
+    expect(arriveAtSignIn()).toBe(false);
+  });
+
   it("stays on the arrival that took it", () => {
     thrownBy(() => rethrowFromWrite(toSignIn()));
+    load("/sign-in");
     const arrival = createArrival();
     const leave = arrival.subscribe(() => {});
     expect(storage.size).toBe(0);
@@ -186,6 +263,7 @@ describe("the note on sign-in", () => {
   });
 
   it("is told of a write lost after the arrival, and takes that one too", () => {
+    location.pathname = "/sign-in";
     const arrival = createArrival();
     const changed = vi.fn();
     const leave = arrival.subscribe(changed);

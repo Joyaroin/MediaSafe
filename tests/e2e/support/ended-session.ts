@@ -33,12 +33,29 @@ export async function withDb<T>(run: (db: ReturnType<typeof drizzle<typeof schem
   }
 }
 
-/** The session row goes and the browser keeps its cookie: what an expired session is. */
+/** The session row goes and the browser keeps its cookie: what an expired session is. The
+ *  first action it refuses takes the cookie too. */
 export const endSessions = (userId: string) =>
   withDb(async (db) => {
     const gone = await db.delete(schema.session).where(eq(schema.session.userId, userId)).returning();
     expect(gone).toHaveLength(1);
+    return gone;
   });
+
+/**
+ * For a reader who signs in again in another tab. Called while signed in, it keeps the
+ * browser's cookies; the call it returns puts them and the ended session back.
+ */
+export async function signInElsewhere(page: Page) {
+  const cookies = await page.context().cookies();
+  return async (sessions: Awaited<ReturnType<typeof endSessions>>) => {
+    await withDb((db) => db.insert(schema.session).values(sessions));
+    await page.context().addCookies(cookies);
+  };
+}
+
+/** What each watched page has done, kept here: a lost write loads sign-in as a new document. */
+const watched = new WeakMap<Page, { reports: string[]; failure: boolean }>();
 
 /**
  * Records what the page hands to Sentry, and whether any of `failures` came on screen after
@@ -46,10 +63,17 @@ export const endSessions = (userId: string) =>
  * here, not left to `.env`: without one nothing is reported at all.
  */
 export async function watchPage(page: Page, failures: string | string[], { dsn = true } = {}) {
+  if (!watched.has(page)) {
+    await page.exposeFunction("sawReport", (error: string) => watched.get(page)!.reports.push(error));
+    await page.exposeFunction("sawFailure", () => void (watched.get(page)!.failure = true));
+  }
+  watched.set(page, { reports: [], failure: false });
   await page.evaluate(
     ({ failures, dsn }) => {
-      const seen = { reports: [] as string[], failure: false };
-      Object.assign(window, { seen });
+      const tell = window as unknown as {
+        sawReport: (error: string) => void;
+        sawFailure: () => void;
+      };
 
       type Client = {
         getDsn: () => object | undefined;
@@ -59,20 +83,27 @@ export async function watchPage(page: Page, failures: string | string[], { dsn =
       const sentry = (window as unknown as { __SENTRY__: Record<string, unknown> }).__SENTRY__;
       const client = (sentry[sentry.version as string] as Carrier).defaultCurrentScope.getClient();
       client.getDsn = () => (dsn ? {} : undefined);
-      client.captureException = (error) => String(seen.reports.push(String(error)));
+      let reports = 0;
+      client.captureException = (error) => {
+        tell.sawReport(String(error));
+        return String((reports += 1));
+      };
 
       const shown = (failure: string) => (document.body.textContent ?? "").split(failure).length - 1;
       const before = failures.map(shown);
       new MutationObserver(() => {
-        if (failures.some((failure, i) => shown(failure) > before[i]!)) seen.failure = true;
+        if (failures.some((failure, i) => shown(failure) > before[i]!)) tell.sawFailure();
       }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
     },
     { failures: [failures].flat(), dsn },
   );
 }
 
-export const seen = (page: Page) =>
-  page.evaluate(() => (window as unknown as { seen: { reports: string[]; failure: boolean } }).seen);
+/** Asks the page first, so whatever it told us before now has arrived. */
+export const seen = async (page: Page) => {
+  await page.evaluate(() => {});
+  return watched.get(page)!;
+};
 
 export async function expectSignIn(page: Page) {
   await expect(page).toHaveURL(/\/sign-in$/);

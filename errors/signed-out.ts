@@ -8,6 +8,11 @@
  * action must not take it for a failure: there is nothing to report, and a *Try again*
  * could not work. The write is still lost, so sign-in says so, once.
  *
+ * Next goes to sign-in itself, but a reader who has signed in again by then is sent on from
+ * there, inside the same document, and nothing would say it. So a lost write loads sign-in
+ * as a page: whatever the reader ends on is new, and says it. Sign-in has its sentence, and
+ * the signed-in shell raises a toast (`lost-change-toast.tsx`).
+ *
  * - Round a **write**, the `catch` calls `rethrowFromWrite(error)` before anything else.
  * - Round a **read**, nothing was lost: the `catch` calls `rethrowFromRead(error)`.
  *
@@ -21,8 +26,8 @@ import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 
 /**
- * `sessionStorage`, so the note is this tab's and survives a full page load: a redirect
- * may arrive as a client navigation or as one of those.
+ * `sessionStorage`, so the note is this tab's and survives the page load. Its value is the
+ * document that left it, when the note is for the page that document is loading.
  */
 const KEY = "mediasafe:lost-change";
 
@@ -32,12 +37,19 @@ const arrivals = new Set<() => void>();
 /** A redirect to sign-in has been seen, and sign-in is not on screen yet. */
 let leaving = false;
 
+const broughtBack = () => (leaving = false);
+
+/** The moment a document began, which no other of this tab's shares. */
+const thisDocument = () => String(performance.timeOrigin);
+
+const onSignIn = () => globalThis.window?.location.pathname === "/sign-in";
+
 /**
  * Lets a redirect or any other of Next's own errors through, and returns for everything
  * else. Only a redirect to sign-in leaves the note.
  */
 export function rethrowFromWrite(error: unknown): void {
-  rethrow(error, leaveNote);
+  rethrow(error, sayOnSignIn);
 }
 
 /** `rethrowFromWrite` for a read: the same, with no note. */
@@ -47,36 +59,60 @@ export function rethrowFromRead(error: unknown): void {
 
 function rethrow(error: unknown, lost: () => void): void {
   if (isRedirectError(error) && getURLFromRedirectError(error) === "/sign-in") {
-    leaving = true;
-    // A page restored from the back-forward cache has not been sent anywhere.
-    window.addEventListener("pageshow", () => (leaving = false), { once: true });
+    // An answer that comes once sign-in is on screen takes the reader nowhere.
+    if (!onSignIn()) {
+      leaving = true;
+      // A page restored from the back-forward cache has not been sent anywhere.
+      window.addEventListener("pageshow", broughtBack);
+    }
     lost();
   }
   unstable_rethrow(error);
 
-  // The stores that call this also run with no browser round them, in their own tests.
-  if (leaving || globalThis.window?.location.pathname === "/sign-in") {
+  if (leaving || onSignIn()) {
     lost();
     // Thrown as a redirect, which the router handles and Sentry ignores.
     redirect("/sign-in");
   }
 }
 
+/** Leaves the note, and loads sign-in to read it unless it is on screen already. */
+function sayOnSignIn(): void {
+  // One is left for the page now loading, and it covers this write too.
+  if (standingNote() === thisDocument()) return;
+
+  if (onSignIn()) {
+    leaveNote("here");
+    return;
+  }
+  leaveNote(thisDocument());
+  // *Back* pressed while the page loads calls the load off.
+  window.addEventListener("popstate", loadAgain);
+  loadSignIn();
+}
+
+/** `replace`: Next may have put sign-in in the history already, and once is enough. */
+const loadSignIn = () => window.location.replace("/sign-in");
+
+const loadAgain = () => {
+  if (standingNote() === thisDocument()) loadSignIn();
+};
+
 /** Storage a browser refuses costs the sentence, and must not replace the redirect. */
-function leaveNote(): void {
+function leaveNote(value: string): void {
   try {
-    window.sessionStorage.setItem(KEY, "1");
+    window.sessionStorage.setItem(KEY, value);
   } catch {
     return;
   }
   for (const tell of arrivals) tell();
 }
 
-function noteStands(): boolean {
+function standingNote(): string | null {
   try {
-    return window.sessionStorage.getItem(KEY) !== null;
+    return window.sessionStorage.getItem(KEY);
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -88,10 +124,19 @@ export function forgetLostChange(): void {
   }
 }
 
+/** Whether a note stood for this document, which then says so: the note is gone. */
+export function takeLostChange(): boolean {
+  const note = standingNote();
+  if (note === null || note === thisDocument()) return false;
+  forgetLostChange();
+  return true;
+}
+
 /**
  * One arrival at sign-in, as `useSyncExternalStore` reads it. It takes the note as it
  * subscribes, so the sentence stays for as long as this arrival is on screen and no later
- * one finds it.
+ * one finds it. One that Next draws while sign-in loads as a page says it too, and leaves
+ * the note for the page.
  */
 export function createArrival() {
   let shown = false;
@@ -100,9 +145,9 @@ export function createArrival() {
     subscribe(onChange: () => void): () => void {
       leaving = false;
       const take = () => {
-        if (!noteStands()) return;
+        if (standingNote() === null) return;
         shown = true;
-        forgetLostChange();
+        takeLostChange();
         onChange();
       };
       take();
@@ -110,6 +155,6 @@ export function createArrival() {
       return () => void arrivals.delete(take);
     },
 
-    read: (): boolean => shown || noteStands(),
+    read: (): boolean => shown || standingNote() !== null,
   };
 }
