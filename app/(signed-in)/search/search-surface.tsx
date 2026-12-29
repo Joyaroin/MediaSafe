@@ -1,6 +1,5 @@
 "use client";
 
-import { unstable_rethrow } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { SearchIcon } from "@/app/nav-icons";
@@ -8,6 +7,7 @@ import { SEARCH_START, type SearchPlace } from "@/app/restoration";
 import { keepSearch, rememberedSearch } from "@/app/restoration-memory";
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromRead } from "@/errors/signed-out";
 import { catalogueKeyOf } from "@/tmdb/mirror";
 import { CatalogueResultRow } from "./catalogue-result";
 import { searchCatalogueAction, type MarkedResult } from "./actions";
@@ -203,7 +203,7 @@ async function search(query: string): Promise<BothKinds> {
   try {
     return await searchCatalogueAction(query);
   } catch (error) {
-    unstable_rethrow(error);
+    rethrowFromRead(error);
     const reference = referenceFor(error, { surface: "search" });
     return { show: { ok: false, reference }, film: { ok: false, reference } };
   }

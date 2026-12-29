@@ -9,10 +9,14 @@
  * could not work. The write is still lost, so sign-in says so, once.
  *
  * - Round a **write**, the `catch` calls `rethrowFromWrite(error)` before anything else.
- * - Round a **read**, nothing was lost: the `catch` calls Next's `unstable_rethrow(error)`.
+ * - Round a **read**, nothing was lost: the `catch` calls `rethrowFromRead(error)`.
+ *
+ * An action queued behind the redirected one, or pressed on sign-in, fails differently:
+ * it is sent from `/sign-in`, which does not have it, and Next's forwarding drops the
+ * redirect, so it arrives as an ordinary error. Both calls take that for the same sign-out.
  */
 
-import { unstable_rethrow } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 
@@ -25,13 +29,36 @@ const KEY = "mediasafe:lost-change";
 /** The arrivals on screen now, each told when a note is left. */
 const arrivals = new Set<() => void>();
 
+/** A redirect to sign-in has been seen, and sign-in is not on screen yet. */
+let leaving = false;
+
 /**
  * Lets a redirect or any other of Next's own errors through, and returns for everything
  * else. Only a redirect to sign-in leaves the note.
  */
 export function rethrowFromWrite(error: unknown): void {
-  if (isRedirectError(error) && getURLFromRedirectError(error) === "/sign-in") leaveNote();
+  rethrow(error, leaveNote);
+}
+
+/** `rethrowFromWrite` for a read: the same, with no note. */
+export function rethrowFromRead(error: unknown): void {
+  rethrow(error, () => {});
+}
+
+function rethrow(error: unknown, lost: () => void): void {
+  if (isRedirectError(error) && getURLFromRedirectError(error) === "/sign-in") {
+    leaving = true;
+    // A page restored from the back-forward cache has not been sent anywhere.
+    window.addEventListener("pageshow", () => (leaving = false), { once: true });
+    lost();
+  }
   unstable_rethrow(error);
+
+  if (leaving || window.location.pathname === "/sign-in") {
+    lost();
+    // Thrown as a redirect, which the router handles and Sentry ignores.
+    redirect("/sign-in");
+  }
 }
 
 /** Storage a browser refuses costs the sentence, and must not replace the redirect. */
@@ -70,6 +97,7 @@ export function createArrival() {
 
   return {
     subscribe(onChange: () => void): () => void {
+      leaving = false;
       const take = () => {
         if (!noteStands()) return;
         shown = true;

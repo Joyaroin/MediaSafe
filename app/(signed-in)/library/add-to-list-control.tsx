@@ -1,6 +1,5 @@
 "use client";
 
-import { unstable_rethrow } from "next/navigation";
 import { useRef, useState } from "react";
 
 import {
@@ -21,7 +20,7 @@ import {
 import type { ListSummary } from "@/db/access";
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceFor } from "@/errors/reference";
-import { rethrowFromWrite } from "@/errors/signed-out";
+import { rethrowFromRead, rethrowFromWrite } from "@/errors/signed-out";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { CheckmarkIcon } from "./checkmark-icon";
 
@@ -301,7 +300,7 @@ async function readLists(): Promise<ListsForPickerOutcome> {
   try {
     return await listsForPickerAction();
   } catch (error) {
-    unstable_rethrow(error);
+    rethrowFromRead(error);
     return { ok: false, reference: referenceFor(error, { surface: "add-to-list" }) };
   }
 }

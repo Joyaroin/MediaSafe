@@ -99,7 +99,7 @@ to copy. Many other writes call it the same way now, such as the watch marks in
 **A redirect is not a lost write.** The `catch` round a server action that writes calls
 `rethrowFromWrite(error)` from `errors/signed-out.ts` before anything else, so an ended session
 goes to sign-in, which says the change was lost. A write with no `catch` needs one for this; a
-read's `catch` calls `unstable_rethrow(error)` alone.
+read's `catch` calls `rethrowFromRead(error)`, which does the same without the sentence.
 
 `raise()` it when the write is lost, and `resolve()` it when the write lands — including
 a retry that lands after a failure. Two rules that are not negotiable:

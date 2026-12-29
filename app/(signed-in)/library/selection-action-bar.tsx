@@ -1,7 +1,6 @@
 "use client";
 
 import { DIALOG_FRAME, PILL_TARGET, SECONDARY_PILL } from "@/app/buttons";
-import { unstable_rethrow } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -24,6 +23,7 @@ import {
 } from "@/errors/recovery-buttons";
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromRead } from "@/errors/signed-out";
 import { useBulkSelection, useBulkSelectionView } from "./bulk-selection-context";
 
 /**
@@ -322,7 +322,7 @@ async function readLists(): Promise<ListsForPickerOutcome> {
   try {
     return await listsForPickerAction();
   } catch (error) {
-    unstable_rethrow(error);
+    rethrowFromRead(error);
     return {
       ok: false,
       reference: referenceFor(error, { surface: "bulk-add-to-list" }),

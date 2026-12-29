@@ -124,6 +124,14 @@ test("a removal that lands leaves no note", async ({ page }) => {
   expect(await note(page)).toBeNull();
 });
 
+test("a title's details, read again, are a read", async ({ page }) => {
+  const { userId } = await onTitle(page);
+  // The fixture show's TMDB id is made up, so its details have failed to load already.
+  const again = page.getByRole("button", { name: "Try again" }).first();
+  await expect(again).toBeVisible();
+  await pressSignedOut(page, userId, () => again.click(), { lost: false });
+});
+
 /* ── Lists ──────────────────────────────────────────────────────────────────────────── */
 
 const LIST = "Comfort shows";
@@ -417,6 +425,19 @@ test("Start again, on You", async ({ page }) => {
   await pressSignedOut(page, userId, () => again.click());
 });
 
+/*
+ * Signs out from Settings. The request is answered here: Better Auth takes it from its own
+ * configured origin alone, which is not this run's port. The cookie goes, as it would.
+ */
+async function signOut(page: Page) {
+  await page.route("**/api/auth/sign-out", async (route) => {
+    await page.context().clearCookies();
+    await route.fulfill({ contentType: "application/json", body: '{"success":true}' });
+  });
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expectSignIn(page);
+}
+
 /* ── The arrival ────────────────────────────────────────────────────────────────────── */
 
 async function loseAWrite(page: Page) {
@@ -441,16 +462,14 @@ test("the sentence is for one arrival: not a second visit, nor after signing in 
 
   await signIn(page);
   await page.goto("/settings");
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expectSignIn(page);
+  await signOut(page);
   await expect(sentence(page)).toHaveCount(0);
 });
 
 test("a note sign-in never showed goes with a sign-out", async ({ page }) => {
   await onSettings(page);
   await page.evaluate(() => sessionStorage.setItem("mediasafe:lost-change", "1"));
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expectSignIn(page);
+  await signOut(page);
   await expect(sentence(page)).toHaveCount(0);
 });
 
@@ -495,22 +514,33 @@ test("two writes lost at once say it once", async ({ page }) => {
   const routes: Route[] = [];
   await onActions(page, (route) => routes.push(route));
   await watchPage(page, FAILURES);
+  // Counts the notes left, so the test knows each of the two writes left its own.
+  await page.evaluate(() => {
+    const counted = Object.assign(window, { notes: 0 });
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "mediasafe:lost-change") counted.notes += 1;
+      set.call(this, key, value);
+    };
+  });
   await endSessions(userId);
   await page.getByRole("button", { name: "Make a calendar link" }).click();
   await page.getByRole("switch", { name: /Sharing is/ }).click();
 
   // Next sends one action at a time, so the second is asked for once the first has answered.
   await expect.poll(() => routes.length).toBe(1);
-  const first = answered(page);
   await routes[0]!.continue();
-  await first;
   await expect.poll(() => routes.length).toBe(2);
-  const second = answered(page);
   await routes[1]!.continue();
-  await (await second).finished();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { notes: number }).notes))
+    .toBe(2);
 
+  // The second is sent from sign-in: it has answered once nothing is left on the wire, and
+  // the watcher would have seen its toast.
+  await page.unrouteAll({ behavior: "wait" });
+  await page.waitForLoadState("networkidle");
   await expectQuietSignIn(page, { lost: true });
-  await page.unrouteAll();
   await page.reload();
   await expectSignIn(page);
   await expect(sentence(page)).toHaveCount(0);

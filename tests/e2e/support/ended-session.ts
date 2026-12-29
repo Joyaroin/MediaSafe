@@ -41,9 +41,9 @@ export const endSessions = (userId: string) =>
   });
 
 /**
- * Records what the page hands to Sentry, and whether any of `failures` was ever on screen.
- * Whether there is a DSN is set here, not left to `.env`: without one nothing is reported at
- * all.
+ * Records what the page hands to Sentry, and whether any of `failures` came on screen after
+ * this call: one the page already showed is not counted again. Whether there is a DSN is set
+ * here, not left to `.env`: without one nothing is reported at all.
  */
 export async function watchPage(page: Page, failures: string | string[], { dsn = true } = {}) {
   await page.evaluate(
@@ -61,9 +61,10 @@ export async function watchPage(page: Page, failures: string | string[], { dsn =
       client.getDsn = () => (dsn ? {} : undefined);
       client.captureException = (error) => String(seen.reports.push(String(error)));
 
+      const shown = (failure: string) => (document.body.textContent ?? "").split(failure).length - 1;
+      const before = failures.map(shown);
       new MutationObserver(() => {
-        if (failures.some((failure) => document.body.textContent?.includes(failure)))
-          seen.failure = true;
+        if (failures.some((failure, i) => shown(failure) > before[i]!)) seen.failure = true;
       }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
     },
     { failures: [failures].flat(), dsn },
