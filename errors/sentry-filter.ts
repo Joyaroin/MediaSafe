@@ -59,17 +59,34 @@ const DROPPED_KEYS = new Set([
   "query_string",
 ]);
 
-/** A stack frame's lines of source: our own code, and rewriting it would only garble it. */
-const SOURCE_KEYS = new Set(["pre_context", "context_line", "post_context"]);
+/**
+ * How much of any one string is read, and so sent. Whoever writes the string chooses its
+ * length, and the rules run while nothing else is served.
+ */
+const MAX_LENGTH = 8192;
 
 /**
- * What is cut out of any string. Each keeps what comes before the private part.
+ * A quoted value, or an element's label, ends at its *last* quote, which can be among what
+ * was cut. So in a string that was cut, the first one opened takes the rest with it.
+ */
+const OPEN_WHEN_CUT =
+  /((?::|\bvalue|\btime zone|\bgot) |^|\[(?:aria-label|name|title|alt)=)"[\s\S]*/;
+
+function cut(text: string): string {
+  if (text.length <= MAX_LENGTH) return text;
+  return text.slice(0, MAX_LENGTH).replace(OPEN_WHEN_CUT, `$1"${MASK}"`);
+}
+
+/**
+ * What is taken out of any string. Each keeps what comes before the private part, and none
+ * may read the same stretch again from each place it could start.
  */
 const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   // A failed query's values. Drizzle writes `Failed query: <sql>\nparams: <values>`, and
   // the values can hold anything, so everything after the marker goes. The other two
-  // spellings are the same list printed as an object or as JSON.
-  [/(\bFailed query:[\s\S]*?\bparams:|\nparams:|\bparams["']?\s*:(?=\s*\[))[\s\S]*/, `$1 ${MASK}`],
+  // spellings are the same list printed as an object or as JSON. The search for `params:`
+  // stops at the next `Failed query:`, or a run of those would be read again from each.
+  [/(\bFailed query:(?:(?!\bFailed query:)[\s\S])*?\bparams:|\nparams:|\bparams["']?\s*:(?=\s*\[))[\s\S]*/, `$1 ${MASK}`],
   // Postgres's `detail` and `where`, as Node prints an error, and as they read on their own.
   [/(\b(?:detail|where)["']?\s*:\s*)(?=["'`])[\s\S]*/, `$1${MASK}`],
   [/\bKey \([^\n]{0,500}?\)=\([\s\S]*/, `Key ${MASK}`],
@@ -88,18 +105,18 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 
 function scrubText(text: string): string {
-  return RULES.reduce((result, [pattern, kept]) => result.replace(pattern, kept), text);
+  return RULES.reduce((result, [pattern, kept]) => result.replace(pattern, kept), cut(text));
 }
 
 /** `text`, cut back to the path: for the fields that hold a URL or a path and nothing else. */
 function pathOf(url: string): string {
-  const path = url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").replace(/[?#][\s\S]*/, "");
+  const path = cut(url).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").replace(/[?#][\s\S]*/, "");
   return scrubText(path || "/");
 }
 
 /** `url` without its query string and fragment, anything before them kept. */
 function withoutQuery(url: string): string {
-  return scrubText(url.replace(/[?#][\s\S]*/, ""));
+  return scrubText(cut(url).replace(/[?#][\s\S]*/, ""));
 }
 
 function scrub<T>(value: T, depth = 0): T {
@@ -111,7 +128,7 @@ function scrub<T>(value: T, depth = 0): T {
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key]) => !DROPPED_KEYS.has(key))
-      .map(([key, item]) => [key, SOURCE_KEYS.has(key) ? item : scrub(item, depth + 1)]),
+      .map(([key, item]) => [key, scrub(item, depth + 1)]),
   ) as T;
 }
 
@@ -135,7 +152,7 @@ function keptBreadcrumb({ data, message, ...rest }: Breadcrumb): Breadcrumb {
     // A click's breadcrumb names the element by its labels, and those name the reader's
     // titles and lists. A name may hold a quote, so it goes up to the last `"]`.
     const unlabelled = rest.category?.startsWith("ui.")
-      ? message.replace(/\[(?:aria-label|name|title|alt)="(?:[\s\S]*"\]|[\s\S]*)/, MASK)
+      ? cut(message).replace(/\[(?:aria-label|name|title|alt)="(?:[\s\S]*"\]|[\s\S]*)/, MASK)
       : message;
     kept.message = scrubText(unlabelled);
   }
@@ -186,6 +203,72 @@ function filtered(event: ErrorEvent): ErrorEvent {
   return kept;
 }
 
+/** What the SDK's own error says, when what was thrown is no `Error` and has no stack. */
+const STAND_IN = "Sentry syntheticException";
+
+/** Where V8 starts the first frame, under an error's name and message. */
+const FIRST_FRAME = "\n    at ";
+
+/**
+ * The part of `stack` under its error's name and message. It is `""` if they are not at its
+ * head as expected: a frame can't be told from a line of the message then, so none is kept.
+ */
+function belowMessage(stack: string, message: string): string {
+  // The browser SDK's words for an empty message.
+  if (message === "" || message === "No error message") {
+    return /^[^\n:]*(?:: )?(\n {4}at [\s\S]*)/.exec(stack)?.[1] ?? "";
+  }
+  // The SDK adds the host to a dropped request's message, once its stack is already made.
+  for (const spelling of [message, message.replace(/ \([^\s()]*\)$/, ""), STAND_IN]) {
+    const at = stack.indexOf(`: ${spelling}`);
+    if (at === -1 || stack.slice(0, at).includes("\n")) continue;
+    const rest = stack.slice(at + 2 + spelling.length);
+    if (rest.startsWith(FIRST_FRAME)) return rest;
+  }
+  return "";
+}
+
+/** Whether a stack starts with its error's message here. Firefox's and Safari's don't. */
+function stacksHoldMessages(): boolean {
+  const probe = "is this in the stack";
+  return new Error(probe).stack?.includes(probe) ?? false;
+}
+
+/**
+ * The SDK reads an error's frames from the whole of `error.stack`, whose first lines are
+ * its message. Its parser takes the text after any `at ` there for a file, so a reader's
+ * *Great Favourites* leaves as a frame, and past the rules, which know no such value.
+ *
+ * So each stack is remembered as it is parsed, and its frames are read again from under the
+ * message. `preprocessEvent` is the first hook an event meets, and this integration is
+ * after the SDK's own `LinkedErrors`, whose `preprocessEvent` adds the causes.
+ */
+const dropFramesFromMessages: Integration = {
+  name: "DropFramesFromMessages",
+  setup(client) {
+    if (!stacksHoldMessages()) return;
+
+    const options = client.getOptions();
+    const parse = options.stackParser;
+    const parsed = new WeakMap<object, { stack: string; framesToPop?: number }>();
+    options.stackParser = (stack, skipFirstLines, framesToPop) => {
+      const frames = parse(stack, skipFirstLines, framesToPop);
+      parsed.set(frames, { stack, framesToPop });
+      return frames;
+    };
+
+    client.on("preprocessEvent", (event) => {
+      for (const exception of event.exception?.values ?? []) {
+        const from = parsed.get(exception.stacktrace?.frames ?? []);
+        if (!from) continue;
+        const frames = parse(belowMessage(from.stack, exception.value ?? ""), 0, from.framesToPop);
+        if (frames.length > 0) exception.stacktrace = { frames };
+        else delete exception.stacktrace;
+      }
+    });
+  },
+};
+
 /** Run `filter`; if it throws, drop what it was filtering and say so. */
 function orDrop<T>(filter: () => T): T | null {
   try {
@@ -219,8 +302,15 @@ const filterSdkOwnReports: Integration = {
 };
 
 export const sentryFilter = {
-  /** Added to the SDK's default integrations, not in place of them. */
-  integrations: [filterSdkOwnReports],
+  /**
+   * The SDK's own, without the one that reads the lines around each frame out of the
+   * server's files. Source maps give Sentry those, and no report should open a file.
+   */
+  integrations: (defaults: Integration[]): Integration[] => [
+    ...defaults.filter(({ name }) => name !== "ContextLines"),
+    filterSdkOwnReports,
+    dropFramesFromMessages,
+  ],
 
   beforeSend: (event: ErrorEvent): ErrorEvent | null => orDrop(() => filtered(event)),
 

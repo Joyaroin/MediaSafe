@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { inspect } from "node:util";
 
 import * as Sentry from "@sentry/nextjs";
@@ -370,6 +373,152 @@ describe("what a report keeps", () => {
   });
 });
 
+/*
+ * The SDK finds an error's frames by reading `error.stack`, and its message is at the head of
+ * that: a line of it holding `at ` reads as a frame, and the file it names used to be opened.
+ */
+describe("a message that reads as a stack frame", () => {
+  const FILE_TEXT = made("line-of-a-server-file");
+  const folder = mkdtempSync(join(tmpdir(), "sentry-filter-"));
+  const file = join(folder, "stand-in.txt");
+
+  beforeAll(() => writeFileSync(file, `${FILE_TEXT}-1\n${FILE_TEXT}-2\n${FILE_TEXT}-3\n`));
+  afterAll(() => rmSync(folder, { recursive: true }));
+
+  type Frame = { filename?: string };
+  const OWN_FRAME = "sentry-filter.test";
+
+  async function reported(error: unknown) {
+    const id = Sentry.captureException(error);
+    await Sentry.flush(2000);
+    return sentItems("event").find((event) => event.event_id === id)!;
+  }
+
+  const files = (exception: { stacktrace?: { frames: unknown[] } }) =>
+    (exception.stacktrace?.frames ?? []).map((frame) => (frame as Frame).filename ?? "");
+
+  const VALUES = [
+    ["a name with `at ` inside a word", "Great Favourites", "Favourites"],
+    ["another", "Cat on a Tin Roof", "Tin Roof"],
+    ["a server file", `at ${file}:2:1`, file],
+    ["a server file, laid out as a frame is", `a\n    at made.up (${file}:2:1)`, file],
+    ["more of them than the SDK keeps frames", `\n    at ${file}:2:1`.repeat(80), file],
+  ] as const;
+
+  const own = (error: Error) => error;
+  const deep = (error: Error) =>
+    new Error("The page failed.", { cause: new Error("The list failed.", { cause: error }) });
+  const grouped = (error: Error) => new AggregateError([error], "Several failed.");
+
+  it.each(
+    VALUES.flatMap(([name, value, trace]) => [
+      [name, "on the error itself", value, trace, own] as const,
+      [name, "on a nested cause", value, trace, deep] as const,
+      [name, "on one of several errors", value, trace, grouped] as const,
+    ]),
+  )("%s, %s: no frame comes from it", async (_name, _where, value, trace, wrap) => {
+    const event = await reported(
+      wrap(new Error(`Failed query: insert into "list" values ($1, $2)\nparams: u1,${value}`)),
+    );
+
+    expect(wire()).not.toContain(trace);
+    expect(wire()).not.toContain(FILE_TEXT);
+    const values = event.exception!.values;
+    expect(values.map((exception) => exception.value)).toContain(
+      'Failed query: insert into "list" values ($1, $2)\nparams: [Filtered]',
+    );
+    // Every error in the chain was made in this file, and still says so.
+    for (const exception of values) {
+      expect(files(exception).at(-1), exception.value).toContain(OWN_FRAME);
+    }
+  });
+
+  it("keeps no frame when the message is not the one the stack was made with", async () => {
+    const error = new Error("got Great Favourites");
+    // The stack is written when it is first read.
+    expect(error.stack).toContain("Favourites");
+    error.message = "Rewritten since.";
+    const event = await reported(error);
+
+    expect(wire()).not.toContain("Favourites");
+    expect(event.exception!.values[0]).toMatchObject({ value: "Rewritten since." });
+    expect(event.exception!.values[0].stacktrace).toBeUndefined();
+  });
+
+  it.each([
+    ["no message", () => new Error()],
+    ["the host the SDK adds to a dropped request", () => {
+      const error = new TypeError("Failed to fetch");
+      void error.stack;
+      error.message += " (mediasafe.example)";
+      return error;
+    }],
+    ["something thrown that is no error", () => ({ code: 1 })],
+    ["a rewritten name", () => Object.assign(new Error("at sea"), { name: "Renamed" })],
+  ])("keeps the frames with %s", async (_name, make) => {
+    const event = await reported(make());
+    expect(files(event.exception!.values.at(-1)!).at(-1)).toContain(OWN_FRAME);
+  });
+
+  it("keeps the debug id that a source map is found by", async () => {
+    const debugId = "00000000-0000-4000-8000-000000000696";
+    const ids = { [new Error("a bundle's own stack").stack!]: debugId };
+    Object.assign(globalThis, { _sentryDebugIds: ids });
+    try {
+      const event = await reported(new Error("got Great Favourites"));
+      expect((event as { debug_meta?: { images: unknown[] } }).debug_meta!.images).toEqual([
+        expect.objectContaining({ debug_id: debugId }),
+      ]);
+    } finally {
+      Reflect.deleteProperty(globalThis, "_sentryDebugIds");
+    }
+  });
+
+  it("opens none of the server's files for the lines round a frame", async () => {
+    expect(Sentry.getClient()!.getIntegrationByName("ContextLines")).toBeUndefined();
+    const event = await reported(new Error("in this file"));
+    expect(JSON.stringify(event.exception)).not.toContain("context_line");
+  });
+
+  /** The integration over a stack written out here, and one frame for each `at` line. */
+  function framesKept(stack: string, message: string) {
+    const parse = (text: string) =>
+      [...text.matchAll(/^ {4}at (.*)$/gm)].map(([, filename]) => ({ filename }));
+    const options = { stackParser: parse };
+    let preprocess: (event: unknown) => void = () => {};
+    const on = (_hook: string, run: typeof preprocess) => void (preprocess = run);
+    sentryFilter
+      .integrations([])
+      .find(({ name }) => name === "DropFramesFromMessages")!
+      .setup!({ getOptions: () => options, on } as never);
+
+    const exception = { value: message, stacktrace: { frames: options.stackParser(stack) } };
+    preprocess({ exception: { values: [exception] } });
+    return (exception.stacktrace?.frames ?? []).map(({ filename }) => filename);
+  }
+
+  it.each([
+    ["as V8 writes one", "Error: got\n    at x:1:1\n    at a.js:1:2", "got\n    at x:1:1", ["a.js:1:2"]],
+    ["with no message", "Error\n    at a.js:1:2", "", ["a.js:1:2"]],
+    ["with none, as the browser SDK says it", "Error\n    at a.js:1:2", "No error message", ["a.js:1:2"]],
+    ["the SDK's own, for what is no error", "Error: Sentry syntheticException\n    at a.js:1:2", "Object captured as exception", ["a.js:1:2"]],
+    ["with more in it than the message", "Error: got\n    at x:1:1 y\nz\n    at a.js:1:2", "z", []],
+    ["with a message said to be empty", "Error: got\n    at x:1:1\n    at a.js:1:2", "", []],
+  ])("a stack %s", (_name, stack, message, kept) => {
+    expect(framesKept(stack, message)).toEqual(kept);
+  });
+
+  it("leaves the frames alone in a browser whose stacks hold no message", () => {
+    const { prepareStackTrace } = Error;
+    Error.prepareStackTrace = () => "load@https://mediasafe.example/a.js:1:2";
+    try {
+      expect(framesKept("    at a.js:1:2", "got Great Favourites")).toEqual(["a.js:1:2"]);
+    } finally {
+      Error.prepareStackTrace = prepareStackTrace;
+    }
+  });
+});
+
 describe("tracing", () => {
   const traced = (sampled: "0" | "1") =>
     Sentry.continueTrace(
@@ -532,7 +681,7 @@ describe("each spelling a private value comes in", () => {
     expect(send(message)).toBe(kept);
   });
 
-  it("drops the named properties wherever they sit, and keeps the SQL and our source", () => {
+  it("drops the named properties wherever they sit, and keeps the SQL", () => {
     const event = sentryFilter.beforeSend({
       type: undefined,
       extra: {
@@ -544,7 +693,7 @@ describe("each spelling a private value comes in", () => {
         values: [
           {
             stacktrace: {
-              frames: [{ vars: { token: value }, context_line: `fetch("/a?b=" + id)` }],
+              frames: [{ vars: { token: value }, filename: "/app/chunk.js" }],
             },
           },
         ],
@@ -553,9 +702,7 @@ describe("each spelling a private value comes in", () => {
 
     expect(event.extra).toEqual({ list: [{ query: SQL }] });
     expect(event.contexts).toEqual({ failed: {} });
-    expect(event.exception!.values![0].stacktrace!.frames).toEqual([
-      { context_line: `fetch("/a?b=" + id)` },
-    ]);
+    expect(event.exception!.values![0].stacktrace!.frames).toEqual([{ filename: "/app/chunk.js" }]);
   });
 
   it("cuts a path field at its query, whatever the query holds", () => {
@@ -628,10 +775,75 @@ describe("what a DOM breadcrumb and a browser report carry", () => {
     expect(sentryFilter.beforeSend({ type: undefined, message })!.message).toBe(kept);
   });
 
-  it("filters an absurdly long message without stalling", () => {
-    const long = `${"/".repeat(200_000)}${': "'.repeat(50_000)}params: [${SECRETS.sessionToken.repeat(10_000)}`;
-    const event = sentryFilter.beforeSend({ type: undefined, message: long })!;
-    expect(event.message).not.toContain(SECRETS.sessionToken);
+});
+
+describe("an absurdly long string", () => {
+  const LENGTH = 2_000_000;
+  const run = (text: string) => text.repeat(Math.ceil(LENGTH / text.length));
+  const long = run(`${SECRETS.sessionToken} `);
+
+  /** `text` in each place a string can stand, once it has been filtered. */
+  const everywhere = (text: string) => ({
+    message: sentryFilter.beforeSend({ type: undefined, message: text })!.message!,
+    path: sentryFilter.beforeSend({ type: undefined, request: { url: text } })!.request!.url!,
+    breadcrumb: sentryFilter.beforeBreadcrumb({ category: "console", message: text })!.message!,
+    click: sentryFilter.beforeBreadcrumb({ category: "ui.click", message: text })!.message!,
+    url: String(sentryFilter.beforeBreadcrumb({ data: { url: text } })!.data!.url),
+  });
+
+  // Quadratic at this length is many times the test's own time limit.
+  it.each([
+    ["Failed query:"],
+    ["Failed query: params"],
+    ["params: "],
+    ["\nparams"],
+    ["detail: "],
+    ["Key ("],
+    ["Key (a)="],
+    ["Failing row contains "],
+    [': "'],
+    ['got "'],
+    ['"'],
+    ["api/calendar/"],
+    ["/"],
+    ["?"],
+    ['[aria-label="'],
+    ["\n    at "],
+    [" "],
+  ])("a run of %j is filtered without stalling", (marker) => {
+    for (const kept of Object.values(everywhere(run(marker)))) {
+      expect(kept.length).toBeLessThan(20_000);
+    }
+  });
+
+  it.each([
+    ["a value whose last quote is cut away", `got "a" ${long}".`, 'got "[Filtered]"'],
+    ["one named only after it", `"${long}" is out of range for type integer`, '"[Filtered]"'],
+    ["one with a quote in it, named only after it", `"a" ${long}" is out of range`, '"[Filtered]"'],
+    ["a failed query's values", `Failed query: ${SQL}\nparams: ${long}`, `Failed query: ${SQL}\nparams: [Filtered]`],
+    ["a secret link", `GET /api/calendar/${run(SECRETS.feed)}`, "GET /api/calendar/[Filtered]"],
+    ["a query string", `GET /search?q=${run(SECRETS.query)}`, "GET /search"],
+    ["a duplicate key", `Key (email)=(${long}) already exists.`, "Key [Filtered]"],
+  ])("cutting leaves nothing of %s", (_name, text, kept) => {
+    const event = sentryFilter.beforeSend({ type: undefined, message: text })!;
+    expect(event.message).toBe(kept);
+    const crumb = sentryFilter.beforeBreadcrumb({ category: "console", message: text })!;
+    expect(crumb.message).toBe(kept);
+  });
+
+  it("cutting leaves nothing of a label whose last quote is cut away", () => {
+    const message = `li[title="a "] ${long}"] > a`;
+    const crumb = sentryFilter.beforeBreadcrumb({ category: "ui.click", message })!;
+    expect(crumb.message).toBe("li[Filtered]");
+  });
+
+  it("cutting leaves nothing of a secret link the cut falls in", () => {
+    const start = `${"x".repeat(8192 - "/api/calendar/".length - 6)} /api/calendar/`;
+    const { message } = sentryFilter.beforeSend({
+      type: undefined,
+      message: `${start}${SECRETS.feed}`,
+    })!;
+    expect(message).toBe(`${start}[Filtered]`);
   });
 });
 
