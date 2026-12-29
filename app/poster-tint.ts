@@ -33,8 +33,8 @@ import { hexToOklch, inSrgbGamut } from "@/lib/oklab";
  * see against its ground, with the chroma capped so a neon poster glows rather than
  * shouts. The hue is the poster's, as it is for the wash.
  *
- * **One value for both themes**, unlike the wash: a mid lightness sits as far from the
- * light ground as from the dark one, so there is nothing for the theme to choose.
+ * **One value for both themes**, unlike the wash: a mid lightness is seen against either
+ * ground, so there is nothing for the theme to choose.
  */
 export const GLOW = { l: 0.62, maxChroma: 0.14 } as const;
 

@@ -13,9 +13,9 @@ import { type RaisedWriteFailure, writeFailures } from "./write-failure";
  * in full, a filled *Try again*, a plain *Dismiss*, and a copyable reference id. It does
  * not auto-dismiss.
  *
- * **Framed in `danger`, not the accent — Charcoal, issue #397.** The accent is the text
- * colour now, so an accent frame would say nothing; `danger` says *something you did was
- * lost*, and the line and the words say it together, so it is never colour alone.
+ * **Framed in `danger`, not the accent — Charcoal, issue #397.** `danger` says *something
+ * you did was lost*, and the line and the words say it together, so it is never colour
+ * alone.
  *
  * **Its first caller is the add on the search screen** —
  * `app/(signed-in)/search/catalogue-result.tsx`, issue #55 — and that it was built before

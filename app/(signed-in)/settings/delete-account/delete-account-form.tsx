@@ -40,9 +40,8 @@ import { confirmationMatches, CONFIRMATION_WORD } from "./confirmation";
  * ── Danger, not filled — issue #405 ──────────────────────────────────────────────────
  *
  * This button was solid accent until Charcoal, on the argument that the most consequential
- * control in the product should not read as less live than a rewatch. Charcoal has no
- * accent hue left to spend, and handoff §5.2 gives *takes something away* its own
- * treatment: the `danger` line and words, never a fill at rest — the same one *Delete list*
+ * control in the product should not read as less live than a rewatch. Handoff §5.2 gives
+ * *takes something away* its own treatment: the `danger` line and words, never a fill at rest — the same one *Delete list*
  * wears in its dialog. Not yet armed it is the `hair` fill and `dim` words of §6, so arming
  * it is visibly the line and the colour arriving.
  */

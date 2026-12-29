@@ -22,8 +22,7 @@ import { SelectionCheckBadge } from "./selection-check-badge";
  * gap, a `66px` poster at a `10px` radius, and no borders at all — `library-grid.tsx`
  * spaces the cells rather than ruling them apart. There is no hover fill, because the
  * cell is already the raised surface the hover used to reach for; `pressable` is the
- * acknowledgement instead. Still **no shadow and no lift**: the `--raised`/`--ground`
- * tone step is the only depth in the redesign.
+ * acknowledgement instead. Still **no shadow and no lift**.
  *
  * The plate went to a poster in #135 (`app/poster.tsx`); the register was rewritten from
  * the built world in #144, and now records this reversal among the rest.

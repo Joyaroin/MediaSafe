@@ -6,8 +6,7 @@ import { OUTLINED_PANEL } from "@/app/buttons";
  * A failure that replaces a region — or a page — has a fixed shape. Since Charcoal (issue
  * #397, handoff §6) it is the **outlined panel** (`app/buttons.ts`'s `OUTLINED_PANEL`): no
  * fill, a `1px` `hair` line, a Row heading in `text`, and the prose at `text-note` capped at
- * `62ch`. It was a `2px` `accent` top rule and an `accent` heading; with no accent hue left,
- * an accent rule would only have been a `text` rule that looked like an underline.
+ * `62ch`. It was a `2px` `accent` top rule and an `accent` heading.
  *
  * The panel is the empty state's frame too, on purpose. Empty and failed stay apart by
  * what they say and by the heading they say it in — never by an alarm colour.

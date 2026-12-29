@@ -4,6 +4,14 @@ import { defineConfig, devices } from "@playwright/test";
 import "dotenv/config";
 
 /**
+ * `TEST_PORT` when it is set, so two checkouts running this suite at once each build and
+ * test their own app; 3100 when it is not. On one port, the second run would reuse the
+ * first one's server and test its build.
+ */
+const PORT = process.env.TEST_PORT?.trim() || "3100";
+const ORIGIN = `http://localhost:${PORT}`;
+
+/**
  * The Playwright seam issue #304 adds — the one
  * seam that exists for properties only a real browser can show: that a navigation
  * resolving faster than `--dur-pending-hold` paints no pending bars, and that one slower
@@ -21,8 +29,8 @@ import "dotenv/config";
  *
  * Chromium only — the three properties under test are about the pending state's own
  * timing, not about a browser engine's rendering quirks, so a second and third project
- * would triple the run for nothing this ticket asks for. Port 3100, not 3000, so this
- * never fights a `next dev` server already running on the usual port.
+ * would triple the run for nothing this ticket asks for. Port 3100 by default, not 3000,
+ * so this never fights a `next dev` server already running on the usual port.
  */
 export default defineConfig({
   testDir: path.join(__dirname, "tests/e2e"),
@@ -45,7 +53,7 @@ export default defineConfig({
   reporter: process.env.CI ? [["line"], ["html", { open: "never" }]] : "list",
 
   use: {
-    baseURL: "http://localhost:3100",
+    baseURL: ORIGIN,
     storageState: path.join(__dirname, "tests/e2e/.auth/fixture-session.json"),
     trace: "retain-on-failure",
     /**
@@ -83,8 +91,8 @@ export default defineConfig({
    * from a previous run can never be what the suite measures.
    */
   webServer: {
-    command: "npm run build && npm run start -- -p 3100",
-    url: "http://localhost:3100",
+    command: `npm run build && npm run start -- -p ${PORT}`,
+    url: ORIGIN,
     timeout: 180_000,
     reuseExistingServer: !process.env.CI,
   },
