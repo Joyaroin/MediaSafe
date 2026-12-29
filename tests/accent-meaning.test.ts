@@ -97,11 +97,11 @@ describe("the library's controls carry no live edge — Charcoal, issue #397", (
   });
 });
 
-describe("the up-next episode is marked by its row, not a colour — Charcoal, issue #403", () => {
+describe("the up-next number takes no accent — Charcoal, issue #403", () => {
   // `EPISODE_NUMBER_UP_NEXT` used to be the live edge's solid chip. The accent is
-  // coral since #639 and not for a number, and handoff §5.2 marks the Up next episode
-  // by its label and a raised row instead (`EPISODE_ROW_UP_NEXT`). The number is the same
-  // numeral as every other, in `text` rather than `dim`. No meaning is added.
+  // coral since #639 and not for a number: the row says *Up next* in its label and its
+  // coral line (`EPISODE_ROW_UP_NEXT`, #640). The number is the same numeral as every
+  // other, in `text` rather than `dim`.
   it("draws the up-next number as the plain numeral, in text, with no accent", () => {
     expect(EPISODE_NUMBER_UP_NEXT).toContain("text-text");
     expect(EPISODE_NUMBER_UP_NEXT).not.toMatch(/\b(?:bg|text)-accent/);

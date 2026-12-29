@@ -787,7 +787,7 @@
    container the way `field-well` and `frosted` record their own pre-naming history; nothing
    here is a custom property, and nothing new is added to §2's palette.
 
-   **Applied to every raised container — result rows, list rows, rail cards, programme-note
+   **Applied to raised containers — result rows, list rows, rail cards, programme-note
    panels — and never to a field.** `field-well`'s own inset ring above is load-bearing: it
    thickens to `2px` on focus and *is* the focus indicator, so a second inset shadow on the
    same element would either stack at rest or fight the state that already owns this
@@ -799,7 +799,7 @@
    dark — see the note beside them for why a poster needs the stronger value and a card does
    not. */
 /* A season's progress segments at rest — handoff §6: one `4px` segment per aired
-   episode, watched in `text`, the rest at 16% ink in light and 24% white in dark. The
+   episode, watched in coral, the rest at 16% ink in light and 24% white in dark. The
    one place the two themes want a different share of the same token, so the share is
    chosen under the same three theme states every token resolves through. Tonight's
    featured episode is the first caller (issue #400). */

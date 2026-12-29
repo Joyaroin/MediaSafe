@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
+
 import { DayWatches } from "./day-watches";
 import { dayInWords, watchesInWords, type Heatmap } from "./heatmap";
 
@@ -9,14 +11,13 @@ import { dayInWords, watchesInWords, type Heatmap } from "./heatmap";
  * The year grid — issue #372. One cell per day, Monday-to-Sunday columns, shaded by how
  * many watches the day had; selecting a day lists them beneath.
  *
- * ── Neutral only: five steps from `hair` to `text` ───────────────────────────────────
+ * ── How far you are: five steps from `sunk` to coral ─────────────────────────────────
  *
- * Handoff §5.1's ramp, and no new token for it (issue #405): level 0 is `hair`, level 4 is
- * `text`, and the three between are `text` mixed into `hair` at 25, 50 and 75% — mixed
- * `in oklab`, as `plate-line` and `frosted` mix, so the steps stay one even grey ramp in
- * both themes rather than drifting warm partway. Never the accent (nothing here is live
- * or the screen's one action) and never a poster tint; `tests/accent-sweep.test.ts` and
- * `tests/you-and-settings.test.ts` hold it.
+ * Spec #638's ramp, and no new token for it: level 0 is `sunk`, level 4 is coral
+ * (`HOW_FAR_YOU_ARE.fill`), and the three between are coral mixed into `sunk` at 25, 50
+ * and 75%, mixed `in oklab`. Each step is 1.2:1 or better against the one below it in both
+ * schemes (`tests/heatmap.test.ts`). A day's count is also in words, on the cell's label
+ * and above the list.
  *
  * ── One tab stop, arrows inside ──────────────────────────────────────────────────────
  *
@@ -32,11 +33,11 @@ import { dayInWords, watchesInWords, type Heatmap } from "./heatmap";
  */
 
 export const SHADES = [
-  "bg-hair",
-  "bg-[color-mix(in_oklab,var(--color-text)_25%,var(--color-hair))]",
-  "bg-[color-mix(in_oklab,var(--color-text)_50%,var(--color-hair))]",
-  "bg-[color-mix(in_oklab,var(--color-text)_75%,var(--color-hair))]",
-  "bg-text",
+  "bg-sunk",
+  "bg-[color-mix(in_oklab,var(--color-accent)_25%,var(--color-sunk))]",
+  "bg-[color-mix(in_oklab,var(--color-accent)_50%,var(--color-sunk))]",
+  "bg-[color-mix(in_oklab,var(--color-accent)_75%,var(--color-sunk))]",
+  HOW_FAR_YOU_ARE.fill,
 ] as const;
 
 /** One column of cells and one gap, which is also the month labels' pitch. */

@@ -10,7 +10,8 @@ import { toStorageState } from "./support/storage-state";
 
 /**
  * Issue #372 in a real browser: the year grid is on You, opens on the latest watched day,
- * is usable by keyboard, and fits a phone without scrolling the page sideways. Its own
+ * is usable by keyboard, and fits a phone without scrolling the page sideways. Its steps run
+ * from `sunk` to coral (#640). Its own
  * account (the fixture user's zone is UTC); `seedWatchingShow` marks the pilot now.
  */
 
@@ -54,6 +55,67 @@ test("opens on today's watch, and arrow keys move a day and a week", async ({ pa
   await page.keyboard.press("End");
   await expect(todayCell).toBeFocused();
 });
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`the steps run from sunk to coral, each told from the next, in ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/you");
+    const todayCell = page.getByRole("button", { name: `1 watch on ${dayInWords(new Date())}` });
+    await expect(todayCell).toBeVisible();
+
+    // The legend's five swatches, as the bytes a screen is sent, beside the two ends' tokens.
+    // Found inside the region, which leaves out the hidden copy the page streams in from.
+    const less = page.getByRole("region", { name: "A year of watching" }).getByText("Less", { exact: true });
+    const painted = await less.evaluate((less) => {
+      const context = document.createElement("canvas").getContext("2d")!;
+      const bytes = (colour: string) => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = colour;
+        context.fillRect(0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data];
+      };
+      const token = (name: string) => {
+        const probe = document.createElement("span");
+        probe.style.color = `var(--color-${name})`;
+        less.appendChild(probe);
+        const value = bytes(getComputedStyle(probe).color);
+        probe.remove();
+        return value;
+      };
+      const swatches = [...less.parentElement!.children].filter((child) => child.textContent === "");
+      return {
+        swatches: swatches.map((swatch) => bytes(getComputedStyle(swatch).backgroundColor)),
+        sunk: token("sunk"),
+        accent: token("accent"),
+      };
+    });
+
+    expect(painted.swatches).toHaveLength(5);
+    expect(painted.swatches[0]).toEqual(painted.sunk);
+    expect(painted.swatches[4]).toEqual(painted.accent);
+
+    const luminance = ([r, g, b]: number[]) => {
+      const [lr, lg, lb] = [r, g, b].map((byte) => {
+        const c = byte / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+    };
+    for (let step = 1; step < 5; step += 1) {
+      const [hi, lo] = [painted.swatches[step], painted.swatches[step - 1]]
+        .map(luminance)
+        .sort((a, b) => b - a);
+      expect((hi + 0.05) / (lo + 0.05), `step ${step} against step ${step - 1}`).toBeGreaterThanOrEqual(1.2);
+    }
+
+    // Today's one watch is painted as the legend's second step.
+    const cell = await todayCell.evaluate((element) => getComputedStyle(element).backgroundColor);
+    const second = await less.evaluate(
+      (label) => getComputedStyle(label.parentElement!.children[2]).backgroundColor,
+    );
+    expect(cell).toBe(second);
+  });
+}
 
 test("fits a phone, scrolling inside its own box, opened on today", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 900 });
