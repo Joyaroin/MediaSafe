@@ -195,7 +195,9 @@ test("a lost write empties the row's tick slowly while the toast arrives", async
   await row(page, lost).getByRole("button", { name: markEpisode(lost, 2) }).click();
 
   await expect(page.getByRole("alert").getByText("That did not save")).toBeVisible();
-  const tick = row(page, lost).getByRole("button", { name: markEpisode(lost, 2) }).locator("span");
+  const tick = row(page, lost)
+    .getByRole("button", { name: markEpisode(lost, 2) })
+    .locator(":scope > span");
   await expect(tick).toHaveClass(/tick-rewind/);
   expect(await tick.evaluate((element) => getComputedStyle(element).animationDuration)).toBe(
     "0.42s",

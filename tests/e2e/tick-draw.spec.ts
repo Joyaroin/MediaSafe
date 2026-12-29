@@ -90,13 +90,16 @@ async function expectPartDrawn(stroke: Locator) {
   expect(reached).toBeLessThan(1);
 }
 
-/** Records every drawing tick as it is added, with what it looked like just then. */
+/** Records each drawing tick once, as it first appears, with what it looked like just then. */
 const watchForDrawings = (page: Page) =>
   page.evaluate(() => {
     const seen: { animation: string; offset: string }[] = [];
     (window as unknown as { drawings: typeof seen }).drawings = seen;
+    const known = new WeakSet<Element>();
     const look = (node: Element) => {
       for (const stroke of node.querySelectorAll(".tick-draw path")) {
+        if (known.has(stroke)) continue;
+        known.add(stroke);
         const style = getComputedStyle(stroke);
         seen.push({ animation: style.animationName, offset: style.strokeDashoffset });
       }
