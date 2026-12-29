@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
@@ -10,7 +10,8 @@ import { toStorageState } from "./support/storage-state";
 /**
  * Spec #638, section 4 (#644) — one typeface, in a real browser: no serif is declared, the
  * word *Tonight* over the artwork stays large text, a clamped title shows its letters
- * whole, and no measured heading's letters reach what is under it.
+ * whole, no measured heading's letters reach what is under it, and a long word in a
+ * dialog's heading stays inside the dialog.
  *
  * The names are written into the headings the app drew, because a section heading never
  * shows a title's name and only one show at a time is featured.
@@ -150,6 +151,50 @@ async function measure(heading: Locator, text: string | null) {
 /** Half a pixel of rounding between the canvas's metrics and the layout's. */
 const ROUNDING = 0.5;
 
+const openAddToList = async (page: Page) => {
+  await page.goto(`/titles/${featured.libraryEntryId}`);
+  await page.getByRole("button", { name: `List: add ${featured.titleName} to a list` }).click();
+};
+
+/** Every dialog whose heading prints a name. */
+const DIALOGS = [
+  {
+    name: "Add to a list",
+    heading: "[id^=add-to-list-][id$=-h]",
+    around: (word: string) => `Add “${word}” to a list`,
+    // Its width is set, where the others grow with their heading until the screen stops them.
+    fixedWidth: true,
+    open: openAddToList,
+  },
+  {
+    name: "Delete list",
+    heading: "[id^=delete-list-]",
+    around: (word: string) => `Delete “${word}”?`,
+    fixedWidth: false,
+    open: async (page: Page, device: string) => {
+      const list = `Type ${device}`;
+      await openAddToList(page);
+      await page.getByRole("dialog").getByRole("textbox").fill(list);
+      await page.getByRole("dialog").getByRole("textbox").press("Enter");
+      await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+      await page.goto("/library?view=lists");
+      await page.getByRole("link", { name: new RegExp(list) }).click();
+      await page.getByLabel(`More for ${list}`).filter({ visible: true }).click();
+      await page.getByRole("button", { name: "Delete list" }).click();
+    },
+  },
+  {
+    name: "the watch menu",
+    heading: "#watch-menu-h",
+    around: (word: string) => `Season 1, Episode 1 — ${word}`,
+    fixedWidth: false,
+    open: async (page: Page) => {
+      await page.goto(`/titles/${featured.libraryEntryId}`);
+      await page.getByRole("button", { name: /watched\. Change this watch$/ }).click();
+    },
+  },
+];
+
 for (const [device, size] of SIZES) {
   const surfaces = [
     { name: "Tonight's featured title", path: () => "/up-next", heading: "#tonight-featured-title" },
@@ -199,6 +244,22 @@ for (const [device, size] of SIZES) {
           );
         }
       }
+    });
+  }
+
+  for (const dialog of DIALOGS) {
+    test(`a long word stays inside the heading of ${dialog.name}, ${device}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await dialog.open(page, device);
+      const heading = page.locator(dialog.heading);
+      await expect(heading).toBeVisible();
+
+      const at = await measure(heading, dialog.around("Donaudampfschifffahrtsgesellschaft"));
+
+      if (dialog.fixedWidth || device === "phone") {
+        expect(at.longestWord, "the word is wider than the heading").toBeGreaterThan(at.width);
+      }
+      expect(at.overAtTheSide, "over the side").toBeLessThanOrEqual(0);
     });
   }
 
