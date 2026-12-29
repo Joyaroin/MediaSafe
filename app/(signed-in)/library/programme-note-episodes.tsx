@@ -429,7 +429,7 @@ function SeasonList({
 const TRAILING = "flex w-20 shrink-0 items-center justify-end gap-2";
 
 /**
- * The Episode Line: the number as a dim serif numeral; the episode **name** at `16/500`
+ * The Episode Line: the number as a dim numeral; the episode **name** at `16/500`
  * as the actual content; the tick in the trailing slot, or an unaired episode's date.
  * The up-next episode's row is raised, its numeral in `text`, with an *Up next* label under
  * the name (Charcoal §8.6, #403); a watched episode's name is dimmed, and nothing else

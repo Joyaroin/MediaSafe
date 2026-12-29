@@ -1,15 +1,13 @@
-import { OUTLINED_PANEL } from "@/app/buttons";
-
 /**
  * The failure treatment, written once.
  *
- * A failure that replaces a region — or a page — has a fixed shape. Since Charcoal (issue
- * #397, handoff §6) it is the **outlined panel** (`app/buttons.ts`'s `OUTLINED_PANEL`): no
- * fill, a `1px` `hair` line, a Row heading in `text`, and the prose at `text-note` capped at
- * `62ch`. It was a `2px` `accent` top rule and an `accent` heading.
+ * A failure that replaces a region — or a page — has a fixed shape (spec #638, section 3):
+ * a `1px` `danger` line, a warning sign in `danger` (`errors/warning-sign.tsx`) beside a Row
+ * heading in `text`, and the prose at `text-note` capped at `62ch`. No text is in `danger`.
  *
- * The panel is the empty state's frame too, on purpose. Empty and failed stay apart by
- * what they say and by the heading they say it in — never by an alarm colour.
+ * An empty state has the outlined panel's `hair` line and no sign, so the two are told
+ * apart before a word is read. `errors/standalone-sign-in-instruction.tsx` is not an error
+ * and keeps that plain panel.
  *
  * It is written here for the same reason `recovery-buttons.ts` exists, and that file's
  * reasoning is the argument: *a class string copied three times is a treatment that drifts
@@ -30,11 +28,12 @@ import { OUTLINED_PANEL } from "@/app/buttons";
  * something you did was lost.
  */
 
-/** The block itself: the outlined panel. */
-export const FAILURE_SECTION = OUTLINED_PANEL;
+/** The block itself: the outlined panel's shape, with a `danger` line for its `hair` one. */
+export const FAILURE_SECTION = "rounded-[var(--radius-6)] danger-line p-5";
 
-/** The headline, at Row size — the type table's step for failure headings (handoff §5.3). */
-export const FAILURE_HEADING = "text-row font-semibold text-text";
+/** The headline, at Row size — the type table's step for failure headings (handoff §5.3).
+ *  The sign sits beside it, and `wrap-anywhere` lets a long title name wrap there. */
+export const FAILURE_HEADING = "flex items-start gap-2.5 text-row font-semibold wrap-anywhere text-text";
 
 /**
  * The sentences. `62ch` is the measure the type table gives read-failure prose.

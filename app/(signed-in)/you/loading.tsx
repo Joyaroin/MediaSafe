@@ -28,12 +28,12 @@ export default function YouLoading() {
 
         <SkeletonRegion className="gap-0 pb-8">
           <div className="px-gutter pt-4 pb-2 lg:px-10">
-            <Block className="h-7 w-36" />
+            <Block className="h-6 w-36" />
             <Block className="mt-2 h-[106px] w-full [--poster-radius:var(--radius-5)]" />
           </div>
 
           <div className="px-gutter pt-4 pb-2 lg:px-10">
-            <Block className="h-7 w-56" />
+            <Block className="h-6 w-56" />
             <div className="mt-2 grid grid-cols-4 gap-3">
               {["a", "b", "c", "d"].map((key) => (
                 <Block key={key} className="h-[68px] w-full" />
@@ -43,7 +43,7 @@ export default function YouLoading() {
 
           <div className="pt-4">
             <div className="px-gutter pb-2.5 lg:px-10">
-              <Block className="h-7 w-28" />
+              <Block className="h-6 w-28" />
             </div>
             <div className="flex gap-3 overflow-hidden px-gutter lg:px-10">
               {["a", "b", "c", "d", "e", "f"].map((key) => (

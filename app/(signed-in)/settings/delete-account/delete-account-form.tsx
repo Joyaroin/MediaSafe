@@ -13,6 +13,7 @@ import { DESTRUCTIVE_BUTTON } from "@/app/buttons";
 import { IN_FLIGHT, NOT_YET_ARMED } from "@/errors/recovery-buttons";
 import { referenceFor } from "@/errors/reference";
 import { ReferenceLine } from "@/errors/reference-line";
+import { WarningSign } from "@/errors/warning-sign";
 import { deleteAccountAction, type DeleteAccountOutcome } from "./actions";
 import { confirmationMatches, CONFIRMATION_WORD } from "./confirmation";
 
@@ -41,9 +42,9 @@ import { confirmationMatches, CONFIRMATION_WORD } from "./confirmation";
  *
  * This button was solid accent until Charcoal, on the argument that the most consequential
  * control in the product should not read as less live than a rewatch. Handoff §5.2 gives
- * *takes something away* its own treatment: the `danger` line and words, never a fill at rest — the same one *Delete list*
- * wears in its dialog. Not yet armed it is the `hair` fill and `dim` words of §6, so arming
- * it is visibly the line and the colour arriving.
+ * *takes something away* its own treatment: the `danger` line, never a fill at rest — the
+ * same one *Delete list* wears in its dialog. Not yet armed it is the `hair` fill and `dim`
+ * words of §6, so arming it is visibly the line arriving.
  */
 /**
  * The distinction moved to `errors/irreversible-failure.ts` when issue #142's remove became
@@ -120,6 +121,7 @@ export function DeleteAccountForm() {
         // to say is that something the reader believes happened did not.
         <section role="alert" className={`mb-8 ${FAILURE_SECTION}`}>
           <h2 className={FAILURE_HEADING}>
+            <WarningSign />
             {failure.kind === "refused"
               ? "Your account was not deleted"
               : "MediaSafe does not know whether your account was deleted"}

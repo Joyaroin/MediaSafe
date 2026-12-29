@@ -154,7 +154,7 @@ export function WatchMenu({
     >
       {/* Never swapped out by `confirming` — issue #315's acceptance criterion that the
           episode being acted on stays identifiable while the confirmation is shown. */}
-      <h2 id="watch-menu-h" className="bill-title text-bill-lg text-text">
+      <h2 id="watch-menu-h" className="bill-title break-words text-bill-lg text-text">
         {named}
       </h2>
 
@@ -212,8 +212,7 @@ export function WatchMenu({
               onClick={() => (unwatchNeedsConfirm(watches) ? setConfirming(true) : unwatch())}
               label="Unwatch"
               description="Removes every watch of it, including any from your import."
-              icon={<UnwatchIcon className="h-4 w-4" />}
-              destructive
+              icon={<UnwatchIcon className="h-4 w-4 fill-danger" />}
             />
           </ul>
 
@@ -234,13 +233,11 @@ function MenuItem({
   label,
   description,
   icon,
-  destructive = false,
 }: {
   readonly onClick: () => void;
   readonly label: string;
   readonly description: string;
   readonly icon?: React.ReactNode;
-  readonly destructive?: boolean;
 }) {
   return (
     <li>
@@ -249,11 +246,7 @@ function MenuItem({
         onClick={onClick}
         className="flex min-h-11 w-full flex-col items-start gap-0.5 rounded-[var(--radius-4)] px-3 py-2.5 text-left transition-colors duration-[var(--dur-fast)] hover:quiet-fill"
       >
-        <span
-          className={`flex items-center gap-1.5 text-item font-semibold ${
-            destructive ? "text-danger" : "text-text"
-          }`}
-        >
+        <span className="flex items-center gap-1.5 text-item font-semibold text-text">
           {icon}
           {label}
         </span>

@@ -25,7 +25,7 @@ import { readLaunchMode, serverLaunchMode, subscribeToLaunchMode } from "./launc
  * *Idle* is the button. *In flight* is the button, disabled, saying what is happening —
  * the round trip to Google is a full page navigation and can take seconds on a phone, and
  * a button that looks pressable while it is already working is a button that gets pressed
- * again. *Failed* is the outlined panel above it.
+ * again. *Failed* is the failure panel above it.
  *
  * The in-flight state is never cleared on success, and that is deliberate rather than an
  * oversight: success **is** the navigation away. Clearing it would make the button look

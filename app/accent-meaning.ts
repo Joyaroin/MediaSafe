@@ -33,7 +33,7 @@ export type AccentIcon = "text-accent";
 /**
  * The one main action on a surface — `app/buttons.ts`'s filled buttons. Issue #357 narrowed
  * the register to the primary button, and a surface holds at most one, Search's per-row
- * *Add* excepted. Every other button is quiet, plain or danger.
+ * *Add* excepted. Every other button is quiet, plain, destructive or an error's solid one.
  */
 export const THE_BUTTON_REGISTER: AccentMeaning & {
   /** The filled face: a coral ground with `accent-ink` on it. */

@@ -8,9 +8,18 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
 - **Colour:** black and coral, with coral as an accent, in place of warm charcoal greys with no accent
   colour. The values are the spec's section 1, declared in `app/globals.css` (#639; #650 takes a
   recorded watch and the banners off the accent).
-- **Errors:** to be filled in by #641.
+- **Errors:** every error has a `danger` line, a warning sign in `danger` and words in `text`,
+  in place of the outlined panel with no alarm colour. Its own main button is solid `text`, not
+  coral. A destructive button or menu item keeps `text` words, with a `danger` line or icon.
+  No text is set in `danger` (#641).
 - **Selection:** to be filled in by #642.
-- **Type:** to be filled in by #644.
+- **Type:** Instrument Sans everywhere, in place of Instrument Serif titles and the italic serif
+  finish line. Headings, screen titles and numerals are weight 650 at 0.8 of the sizes below, and
+  the word *Tonight* over the artwork is never under 24px (#644).
+- **App icon:** the safe dial, coral on near-black, in the same fixed colours in dark and light, in
+  place of the framed bar that read `--color-accent`. `app/icon.svg` and the mark in
+  `app/press-mark.tsx` each draw it, the touch icon is that mark with square corners, and
+  `tests/manifest.test.ts` holds all three to one drawing (#643).
 - **Movement:** to be filled in by #648.
 - **Tilt:** to be filled in by #646.
 

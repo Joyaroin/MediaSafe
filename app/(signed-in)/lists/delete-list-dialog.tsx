@@ -31,9 +31,9 @@ import { formatTitleCount } from "./title-count";
  *
  * It used to open from a *Delete* button on every row of Lists; that button moved behind
  * the three-dot menu on the list's page (handoff §8.5, issue #402), and `ListDetailSurface`
- * is the one caller. The confirm is the danger treatment — a `danger` line and `danger`
- * text, never a fill — because it takes something away, and *Cancel* is plain. Neither is
- * filled: nothing here is the one main action.
+ * is the one caller. The confirm is the destructive button — a `danger` line and `text`
+ * words — because it takes something away, and *Cancel* is plain. Neither is filled:
+ * nothing here is the one main action.
  */
 export function DeleteListDialog({
   ref,
@@ -88,7 +88,7 @@ export function DeleteListDialog({
       // before its own entrance has finished.
       className={DIALOG_FRAME}
     >
-      <h2 id={`delete-list-${listId}-h`} className="bill-title text-bill-lg text-text">
+      <h2 id={`delete-list-${listId}-h`} className="bill-title break-words text-bill-lg text-text">
         Delete &ldquo;{listName}&rdquo;?
       </h2>
 

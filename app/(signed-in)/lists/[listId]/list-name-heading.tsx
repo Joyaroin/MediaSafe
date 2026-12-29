@@ -7,6 +7,7 @@ import { renameListAction, type RenameListActionOutcome } from "@/app/(signed-in
 import { LIST_NAME_MAX_LENGTH } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
+import { WarningSign } from "@/errors/warning-sign";
 
 /**
  * A list's name, and the way to change it — issue #357; a typo in a list name used to be
@@ -116,7 +117,8 @@ export function ListNameHeading({
         Cancel
       </button>
       {duplicate ? (
-        <p id="rename-duplicate" role="alert" className="w-full text-item font-medium text-danger">
+        <p id="rename-duplicate" role="alert" className="flex w-full items-start gap-2 text-item font-medium text-text">
+          <WarningSign className="mt-0.5 h-4 w-4" />
           You already have a list with that name.
         </p>
       ) : null}

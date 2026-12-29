@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
+import { UnwatchIcon } from "@/app/(signed-in)/library/unwatch-icon";
 import { ICON_BUTTON, MENU_ITEM } from "@/app/buttons";
 import type { ListDetailRow, ListDetailTitleRow } from "@/db/access";
 import { BackToListsBar } from "../back-to-lists-bar";
@@ -117,7 +118,8 @@ function ListMenu({
         <button type="button" onClick={() => choose(onRename)} className={`${MENU_ITEM} text-text`}>
           Rename
         </button>
-        <button type="button" onClick={() => choose(onDelete)} className={`${MENU_ITEM} font-medium text-danger`}>
+        <button type="button" onClick={() => choose(onDelete)} className={`${MENU_ITEM} gap-2 font-medium text-text`}>
+          <UnwatchIcon className="h-4 w-4 fill-danger" />
           Delete list
         </button>
       </div>

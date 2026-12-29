@@ -217,9 +217,8 @@ describe("nothing upcoming, and a read that failed", () => {
       createElement(ReadFailure, { reference: "abc123", retry: () => {} }),
     );
 
-    // Charcoal (issue #397): both are the outlined panel, so the frame is shared. The
-    // heading's voice is not — the empty state heads in the serif, the failure in the sans
-    // at Row size — and only the failure carries a reference.
+    // The empty state heads as a title, the failure at Row size, and only the failure
+    // carries a reference.
     expect(empty).toContain("bill-title");
     expect(failed).not.toContain("bill-title");
     expect(failed).toContain("text-row font-semibold");
@@ -424,9 +423,9 @@ describe("the films you are waiting for", () => {
 
   /**
    * **One dim line, and no accent.** The countdown was accented under its own amendment
-   * (#252) to tell it from the date above it. Charcoal resolves the accent to the text
-   * colour, so that no longer worked; the Rail joins the two on one dim line (§8.2) and
-   * the `·` does the telling apart. Nothing about the card is chromatic.
+   * (#252) to tell it from the date above it. The accent never sets text now (spec #638,
+   * section 1); the Rail joins the two on one dim line (§8.2) and the `·` does the telling
+   * apart. Nothing about the card is chromatic.
    */
   it("sets the date and the countdown on one dim line, with no accent", () => {
     const markup = renderFilms([filmOn("2026-09-05")]);

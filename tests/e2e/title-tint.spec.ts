@@ -128,7 +128,7 @@ for (const { label, width, height } of [
   });
 
   /**
-   * Charcoal #403 sets the name at Title size (`56px`), so the fixture's *E2E Fixture Show
+   * Charcoal #403 sets the name at Title size, so the fixture's *E2E Fixture Show
    * …* wraps on a phone — the case the slice's acceptance names. The block grows from the
    * row's content top, so wrapping moves nothing above it; this holds that, and checks the
    * two floors the small-text test above does not: the name's own top edge is large text

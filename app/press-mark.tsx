@@ -20,8 +20,7 @@ export function Wordmark({
   nameClassName = "text-bill-xs font-semibold leading-none",
 }: {
   markClassName: string;
-  /** The name's type register. Defaults to Instrument Sans 600 — never the serif, which
-   *  is for titles (handoff §4, issue #396). */
+  /** The name's type register. Defaults to Instrument Sans 600. */
   nameClassName?: string;
 }) {
   return (
@@ -33,35 +32,36 @@ export function Wordmark({
 }
 
 /**
- * The press mark: a hairline square with a struck accent bar.
+ * The press mark: the safe dial (spec #638, section 6), coral on a near-black tile.
  *
- * The same drawing as `app/icon.svg`, and deliberately a second copy of it rather than a
- * shared source. The favicon is a standalone document a browser fetches on its own, with
- * its own opaque ground and no stylesheet to inherit from, so it fixes the accent
- * to the dark palette's value; this one is inline SVG in a page, takes its stroke from
- * `currentColor` and its bar from `var(--color-accent)`, and has no ground at all — so it
- * follows the system setting the favicon cannot. One file cannot be both, and the comment
- * in `app/icon.svg` already names itself as one of the two places the accent lives.
+ * The same shapes as `app/icon.svg`, written out a second time because the favicon is a
+ * standalone document and this is drawn inside a page. `app/apple-icon.tsx` draws this
+ * component into the touch icon, with `corner={0}`. The colours are fixed hex values, not
+ * tokens, so the mark is the same in dark and light. `tests/manifest.test.ts` holds both
+ * copies to one drawing.
  *
  * `aria-hidden` because the wordmark beside it says *MediaSafe* in text. A mark that
  * announced itself as well would have every screen reader read the name twice.
  */
-export function PressMark({ className }: { className?: string }) {
+export function PressMark({
+  className,
+  size,
+  corner = 7.5,
+}: {
+  className?: string;
+  /** Width and height in pixels, for the touch icon. A page sizes it by `className`. */
+  size?: number;
+  /** The tile's corner radius, on the drawing's 32 grid. */
+  corner?: number;
+}) {
   return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-      <rect
-        x="1"
-        y="1"
-        width="22"
-        height="22"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      {/* `var(--color-accent)`, not a Tailwind class: an SVG `fill` attribute cannot read
-          a utility class, but it can read a custom property, which is what lets this
-          bar — unlike `app/icon.svg`'s literal — follow the system's colour scheme. */}
-      <rect x="5" y="10.5" width="14" height="3" fill="var(--color-accent)" />
+    <svg viewBox="0 0 32 32" width={size} height={size} className={className} aria-hidden="true">
+      <rect width="32" height="32" rx={corner} fill="#090909" />
+      <g stroke="#ff978f" strokeWidth="3.2" strokeLinecap="round" fill="none">
+        <circle cx="16" cy="16" r="8.8" />
+        <path d="M16 7.2V3.8M23.6 20.4l3 1.7M8.4 20.4l-3 1.7" />
+      </g>
+      <path d="M13.3 11.6v8.8l7.2-4.4z" fill="#ff978f" />
     </svg>
   );
 }

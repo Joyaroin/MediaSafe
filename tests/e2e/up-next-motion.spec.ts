@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { seedFixtureSession } from "./support/fixture-session";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
@@ -45,6 +45,14 @@ test.use({ storageState: path.join(__dirname, ".auth", "up-next-motion-session.j
 const featured = (page: Page) => page.locator("[data-featured]");
 const row = (page: Page, show: SeededTitle) =>
   page.locator("li", { has: page.getByRole("link", { name: new RegExp(show.titleName) }) });
+/** The face a line is set in: the first family of its stack, and whether it is slanted. */
+const typeOf = (line: Locator) =>
+  line.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { family: style.fontFamily.split(",")[0], style: style.fontStyle };
+  });
+/** `next/font` names the loaded family after it, quoted when the browser gives it back. */
+const SANS_UPRIGHT = { family: expect.stringContaining("Instrument Sans"), style: "normal" };
 const markEpisode = (show: SeededTitle, episode: number) =>
   `Mark ${show.titleName}, Season 1, Episode ${episode} — Fixture Episode ${episode}, watched`;
 
@@ -91,7 +99,7 @@ test("the featured button narrows into the tick, rings while Undo is offered, th
   await expect(featured(page)).toContainText("2 of 3");
 });
 
-test("finishing the season sets the line in italic serif and joins the segments", async ({
+test("finishing the season sets the line sans and upright and joins the segments", async ({
   page,
 }) => {
   await page.goto("/up-next");
@@ -103,9 +111,9 @@ test("finishing the season sets the line in italic serif and joins the segments"
 
   const finish = featured(page).locator(".roll-in .finish-line", { hasText: "Season 1 done" });
   await expect(finish).toBeVisible();
-  expect(await finish.evaluate((element) => getComputedStyle(element).fontStyle)).toBe("italic");
+  expect(await typeOf(finish)).toEqual(SANS_UPRIGHT);
   await expect(featured(page).locator("[data-joined]")).toHaveCount(1);
-  // The larger italic line sits in the same line box: nothing under it moved.
+  // The larger line sits in the same line box: nothing under it moved.
   expect(await segmentsAt()).toBe(before);
 
   // Take it back, so the show stays featured for the tests after this one.
@@ -162,7 +170,7 @@ test("a row's tick pops and rings, and a finished row leaves for Coming up while
   await expect(row(page, leaving).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
   const finish = row(page, leaving).locator(".finish-line", { hasText: "Season 1 done" });
   await expect(finish).toBeVisible();
-  expect(await finish.evaluate((element) => getComputedStyle(element).fontStyle)).toBe("italic");
+  expect(await typeOf(finish)).toEqual(SANS_UPRIGHT);
 
   // After the hold the row closes: the row below takes its place, the poster flies, the
   // Coming up icon nods — and the row above never moved.

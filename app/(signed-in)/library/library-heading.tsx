@@ -12,7 +12,7 @@
  * This used to be `text-bill-sm` — deliberately *smaller* than Search's `text-bill-lg`,
  * on the argument that *Search is a page you read and this is a section head over the
  * thing you came to look at*. The linen redesign overrules that: all four phone tabs get
- * the same 34px `screen-title`, because on a phone they are four peer destinations
+ * the same `screen-title`, because on a phone they are four peer destinations
  * reached by four peer tabs, and a heading that is smaller on one of them reads as that
  * screen being a level deeper than it is. The hairline under the row goes with it, for
  * the same reason the masthead's and Up next's did.
@@ -46,7 +46,7 @@ export function LibraryHeading({
   return (
     // A column, not a wrapping row. The controls used to sit *beside* the heading and
     // wrap under it on a narrow screen; turn 9 stacks them deliberately — the title, then
-    // the chips, then the filter row — because a 34px title with a 32px chip on its
+    // the chips, then the filter row — because a screen title with a 32px chip on its
     // baseline is two different registers fighting for the same line. `gap-y` is not
     // uniform between them (Up next's rail heads have the same shape), so the children space
     // themselves rather than being spaced from here.

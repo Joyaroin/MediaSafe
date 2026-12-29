@@ -1,6 +1,6 @@
 # 0001 — Deploy to k3s on Linode with Argo CD, Vault and Helm
 
-- **Status:** Accepted, stages 0–9 implemented; stage 10 in the migration PR
+- **Status:** Accepted, stages 0–9 implemented; stage 10 done in the repo
 - **Date:** 2026-09-25, revised 2026-09-26 (compute, storage, budget and probes)
 - **Replaces:** Vercel git-integration deploys and Vercel Cron
 - **Amended by:** [ADR 0002](0002-run-k3s-at-home-behind-a-cloudflare-tunnel.md): the cluster moved
@@ -331,9 +331,9 @@ time, so staging's browser errors are tagged the same as prod's.
    together (sweep at 09:00 UTC on k3s from 2026-10-11); Vercel's git integration disconnected,
    which ended the merge freeze. Users move to the new domain, so everyone signs in once there
    whatever the auth secret: cookies don't cross domains.
-10. **Cleanup.** 🔄 In the migration PR: `vercel.json`, `scripts/build.ts` and its test removed
-    (`npm run build` is `next build`; migrations run only in the cluster's Job), the Valkey cache
-    handler unconditional in `next.config.ts`, the temporary `infra-migration` image trigger
-    removed, README and `CLAUDE.md` rewritten for k3s. Left for Adham: delete the Vercel project
-    (after confirming Neon is not Vercel-managed), disable the Google client secret Vercel used,
-    and remove its redirect URI.
+10. **Cleanup.** 🔄 The repo part is done (0b1cbc5): `vercel.json`, `scripts/build.ts` and its test
+    removed (`npm run build` is `next build`; migrations run only in the cluster's Job), the Valkey
+    cache handler unconditional in `next.config.ts`, the temporary `infra-migration` image trigger
+    removed, README and `CLAUDE.md` rewritten for k3s. Not confirmed, three steps in Adham's
+    accounts: deleting the Vercel project (after confirming Neon is not Vercel-managed), disabling
+    the Google client secret Vercel used, and removing its redirect URI.

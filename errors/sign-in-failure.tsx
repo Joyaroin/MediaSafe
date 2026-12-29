@@ -4,6 +4,7 @@ import {
   FAILURE_SECTION,
 } from "./failure-treatment";
 import { ReferenceLine } from "./reference-line";
+import { WarningSign } from "./warning-sign";
 
 /**
  * The third placement: *errors are placed by blast radius: read inline,
@@ -59,7 +60,10 @@ export function SignInFailure({
       role="status"
       className={FAILURE_SECTION}
     >
-      <h2 className={FAILURE_HEADING}>That did not sign you in</h2>
+      <h2 className={FAILURE_HEADING}>
+        <WarningSign />
+        That did not sign you in
+      </h2>
 
       <p className={FAILURE_PROSE}>
         MediaSafe did not hear back from Google, or heard back that the sign-in was

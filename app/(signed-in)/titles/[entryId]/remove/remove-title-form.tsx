@@ -14,6 +14,7 @@ import { DESTRUCTIVE_BUTTON } from "@/app/buttons";
 import { GHOST_RECOVERY } from "@/errors/recovery-buttons";
 import { referenceFor } from "@/errors/reference";
 import { ReferenceLine } from "@/errors/reference-line";
+import { WarningSign } from "@/errors/warning-sign";
 import { removeTitleAction, type RemoveTitleOutcome } from "./actions";
 
 /**
@@ -27,22 +28,6 @@ import { removeTitleAction, type RemoveTitleOutcome } from "./actions";
  *
  * There is no effect in this file and no write on mount. The page renders, the button
  * waits, and navigating away runs nothing. The only path to the action is a press.
- *
- * ── Ghost, where the delete-account button is solid ──────────────────────────────────
- *
- * The Buttons register scopes the solid accent — `bg-accent` on `text-accent-ink`
- * since issue #134 renamed the ink, `signal` on `ink` before it — to the phone's recording
- * control and *the one primary recovery action*; issue #125 widened it for deleting an
- * account and said so out loud. **This does not widen it again**, and the difference is not
- * timidity. That button spends its life dead and arms only once the word is typed, so the
- * accent arriving *is* a live state, which is the job the ink is given. Nothing arms this
- * one, so a solid accent field would sit on the page from the moment it loads — the accent
- * used as a ground rather than as an event, and a colour that means *a watch was recorded*
- * spent on a page where nothing has been. The ghost treatment keeps it an outline until the
- * hover inverts it, and the inversion is an already-sanctioned affordance.
- *
- * `GHOST_RECOVERY` is named for where it was first needed, and its own docblock says it is
- * *only errors-only today*. This is the second kind of surface to want it.
  */
 
 /**
@@ -123,6 +108,7 @@ export function RemoveTitleForm({
         // to say is that something the reader believes happened did not.
         <section role="alert" className={`mb-8 ${FAILURE_SECTION}`}>
           <h2 className={FAILURE_HEADING}>
+            <WarningSign />
             {failure.kind === "refused"
               ? `${titleName} was not removed`
               : `MediaSafe does not know whether ${titleName} was removed`}

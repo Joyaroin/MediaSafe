@@ -11,6 +11,7 @@ import {
 import { GHOST_RECOVERY_COMPACT } from "@/errors/recovery-buttons";
 import { referenceFor } from "@/errors/reference";
 import { ReferenceLine } from "@/errors/reference-line";
+import { WarningSign } from "@/errors/warning-sign";
 import { authClient } from "@/lib/auth-client";
 
 /**
@@ -40,9 +41,8 @@ import { authClient } from "@/lib/auth-client";
  *
  * It does not navigate, and it says so. The blast radius is one region — the reader is
  * still on a working page, still signed in, and one thing they asked for did not happen —
- * so it is placed inline, replacing that region. It is the established
- * treatment rather than a new one: `2px` `accent` top rule, heading in `accent`, a plain
- * sentence, and the same button as the recovery action.
+ * so it is placed inline, replacing that region. It is the established failure treatment
+ * (`errors/failure-treatment.ts`) rather than a new one, above the same button.
  *
  * Navigating anyway would be the serious bug. The reader would see a sign-in page,
  * believe they had signed out — on a borrowed browser, which is a case #8 explicitly
@@ -88,7 +88,10 @@ export function SignOutButton() {
         // appears in response to a press, never on arrival, and what it has to say is
         // that something the reader believes happened did not.
         <section role="alert" className={`mb-6 ${FAILURE_SECTION}`}>
-          <h3 className={FAILURE_HEADING}>You are still signed in</h3>
+          <h3 className={FAILURE_HEADING}>
+            <WarningSign />
+            You are still signed in
+          </h3>
 
           <p className={FAILURE_PROSE}>
             MediaSafe could not reach the server to end this session, so it has not ended.

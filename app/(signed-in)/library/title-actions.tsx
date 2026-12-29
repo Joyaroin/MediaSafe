@@ -13,6 +13,7 @@ import { CheckmarkIcon } from "./checkmark-icon";
 import { giveUpAction, resumeAction } from "./give-up-action";
 import { episodeFullName } from "./season-grouping";
 import { titlePrimaryAction } from "./title-page";
+import { UnwatchIcon } from "./unwatch-icon";
 import { useWatchMark } from "./use-watch-mark";
 import { watchMarks } from "./watch-marks";
 
@@ -254,8 +255,9 @@ function MoreMenu({
         <Link
           href={`/titles/${libraryEntryId}/remove`}
           aria-label={`Remove ${titleName} from your library`}
-          className={`${MENU_ITEM} text-danger`}
+          className={`${MENU_ITEM} gap-2 text-text`}
         >
+          <UnwatchIcon className="h-4 w-4 fill-danger" />
           Remove from library
         </Link>
       </div>

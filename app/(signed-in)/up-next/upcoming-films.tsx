@@ -58,8 +58,8 @@ export function UpcomingFilms({ films }: { films: readonly AwaitedFilm<UpcomingF
 /**
  * One film on the Rail (Charcoal §6, §8.2): a `112px` poster, the name at `14/500`, and one
  * `12px` dim line, *18 Dec 2026 · In 68 days* — the date and the countdown joined, where
- * they were two lines with the countdown in the accent. The accent now resolves to the
- * text colour, so it no longer told the two apart; the `·` does.
+ * they were two lines with the countdown in the accent. The accent never sets text now
+ * (spec #638, section 1), so the `·` tells the two apart.
  *
  * Height is not fixed: the `poster` utility's `2/3` derives it, so a real poster is never
  * cropped (#135), and `items-start` on the track keeps a two-line name from dragging its
