@@ -2445,8 +2445,13 @@ html[data-poster-growing] [data-title-poster] .poster {
   box-shadow: none;
 }
 
-/* A group of its own, so a screen's fade goes on under the copy and not over it. Only the
-   live copy is drawn: a second, older picture of it would be a second poster. */
+/* A group of its own, raised with the title posters' above the screens' and below the phone
+   bar's 100, so a screen's fade goes on under the copy and not over it. Only the live copy is
+   drawn: a second, older picture of it would be a second poster. */
+::view-transition-group(poster-grow),
+::view-transition-group(*.poster) {
+  z-index: 1;
+}
 .poster-grow {
   view-transition-name: poster-grow;
 }
