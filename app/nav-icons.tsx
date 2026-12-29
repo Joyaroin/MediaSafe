@@ -7,9 +7,7 @@
  * `tab-bar.tsx` minted the first three for the phone tab bar (issue #102); `sidebar.tsx`
  * (issue #136) is the second caller, and the reason they moved here — a sidebar with the
  * same destinations drawing its own copies is exactly the kind of drift that leaves a
- * product with two play marks that quietly stop agreeing. `SettingsIcon` is the original inline
- * drawing from `masthead.tsx` (since deleted), extracted for the same reason: the sidebar's own Settings entry
- * needed it, and inlining a second copy was the alternative this file exists to avoid.
+ * product with two play marks that quietly stop agreeing.
  */
 
 import type { DestinationHref } from "./destinations";
@@ -126,8 +124,7 @@ export function YouIcon({ className }: { className?: string }) {
 }
 
 /** Three struck rules with sliders on them — the same rectilinear vocabulary as
- *  `LibraryIcon`, and the same drawing the deleted `masthead.tsx` used inline before this
- *  file existed. */
+ *  `LibraryIcon`. */
 export function SettingsIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">

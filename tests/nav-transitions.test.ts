@@ -218,7 +218,7 @@ describe("which way a screen change moves", () => {
  * ticket names outright: a rule that reaches every group and is corrected after the fact
  * for two of them, rather than a rule that only ever reached the one it was meant for.
  *
- * `*.poster` fixes the scope by reading `view-transition-class`, which the five poster call
+ * `*.poster` fixes the scope by reading `view-transition-class`, which the two poster call
  * sites set and nothing else does. The easing itself is `app/motion.ts`'s `smooth` — the
  * module's one non-bouncing spring — sampled into `linear()` the same way `--spring-press`
  * (#270) sampled `snappy`, recomputed here from the source cited rather than copied, so the
@@ -256,11 +256,10 @@ describe("the poster morph's spring is scoped to posters, not to every group", (
   });
 
   it("every poster call site sets the `poster` view-transition class", () => {
-    // The five halves of the morph named in `app/globals.css`'s own note beside the rule —
-    // a call site that mints a name without the class is a poster the scoped rule cannot
+    // A call site that mints a name without the class is a poster the scoped rule cannot
     // reach, and the morph silently reverts to the browser's stock curve for it alone.
-    // The pair that remains: the title's loading frame and its hero, which share a name so
-    // the poster holds perfectly still while the page fills in around it (UI overhaul).
+    // The pair: the title's loading frame and its hero, which share a name so the poster
+    // holds still while the page fills in around it (UI overhaul).
     const POSTER_CALL_SITES = [
       "app/(signed-in)/library/title-hero.tsx",
       "app/(signed-in)/titles/[entryId]/pending-poster.tsx",
@@ -268,9 +267,6 @@ describe("the poster morph's spring is scoped to posters, not to every group", (
 
     for (const file of POSTER_CALL_SITES) {
       const source = readFileSync(file, "utf8");
-      // The raw-style call sites spell the CSS property in camelCase; the two using
-      // React's `<ViewTransition>` spell the class through its `default` prop instead —
-      // both are read for, rather than assuming one mechanism.
       expect(source, file).toMatch(/viewTransitionClass:\s*"poster"|default="poster"/);
     }
   });

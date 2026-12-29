@@ -24,8 +24,7 @@ import { Wordmark } from "./press-mark";
  * *Visible at all times on desktop* is the acceptance criterion. The page has no scroll
  * container of its own — `(signed-in)/layout.tsx` scrolls at the document level, the same
  * way it always has — so pinning this to the viewport rather than to the document is a
- * sticky element at `top: 0` spanning the full viewport height, the same device
- * `programme-note.tsx`'s pane already uses for its own right-hand rail.
+ * sticky element at `top: 0` spanning the full viewport height.
  *
  * ── Frosted, and why that costs nothing extra here ───────────────────────────────────
  *

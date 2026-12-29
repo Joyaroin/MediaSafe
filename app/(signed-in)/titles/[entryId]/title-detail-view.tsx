@@ -8,37 +8,13 @@ import { ProgrammeNoteContent } from "@/app/(signed-in)/library/programme-note-c
 import type { TitleDetailRow } from "@/db/access";
 
 /**
- * The phone route's thin client shell around `ProgrammeNoteContent` — issue #87 gave that
- * component a way to report a changed `state`, and a page render (the server component
- * this wraps) has nowhere to hold that patch. This is the smallest client boundary that
- * does: seeded from the server's read, and updated only by the one write on the page that
- * changes a state — a film's watched mark (`film-watch-row.tsx`) — the same "patch in
- * place, re-read nothing else" contract `ProgrammeNotePane` holds on desktop.
+ * The title page's thin client shell around `ProgrammeNoteContent` — issue #87 gave that
+ * component a way to report a changed `state`, and a server render has nowhere to hold it.
+ * It is held here, seeded from the server's read, and a report for another entry is ignored.
  *
- * It held two patches until recently. `AbandonControl` and `RatingControl` are both
- * retired, so `onRated` is gone with the second of them and `onStateChange` has one caller
- * left rather than two.
- *
- * The entry-id guard is carried here too, even though this route unmounts on a back press
- * where the pane never navigates. It costs one comparison, and it means the two callers
- * of `ProgrammeNoteContent` answer a landed write identically rather than one of them
- * relying on a topology property to be safe.
- *
- * `posterTransitionName` is `rail-poster-{id}` — issue #141, and the half of the morph
- * this route owns.
- *
- * > **⚠️ This reverses what this file said until #275**, which was: *this route holds
- * > `group-poster-{id}`, a second family, and it currently has no other half — the tile
- * > that minted the matching name was deleted, so the browser runs no morph into this
- * > page.* The second family existed because the phone had two destinations, a sheet and
- * > a route; #268 deleted the sheet and both interceptions, so there is one destination
- * > and one family. `poster-transition-name.ts` carries the whole argument.
- *
- * The other half is live again, and it is the rail tile: an Up next tile now navigates
- * here, under the same name, so the poster the reader touched travels into this page's
- * hero. Next's route navigations are transitions on their own — Next's
- * [View transitions guide](https://nextjs.org/docs/app/guides/view-transitions) says so —
- * so nothing here has to ask for one the way the desktop pane's `select` does.
+ * `posterTransitionName` is `rail-poster-{id}`, the name the loading screen's poster has too
+ * (`pending-poster.tsx`). A pressed poster has no name: where it grows into this page's, it
+ * is a copy (`app/poster-flight.ts`).
  */
 export function TitleDetailView({
   detail,

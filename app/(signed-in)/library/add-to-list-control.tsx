@@ -76,14 +76,11 @@ const SHEET =
  *
  * ── Remounted per title ────────────────────────────────────────────────────────────────
  *
- * `programme-note-content.tsx` keys this component on `detail.titleId`. The desktop pane
- * never navigates (`programme-note.tsx`'s own docblock), so a reader can open this dialog
- * for one title, close it, select a different one, and open it again — a `key` change is
- * what gives every title a clean picked set and a clean fetch rather than several pieces
- * of local state this file would otherwise have to reset by hand on every prop change. A
- * write still in flight when the key changes keeps running — `catalogue-result.tsx`'s own
- * docblock covers why that is safe: the toast it raises on failure is module state that
- * outlives this instance, so a lost write is still reported even once nobody is looking at
+ * `title-actions.tsx` keys this component on `titleId`, for a clean picked set and a clean
+ * fetch per title. A write still in flight when the key changes keeps running —
+ * `catalogue-result.tsx`'s own docblock covers why that is safe: the toast it raises on
+ * failure is module state that outlives this instance, so a lost write is still reported even
+ * once nobody is looking at
  * this dialog's own rows any more.
  */
 type Phase =

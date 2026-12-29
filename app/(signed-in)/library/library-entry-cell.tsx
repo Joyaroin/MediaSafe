@@ -69,11 +69,8 @@ import { SelectionCheckBadge } from "./selection-check-badge";
  *
  * ── The poster leaves as its own prop, since issue #303 ──────────────────────────────
  *
- * The `relative` wrapper the check badge hangs off used to live here; it moved into
- * `selectable-entry.tsx`, which is the one place that can put the morph's transition name
- * on it without this file gaining a client boundary. This file still builds the poster —
- * it stays a server component either way — it just hands the finished element over rather
- * than rendering it directly inside the button.
+ * This file builds the poster and hands the finished element to `selectable-entry.tsx`,
+ * which places it inside the button. This file stays a server component.
  */
 
 /**
@@ -127,9 +124,6 @@ export function LibraryEntryCell({
         }}
         className="pressable lift-tile block w-full text-left"
         posterPath={entry.posterPath}
-        // Issue #303: the one name family every poster morph pairs against
-        // (`poster-transition-name.ts`) — the cell's own half of it, the fourth caller
-        // beside the rail row, the desktop pane and the title's own page.
         poster={
           /* What lifts under a mouse (`.poster-lift`, `app/globals.css`): the poster and its
              check badge together, on a plain element of this server component, so the cell

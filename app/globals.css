@@ -2039,34 +2039,14 @@
   }
 }
 
-/* ── The poster morph, now authored ─────────────────────────────────────────────────
-   Issue #141 shipped the morph on the browser's own defaults: no duration and no easing
-   were declared, so the shared poster moved on the UA's stock curve — around 250ms of
-   near-linear ease. That is the single largest piece of "missing animation" in the app,
-   because it is the one moment where something genuinely travels across the screen and
-   it was the one moment nobody had timed.
-
-   `::view-transition-group` is what moves and resizes the shared poster, so it gets the
-   long confident arrival. Until issue #338 that was `--ease-press` — a hand-picked
-   exponential ease-out standing in for "a thing with mass being carried". It is now
-   `--spring-poster` (declared above, beside `--ease-press`): `app/motion.ts`'s `smooth`,
-   the motion module's one non-bouncing spring, sampled into a `linear()` curve. The CSS
-   arrival and a Motion-driven one are now literally the same curve, not two that merely
-   resemble each other — `--ease-press` was never the spring, only a stand-in for its
-   shape.
+/* ── The poster morph's group ────────────────────────────────────────────────────────
+   The title's loading screen and its page give their posters one name
+   (`library/poster-transition-name.ts`), and the pair's group runs on `--spring-poster`.
 
    ── Scoped to posters, not to every group — issue #338 ────────────────────────────
-   `::view-transition-group(*)` used to mean exactly that: *every* named group, including
-   `root`, `phone-masthead` and `phone-tab-bar`. The chrome pair only escaped it because a
-   later, more specific rule zeroed their `animation` back out — the failure mode this
-   ticket names outright, applying a curve everywhere and clawing back the two places it
-   was wrong. `*.poster` is the fix: the selector matches by `view-transition-class`
-   (Chrome's `view-transition-class` addition), which every poster call site sets to
-   `poster` and nothing else does — `title-hero.tsx`, `selectable-entry.tsx`,
-   `pending-poster.tsx`, `programme-note.tsx` and `up-next-episode-row.tsx`. The masthead
-   and tab-bar groups carry no class at all, so they were never in this rule's scope to
-   begin with, and `root`'s own group — which never visibly resizes — no longer picks up
-   a spring it has no use for either. */
+   `*.poster` matches by `view-transition-class`, which `library/title-hero.tsx` and
+   `titles/[entryId]/pending-poster.tsx` set to `poster`. The tab bar's group has no such
+   class, so this rule does not reach it. */
 ::view-transition-group(*.poster) {
   /* Was `--dur-slow`. With the page settling in `--dur-quick`, a 380ms morph left the
      poster still travelling long after the screen it landed on had finished — the
