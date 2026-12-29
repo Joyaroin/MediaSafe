@@ -10,7 +10,14 @@
  *
  * Shared with the failed state, so a failed read still reads as *Tonight, which did not
  * load* rather than a bare error on a blank page. Spacing is the caller's.
+ *
+ * `tabIndex` so focus can be put on it, from a featured card with no successor
+ * (`tonight-arrivals.tsx`); it is in no tab order.
  */
 export function UpNextHeading() {
-  return <h1 className="screen-title text-screen text-text">Tonight</h1>;
+  return (
+    <h1 tabIndex={-1} className="screen-title text-screen text-text">
+      Tonight
+    </h1>
+  );
 }

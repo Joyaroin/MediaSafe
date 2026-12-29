@@ -122,7 +122,7 @@ export default async function UpNextPage() {
             twice: two marks stores' worth of subscriptions, and two `ViewTransition`s per
             poster sharing a name, which breaks the poster morph on both. The `h1` is drawn
             inside it, over the featured artwork or as a Screen heading. */}
-        <div className="w-full lg:max-w-6xl">
+        <div data-toss-stage="" className="relative w-full lg:max-w-6xl">
           <HoldOver>
             <UpNextWatching
               rails={rails}

@@ -26,7 +26,10 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
 - **How far you are:** Tonight's watched segments, You's heatmap (from `sunk` to coral) and an inset
   line round the up next episode are coral, in place of `text`, a ramp from `hair` to `text` and the
   plate line. Progress bars on posters stay white (#640).
-- **Movement:** to be filled in by #648.
+- **Movement:** a marked tick draws itself (#645). On Tonight, a finished pick is tossed aside and
+  the next rises from behind it, and a finished season's segments join before a light runs once along
+  the bar (#648). With reduced motion the result shows at once. The spec's section 7 has the rest,
+  with a slide between screens, on trial, in place of no directional slides.
 - **Tilt:** to be filled in by #646.
 
 Written 11 October 2026 against `main` at `efb4b59`. Design name: **Charcoal**.
