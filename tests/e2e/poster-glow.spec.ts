@@ -326,7 +326,8 @@ test("row thumbnails and a title page's own poster don't lift", async ({ page })
 
   await page.goto(`/lists/${listId}`);
   await page.getByRole("button", { name: "List", exact: true }).click();
-  await unmoved(page.locator("main ol li .poster").first());
+  await expect(page.getByRole("button", { name: /^Reorder / }).first()).toBeVisible();
+  await unmoved(page.locator("main li .poster").first());
 
   await page.goto(`/titles/${coloured.libraryEntryId}`);
   await unmoved(page.locator("main .poster").first());
