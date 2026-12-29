@@ -360,8 +360,13 @@ async function nothingLeft(page: Page): Promise<void> {
 }
 
 /** The whole of one flight: start, the way there, the landing, and the page beneath.
- *  `before` is how many view transitions had run when the poster was pressed. */
-async function followsItsPoster(page: Page, title: SeededTitle, before: number): Promise<void> {
+ *  `before` is how many view transitions had run when the poster was pressed, and `corner`
+ *  the pressed poster's radius. */
+async function followsItsPoster(
+  page: Page,
+  title: SeededTitle,
+  { before, corner }: { readonly before: number; readonly corner: number },
+): Promise<void> {
   const phone = page.viewportSize()!.width < 1024;
   await flightStarted(page);
   await expect(page).toHaveURL(`/titles/${title.libraryEntryId}`, PATIENCE);
@@ -369,6 +374,8 @@ async function followsItsPoster(page: Page, title: SeededTitle, before: number):
 
   const start = await copyAt(page, 0);
   near(start, pressed, 1);
+  /* Its corner is still the pressed poster's as it sets off. */
+  expect(Math.abs((await cornerOf(flying(page))) - corner)).toBeLessThanOrEqual(0.5);
   await expect(titlePoster(page, title)).toBeHidden();
   await expect(titlePoster(page, title)).toHaveCSS("box-shadow", "none");
 
@@ -384,12 +391,18 @@ async function followsItsPoster(page: Page, title: SeededTitle, before: number):
   }
   const quarter = await copyAt(page, 0.25);
   const half = await copyAt(page, 0.5);
+  const halfCorner = await cornerOf(flying(page));
   const end = await copyAt(page, 1);
   const target = (await titlePoster(page, title).boundingBox())!;
   near(end, target, 1);
   await expect(titlePoster(page, title)).toBeHidden();
   const landed = await cornerOf(titlePoster(page, title));
   expect(Math.abs((await cornerOf(flying(page))) - landed)).toBeLessThanOrEqual(0.5);
+  /* And on a phone it goes from the one to the other, not past either. */
+  if (phone) {
+    expect(halfCorner).toBeGreaterThanOrEqual(Math.min(corner, landed) - 0.5);
+    expect(halfCorner).toBeLessThanOrEqual(Math.max(corner, landed) + 0.5);
+  }
 
   /* On its way: each step is nearer than the last, and none has arrived early. */
   const left = (box: Box) =>
@@ -501,10 +514,13 @@ for (const [width, device] of [
         await countPosters(page, title);
         await settled(page);
         const before = (await transitions(page)).length;
+        const corner = await pressed
+          .locator(".poster")
+          .evaluate((one) => parseFloat(getComputedStyle(one).borderTopLeftRadius));
 
         await (device.hasTouch ? pressed.tap() : pressed.click());
 
-        await followsItsPoster(page, title, before);
+        await followsItsPoster(page, title, { before, corner });
       });
     }
 

@@ -82,7 +82,7 @@ export function flyPosterToTab(poster: Element, destination: DestinationHref): v
  *
  * On a phone the flight is the only movement (issue #699): the screens under it change with
  * no view transition, and the copy moves by `transform` and `opacity` alone, which the
- * graphics chip can carry. Its corner is set once, to be right when it lands.
+ * graphics chip can carry. Its corner is set beside the flight, frame by frame.
  *
  * It gives way, with the page's own poster shown, to any click, to back, and to a screen
  * that draws neither the pressed poster nor the title's: a failed read, or anywhere else.
@@ -152,6 +152,8 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
 
   let flight: Animation | null = null;
   let from: DOMRect | null = null;
+  /* On a phone, sets the copy's corner for how far the flight has got. */
+  let round: (() => void) | null = null;
   let aimed = "";
   let frame = 0;
 
@@ -178,26 +180,33 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
     const laid = (from ??= copy.getBoundingClientRect());
     const over = (box: DOMRect): string =>
       `translate(${box.left - laid.left}px, ${box.top - laid.top}px) scale(${box.width / laid.width}, ${box.height / laid.height})`;
-    /* The corner is scaled with the box, so it is set smaller by the same amount. */
     const scaleX = to.width / laid.width;
-    const corner = `${cornerOf(target) / scaleX}px`;
+    const now = copy.getBoundingClientRect();
 
     /* From where the copy is drawn now: on the pressed poster, or part of the way, if the
        title's poster has moved. Library draws a dropped title's at half opacity. */
     const drawn: Keyframe = {
-      transform: over(copy.getBoundingClientRect()),
+      transform: over(now),
       opacity: getComputedStyle(copy).opacity,
     };
     const landing: Keyframe = {
       transform: over(to),
       opacity: getComputedStyle(target).opacity,
     };
+    /* The corner is scaled with the box, so it is set smaller by the same amount. */
     if (release === null) {
       drawn.borderRadius = `${cornerOf(copy)}px`;
-      landing.borderRadius = corner;
+      landing.borderRadius = `${cornerOf(target) / scaleX}px`;
     } else {
       /* Animating it would keep the flight off the graphics chip. */
-      copy.style.borderRadius = corner;
+      const startScale = now.width / laid.width;
+      const start = cornerOf(copy) * startScale;
+      const stop = cornerOf(target);
+      round = () => {
+        const done = flight!.effect!.getComputedTiming().progress ?? 1;
+        const scale = startScale + (scaleX - startScale) * done;
+        copy.style.borderRadius = `${(start + (stop - start) * done) / scale}px`;
+      };
     }
 
     const tokens = getComputedStyle(root);
@@ -239,6 +248,7 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
     const target = titlePoster(libraryEntryId);
     if (target !== null) {
       aim(target);
+      round?.();
       sharpen(copy, target);
       if (flight?.playState === "finished" && !screenTransitionRunning()) return end();
     } else if (flight === null && source.getClientRects().length > 0) {
