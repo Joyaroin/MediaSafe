@@ -409,6 +409,17 @@ for (const screen of [
       await expect(heading(page, YOU)).toHaveCount(1);
       await expect.poll(scrollY).toBe(youAt);
       const first = await page.screenshot({ clip });
+      // Nor does it drift afterwards: the screen left is at one place all the way through.
+      const place = () =>
+        page.evaluate(
+          () =>
+            getComputedStyle(document.documentElement, "::view-transition-group(app-leaving)")
+              .transform,
+        );
+      const startedAt = await place();
+      expect(startedAt).toContain("matrix");
+      await seekTransition(page, 100);
+      expect.soft(await place(), `${side.name} scrolled: it drifts`).toBe(startedAt);
       await releaseTransition(page);
       await settled(page);
 
