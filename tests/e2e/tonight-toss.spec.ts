@@ -308,9 +308,14 @@ test("a slow write with nothing left brings no loading screen over the toss", as
   await writes.land();
   await page.clock.runFor(100);
 
-  await expect(page.getByText("Nothing queued for tonight")).toBeAttached();
-  await expect(tossed(page)).toHaveCount(1);
+  // Whichever the render brought, the empty screen or the loading one.
+  const empty = page.getByText("Nothing queued for tonight");
+  await expect
+    .poll(async () => (await timesLoading(page)) + (await empty.count()))
+    .toBeGreaterThan(0);
   expect(await timesLoading(page)).toBe(0);
+  await expect(empty).toBeAttached();
+  await expect(tossed(page)).toHaveCount(1);
 });
 
 test("with only a film left, the heading fades in after the toss, and not on a later visit", async ({
