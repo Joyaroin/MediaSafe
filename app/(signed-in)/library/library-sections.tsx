@@ -122,7 +122,7 @@ function SectionBlock({
         <RailTrack
           id={rowId}
           aria-labelledby={headingId}
-          // `pt-6 -mt-4` is `24px` of drawing room above a poster, for its ring, its glow and its
+          // `pt-6 -mt-4` is `24px` of drawing room above a poster, for its ring and its
           // lift, in the place `8px` was: a sideways scroller clips top and bottom too. Below a
           // poster its two lines of words are the room. The head row is `relative`, so it stays
           // above the overlap and keeps its target.

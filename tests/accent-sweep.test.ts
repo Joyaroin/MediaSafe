@@ -26,8 +26,10 @@ import { describe, expect, it } from "vitest";
  *
  * A call site either **declares** a meaning — every use in the file is read off it, or off
  * its `_ICON` export — or it is named in `ACCENT_CALL_SITES` below with a reason. The
- * stylesheet cannot import, so its entry names the meaning and keeps the literal. The walk
- * covers every `.ts`/`.tsx` file under `app/`, `errors/` and `lib/`.
+ * stylesheet cannot import, so its entry names the meaning and keeps the literal. Nor can a
+ * class that mixes the accent be built from a constant, since Tailwind reads whole class
+ * names from the source, so an entry counts its `mixes`. The walk covers every `.ts`/`.tsx`
+ * file under `app/`, `errors/` and `lib/`.
  *
  * ── The accent never sets text ───────────────────────────────────────────────────────
  *
@@ -149,6 +151,8 @@ interface AccentSite {
   /** How many uses the sweep finds in this file. Not merely "has some": a call site gaining
    *  or losing one must fail. */
   readonly tokens: number;
+  /** How many of them are `var(--color-accent)` inside a `color-mix` class. */
+  readonly mixes?: number;
   readonly reason: string;
 }
 
@@ -175,6 +179,22 @@ const ACCENT_CALL_SITES: Readonly<Record<string, AccentSite>> = {
     meaning: "HOW_FAR_YOU_ARE",
     tokens: 1,
     reason: "the title page's season progress bar",
+  },
+  "app/(signed-in)/library/episode-line.ts": {
+    meaning: "HOW_FAR_YOU_ARE",
+    tokens: 1,
+    reason: "the line round the Up next episode on a title's page",
+  },
+  "app/(signed-in)/up-next/tonight-featured.tsx": {
+    meaning: "HOW_FAR_YOU_ARE",
+    tokens: 1,
+    reason: "Tonight's watched segments",
+  },
+  "app/(signed-in)/you/year-heatmap.tsx": {
+    meaning: "HOW_FAR_YOU_ARE",
+    tokens: 4,
+    mixes: 3,
+    reason: "You's year of watching: the fullest step, and the three mixed from coral into sunk",
   },
 
   // ── Where you are ──────────────────────────────────────────────────────────────────
@@ -235,8 +255,11 @@ describe("every accent use in the shipping tree is classified, and no others", (
       ([file, site]) => file !== STYLESHEET && site.meaning !== "LITERAL_EXCEPTION",
     ),
   )("%s names its meaning at every use", (file, site) => {
+    const mixes = matches(/color-mix\(in_oklab,var\(--color-accent\)_\d+%,/g, stripped(file));
+    expect(mixes).toHaveLength(site.mixes ?? 0);
     for (const token of accentTokens(file)) {
       if (site.meaning === "THE_BUTTON_REGISTER" && token.endsWith(FILLED_POINTED)) continue;
+      if (site.mixes !== undefined && token === "var(--color-accent)") continue;
       expect(token).toMatch(new RegExp(`^${site.meaning}(?:_ICON$|\\.)`));
     }
   });

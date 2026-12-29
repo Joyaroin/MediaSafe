@@ -585,7 +585,7 @@ function EpisodeLine({
   }
 
   // Up next is the row's own state now, not a chip on its number (Charcoal §8.6): raised,
-  // labelled, its numeral and ring in `text`. It stops being up next the moment it is
+  // lined in coral, labelled, its numeral and ring in `text`. It stops being up next the moment it is
   // marked, so the row settles into an ordinary watched row.
   const upNext = episode.upNext && !watched;
 

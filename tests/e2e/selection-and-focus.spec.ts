@@ -13,6 +13,7 @@ import {
   seedShowWithSeason,
   seedUnwatchedTitle,
   seedWatchingShow,
+  seedWatchlistFilms,
   type SeededTitle,
 } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
@@ -38,6 +39,8 @@ test.beforeAll(async () => {
     await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], abandoned: true });
   }
   seasons = await seedShowWithSeason(session.userId, { episodes: 3, watched: [1] });
+  // Coming up's film rail, enough to overflow it.
+  await seedWatchlistFilms(session.userId, 6);
 
   const pool = createPool(requireDatabaseUrl());
   try {
@@ -254,6 +257,7 @@ const SCREENS = [
   { name: "You", url: "/you", stops: 10 },
   { name: "Search", url: "/search", stops: 8 },
   { name: "Settings", url: "/settings", stops: 8 },
+  { name: "Coming up", url: "/coming-up", stops: 8 },
 ] as const;
 
 for (const viewport of [PHONE, DESKTOP]) {
@@ -337,6 +341,7 @@ const DRAWN = [
   { name: "Library's grid", url: "/library?view=show&section=watching" },
   { name: "You's rails", url: "/you" },
   { name: "Search's rails", url: "/search" },
+  { name: "Coming up's films", url: "/coming-up" },
 ] as const;
 
 for (const viewport of [PHONE, DESKTOP]) {
@@ -363,6 +368,17 @@ for (const viewport of [PHONE, DESKTOP]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
     });
   }
+}
+
+// Between the desktop breakpoint and Coming up's widest column, the rail ends at the window's edge.
+for (const width of [1024, 1280]) {
+  test(`Coming up's films never make the page scroll sideways at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/coming-up");
+    await expect(page.locator("main ol .poster").first()).toBeVisible();
+    await settled(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
 }
 
 test("a rail moves for a tile the keyboard reaches cut off, and for nothing else", async ({

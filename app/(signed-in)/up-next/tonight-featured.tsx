@@ -7,6 +7,7 @@ import { useState } from "react";
 import { CheckmarkIcon } from "@/app/(signed-in)/library/checkmark-icon";
 import { DrawnTick, useDrawsMark } from "@/app/(signed-in)/library/watch-mark-motion";
 import { stillSrc } from "@/app/(signed-in)/library/episode-still";
+import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
 import { PRIMARY_BUTTON_LARGE, SECONDARY_BUTTON } from "@/app/buttons";
 import { posterSrc } from "@/app/poster";
 import { carryPoster } from "@/app/poster-handoff-memory";
@@ -312,7 +313,7 @@ const ARTWORK_WIDTH = 780;
 
 /**
  * The season's progress — handoff §6: one `4px` segment per aired episode, `4px` apart,
- * watched in `text` and the rest in `segment-rest`. It moves as the mark lands, because
+ * watched in coral (`HOW_FAR_YOU_ARE.fill`) and the rest in `segment-rest`. It moves as the mark lands, because
  * `progress` is derived from the episode on show; the fill is a colour transition on
  * `--dur-roll`, the count's beat.
  *
@@ -341,7 +342,7 @@ function SeasonSegments({
           transition={smooth}
           data-watched={index < progress.watched ? "" : undefined}
           className={`h-1 flex-1 transition-colors duration-[var(--dur-roll)] ${
-            index < progress.watched ? "bg-text" : "segment-rest"
+            index < progress.watched ? HOW_FAR_YOU_ARE.fill : "segment-rest"
           }`}
           style={{ borderRadius: joined ? 0 : SEGMENT_RADIUS }}
         />

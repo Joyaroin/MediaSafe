@@ -28,8 +28,8 @@ import { YouTitleRail } from "./you-title-rail";
  * `plate-line`, like every raised container) holding Television and Film as two rows
  * divided by a hairline, the values at Numeral size. *What you have watched* is
  * four counts at Figure size on the page itself — no card each — with their two-line
- * labels under them. No accent anywhere: nothing here is live and nothing is the screen's
- * one action, so `text` carries the numbers.
+ * labels under them. The figures take no accent: none is live and none is the screen's one
+ * action, so `text` carries the numbers. The year of watching under them is in coral (#640).
  *
  * ── Four across, from the narrowest phone ────────────────────────────────────────────
  *

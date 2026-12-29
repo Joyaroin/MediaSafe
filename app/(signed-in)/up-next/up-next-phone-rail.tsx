@@ -65,7 +65,7 @@ export function RailSection({
           The Rail's head is the Heading (Charcoal §6, §8.2), the same voice as the
           day headings above it on Coming up. It was the dim label register, from when a
           rail head was *the way through this screen* and not a section of it. */}
-      <div className="px-gutter pb-2.5">
+      <div className="relative px-gutter pb-2.5">
         <h2 className="bill-title text-bill-lg text-text">{label}</h2>
       </div>
 
@@ -73,9 +73,15 @@ export function RailSection({
           rail's own scroll offset across a navigation away and back (#276), and the cards
           inside it stay server-rendered children. `label` is the key it is remembered
           under, which is why this component needs no second prop to say which rail it is. */}
+      {/* `py-6 -my-6` is `24px` of drawing room above and below the cards, for a ring, a shadow
+          and a lift, which a sideways scroller would otherwise clip. From `lg` the sides are
+          `24px` too (`px-6 -ml-0.5`), with no negative margin on the right: it would push the
+          track past the window and scroll the page. Each negative margin takes its padding
+          back, so at rest no card moves, and the head row is `relative` so it stays above the
+          overlap. */}
       <RememberedTrack
         rail={label}
-        className="stagger-rise flex snap-x snap-mandatory items-start gap-3 overflow-x-auto scroll-pl-gutter px-gutter [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="stagger-rise -my-6 flex snap-x snap-mandatory items-start gap-3 overflow-x-auto scroll-pl-gutter px-gutter py-6 [-ms-overflow-style:none] [scrollbar-width:none] lg:-ml-0.5 lg:scroll-pl-6 lg:px-6 [&::-webkit-scrollbar]:hidden"
       >
         {children}
       </RememberedTrack>
