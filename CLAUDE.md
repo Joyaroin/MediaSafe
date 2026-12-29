@@ -30,6 +30,9 @@ CI (`ci.yml`) runs typecheck, lint, build, the route manifest and a few named su
 the full Vitest suite. Run that locally before merging; it needs the local Docker Postgres and
 reads `.env` (written by `scripts/provision.sh`): `npx vitest run`.
 
+Which tests to run, where each kind runs, Playwright's port and what a new worktree needs:
+`docs/agents/testing.md`.
+
 The error discipline below is not optional.
 
 @AGENTS.md

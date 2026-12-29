@@ -12,7 +12,6 @@ import {
   RECORDING_HIT_BOX,
   WATCHED_TICK,
 } from "@/app/(signed-in)/library/watch-mark-motion";
-import { RECORDS_A_WATCH } from "@/app/accent-meaning";
 import type { DestinationHref } from "@/app/destinations";
 import { exit, smooth } from "@/app/motion";
 import { PendingLine } from "@/app/pending-line";
@@ -387,7 +386,7 @@ function RowBody({
             {/* `h-5` and `leading-5` on both lines: the finish line is a size larger, and the
                 title above must not shift when it rolls in. */}
             {finish !== null ? (
-              <span className={`finish-line block truncate text-row leading-5 ${RECORDS_A_WATCH.ink}`}>
+              <span className="finish-line block truncate text-row leading-5 text-text">
                 {finish}
               </span>
             ) : (

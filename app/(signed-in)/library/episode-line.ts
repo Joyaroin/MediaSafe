@@ -37,8 +37,7 @@ export const EPISODE_ROW = "flex min-h-14 items-center gap-3 py-1.5";
  * list's `divide-hair`, which Tailwind writes at zero specificity.
  *
  * This is where *up next* is marked now. It used to be an accent chip on the number
- * (`LIVE_EDGE_OF_THE_RECORD`); with the accent equal to `text` that reads as nothing, so
- * the row and its label say it instead, and the meaning gains no colour.
+ * (`LIVE_EDGE_OF_THE_RECORD`); the row and its label say it instead, in no colour.
  */
 export const EPISODE_ROW_UP_NEXT =
   "-mx-3 my-1.5 min-h-16 rounded-[var(--radius-5)] border-transparent bg-raised plate-line px-3";

@@ -5,16 +5,19 @@ import { describe, expect, it } from "vitest";
 
 import * as declared from "@/app/accent-meaning";
 import {
-  RECORDS_A_WATCH,
+  HOW_FAR_YOU_ARE,
+  HOW_FAR_YOU_ARE_ICON,
   THE_BUTTON_REGISTER,
-  type AccentMeaning,
+  THE_BUTTON_REGISTER_ICON,
+  WHERE_YOU_ARE,
+  WHERE_YOU_ARE_ICON,
 } from "@/app/accent-meaning";
 import { EPISODE_NUMBER_UP_NEXT } from "@/app/(signed-in)/library/episode-line";
 import { stateLabel } from "@/app/(signed-in)/library/library-state";
 
 /**
- * Issue #310 — the accent's meanings, named as constants. Two since Charcoal's sweep (#409)
- * retired the live edge, whose last call site had no renderer.
+ * Issue #310 — the accent's meanings, named as constants. Spec #638 (#639) made them three:
+ * the one main action, how far you are, and where you are.
  *
  * The older worked examples (`rating-control.tsx`, `up-next-tile.tsx`) are
  * stale — neither file exists in this tree — so this suite is written against the current
@@ -31,31 +34,44 @@ function source(path: string): string {
   return readFileSync(join(ROOT, path), "utf8");
 }
 
-const MEANINGS: Record<string, AccentMeaning> = {
-  RECORDS_A_WATCH,
-  THE_BUTTON_REGISTER,
+const MEANINGS = {
+  THE_BUTTON_REGISTER: { meaning: THE_BUTTON_REGISTER, icon: THE_BUTTON_REGISTER_ICON },
+  HOW_FAR_YOU_ARE: { meaning: HOW_FAR_YOU_ARE, icon: HOW_FAR_YOU_ARE_ICON },
+  WHERE_YOU_ARE: { meaning: WHERE_YOU_ARE, icon: WHERE_YOU_ARE_ICON },
 };
 
-describe("the meanings all resolve to the one declared accent token", () => {
-  it.each(Object.keys(MEANINGS))("%s's ink is the accent text token", (name) => {
-    expect(MEANINGS[name].ink).toBe("text-accent");
+/** Every class a meaning hands out, its `claims` sentence aside. */
+function classesOf(meaning: declared.AccentMeaning): string[] {
+  return Object.entries(meaning)
+    .filter(([key]) => key !== "claims")
+    .flatMap(([, value]) => String(value).split(" "));
+}
+
+describe("the accent's three meanings", () => {
+  it("are these, each with an icon export, and no fourth", () => {
+    expect(Object.keys(declared).sort()).toEqual(
+      Object.keys(MEANINGS)
+        .flatMap((name) => [name, `${name}_ICON`])
+        .sort(),
+    );
   });
 
-  it.each(Object.keys(MEANINGS))("%s's solid is the accent ground with accent-ink text", (name) => {
-    expect(MEANINGS[name].solid).toBe("bg-accent text-accent-ink");
+  it("claim three different things, each in a full sentence", () => {
+    const claims = Object.values(MEANINGS).map(({ meaning }) => meaning.claims);
+    expect(new Set(claims).size).toBe(3);
+    for (const sentence of claims) expect(sentence.length).toBeGreaterThan(20);
   });
 
-  it("names two meanings, not one repeated twice", () => {
-    // Distinguished by what each one claims, not by rendering — the whole point of #300's
-    // ruling is that the token never changes, only the reason a call site may reach for it.
-    const claims = new Set(Object.values(MEANINGS).map((m) => m.claims));
-    expect(claims.size).toBe(2);
-  });
-
-  it("documents what each meaning claims, in a full sentence", () => {
-    for (const m of Object.values(MEANINGS)) {
-      expect(m.claims.length).toBeGreaterThan(20);
+  it.each(Object.entries(MEANINGS))("%s colours nothing but the accent", (_, { meaning, icon }) => {
+    expect(icon).toBe("text-accent");
+    for (const name of classesOf(meaning)) {
+      // `inset-ring` is the line's width; every other class carries a colour.
+      expect(name).toMatch(/^inset-ring$|-accent(-ink)?$/);
     }
+  });
+
+  it.each(Object.entries(MEANINGS))("%s offers no way to set text in the accent", (_, { meaning }) => {
+    expect(classesOf(meaning)).not.toContain("text-accent");
   });
 });
 

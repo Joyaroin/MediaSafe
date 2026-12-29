@@ -17,7 +17,8 @@ import { describe, expect, it } from "vitest";
  * Three things this file holds:
  *
  *  1. **The expression itself** — declared once as the reusable `plate-line` utility, and
- *     read (not re-declared) by `.poster` for its light-scheme default.
+ *     written out again by the two utilities that carry it without the class: `.poster`,
+ *     for its light-scheme default, and `pending-card`, the card-shaped wait.
  *  2. **The dark poster ring** — both dark selectors (`prefers-color-scheme` and the
  *     explicit `data-theme="dark"`) override `.poster` to the hairline token
  *     instead, so artwork carries exactly one ring, never both.
@@ -66,10 +67,13 @@ describe("the plate line is a call-site expression, not a token", () => {
     expect(utilityBody("plate-line").replace(/\s+/g, " ").trim()).toBe(PLATE_LINE_DECLARATION);
   });
 
-  it("appears exactly twice in the stylesheet: the utility, and .poster's own default", () => {
+  it("appears three times in the stylesheet: the utility, .poster's default and pending-card", () => {
     const hits = [...CSS_CODE.matchAll(/box-shadow:\s*inset 0 0 0 1px color-mix\(in oklab, var\(--color-text\) 9%, transparent\);/g)];
-    // Three until #409 removed `.still`, which the retired episode page was its last user of.
-    expect(hits).toHaveLength(2);
+    expect(hits).toHaveLength(3);
+  });
+
+  it("edges the loading card, which `raised` alone no longer shows on `ground` (#639)", () => {
+    expect(utilityBody("pending-card")).toContain(PLATE_LINE_DECLARATION);
   });
 
   it("field-well does not carry it — the field's own inset ring is the focus indicator", () => {

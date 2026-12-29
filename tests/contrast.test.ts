@@ -1,69 +1,183 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import {
   APCA_CONTENT_TEXT_FLOOR,
   apcaLc,
+  declaredOnce,
+  gammaEncode,
   hexToSrgb,
+  oklchToLinearSrgb,
+  parseOklch,
   resolvedSrgb,
   wcagContrast,
 } from "./support/contrast";
 
 /**
- * The regression this whole spec (#326) exists to fix, made mechanical: **every text
- * token clears its contrast floor on both grounds, in both schemes.**
+ * **The colour rule** (#638, section 1; built by #639): every pairing of two tokens the
+ * interface relies on clears its floor, in both schemes. One table, so a new pairing is a
+ * row and a new ticket runs against all of them.
  *
- * Issue #328. `tests/palette.test.ts` already sweeps the palette for internal
- * agreement — one declaration site, the design document, the handoff — and carries a
- * WCAG 2.2 check as a side effect of proving `--dim` moved. This file is the ticket
- * that check was standing in for: it asserts the floor itself, on the harder of the
- * two grounds a register is actually drawn on (`--raised`, not just `--ground`), and it
- * asserts dark against the standard that actually describes dark.
+ * Issue #328 is where it started: a `--dim` that nobody could read. `tests/palette.test.ts`
+ * no longer exists; this file is the palette's own guard.
  *
- * **Two floors, because the two schemes need different standards.** Light is asserted
- * against WCAG 2.2's 4.5:1 (the `Understanding Contrast (Minimum)` document). Dark is
- * asserted against the APCA perceptual content-text floor, **Lc 60** — the Myndex
- * `apca-w3` table's "minimum level recommended for content text that is not body,
- * column, or block text" — because WCAG 2 has nothing useful to say near black: it
- * passes the *shipped* dark `--dim` (5.87:1) while that value sits at Lc −40, under
- * even the Lc 45 headline floor. That gap is exactly how the dark regression hid, per
- * the parent spec's own research note.
+ * **Text has two floors, because the two schemes need different standards.** Light is
+ * asserted against WCAG 2.2's 4.5:1. Dark is asserted against the APCA perceptual
+ * content-text floor, **Lc 60**, because WCAG 2 has nothing useful to say near black: it
+ * passed a shipped dark `--dim` (5.87:1) while that value sat at Lc −40, under even the
+ * Lc 45 headline floor. Everything that is not body text is a WCAG ratio in both schemes.
  *
- * No DOM, no browser, no snapshot — a contrast figure is a pure function of two colour
- * values, and this file reads the stylesheet as text the same way `palette.test.ts`
- * does, so it cannot drift into a copy of the palette that agrees with itself.
+ * No DOM, no browser: a contrast figure is a pure function of two colour values, and this
+ * file reads the stylesheet as text, so it cannot drift into a copy of the palette that
+ * agrees with itself.
+ *
+ * Left out on purpose (the spec's own list): `accent` on `sunk` or on a progress track can
+ * be under 3:1 in light, because it is never the only cue there. And `accent` and `danger`
+ * never set text, which is a sweep's job and not a pairing.
  */
 
-/** The three neutral registers actually used to set text — not the accent pair. */
-const TEXT_TOKENS = ["text", "dim"] as const;
-const GROUNDS = ["ground", "raised"] as const;
+interface Pairing {
+  readonly over: readonly string[];
+  readonly on: readonly string[];
+  /** WCAG ratios, per scheme. `apca` replaces the dark ratio for the text registers. */
+  readonly light: number;
+  readonly dark: number | "apca";
+  readonly why: string;
+}
 
-describe("every text token clears its contrast floor on both grounds", () => {
-  describe.each(TEXT_TOKENS)("--%s", (token) => {
-    it.each(GROUNDS)("clears 4.5:1 in light, on --%s", (ground) => {
-      expect(wcagContrast(resolvedSrgb(token), resolvedSrgb(ground))).toBeGreaterThanOrEqual(4.5);
-    });
+const RULE: readonly Pairing[] = [
+  { over: ["text", "dim"], on: ["ground", "raised", "sunk"], light: 4.5, dark: "apca", why: "body text" },
+  { over: ["accent-ink"], on: ["accent"], light: 4.5, dark: 4.5, why: "the filled button's label" },
+  { over: ["accent", "danger"], on: ["ground", "raised"], light: 3, dark: 3, why: "a shape, never text" },
+  { over: ["sunk", "hair"], on: ["ground", "raised"], light: 1.2, dark: 1.2, why: "a fill or line that says something is there" },
+];
 
-    it.each(GROUNDS)("clears the APCA content-text floor in dark, on --dark-%s", (ground) => {
-      const lc = apcaLc(resolvedSrgb(`dark-${token}`), resolvedSrgb(`dark-${ground}`));
-      expect(Math.abs(lc)).toBeGreaterThanOrEqual(APCA_CONTENT_TEXT_FLOOR);
-    });
+const CASES = RULE.flatMap((pairing) =>
+  pairing.over.flatMap((over) => pairing.on.map((on) => ({ ...pairing, over, on }))),
+);
+
+describe("the colour rule, light", () => {
+  it.each(CASES)("--$over on --$on is $light:1 or better ($why)", ({ over, on, light }) => {
+    expect(wcagContrast(resolvedSrgb(over), resolvedSrgb(on))).toBeGreaterThanOrEqual(light);
+  });
+});
+
+describe("the colour rule, dark", () => {
+  it.each(CASES)("--dark-$over on --dark-$on clears its floor of $dark ($why)", ({ over, on, dark }) => {
+    const fg = resolvedSrgb(`dark-${over}`);
+    const bg = resolvedSrgb(`dark-${on}`);
+    if (dark === "apca") {
+      expect(Math.abs(apcaLc(fg, bg))).toBeGreaterThanOrEqual(APCA_CONTENT_TEXT_FLOOR);
+    } else {
+      expect(wcagContrast(fg, bg)).toBeGreaterThanOrEqual(dark);
+    }
+  });
+});
+
+/**
+ * The floors above read `--x` and `--dark-x` as declared. What a browser paints is the
+ * *mapped* value, so every dark token has to be mapped in both dark blocks: one left out
+ * would draw the light value on a black page while the table stayed green.
+ */
+describe("both dark blocks map every token the rule measures", () => {
+  const css = readFileSync(join(__dirname, "../app/globals.css"), "utf8").replace(
+    /\/\*[\s\S]*?\*\//g,
+    "",
+  );
+  const blocks = {
+    "the system's dark": css.match(/:root:not\(\[data-theme="light"\]\)\s*\{([^}]*)\}/)?.[1],
+    "a chosen Dark": css.match(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/)?.[1],
+  };
+  const tokens = [...new Set(CASES.flatMap(({ over, on }) => [over, on]))];
+
+  it.each(Object.entries(blocks))("%s", (_, body) => {
+    for (const token of tokens) {
+      expect(body, `--${token}`).toMatch(new RegExp(`--${token}:\\s*var\\(--dark-${token}\\);`));
+    }
+  });
+
+  it("gives Tailwind every one of them as a colour, so `bg-sunk` exists", () => {
+    for (const token of tokens) {
+      expect(css).toContain(`--color-${token}: var(--${token});`);
+      declaredOnce(token);
+    }
+  });
+});
+
+/**
+ * The table holds `sunk` to 1.2:1 on `ground` and on `raised`; this holds the three things
+ * the spec draws in it to being drawn in it, on the page and on a card alike.
+ */
+describe("a quiet button, an artwork placeholder and a loading block are sunk", () => {
+  const css = readFileSync(join(__dirname, "../app/globals.css"), "utf8").replace(
+    /\/\*[\s\S]*?\*\//g,
+    "",
+  );
+  /** The first background a utility declares, which is its own and not a child's. */
+  const fill = (utility: string) =>
+    css.match(new RegExp(`@utility ${utility}\\s*\\{[^{}]*?background(?:-color)?:\\s*([^;]+);`))?.[1];
+
+  it.each(["quiet-fill", "poster", "pending-bar"])("%s", (utility) => {
+    expect(fill(utility)).toBe("var(--color-sunk)");
+  });
+
+  it("and no card repaints a quiet button or a loading block", () => {
+    expect(css).not.toContain("--quiet-fill");
+    expect(css.match(/\.pending-bar\b[^{}]*\{[^{}]*background/g)).toBeNull();
+  });
+});
+
+/**
+ * The filled button under a pointer is no token: it is `--accent` mixed towards `--text` in
+ * oklab (`filled-pointed`, `app/globals.css`). Held to what a reader would notice: it gets
+ * darker in light and lighter in dark, and the label on it stays readable.
+ */
+describe("the filled button under a pointer", () => {
+  const css = readFileSync(join(__dirname, "../app/globals.css"), "utf8");
+  const share = Number(
+    css.match(
+      /@utility filled-pointed\s*\{\s*background-color: color-mix\(in oklab, var\(--color-accent\) (\d+)%, var\(--color-text\)\);/,
+    )?.[1],
+  ) / 100;
+
+  /** The mix as a screen paints it, and its oklab lightness. */
+  const pointed = (scheme: "" | "dark-") => {
+    const lab = (name: string) => {
+      const [l, c, h] = parseOklch(declaredOnce(`${scheme}${name}`));
+      return [l / 100, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)];
+    };
+    const accent = lab("accent");
+    const text = lab("text");
+    const [L, a, b] = accent.map((value, i) => value * share + text[i] * (1 - share));
+    return {
+      lightness: L,
+      rest: accent[0],
+      srgb: gammaEncode(oklchToLinearSrgb(L, Math.hypot(a, b), (Math.atan2(b, a) * 180) / Math.PI)),
+    };
+  };
+
+  it("is darker in light and lighter in dark", () => {
+    const light = pointed("");
+    const dark = pointed("dark-");
+
+    expect(light.lightness).toBeLessThan(light.rest);
+    expect(dark.lightness).toBeGreaterThan(dark.rest);
+  });
+
+  it.each(["", "dark-"] as const)("keeps its %saccent-ink label at 4.5:1", (scheme) => {
+    expect(
+      wcagContrast(resolvedSrgb(`${scheme}accent-ink`), pointed(scheme).srgb),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 });
 
 describe("the gap between the two standards is real, not asserted past", () => {
   /**
-   * The shipped pre-refit dark `--dim` is the worked example the parent spec names:
-   * 5.87:1 by WCAG 2 (comfortably over 4.5:1) while sitting at Lc −40 (under even the
-   * Lc 45 headline floor, let alone the Lc 60 content-text floor above). If APCA and
-   * WCAG never disagreed on this palette, the dark assertion above would be redundant
-   * with a WCAG check and this suite would not be the fix the regression needed.
-   *
-   * This does not read `--dim` itself — the shipped value is gone — it recomputes the
-   * historical figure from the committed pre-refit hex values themselves (`bf57dfa`,
-   * "The neutral palette, in both themes (#134)": `--dark-dim: #8c8c8a` on
-   * `--dark-ground: #0a0a0b`), the same way `palette.test.ts` keeps the handoff's hex as
-   * a literal to diff the live palette against rather than trusting a description of the
-   * regression.
+   * The shipped pre-refit dark `--dim` is the worked example: 5.87:1 by WCAG 2 while
+   * sitting at Lc −40. If APCA and WCAG never disagreed, the dark text floor above would be
+   * redundant with a WCAG check. The values are the committed pre-refit hex (`bf57dfa`).
    */
   it("the pre-refit dark --dim passed WCAG while failing Lc 60 on --dark-ground", () => {
     const shippedDarkDim = hexToSrgb("#8c8c8a");
@@ -73,16 +187,3 @@ describe("the gap between the two standards is real, not asserted past", () => {
     expect(Math.abs(apcaLc(shippedDarkDim, shippedDarkGround))).toBeLessThan(APCA_CONTENT_TEXT_FLOOR);
   });
 });
-
-/*
- * There was a third block here: "both --dim values sit 20 L from --text". On the linen
- * palette (#327) the two `--dim` values, derived independently from WCAG 2 in light and
- * from the APCA content-text floor in dark, both landed 20 L from `--text`, and that step
- * was asserted as the rule the next re-tint should carry forward.
- *
- * Charcoal (#395) is that re-tint, and the step cannot hold on it. Its dark ground is
- * lighter than the linen one, so the darkest `--dark-dim` that clears Lc 60 on
- * `--dark-raised` is 18 L from `--dark-text`; light `--dim` is 25 L from `--text`. The
- * 20 L was a coincidence of one palette, not a property of the floors — the floors above
- * are the rule, and they still hold in both schemes.
- */

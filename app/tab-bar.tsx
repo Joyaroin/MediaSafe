@@ -41,8 +41,8 @@ import { useUpNextRepress } from "./use-up-next-repress";
  *
  * The linen handoff drew this cell in vermilion and named the alternative in the same
  * breath — the full-strength neutral — because an accent on the one piece of chrome that is
- * on every screen is wallpaper, and wallpaper cannot also be a signal. Charcoal settles it
- * for good: there is no accent hue, and the active tab is `text` against `dim` siblings.
+ * on every screen is wallpaper, and wallpaper cannot also be a signal. The active tab is
+ * `text` against `dim` siblings.
  *
  * ── Why this is a client component ───────────────────────────────────────────────────
  *

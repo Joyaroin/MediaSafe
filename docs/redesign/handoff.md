@@ -1,5 +1,19 @@
 # MediaSafe redesign: handoff spec
 
+## Replaced by #638
+
+[Spec #638](https://github.com/Joyaroin/MediaSafe/issues/638) replaces these decisions. Where it and
+this document differ, the spec wins; its visual reference is [`design/refined/`](../../design/refined/).
+
+- **Colour:** black and coral, with coral as an accent, in place of warm charcoal greys with no accent
+  colour. The values are the spec's section 1, declared in `app/globals.css` (#639; #650 takes a
+  recorded watch and the banners off the accent).
+- **Errors:** to be filled in by #641.
+- **Selection:** to be filled in by #642.
+- **Type:** to be filled in by #644.
+- **Movement:** to be filled in by #648.
+- **Tilt:** to be filled in by #646.
+
 Written 11 October 2026 against `main` at `efb4b59`. Design name: **Charcoal**.
 
 > **Status: built.** The redesign shipped in PRs #419 to #424 and later work. Some files this

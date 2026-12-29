@@ -67,12 +67,6 @@ export const LIBRARY_GRID =
  * so. The linen handoff put `--raised` *below* the ground (`#eeede6` on `#f7f5ed`), so a
  * card was a well pressed into the sheet and read as a distinct object with no line around
  * it and no shadow under it. Same information, same measure, one fewer device drawing it.
- * Charcoal (issue #395) puts `--raised` back *above* the ground in light — white on
- * `#f4f2ee` — and the tone step is still the only lift.
- *
- * There is still **no shadow anywhere** — the Geometry table is
- * explicit that the tone difference between `--raised` and
- * `--ground` is the only lift in the design.
  *
  * ── 472 of these ─────────────────────────────────────────────────────────────────────
  *

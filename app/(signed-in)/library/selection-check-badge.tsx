@@ -50,9 +50,8 @@ export function SelectionCheckBadge({ libraryEntryId }: { libraryEntryId: string
       // card — the ticket's *a check badge on the poster*.
       //
       // `bg-text`, not `bg-accent`: selection is not one of `app/accent-meaning.ts`'s
-      // meanings, so it does not claim the filled face's reason even though, since
-      // Charcoal, the two draw the same colour. `text` against a poster is the strongest
-      // contrast the palette has, and it lands on artwork rather than on the page.
+      // meanings. `text` against a poster is the strongest contrast the palette has, and it
+      // lands on artwork rather than on the page.
       className="badge-arrive pointer-events-none absolute -top-1.5 -right-1.5 flex h-[22px] w-[22px] items-center justify-center rounded-[var(--radius-full)] bg-text text-ground"
     >
       {/* Drawn rather than typed: a `✓` is a font's opinion and this one has to read at

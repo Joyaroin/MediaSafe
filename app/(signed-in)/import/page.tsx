@@ -1,5 +1,6 @@
 import { requireUserId } from "@/lib/session";
 import { ImportSurface } from "./import-surface";
+import { NavTransition } from "../nav-transition";
 
 /**
  * Import — the blocking progress screen, and the route the browser drives in chunks of ~25 titles (issue #73).
@@ -36,12 +37,14 @@ export default async function ImportPage() {
   await requireUserId();
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-gutter py-12 lg:py-16">
-      <h1 className="screen-title text-screen text-text">Import</h1>
+    <NavTransition dormant>
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-gutter py-12 lg:py-16">
+        <h1 className="screen-title text-screen text-text">Import</h1>
 
-      <div className="mt-8 flex-1">
-        <ImportSurface />
-      </div>
-    </main>
+        <div className="mt-8 flex-1">
+          <ImportSurface />
+        </div>
+      </main>
+    </NavTransition>
   );
 }

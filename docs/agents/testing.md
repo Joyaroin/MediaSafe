@@ -1,0 +1,27 @@
+# Testing
+
+| Kind | How to select it | Where it runs |
+|---|---|---|
+| Unit and surface | `npx vitest run tests/<file>.test.ts` | Builder. CI runs only its named suites |
+| Whole Vitest suite | `npx vitest run`, through `heavy` | Once per batch, on the batch branch before it merges. Needs the local Docker Postgres and `.env` |
+| Browser | `npx playwright test tests/e2e/<file>.spec.ts`, 1 worker | Builder, only the specs touched. Needs Postgres and `.env`. Not in CI |
+
+- **Playwright's port.** `playwright.config.ts` uses `TEST_PORT` when it is set and 3100 when it
+  isn't, and reuses a server already on that port. Two checkouts testing at once need different
+  ports, or one tests the other's build.
+- **CI** (`ci.yml`): typecheck, lint, build, route manifest, fixture archive, conversion mapping,
+  corners, cache handler, squawk, and the colour and timing rules (`tests/contrast.test.ts`,
+  `tests/motion-timing.test.ts`), which need no database. **It does not run the full suite, so the
+  batch's own full run is the proof**, and its result goes on the batch PR. A builder runs the tests
+  its ticket names or touches.
+- No test carries a timing or heavy-rendering tag.
+
+## Heavy commands
+
+`next build`, Playwright and the whole Vitest suite go through `heavy`
+(`~/.claude/scripts/mac/heavy`), which queues them behind other heavy jobs on the machine.
+
+## A new worktree
+
+It has no dependencies and no `.env`. Run `npm ci`, then copy the clone's `.env`, which points at
+the local database. **Never copy `.env.development.local`: it points at a remote one.**

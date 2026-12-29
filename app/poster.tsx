@@ -110,7 +110,7 @@ export function Poster({
         placeholderSrc
           ? { backgroundImage: `url("${placeholderSrc}")`, backgroundSize: "cover" }
           : posterPath === null
-            ? // With no artwork the box is the `raised` initials tile, which is white in
+            ? // With no artwork the box is the `sunk` initials tile, which is pale in
               // light, so an overlay drawn in white (`poster-progress-bar.tsx`) takes
               // `text` instead.
               ({ "--poster-ink": "var(--color-text)" } as CSSProperties)
