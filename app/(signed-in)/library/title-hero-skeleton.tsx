@@ -6,13 +6,12 @@ import { Block, SkeletonRegion } from "@/app/skeleton";
  * text arrives into the space its blocks held (UI overhaul).
  *
  * It used to be a poster beside three bars under the back bar, top-aligned, while the hero
- * sits lower over its backdrop and bottom-aligned — so the poster moved a second time when
- * the read resolved.
+ * sits lower over its backdrop — so the poster moved a second time when the read resolved.
  */
 export function TitleHeroSkeleton({ poster }: { readonly poster: React.ReactNode }) {
   return (
     <>
-      <div className="relative flex items-end gap-4 px-gutter pt-[7.75rem] lg:gap-8 lg:px-10 lg:pt-[13.5rem]">
+      <div className="relative flex items-start lg:items-end gap-4 px-gutter pt-[7.75rem] lg:gap-8 lg:px-10 lg:pt-[13.5rem]">
         {poster}
         {/* The one live region — *Reading* is said once for the page. */}
         <SkeletonRegion className="min-w-0 flex-1 gap-2.5 pb-1">

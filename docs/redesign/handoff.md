@@ -20,11 +20,13 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   picked poster keeps its outline. Keyboard focus is a 2px `text` ring, 3px out; a field keeps its
   inset line. Nothing is underlined (#642).
 - **Changing screen:** below `lg:`, a slide along the bar's order, and to and from a list,
-  Settings, import and deleting the account, in place of the one fade. A title still fades, and so
-  does every change from `lg:`. A trial until Adham has seen it (#649).
+  Settings, import and deleting the account, in place of the one fade. A title still fades, unless a
+  poster is growing into it, and so does every change from `lg:`. A trial until Adham has seen it (#649).
 - **Opening a title:** a pressed poster grows into the title page's, from Library, You, Tonight's
   rows and Coming up, in place of section 2's poster morph. Lists, Search and the featured card
-  only fade, and with reduced motion nothing grows. A trial until Adham has seen it (#647).
+  only fade, and with reduced motion nothing grows. A trial until Adham has seen it (#647). Below
+  `lg:` nothing else moves while it grows, and the title page's poster and text line up at the top,
+  where the loading screen draws them (#699).
 - **Type:** Instrument Sans everywhere, in place of Instrument Serif titles and the italic serif
   finish line. Headings, screen titles and numerals are weight 650 at 0.8 of the sizes below, and
   the word *Tonight* over the artwork is never under 24px (#644).
