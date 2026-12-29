@@ -54,7 +54,8 @@ function rethrow(error: unknown, lost: () => void): void {
   }
   unstable_rethrow(error);
 
-  if (leaving || window.location.pathname === "/sign-in") {
+  // The stores that call this also run with no browser round them, in their own tests.
+  if (leaving || globalThis.window?.location.pathname === "/sign-in") {
     lost();
     // Thrown as a redirect, which the router handles and Sentry ignores.
     redirect("/sign-in");
