@@ -126,6 +126,10 @@ const moving = (page: Page) =>
     node.getAnimations().map((one) => (one as CSSTransition).transitionProperty),
   );
 
+/** Runs the stopped clock far enough for the button to have narrowed into the tick, short of
+ *  the hold's end: until then the tick is still over *Undo*. */
+const narrow = (page: Page) => page.clock.runFor(500);
+
 const seek = (element: Locator, fraction: number) =>
   element.evaluate((node, fraction) => {
     const [movement] = node.getAnimations();
@@ -444,7 +448,7 @@ test("turning the phone redraws by the rule, at rest and in the hold, and moves 
 
   await written(page, () => mark(page).click());
   await expect(undo(page)).toBeVisible();
-  await page.clock.runFor(500);
+  await narrow(page);
   await check(21, DESKTOP);
   await check(21, PHONE);
   await check(21, DESKTOP);
@@ -470,6 +474,7 @@ test("a mark slides a long season's bar along, and Undo slides it back", async (
   await expectBarToMove(page, 90, 30, 31);
   await expectBarAt(page, 31, 90);
 
+  await narrow(page);
   await written(page, () => undo(page).click());
   await expectBarToMove(page, 90, 31, 30);
   await expectBarAt(page, 30, 90);
@@ -545,6 +550,7 @@ test("a lost Undo leaves the bar on the watch the server still has", async ({ pa
   await expectBarAt(page, 31, 90);
 
   const writes = await holdWrites(page);
+  await narrow(page);
   await undo(page).click();
   await writes.drop();
   await expect(lostToast(page)).toBeVisible();
@@ -572,6 +578,7 @@ test("finishing a long season fills the bar, then light runs along it, inside th
   await page.addStyleTag({ content: `.season-light { animation-play-state: paused !important; }` });
 
   await written(page, () => mark(page).click());
+  await narrow(page);
   await expect(row(page)).toHaveAttribute("data-joined", "");
   await expectBarToMove(page, episodes, episodes - 1, episodes);
   const whole = await drawing(page);
@@ -633,6 +640,7 @@ test("with reduced motion the bar shows each result at once, and runs no light",
   };
   await written(page, () => mark(page).click());
   await whereItStands(episodes - 1);
+  await narrow(page);
   await written(page, () => undo(page).click());
   await whereItStands(episodes - 2);
 
