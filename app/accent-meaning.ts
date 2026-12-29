@@ -9,23 +9,22 @@
  *   because coral has no contrast floor over artwork.
  * - `WHERE_YOU_ARE` — **the current destination's icon**.
  *
- * The logo's coral is the other one on screen. It has fixed colours of its own and is not a
- * use of the token.
+ * The logo's coral is not one of these: spec #638 gives it fixed colours of its own (#643).
  *
  * **A call site that reaches for `bg-accent` directly is silent about which reason it is
  * allowed to**, and that silence is what once let a select caret and two dialog frames
  * spend the emphasis on an unstated reason. Naming the meaning makes a new reason
  * impossible to add quietly — it would be a new export here.
  *
- * **The accent never sets text**: it does not clear the text floor in both schemes. So no
- * meaning offers a text class, and an icon takes its colour from its own export (`…_ICON`),
- * so that a sweep can tell an icon from a word.
+ * **The accent never sets text**: it does not clear the text floor in both schemes. So none
+ * of the three offers a text class, and an icon takes its colour from its own export
+ * (`…_ICON`), so that a sweep can tell an icon from a word.
  *
  * ── On its way out ──────────────────────────────────────────────────────────────────
  *
  * `RECORDS_A_WATCH` is not one of the three: spec #638 takes a recorded watch off the
- * accent. It stays exported while the filled tick and the finish line still read it, and
- * #650 takes those off and deletes it.
+ * accent. It stays exported while the filled tick and the finish line still read it; #650
+ * takes those off, and then it goes.
  */
 
 /** What a class list built from a meaning claims to a reader. */
