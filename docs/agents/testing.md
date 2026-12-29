@@ -14,7 +14,9 @@
   racing it. Screens slide below `lg:` alone, so a test of a slide sets a phone's viewport;
   Playwright's default, Desktop Chrome, is wider. While a screen fades or slides its content can't be hit: a locator's click waits
   and retries, scrolling as it does, so a test that stops a transition, or that cares where
-  something is scrolled, presses through `page.mouse` once the target can be hit.
+  something is scrolled, presses through `page.mouse` once the target can be hit. A page just loaded
+  fades in from its loading screen, so a press made through `page.mouse` after `goto` waits the
+  same way.
 - **Many copies of one component on a page.** A browser spec can't render React itself, because
   Playwright's JSX isn't React's. `tests/e2e/support/season-rows.tsx` renders the season bar's
   server markup under `tsx`, and `up-next-season-progress.spec.ts` puts it into the running app's
