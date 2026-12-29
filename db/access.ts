@@ -3020,7 +3020,7 @@ export interface LibraryEntryRow {
   readonly name: string;
   readonly releaseYear: number | null;
   readonly posterPath: string | null;
-  /** `#rrggbb`, or `null` — the hover glow's colour (issue #363, `app/poster-tint.ts`). */
+  /** `#rrggbb`, or `null` — the lifted poster's shadow colour (`app/poster-tint.ts`). */
   readonly posterColour: string | null;
   /**
    * Film or show — borrowed, and read from `title` rather than kept beside the entry.
@@ -4665,7 +4665,7 @@ export interface LibraryStateGroupEntry {
   readonly titleName: string;
   readonly releaseYear: number | null;
   readonly posterPath: string | null;
-  /** `#rrggbb`, or `null` — the hover glow's colour (issue #363, `app/poster-tint.ts`). */
+  /** `#rrggbb`, or `null` — the lifted poster's shadow colour (`app/poster-tint.ts`). */
   readonly posterColour: string | null;
   /** Borrowed. `null` where TMDB has not published one. */
   readonly runtimeMins: number | null;

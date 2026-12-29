@@ -24,7 +24,9 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   `app/press-mark.tsx` each draw it, the touch icon is that mark with square corners, and
   `tests/manifest.test.ts` holds all three to one drawing (#643).
 - **Movement:** to be filled in by #648.
-- **Tilt:** to be filled in by #646.
+- **Tilt:** gone. Under a mouse a poster in a grid, rail or shelf lifts 7px instead, with a soft
+  shadow in its own colour (black in light and very faint in dark without one), in place of the tilt
+  and the hover glow. Nothing lifts on touch or with reduced motion (#646).
 
 Written 11 October 2026 against `main` at `efb4b59`. Design name: **Charcoal**.
 

@@ -115,8 +115,8 @@ export function YouRail<T>({
         </h2>
       </div>
 
-      {/* `py-6 -my-6` is `24px` of drawing room above and below the tiles, for a ring, a glow and
-          a lift, which a sideways scroller would otherwise clip. It moves nothing, and the head
+      {/* `py-6 -my-6` is `24px` of drawing room above and below the tiles, for a ring, a shadow
+          and a lift, which a sideways scroller would otherwise clip. It moves nothing, and the head
           row is `relative` so it stays above the overlap. `scroll-px` on both sides, so a tile
           scrolled into view by the keyboard keeps the gutter to draw in. */}
       <RailTrack

@@ -2259,7 +2259,7 @@
 /* ── #638 section: selection (#642) ── start ─────────────────────────────────────── */
 
 /* The library grid's cell is `offscreen-skippable`, whose `content-visibility` contains paint
-   to the cell, which would cut a glow or a focus ring off flat at the poster's sides. The clip
+   to the cell, which would cut a shadow or a focus ring off flat at the poster's sides. The clip
    margin is `24px` of room to draw in round every cell. A browser that does not know
    `overflow-clip-margin` is given the ring by the second rule, which lifts the containment off
    the one cell the keyboard is in. */
