@@ -2,10 +2,9 @@
 
 import { useIsPresent } from "motion/react";
 import * as m from "motion/react-m";
-import Link from "next/link";
 import { useEffect, useRef, type Ref } from "react";
 
-import { carryPoster } from "@/app/poster-handoff-memory";
+import { PosterLink } from "@/app/(signed-in)/library/poster-link";
 import {
   DrawnTick,
   RECORDING_GLYPH,
@@ -359,17 +358,18 @@ function RowBody({
       {...swipe?.handlers}
     >
       {swipe === null ? null : <SwipeWash wash={swipe.wash} />}
-      <Link
+      <PosterLink
         ref={link}
-        href={`/titles/${entry.libraryEntryId}`}
-        onClick={(event) => carryPoster(entry.libraryEntryId, entry.posterPath, event.currentTarget)}
+        libraryEntryId={entry.libraryEntryId}
+        posterPath={entry.posterPath}
+        grows
         aria-label={label}
         className="pressable group relative flex min-w-0 flex-1 items-center gap-3"
       >
         {/* No morph name — the UI overhaul. The title page has a loading screen, and Next
             commits that first, so a list poster and the hero never land in the same commit
             and the morph could never form. The poster still travels as a picture
-            (`carryPoster`), so the loading screen shows it at once. */}
+            (`PosterLink`), so the loading screen shows it at once. */}
         <Poster
           posterPath={picture.kind === "poster" ? picture.path : null}
           name={entry.titleName}
@@ -422,7 +422,7 @@ function RowBody({
             )}
           </Roll>
         </div>
-      </Link>
+      </PosterLink>
 
       {control}
     </m.li>
@@ -527,8 +527,10 @@ export function UpNextPendingRow({
 }) {
   return (
     <m.li layout className={ROW}>
-      <Link
-        href={`/titles/${entry.libraryEntryId}`}
+      <PosterLink
+        libraryEntryId={entry.libraryEntryId}
+        posterPath={entry.posterPath}
+        grows
         className="pressable flex min-w-0 flex-1 items-center gap-3"
         /* The poster is `aria-hidden` and the pending line is a live region rather than a
            label, so this is the whole of what a screen reader hears for the link. */
@@ -552,7 +554,7 @@ export function UpNextPendingRow({
             <PendingLine />
           </div>
         </div>
-      </Link>
+      </PosterLink>
     </m.li>
   );
 }

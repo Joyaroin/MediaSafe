@@ -1,5 +1,6 @@
 "use client";
 
+import { landTabFlights } from "@/app/poster-flight";
 import { carry, NOTHING_CARRIED, posterFor, shownFor, type Carried } from "@/app/poster-handoff";
 
 /**
@@ -29,6 +30,8 @@ export function carryPoster(
   from?: Element | null,
 ): void {
   carried = carry(libraryEntryId, posterPath, shownIn(from));
+  /* One thing travels at a time: opening a title ends a finished row's poster's flight. */
+  landTabFlights();
 }
 
 /**

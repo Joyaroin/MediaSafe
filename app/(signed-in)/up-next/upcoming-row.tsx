@@ -1,5 +1,4 @@
-import Link from "next/link";
-
+import { PosterLink } from "@/app/(signed-in)/library/poster-link";
 import { Poster } from "@/app/poster";
 import type { UpcomingEpisode } from "@/db/access";
 import { episodeCode, remainingInWords } from "./episode-card-line";
@@ -68,8 +67,10 @@ export function UpcomingRow({
 
   return (
     <li className="not-last:border-b not-last:border-hair">
-      <Link
-        href={`/titles/${episode.libraryEntryId}`}
+      <PosterLink
+        libraryEntryId={episode.libraryEntryId}
+        posterPath={episode.posterPath}
+        grows
         className="pressable flex h-16 items-center gap-3 lg:h-[68px]"
         /* The poster is `aria-hidden` and the code is three tokens, so this is what a
            screen reader hears: the series, the episode, what else is announced, and when —
@@ -119,7 +120,7 @@ export function UpcomingRow({
             <path d="M9 6l6 6-6 6" />
           </svg>
         )}
-      </Link>
+      </PosterLink>
     </li>
   );
 }

@@ -270,10 +270,10 @@ describe("the film rows", () => {
   });
 
   it("navigates to the title rather than opening anything over the screen", () => {
-    // `\s+` rather than one space: #293 gave the link a `transitionTypes` of its own, so
-    // the attributes wrapped. What this asserts is the destination, not the formatting.
+    // `PosterLink` goes to `/titles/{libraryEntryId}` (`poster-link.tsx`). `\s+` rather
+    // than one space: the attributes are wrapped, and the destination is what matters.
     expect(source).toMatch(
-      /<Link\s+(?:ref=\{link\}\s+)?href=\{`\/titles\/\$\{film\.libraryEntryId\}`\}/,
+      /<PosterLink\s+(?:ref=\{link\}\s+)?libraryEntryId=\{film\.libraryEntryId\}/,
     );
   });
 

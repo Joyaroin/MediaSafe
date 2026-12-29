@@ -1,4 +1,6 @@
+import { HERO_POSTER_WIDTH } from "./(signed-in)/library/hero-poster-measure";
 import type { DestinationHref } from "./destinations";
+import { initialsSize } from "./poster";
 
 /**
  * A row's poster travelling to the tab it now belongs to — Charcoal, issue #407 (handoff
@@ -64,6 +66,240 @@ export function flyPosterToTab(poster: Element, destination: DestinationHref): v
     copy.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
     copy.style.opacity = "0";
   });
+}
+
+/**
+ * A pressed poster growing into the poster on its title page — issue #647, a trial.
+ *
+ * A copy, as above, and not a view transition: the title's loading screen commits first, so
+ * the two posters never pair (#370). The copy sits on the pressed poster until the title
+ * page or its loading screen draws one (`data-title-poster`), flies there over
+ * `--dur-travel`, and follows it where it moves, as it does when the page replaces the
+ * loading screen. The title's poster is hidden while the copy is in the air
+ * (`html[data-poster-growing]`, `globals.css`), so there is one poster, never two. With no
+ * artwork, the copy's initials change size on the way, to the title page's.
+ *
+ * It gives way, with the page's own poster shown, to any click, to back, and to a screen
+ * that draws neither the pressed poster nor the title's: a failed read, or anywhere else.
+ */
+export function growPosterIntoTitle(press: TitlePress, libraryEntryId: string): void {
+  if (typeof window === "undefined") return;
+
+  /* A modified press opens the title somewhere else, or isn't a plain open. */
+  if (press.button !== 0 || press.metaKey || press.ctrlKey || press.shiftKey || press.altKey) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  const source = press.currentTarget.querySelector<HTMLElement>(".poster");
+  if (source === null) return;
+  const box = source.getBoundingClientRect();
+  if (box.width === 0 || box.height === 0) return;
+
+  grow(source, libraryEntryId);
+}
+
+/** What `growPosterIntoTitle` reads of the click. */
+export interface TitlePress {
+  readonly currentTarget: Element;
+  readonly button: number;
+  readonly metaKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+}
+
+/** A finished row's poster on its way to a tab gives way to a title being opened. */
+export function landTabFlights(): void {
+  if (typeof document === "undefined") return;
+  for (const copy of document.querySelectorAll("body > .poster-flight:not(.poster-grow)")) {
+    copy.remove();
+  }
+}
+
+function grow(source: HTMLElement, libraryEntryId: string): void {
+  const root = document.documentElement;
+
+  /* `poster-flight` too: it gives the copy its place above the page. */
+  const copy = source.cloneNode(true) as HTMLElement;
+  copy.setAttribute("aria-hidden", "true");
+  copy.classList.add("poster-flight", "poster-grow");
+  for (const image of copy.querySelectorAll("img")) {
+    image.loading = "eager";
+    /* A clone decoding on its own time would be a frame with no picture. */
+    image.decoding = "sync";
+  }
+  Object.assign(copy.style, {
+    position: "fixed",
+    margin: "0",
+    transition: "none",
+    transformOrigin: "top left",
+  });
+  const startRadius = cornerOf(source);
+  /* Library draws a dropped title's poster at half opacity, the title page does not. */
+  const startOpacity = getComputedStyle(source).opacity;
+  follow(copy, source);
+  document.body.append(copy);
+
+  const initials = copy.querySelector<HTMLElement>("[data-initials]");
+  const pressed = initials === null ? null : getComputedStyle(initials);
+  const size = Number.parseFloat(pressed?.fontSize ?? "");
+  const padding = Number.parseFloat(pressed?.paddingLeft ?? "");
+
+  const shown = source.style.visibility;
+  source.style.visibility = "hidden";
+  root.dataset.posterGrowing = libraryEntryId;
+
+  let flight: Animation | null = null;
+  let lettering: Animation | null = null;
+  let from: DOMRect | null = null;
+  let aimed = "";
+  let frame = 0;
+
+  const end = (): void => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener("popstate", end);
+    window.removeEventListener("pagehide", end);
+    document.removeEventListener("click", end, true);
+    /* All in one task, so the copy's last frame is followed by the page's own poster. */
+    flight?.cancel();
+    copy.remove();
+    source.style.visibility = shown;
+    delete root.dataset.posterGrowing;
+  };
+
+  const aim = (target: HTMLElement): void => {
+    const to = target.getBoundingClientRect();
+    if (from === null) from = copy.getBoundingClientRect();
+    const key = [to.left, to.top, to.width, to.height].map(Math.round).join();
+    if (key === aimed) return;
+    aimed = key;
+
+    const scaleX = to.width / from.width;
+    const frames: Keyframe[] = [
+      {
+        transform: "translate(0px, 0px) scale(1, 1)",
+        borderRadius: `${startRadius}px`,
+        opacity: startOpacity,
+      },
+      {
+        transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${scaleX}, ${to.height / from.height})`,
+        /* The corner is scaled with the box, so it is set smaller by the same amount. */
+        borderRadius: `${cornerOf(target) / scaleX}px`,
+        opacity: getComputedStyle(target).opacity,
+      },
+    ];
+    /* The initials end at the title page's size. They are scaled with the box, so, like the
+       corner, that size is divided by the same amount. It is worked out rather than read off
+       the target, because the loading screen's tile draws no initials. The padding is divided
+       too, so letters that wrap do so as the page's do. */
+    const letters: Keyframe[] = [
+      { fontSize: `${size}px`, paddingInline: `${padding}px` },
+      {
+        fontSize: `${initialsSize(HERO_POSTER_WIDTH) / scaleX}px`,
+        paddingInline: `${padding / scaleX}px`,
+      },
+    ];
+    if (flight === null) {
+      const tokens = getComputedStyle(root);
+      const timing: KeyframeAnimationOptions = {
+        duration: milliseconds(tokens.getPropertyValue("--dur-travel")),
+        easing: tokens.getPropertyValue("--ease-in-out-soft").trim() || "ease-in-out",
+        fill: "forwards",
+      };
+      flight = copy.animate(frames, timing);
+      lettering = initials?.animate(letters, timing) ?? null;
+      copy.dataset.flying = "";
+    } else {
+      (flight.effect as KeyframeEffect).setKeyframes(frames);
+      (lettering?.effect as KeyframeEffect | undefined)?.setKeyframes(letters);
+    }
+  };
+
+  const tick = (): void => {
+    landTabFlights();
+
+    const target = titlePoster(libraryEntryId);
+    if (target !== null) {
+      aim(target);
+      sharpen(copy, target);
+      if (flight?.playState === "finished" && !screenTransitionRunning()) return end();
+    } else if (flight === null && source.getClientRects().length > 0) {
+      /* No answer yet: stay on the pressed poster, through a scroll or a lift. */
+      follow(copy, source);
+    } else {
+      /* Neither poster is on screen: an error, or somewhere else altogether. */
+      return end();
+    }
+    frame = requestAnimationFrame(tick);
+  };
+
+  window.addEventListener("popstate", end);
+  /* A page the router had to load whole may be kept, and shown again by back. */
+  window.addEventListener("pagehide", end);
+  /* The next press, wherever it is: one poster travels at a time. Capture, so this flight
+     is over before that press starts another. */
+  document.addEventListener("click", end, true);
+  frame = requestAnimationFrame(tick);
+}
+
+/** Puts the copy where the pressed poster is drawn now. */
+function follow(copy: HTMLElement, source: HTMLElement): void {
+  const box = source.getBoundingClientRect();
+  Object.assign(copy.style, {
+    left: `${box.left}px`,
+    top: `${box.top}px`,
+    width: `${box.width}px`,
+    height: `${box.height}px`,
+  });
+}
+
+/** The poster the title page or its loading screen draws for this entry, if it is on screen. */
+function titlePoster(libraryEntryId: string): HTMLElement | null {
+  for (const poster of document.querySelectorAll<HTMLElement>(
+    `[data-title-poster="${CSS.escape(libraryEntryId)}"] .poster`,
+  )) {
+    if (poster.getClientRects().length > 0) return poster;
+  }
+  return null;
+}
+
+/** The pressed poster's file may be a thumbnail: once the title's larger one has arrived, the
+ *  copy draws it over its own, so the picture does not sharpen at the landing. */
+function sharpen(copy: HTMLElement, target: HTMLElement): void {
+  if (copy.querySelector("img[data-sharp]") !== null) return;
+  const larger = target.querySelector("img");
+  if (larger === null || !larger.complete || larger.naturalWidth === 0) return;
+  const own = copy.querySelector("img");
+  if (own === null) return;
+
+  const sharp = larger.cloneNode(true) as HTMLImageElement;
+  sharp.dataset.sharp = "";
+  sharp.decoding = "sync";
+  sharp.style.position = "absolute";
+  sharp.style.inset = "0";
+  own.after(sharp);
+}
+
+/** A screen's own fade, which removing the copy would cut short. */
+function screenTransitionRunning(): boolean {
+  return document.getAnimations().some((animation) => {
+    const effect = animation.effect;
+    return (
+      effect instanceof KeyframeEffect &&
+      (effect.pseudoElement?.startsWith("::view-transition") ?? false) &&
+      animation.playState !== "finished"
+    );
+  });
+}
+
+function cornerOf(element: Element): number {
+  return Number.parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
+}
+
+/** A duration token in milliseconds: the built stylesheet may write `420ms` as `.42s`. */
+function milliseconds(token: string): number {
+  const value = token.trim();
+  const amount = Number.parseFloat(value) || 0;
+  return value.endsWith("ms") ? amount : amount * 1000;
 }
 
 /** The icon's nod — scale only, on the icon's own wrapper (`data-nav-icon`). */
