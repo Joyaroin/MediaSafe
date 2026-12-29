@@ -365,6 +365,45 @@ for (const viewport of [PHONE, DESKTOP]) {
   }
 }
 
+test("a rail moves for a tile the keyboard reaches cut off, and for nothing else", async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await page.goto("/library");
+  await settled(page);
+  const rail = page.locator("main ol").first();
+  const tiles = rail.locator("button");
+  const scrolled = () => rail.evaluate((el) => el.scrollLeft);
+  const cut = await tiles.evaluateAll((all) =>
+    all.findIndex((one) => one.getBoundingClientRect().right > innerWidth),
+  );
+  // There is a whole tile before the cut one, and the cut one shows in part.
+  expect(cut).toBeGreaterThan(0);
+  const peek = (await tiles.nth(cut).boundingBox())!;
+  expect(peek.x).toBeLessThan(PHONE.width);
+
+  // A press that focuses the cut tile leaves the rail where it is.
+  await page.mouse.move(peek.x + 4, peek.y + 20);
+  await page.mouse.down();
+  await expect(tiles.nth(cut)).toBeFocused();
+  expect(await scrolled()).toBe(0);
+  await page.mouse.move(2, 2);
+  await page.mouse.up();
+
+  // By keyboard: a whole tile leaves it too, and the cut one is brought in.
+  await tiles.first().focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(tiles.first()).toBeFocused();
+  expect(await scrolled()).toBe(0);
+  for (let n = 0; n < cut; n += 1) await page.keyboard.press("Tab");
+  await expect(tiles.nth(cut)).toBeFocused();
+  await expect.poll(scrolled).toBeGreaterThan(0);
+  await expect
+    .poll(() => tiles.nth(cut).evaluate((el) => el.getBoundingClientRect().right))
+    .toBeLessThanOrEqual(PHONE.width - 5);
+});
+
 test("a picked poster keeps its outline, and focused shows the ring as well", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   await page.goto("/library?view=show&section=watching");
