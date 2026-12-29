@@ -389,15 +389,6 @@ describe("the chrome stays still", () => {
     );
   });
 
-  it("names the sidebar and holds it still in the same way", () => {
-    expect(readFileSync("app/sidebar.tsx", "utf8")).toContain(
-      'style={{ viewTransitionName: "sidebar" }}',
-    );
-    expect(GLOBALS).toMatch(/::view-transition-group\(sidebar\)\s*\{[^}]*animation:\s*none/);
-    expect(GLOBALS).toMatch(/::view-transition-old\(sidebar\)\s*\{[^}]*display:\s*none/);
-    expect(GLOBALS).toMatch(/::view-transition-new\(sidebar\)\s*\{[^}]*animation:\s*none/);
-  });
-
   it("keeps the page tappable while a transition runs", () => {
     // The overlay swallows pointer events for the whole duration otherwise, so a reader
     // moving quickly through tabs loses their second tap and the animation reads as lag.

@@ -123,6 +123,7 @@ test("a navigation slower than the delay does show the pending state", async ({ 
   await page.goto("/up-next");
   await watchForRevealedPending(page);
 
+  await page.waitForLoadState("networkidle");
   await libraryLink(page).click();
   await expect(emptyLibraryMarker(page)).toBeVisible({ timeout: 10_000 });
 
