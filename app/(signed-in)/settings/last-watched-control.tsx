@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { PLAIN_BUTTON, SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
 import { IN_FLIGHT_FOCUSABLE } from "@/app/button-states";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import {
   renewLastWatchedAction,
@@ -86,7 +87,10 @@ export function LastWatchedControl({ url: initialUrl }: { readonly url: string |
                 done.ok ? ({ ok: true, url: null } as const) : done,
               )
             : renewLastWatchedAction()
-      ).catch((error: unknown) => ({ ok: false, reference: referenceFor(error) }) as const);
+      ).catch((error: unknown) => {
+        rethrowFromWrite(error);
+        return { ok: false, reference: referenceFor(error) } as const;
+      });
 
     setPending(null);
 

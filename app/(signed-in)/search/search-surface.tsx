@@ -7,6 +7,7 @@ import { SEARCH_START, type SearchPlace } from "@/app/restoration";
 import { keepSearch, rememberedSearch } from "@/app/restoration-memory";
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromRead } from "@/errors/signed-out";
 import { catalogueKeyOf } from "@/tmdb/mirror";
 import { CatalogueResultRow } from "./catalogue-result";
 import { searchCatalogueAction, type MarkedResult } from "./actions";
@@ -195,13 +196,14 @@ export function SearchSurface({
 }
 
 /**
- * The action, with a thrown failure — a dropped connection, a redirect — turned into the
+ * The action, with a thrown failure — a dropped connection — turned into the
  * same per-kind failure a caught one is, so neither kind reads as *nothing found*.
  */
 async function search(query: string): Promise<BothKinds> {
   try {
     return await searchCatalogueAction(query);
   } catch (error) {
+    rethrowFromRead(error);
     const reference = referenceFor(error, { surface: "search" });
     return { show: { ok: false, reference }, film: { ok: false, reference } };
   }

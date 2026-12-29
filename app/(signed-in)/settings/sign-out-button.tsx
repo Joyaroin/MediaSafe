@@ -11,6 +11,7 @@ import {
 import { GHOST_RECOVERY_COMPACT } from "@/errors/recovery-buttons";
 import { referenceFor } from "@/errors/reference";
 import { ReferenceLine } from "@/errors/reference-line";
+import { forgetLostChange } from "@/errors/signed-out";
 import { WarningSign } from "@/errors/warning-sign";
 import { authClient } from "@/lib/auth-client";
 
@@ -74,6 +75,9 @@ export function SignOutButton() {
       );
       return;
     }
+
+    // A lost change sign-in never got to say belongs to the session that is over.
+    forgetLostChange();
 
     // Order matters: empty the Router Cache first, so the navigation below cannot be
     // served the signed-in render that is still sitting in it.

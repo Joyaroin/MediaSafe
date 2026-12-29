@@ -1,6 +1,7 @@
 "use client";
 
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import {
   writeFailures,
   type LostWrite,
@@ -820,6 +821,7 @@ export function createWatchMarks({
     try {
       return await writer.record({ ...subject, sourceKey });
     } catch (error) {
+      rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "record-watch" }) };
     }
   }
@@ -829,6 +831,7 @@ export function createWatchMarks({
     try {
       return await writer.remove(subject);
     } catch (error) {
+      rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "unwatch" }) };
     }
   }
@@ -839,6 +842,7 @@ export function createWatchMarks({
     try {
       return await writer.undo(subject);
     } catch (error) {
+      rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "undo" }) };
     }
   }
@@ -851,6 +855,7 @@ export function createWatchMarks({
         sourceKey: press.sourceKey,
       });
     } catch (error) {
+      rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "undo-mark-watched-up-to" }) };
     }
   }
@@ -870,6 +875,7 @@ export function createWatchMarks({
         sourceKey,
       });
     } catch (error) {
+      rethrowFromWrite(error);
       return {
         ok: false,
         reference: referenceFor(error, { surface: "mark-watched-up-to" }),

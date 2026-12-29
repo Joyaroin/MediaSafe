@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { PLAIN_BUTTON, SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
 import { IN_FLIGHT_FOCUSABLE } from "@/app/button-states";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { renewCalendarFeedAction } from "./calendar-feed-actions";
 import { SETTING, SETTING_HELP, SETTING_LABEL } from "./settings-group";
@@ -56,9 +57,10 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
     setCopy("idle");
     setRenewed(false);
 
-    const outcome = await renewCalendarFeedAction().catch(
-      (error: unknown) => ({ ok: false, reference: referenceFor(error) }) as const,
-    );
+    const outcome = await renewCalendarFeedAction().catch((error: unknown) => {
+      rethrowFromWrite(error);
+      return { ok: false, reference: referenceFor(error) } as const;
+    });
 
     setInFlight(false);
 
