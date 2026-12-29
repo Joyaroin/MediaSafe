@@ -9,7 +9,6 @@
  * whose rows are text — and `programme-note-episodes.tsx`'s docblock explains at length
  * why they are two components rather than one with the controls made optional. What that
  * argument justifies is two *components*, not two copies of the row's measurements.
-
  */
 
 /**

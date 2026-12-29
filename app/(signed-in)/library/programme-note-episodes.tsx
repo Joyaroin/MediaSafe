@@ -495,10 +495,6 @@ const TRAILING = "flex w-20 shrink-0 items-center justify-end gap-2";
  * these two from the row's own recording control is still gone, deliberately; what came
  * back for #203 was only its **size**.
  *
- * **Neither appears while the mark is still playing.** A control that materialises under a
- * thumb still resting on the row it just touched is the same mistake as a row that resizes
- * under it.
- *
  * *Unwatch* takes the trailing state line's place rather than sitting beside it, so a
  * settled watched row reads *Rewatch · Unwatch*. The dimmed name is what says *watched*
  * now (the Episode Line, as issue #139 redraws it); the code line beside it gives
