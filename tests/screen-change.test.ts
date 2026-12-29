@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   announceScreenChange,
   APP_BACK_LIMIT_MS,
+  holdScreensStill,
   takeOwnPopstate,
   walkBack,
 } from "@/app/screen-change";
@@ -11,7 +12,8 @@ import {
 /**
  * How a navigation gets its movement (issue #649): the transition type a link's or the
  * router's is given as it starts, and the transition the app's back button runs round its
- * own walk through history, with every way that walk can end.
+ * own walk through history, with every way that walk can end. Also the hold a growing poster
+ * puts on view transitions (#699).
  */
 
 const addTransitionType = vi.hoisted(() => vi.fn());
@@ -73,6 +75,35 @@ describe("a navigation by a link or the router", () => {
     announceScreenChange("http://app.test/you", "traverse");
 
     expect(types()).toEqual([]);
+  });
+});
+
+describe("holding the screens still while a poster grows", () => {
+  /** A browser with view transitions, which are its prototype's and not the page's own. */
+  function browser() {
+    const native = vi.fn();
+    const document = Object.create({ startViewTransition: native }) as Partial<Document>;
+    vi.stubGlobal("document", document);
+    return { document, native };
+  }
+
+  it("takes view transitions away below `lg:`, and gives them back", () => {
+    at("/library");
+    const { document, native } = browser();
+    const release = holdScreensStill();
+
+    expect(document.startViewTransition).toBeUndefined();
+    release!();
+    expect(document.startViewTransition).toBe(native);
+    expect(Object.hasOwn(document, "startViewTransition")).toBe(false);
+  });
+
+  it("leaves them alone from `lg:`, where the screen still fades", () => {
+    at("/library", 1024);
+    const { document, native } = browser();
+
+    expect(holdScreensStill()).toBeNull();
+    expect(document.startViewTransition).toBe(native);
   });
 });
 

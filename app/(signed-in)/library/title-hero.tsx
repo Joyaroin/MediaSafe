@@ -100,9 +100,13 @@ export function TitleHero({
       {back}
       {/* `--hero-text-top` is `124px` now (Charcoal §8.6's board): the back button sits over
           the band instead of on a bar above it, so the head row clears it on its own. The
-          scrim still reads every stop from here, so nothing about §10's floors moves. */}
+          scrim still reads every stop from here, so nothing about §10's floors moves.
+
+          On a phone the row lines up at the top (issue #699): the text can be taller than
+          the poster, and at the bottom it pushed the poster below where the loading screen
+          draws it, under a growing copy. */}
       <div
-        className="relative isolate flex items-end gap-4 px-gutter pt-[var(--hero-text-top)] [--hero-text-top:7.75rem] lg:gap-8 lg:px-10 lg:[--hero-text-top:13.5rem]"
+        className="relative isolate flex items-start lg:items-end gap-4 px-gutter pt-[var(--hero-text-top)] [--hero-text-top:7.75rem] lg:gap-8 lg:px-10 lg:[--hero-text-top:13.5rem]"
         style={posterBandStyle(posterColour)}
       >
         <HeroBand posterPath={posterPath} />
