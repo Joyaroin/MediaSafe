@@ -2329,4 +2329,81 @@ html {
 
 /* ── #638 section: slides (#649) ── start ─────────────────────────────────────── */
 
+/* The one movement between screens, with one rule for its direction
+   (`app/nav-route.ts`'s `screenChange`). `forward` moves both screens left and `back` moves
+   both right, over `--dur-slow`: the whole width on a phone, and `14%` with a cross-fade
+   from `lg:`. Each screen is clipped to its own column, so neither passes over the
+   sidebar. */
+::view-transition-group(.slide-forward),
+::view-transition-group(.slide-back) {
+  overflow: clip;
+}
+
+::view-transition-old(.slide-forward),
+::view-transition-new(.slide-back) {
+  --slide-to: -100%;
+}
+::view-transition-new(.slide-forward),
+::view-transition-old(.slide-back) {
+  --slide-to: 100%;
+}
+::view-transition-old(.slide-forward),
+::view-transition-old(.slide-back) {
+  animation: var(--dur-slow) var(--ease-out-quart) both slide-out;
+}
+::view-transition-new(.slide-forward),
+::view-transition-new(.slide-back) {
+  animation: var(--dur-slow) var(--ease-out-quart) both slide-in;
+}
+
+@media (width >= 64rem) {
+  ::view-transition-old(.slide-forward),
+  ::view-transition-new(.slide-back) {
+    --slide-to: -14%;
+  }
+  ::view-transition-new(.slide-forward),
+  ::view-transition-old(.slide-back) {
+    --slide-to: 14%;
+  }
+  ::view-transition-old(.slide-forward),
+  ::view-transition-old(.slide-back) {
+    animation:
+      var(--dur-slow) var(--ease-out-quart) both slide-out,
+      var(--dur-slow) var(--ease-out-quart) both nav-fade reverse;
+  }
+  ::view-transition-new(.slide-forward),
+  ::view-transition-new(.slide-back) {
+    animation:
+      var(--dur-slow) var(--ease-out-quart) both slide-in,
+      var(--dur-slow) var(--ease-out-quart) both nav-fade;
+  }
+}
+
+@keyframes slide-out {
+  from {
+    translate: 0;
+  }
+  to {
+    translate: var(--slide-to);
+  }
+}
+@keyframes slide-in {
+  from {
+    translate: var(--slide-to);
+  }
+  to {
+    translate: 0;
+  }
+}
+
+/* What slides in is whatever is ready, so a loading screen is drawn from the slide's first
+   frame rather than after `--dur-pending-hold`. A change with no slide keeps the hold, and so
+   does a reader who asked for reduced motion, where nothing slides. The delay coming back
+   when the slide ends hides nothing: a slide that runs its length is longer than the hold. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:active-view-transition-type(slide-forward, slide-back) .route-pending-hold {
+    animation-delay: 0s;
+  }
+}
+
 /* ── #638 section: slides (#649) ── end ───────────────────────────────────────── */

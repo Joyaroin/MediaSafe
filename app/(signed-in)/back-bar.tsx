@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 import { backOrigin, isCurrentRoute, type BackOrigin } from "@/app/nav-route";
 import { previousPathname } from "@/app/previous-pathname";
+import { markAppBack } from "@/app/screen-change";
 import { ICON_BUTTON, ICON_BUTTON_OVER_ARTWORK } from "@/app/buttons";
 import { GHOST_RECOVERY } from "@/errors/recovery-buttons";
 
@@ -85,6 +86,8 @@ export function BackBar({
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
     event.preventDefault();
+    // So that this walk can slide, which the browser's own back never does (#649).
+    markAppBack(pathname);
     history.back();
   }
 

@@ -1,3 +1,5 @@
+import { DESTINATIONS } from "./destinations";
+
 /**
  * Whether a destination counts as current for a given pathname — `tab-bar.tsx` and
  * `sidebar-nav.tsx` both need this and disagreed with each other in nothing but the
@@ -117,3 +119,48 @@ export function backOrigin(previousPathname: string | null | undefined): BackOri
     fallback
   );
 }
+
+/** How a screen change moves — spec #638, section 7; issue #649. */
+export type ScreenChange = "forward" | "back" | "fade";
+
+/** The screens that sit deeper than a destination. A title, an episode, the catalogue's
+ *  page, *Remove from library* and Welcome are not among them: those always fade. */
+const DEEPER = /^\/(settings|settings\/delete-account|import|lists\/[^/]+)$/;
+
+/**
+ * Which way the screen moves, from where the reader is and where they are going — never
+ * from which control they pressed. Both are pathnames.
+ *
+ * The five destinations have the bar's order: a later one is `forward`, an earlier one
+ * `back`. A list, Settings or import opens `forward` from a destination, and so do import
+ * and deleting the account from Settings. From any of those four, a destination is `back`,
+ * and so is Settings from deleting the account, whose *Back to Settings* is the way out of
+ * it. **Every other pair is a `fade`**, the same pathname twice included.
+ *
+ * The browser's own back and forward are not a question for this function: nothing asks it
+ * about them (`app/screen-change.ts`).
+ */
+export function screenChange(from: string, to: string): ScreenChange {
+  const order = DESTINATIONS.map(({ href }): string => href);
+  const start = order.indexOf(from);
+  const end = order.indexOf(to);
+
+  if (start >= 0 && end >= 0) {
+    if (start === end) return "fade";
+    return end > start ? "forward" : "back";
+  }
+
+  // Deleting the account opens from Settings alone.
+  if (start >= 0) {
+    return DEEPER.test(to) && to !== "/settings/delete-account" ? "forward" : "fade";
+  }
+
+  if (from === "/settings" && (to === "/import" || to === "/settings/delete-account")) {
+    return "forward";
+  }
+
+  if (from === "/settings/delete-account" && to === "/settings") return "back";
+
+  return DEEPER.test(from) && end >= 0 ? "back" : "fade";
+}
+

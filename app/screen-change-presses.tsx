@@ -1,0 +1,74 @@
+"use client";
+
+import { useEffect } from "react";
+
+/**
+ * Presses made while a screen is changing (issue #649).
+ *
+ * The browser draws a view transition from snapshots, and an element with its own
+ * transition name can't be pressed while one runs. The phone bar has a name, which is what
+ * holds it still, so a press on it falls through to the document. And React holds the next
+ * screen back until the running transition has finished.
+ *
+ * So a press on either bar ends the running transition first, and one that fell through is
+ * given to the link it was made on. The browser's back ends it too. Presses on the page
+ * itself are not touched.
+ */
+
+const BAR_LINK = 'nav[aria-label="Primary"] a';
+
+/** Runs every one of the running transition's animations to its end, which ends it. */
+function finishScreenChange(): void {
+  const active = (document as { activeViewTransition?: ViewTransition | null })
+    .activeViewTransition;
+  const finish = () => {
+    for (const one of document.getAnimations()) {
+      const effect = one.effect as KeyframeEffect | null;
+      if (effect?.pseudoElement?.startsWith("::view-transition")) one.finish();
+    }
+  };
+  finish();
+  // Before the transition is ready it has no animations yet to finish.
+  active?.ready.then(finish, () => {});
+}
+
+/** The bar link drawn at a point. A bar that isn't shown has no size, so it matches none. */
+function barLinkAt(x: number, y: number): HTMLAnchorElement | null {
+  const links = [...document.querySelectorAll<HTMLAnchorElement>(BAR_LINK)];
+  return (
+    links.find((link) => {
+      const box = link.getBoundingClientRect();
+      return x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+    }) ?? null
+  );
+}
+
+export function ScreenChangePresses(): null {
+  useEffect(() => {
+    function onClick(event: MouseEvent): void {
+      // A modified press asks for the link's address (a new tab), not for this screen to move.
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      const target = event.target as Element;
+      const fellThrough = target === document.documentElement || target === document.body;
+      const link = fellThrough
+        ? barLinkAt(event.clientX, event.clientY)
+        : target.closest<HTMLAnchorElement>(BAR_LINK);
+      // `inert` is the phone bar while selecting; a press does nothing to it.
+      if (link === null || link.closest("[inert]") !== null) return;
+
+      finishScreenChange();
+      if (fellThrough) link.click();
+    }
+
+    window.addEventListener("click", onClick, true);
+    window.addEventListener("popstate", finishScreenChange, true);
+    return () => {
+      window.removeEventListener("click", onClick, true);
+      window.removeEventListener("popstate", finishScreenChange, true);
+    };
+  }, []);
+
+  return null;
+}

@@ -93,19 +93,6 @@ const TABS = DESTINATIONS.map(({ href, label }) => ({
 }));
 
 /**
- * The bar used to derive a direction here — forward or back by position in `TABS` — and
- * attach it as a transition type. It does not any more: the three transition vocabularies
- * collapsed into one motion, so every navigation animates identically and there is no
- * direction for this file to decide.
- *
- * The reasoning is in `globals.css` beside the animation, recorded
- * as the reversal it is. What was right about the old rule and is worth keeping in mind if
- * anyone rebuilds it: direction came from the bar's own geometry rather than from history,
- * because the row in front of the reader is the only thing that makes "forward" mean
- * anything — a history-based direction would have called *You → Up next* forward whenever
- * it happened to be a new entry.
- */
-/**
  * ── The bar wears the press — issue #295 ─────────────────────────────────────────────
  *
  * One class string, worn by all four tabs. Until this ticket these were the four most
@@ -205,7 +192,9 @@ export function TabBar() {
       aria-label="Primary"
       // `viewTransitionName` takes this bar out of the `root` snapshot so it can be held
       // still while the content slides underneath it — see `globals.css`. The name is a
-      // plain string rather than a token because it is an identity, not a measure.
+      // plain string rather than a token because it is an identity, not a measure. It also
+      // means a press on the bar can't reach it while a screen is changing, which
+      // `screen-change-presses.tsx` answers (#649).
       style={{ viewTransitionName: "phone-tab-bar" }}
       // `phone-tab-bar` carries no styling of its own — it is the handle
       // `app/globals.css` takes this bar out of the layout by while the Library is in

@@ -16,6 +16,9 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   current item, `text` with `ground` words for a chip, and on the phone bar the coral icon alone. A
   picked poster keeps its outline. Keyboard focus is a 2px `text` ring, 3px out; a field keeps its
   inset line. Nothing is underlined (#642).
+- **Changing screen:** a slide along the bar's order, and to and from a list, Settings, import and
+  deleting the account, in place of the one fade everywhere. A title still fades, and so does the
+  browser's own back. A trial until Adham has seen it (#649).
 - **Type:** Instrument Sans everywhere, in place of Instrument Serif titles and the italic serif
   finish line. Headings, screen titles and numerals are weight 650 at 0.8 of the sizes below, and
   the word *Tonight* over the artwork is never under 24px (#644).

@@ -1,5 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 
+import { announceScreenChange } from "./app/screen-change";
+
 /**
  * Sentry in the browser, initialised before the app becomes interactive.
  *
@@ -22,4 +24,9 @@ Sentry.init({
   sendDefaultPii: false,
 });
 
-export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
+/** Every navigation, as it starts: Sentry's breadcrumb, then which way the screen moves
+ *  (`app/screen-change.ts`). */
+export function onRouterTransitionStart(url: string, type: "push" | "replace" | "traverse"): void {
+  Sentry.captureRouterTransitionStart(url, type);
+  announceScreenChange(url, type);
+}

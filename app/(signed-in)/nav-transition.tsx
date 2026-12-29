@@ -15,13 +15,21 @@ import { ViewTransition } from "react";
  * snapshot, and the screen change is a cut. `screen-fade` is what puts the leaving and the
  * arriving screen into the transition, where `app/globals.css` fades them.
  *
+ * A navigation that slides carries a transition type (`app/screen-change.ts`), which names
+ * the slide's class instead. A read that arrives later carries none, so the screen it
+ * brings fades in over its loading screen in place.
+ *
  * `default="none"` keeps a screen still through a transition it neither arrives nor leaves
  * in.
  *
  * Outside a Next build the installed React has no `ViewTransition`, and there the children
  * render on their own.
  */
-const SCREEN = { default: "screen-fade" } as const;
+const SCREEN = {
+  "slide-forward": "slide-forward",
+  "slide-back": "slide-back",
+  default: "screen-fade",
+} as const;
 
 export function NavTransition({ children }: { readonly children: React.ReactNode }) {
   if (ViewTransition === undefined) return children;
