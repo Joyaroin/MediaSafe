@@ -75,11 +75,13 @@ export function RailSection({
           under, which is why this component needs no second prop to say which rail it is. */}
       {/* `py-6 -my-6` is `24px` of drawing room above and below the cards, for a ring, a shadow
           and a lift, which a sideways scroller would otherwise clip. From `lg` the sides are
-          `24px` too (`px-6 -mx-0.5`). Each negative margin takes its padding back, so nothing
-          moves, and the head row is `relative` so it stays above the overlap. */}
+          `24px` too (`px-6 -ml-0.5`), with no negative margin on the right: it would push the
+          track past the window and scroll the page. Each negative margin takes its padding
+          back, so at rest no card moves, and the head row is `relative` so it stays above the
+          overlap. */}
       <RememberedTrack
         rail={label}
-        className="stagger-rise -my-6 flex snap-x snap-mandatory items-start gap-3 overflow-x-auto scroll-pl-gutter px-gutter py-6 [-ms-overflow-style:none] [scrollbar-width:none] lg:-mx-0.5 lg:scroll-pl-6 lg:px-6 [&::-webkit-scrollbar]:hidden"
+        className="stagger-rise -my-6 flex snap-x snap-mandatory items-start gap-3 overflow-x-auto scroll-pl-gutter px-gutter py-6 [-ms-overflow-style:none] [scrollbar-width:none] lg:-ml-0.5 lg:scroll-pl-6 lg:px-6 [&::-webkit-scrollbar]:hidden"
       >
         {children}
       </RememberedTrack>

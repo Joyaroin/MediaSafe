@@ -953,10 +953,10 @@ export const INVALIDATES = {
   repointTitle: ["library", "up-next", "lists", "title-detail", "you"],
   /**
    * Issue #361's `title.poster_colour`: the title page's hero, the featured Up next card,
-   * and the hover glow in the library grid and the You rails. Not `lists`, whose rows draw
-   * no tint. Like the mirror writes it changes a **global** row, so its callers bust every
-   * holder through `invalidateForOtherAccounts` — but it does not reach `mirrorTitle`, so
-   * it is not in `MIRRORS_SHARED_TITLE_ROWS`.
+   * and a lifted poster's shadow in the library grid and the You rails. Not `lists`, whose
+   * rows draw no tint. Like the mirror writes it changes a **global** row, so its callers
+   * bust every holder through `invalidateForOtherAccounts` — but it does not reach
+   * `mirrorTitle`, so it is not in `MIRRORS_SHARED_TITLE_ROWS`.
    */
   writePosterColour: ["library", "up-next", "title-detail", "you"],
   /** Writes `user.import_offer_answered_at`, which no cached read selects. */
