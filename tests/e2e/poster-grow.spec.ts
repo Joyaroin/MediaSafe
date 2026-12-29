@@ -518,8 +518,10 @@ test.describe("however it ends, the page's poster shows and no copy is left", ()
     await expect(sourcePoster(page, title)).toBeHidden();
     /* It follows the poster it sits on, here through a scroll of its row. */
     await page.locator("main .stagger-rise").first().evaluate((track) => (track.scrollLeft = 60));
-    await nextFrames(page);
-    near((await flying(page).boundingBox())!, (await sourcePoster(page, title).boundingBox())!, 1);
+    /* A frame behind it while it is still springing back from the press. */
+    await expect(async () => {
+      near((await flying(page).boundingBox())!, (await sourcePoster(page, title).boundingBox())!, 1);
+    }).toPass(PATIENCE);
     await alwaysOnePoster(page);
     expect(await page.evaluate(() => window.__grow!.length)).toBe(0);
 

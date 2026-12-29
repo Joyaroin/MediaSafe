@@ -76,12 +76,11 @@ export function flyPosterToTab(poster: Element, destination: DestinationHref): v
  * loading screen. The title's poster is hidden while the copy is in the air
  * (`html[data-poster-growing]`, `globals.css`), so there is one poster, never two.
  *
- * It gives way, with the page's own poster shown, to any click, to back, and to a title
- * page that draws no poster: a read that failed, or a title that isn't there.
+ * It gives way, with the page's own poster shown, to any click, to back, and to a screen
+ * that draws neither the pressed poster nor the title's: a failed read, or anywhere else.
  */
 export function growPosterIntoTitle(press: TitlePress, libraryEntryId: string): void {
   if (typeof window === "undefined") return;
-  grounded?.();
 
   /* A modified press opens the title somewhere else, or isn't a plain open. */
   if (press.button !== 0 || press.metaKey || press.ctrlKey || press.shiftKey || press.altKey) return;
@@ -92,7 +91,7 @@ export function growPosterIntoTitle(press: TitlePress, libraryEntryId: string): 
   const box = source.getBoundingClientRect();
   if (box.width === 0 || box.height === 0) return;
 
-  grounded = grow(source, libraryEntryId);
+  grow(source, libraryEntryId);
 }
 
 /** What `growPosterIntoTitle` reads of the click. */
@@ -105,9 +104,6 @@ export interface TitlePress {
   readonly altKey: boolean;
 }
 
-/** Ends the growing copy in the air, if there is one. One poster travels at a time. */
-let grounded: (() => void) | null = null;
-
 /** A finished row's poster on its way to a tab gives way to a title being opened. */
 export function landTabFlights(): void {
   if (typeof document === "undefined") return;
@@ -116,10 +112,8 @@ export function landTabFlights(): void {
   }
 }
 
-function grow(source: HTMLElement, libraryEntryId: string): () => void {
+function grow(source: HTMLElement, libraryEntryId: string): void {
   const root = document.documentElement;
-  const startPath = window.location.pathname;
-  const titlePath = `/titles/${libraryEntryId}`;
 
   /* `poster-flight` too: it is what gives the copy its place above the page, and what
      anything else that moves a poster looks for on `body`. */
@@ -148,13 +142,9 @@ function grow(source: HTMLElement, libraryEntryId: string): () => void {
   let flight: Animation | null = null;
   let from: DOMRect | null = null;
   let aimed = "";
-  let onTitle = false;
-  let bare = 0;
   let frame = 0;
 
   const end = (): void => {
-    if (grounded !== end) return;
-    grounded = null;
     cancelAnimationFrame(frame);
     window.removeEventListener("popstate", end);
     window.removeEventListener("pagehide", end);
@@ -196,11 +186,6 @@ function grow(source: HTMLElement, libraryEntryId: string): () => void {
   };
 
   const tick = (): void => {
-    const path = window.location.pathname;
-    if (path === titlePath) onTitle = true;
-    /* Another screen: a tab, the app's own back, or a title left again. */
-    else if (onTitle || path !== startPath) return end();
-
     landTabFlights();
 
     const target = titlePoster(libraryEntryId);
@@ -208,28 +193,23 @@ function grow(source: HTMLElement, libraryEntryId: string): () => void {
       aim(target);
       sharpen(copy, target);
       if (flight?.playState === "finished" && !screenTransitionRunning()) return end();
-    } else if (flight !== null) {
-      /* The screen that had the poster is gone: an error replaced the loading screen. */
-      return end();
-    } else if (onTitle) {
-      /* A second frame, in case the address changes a frame before the screen does. */
-      bare += 1;
-      if (bare > 1) return end();
-    } else if (source.getClientRects().length > 0) {
+    } else if (flight === null && source.getClientRects().length > 0) {
       /* No answer yet: stay on the pressed poster, through a scroll or a lift. */
       follow(copy, source);
     } else {
+      /* Neither poster is on screen: an error, or somewhere else altogether. */
       return end();
     }
     frame = requestAnimationFrame(tick);
   };
 
   window.addEventListener("popstate", end);
+  /* A page the router had to load whole may be kept, and shown again by back. */
   window.addEventListener("pagehide", end);
-  /* The next press, wherever it is. Capture, so it runs before a new flight starts. */
+  /* The next press, wherever it is: one poster travels at a time. Capture, so this flight
+     is over before that press starts another. */
   document.addEventListener("click", end, true);
   frame = requestAnimationFrame(tick);
-  return end;
 }
 
 /** Puts the copy where the pressed poster is drawn now. */
