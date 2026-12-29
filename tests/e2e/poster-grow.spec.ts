@@ -1059,9 +1059,12 @@ test.describe("however it ends, the page's poster shows and no copy is left", ()
     await alwaysOnePoster(page);
     expect(await page.evaluate(() => window.__grow!.length)).toBe(0);
 
+    const before = (await transitions(page)).length;
     await page.getByRole("link", { name: "Tonight" }).tap();
     await expect(page).toHaveURL("/up-next", PATIENCE);
     await nothingLeft(page);
+    /* That press's own change of screen moves as it always does. */
+    await expect.poll(async () => (await transitions(page)).length, PATIENCE).toBeGreaterThan(before);
     await titles.answer();
     await nextFrames(page);
     await nothingLeft(page);
