@@ -194,8 +194,9 @@ async function neverSideways(page: Page): Promise<void> {
 
 /** Every name and role is at most two lines, and no wider than the room it has. */
 async function twoLinesAtMost(page: Page): Promise<void> {
+  // By position, not by the class that clamps them.
   const lines = await row(page)
-    .locator(".line-clamp-2")
+    .locator("li > span:last-child > span")
     .evaluateAll((all) =>
       all.map((one) => ({
         tall: one.getBoundingClientRect().height / parseFloat(getComputedStyle(one).lineHeight),
@@ -203,7 +204,8 @@ async function twoLinesAtMost(page: Page): Promise<void> {
         past: one.getBoundingClientRect().width - one.closest("li")!.getBoundingClientRect().width,
       })),
     );
-  expect(lines.length).toBeGreaterThan(8);
+  // Eight names, and the seven who have a role.
+  expect(lines).toHaveLength(15);
   for (const line of lines) {
     expect(line.tall).toBeLessThanOrEqual(2.05);
     expect(line.over).toBeLessThanOrEqual(0);

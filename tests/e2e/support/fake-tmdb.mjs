@@ -40,6 +40,11 @@ const flatrate = [
   ["Hoopla", "/e2e-404-hoopla.jpg"],
 ].map(([provider_name, logo_path], at) => ({ provider_id: at + 1, provider_name, logo_path }));
 
+const crew = [
+  { id: 100, name: "David Fincher", job: "Director" },
+  { id: 101, name: `${LONG_WORD}${LONG_WORD}`, job: "Writer" },
+];
+
 const failedOnce = new Set();
 
 function answer(id, rest) {
@@ -51,7 +56,7 @@ function answer(id, rest) {
   }
 
   if (rest === "/credits") {
-    return Response.json({ cast, crew: [{ id: 100, name: "David Fincher", job: "Director" }] });
+    return Response.json({ cast, crew });
   }
   if (rest === "/watch/providers") return Response.json({ results: { CA: { flatrate } } });
   return Response.json({ overview: "A film the fixture made up." });
