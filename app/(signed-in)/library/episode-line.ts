@@ -1,3 +1,5 @@
+import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
+
 /**
  * The Episode Line, as the class strings that draw it — written once for
  * the reason `programme-note-section.ts` and `errors/recovery-buttons.ts` give for their
@@ -25,14 +27,13 @@ export const EPISODE_ROW = "flex min-h-14 items-center gap-3 py-1.5";
 /**
  * The Up next row, on top of `EPISODE_ROW` (Charcoal §8.6, §5.2): raised and rounded,
  * pulled out by its own padding so the numeral stays on the gutter, and `64px` for the
- * label under its name. It carries no hairline of its own — `border-transparent` beats the
- * list's `divide-hair`, which Tailwind writes at zero specificity.
+ * label under its name. `border-transparent` beats the list's `divide-hair`, which Tailwind
+ * writes at zero specificity.
  *
- * This is where *up next* is marked now. It used to be an accent chip on the number
- * (`LIVE_EDGE_OF_THE_RECORD`); the row and its label say it instead, in no colour.
+ * Its line is inset coral (spec #638, section 2), in the plate line's place: both are
+ * box-shadows, and one element draws one of them.
  */
-export const EPISODE_ROW_UP_NEXT =
-  "-mx-3 my-1.5 min-h-16 rounded-[var(--radius-5)] border-transparent bg-raised plate-line px-3";
+export const EPISODE_ROW_UP_NEXT = `-mx-3 my-1.5 min-h-16 rounded-[var(--radius-5)] border-transparent bg-raised ${HOW_FAR_YOU_ARE.line} px-3`;
 
 /** The number, at Numeral size (Charcoal §5.3), dim. */
 export const EPISODE_NUMBER = "bill-title w-6 shrink-0 text-bill-md leading-none text-dim";

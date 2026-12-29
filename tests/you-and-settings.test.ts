@@ -11,6 +11,7 @@ import { LastWatchedControl } from "@/app/(signed-in)/settings/last-watched-cont
 import { SHADES } from "@/app/(signed-in)/you/year-heatmap";
 import { YouHeading } from "@/app/(signed-in)/you/you-heading";
 import { YouHero } from "@/app/(signed-in)/you/you-hero";
+import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
 import { NOT_YET_ARMED } from "@/app/button-states";
 import { PRIMARY_BUTTON, PRIMARY_BUTTON_COMPACT, PRIMARY_BUTTON_LARGE } from "@/app/buttons";
 
@@ -48,19 +49,19 @@ function code(file: string): string {
 }
 
 describe("the heatmap's ramp", () => {
-  it("is five steps from hair to text, the middle three mixed in oklab at 25, 50 and 75%", () => {
+  it("is five even steps from sunk to coral, the middle three mixed in oklab", () => {
     expect(SHADES).toEqual([
-      "bg-hair",
-      "bg-[color-mix(in_oklab,var(--color-text)_25%,var(--color-hair))]",
-      "bg-[color-mix(in_oklab,var(--color-text)_50%,var(--color-hair))]",
-      "bg-[color-mix(in_oklab,var(--color-text)_75%,var(--color-hair))]",
-      "bg-text",
+      "bg-sunk",
+      "bg-[color-mix(in_oklab,var(--color-accent)_25%,var(--color-sunk))]",
+      "bg-[color-mix(in_oklab,var(--color-accent)_50%,var(--color-sunk))]",
+      "bg-[color-mix(in_oklab,var(--color-accent)_75%,var(--color-sunk))]",
+      HOW_FAR_YOU_ARE.fill,
     ]);
   });
 
-  it("reads no colour but the two existing tokens", () => {
+  it("mixes no colour but coral and sunk", () => {
     const named = SHADES.join(" ").match(/--color-[a-z-]+/g) ?? [];
-    expect(new Set(named)).toEqual(new Set(["--color-text", "--color-hair"]));
+    expect(new Set(named)).toEqual(new Set(["--color-accent", "--color-sunk"]));
   });
 });
 

@@ -11,8 +11,17 @@ import {
   yearWindow,
   yearWindowSince,
 } from "@/app/(signed-in)/you/heatmap";
-import { YearHeatmap } from "@/app/(signed-in)/you/year-heatmap";
+import { SHADES, YearHeatmap } from "@/app/(signed-in)/you/year-heatmap";
+import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
 import type { YearWatch } from "@/db/access";
+
+import {
+  declaredOnce,
+  gammaEncode,
+  oklchToLinearSrgb,
+  parseOklch,
+  wcagContrast,
+} from "./support/contrast";
 
 /**
  * Issue #372's heatmap, pure: the window, the bucketing in the reader's zone (DST
@@ -167,8 +176,62 @@ describe("the grid", () => {
     expect(markup).toContain(" · 1 episode · season 1");
   });
 
-  it("uses neutral tones only", () => {
-    expect(markup).not.toMatch(/accent/);
+  it("shades a day by its count, from sunk towards coral, and sets no text in it", () => {
+    const cell = (label: string) => markup.match(new RegExp(`aria-label="${label}"[^>]*`))?.[0] ?? "";
+
+    // Three watches is the fourth step; the day before had none, which is the first.
+    expect(cell("3 watches on 1 October")).toContain(SHADES[3]);
+    expect(cell("No watches on 30 September")).toContain(SHADES[0]);
+    expect(markup).not.toMatch(/(?<![\w-])text-accent(?![\w-])/);
+  });
+});
+
+/**
+ * Each step is told from the next (spec #638, section 2; #640): 1.2:1, the floor for a fill
+ * that says something is there, between neighbours in both schemes. The share of coral is
+ * read from the class that paints the step, and mixed as the browser mixes it, in oklab.
+ */
+describe("the ramp's neighbouring steps", () => {
+  function share(shade: string): number {
+    if (shade === "bg-sunk") return 0;
+    if (shade === HOW_FAR_YOU_ARE.fill) return 100;
+    const mixed = shade.match(/^bg-\[color-mix\(in_oklab,var\(--color-accent\)_(\d+)%,var\(--color-sunk\)\)\]$/);
+    expect(mixed, `not a step from sunk to coral: ${shade}`).not.toBeNull();
+    return Number(mixed![1]);
+  }
+
+  /** A declared token as oklab's three numbers. */
+  function oklab(name: string): number[] {
+    const [l, c, h] = parseOklch(declaredOnce(name));
+    const hue = (h * Math.PI) / 180;
+    return [l / 100, c * Math.cos(hue), c * Math.sin(hue)];
+  }
+
+  /** A step as the bytes a screen is sent. */
+  function painted(scheme: "" | "dark-", percent: number): [number, number, number] {
+    const coral = oklab(`${scheme}accent`);
+    const sunk = oklab(`${scheme}sunk`);
+    const [l, a, b] = sunk.map((from, i) => from + (coral[i] - from) * (percent / 100));
+    return gammaEncode(oklchToLinearSrgb(l, Math.hypot(a, b), (Math.atan2(b, a) * 180) / Math.PI));
+  }
+
+  const PAIRS = [1, 2, 3, 4];
+
+  it("are five", () => {
+    expect(SHADES).toHaveLength(PAIRS.length + 1);
+  });
+
+  describe.each([
+    ["light", ""],
+    ["dark", "dark-"],
+  ] as const)("in %s", (_, scheme) => {
+    it.each(PAIRS)("step %i is 1.2:1 or better against the one below", (step) => {
+      const ratio = wcagContrast(
+        painted(scheme, share(SHADES[step])),
+        painted(scheme, share(SHADES[step - 1])),
+      );
+      expect(ratio).toBeGreaterThanOrEqual(1.2);
+    });
   });
 });
 

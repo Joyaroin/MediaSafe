@@ -23,6 +23,9 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   place of the framed bar that read `--color-accent`. `app/icon.svg` and the mark in
   `app/press-mark.tsx` each draw it, the touch icon is that mark with square corners, and
   `tests/manifest.test.ts` holds all three to one drawing (#643).
+- **How far you are:** Tonight's watched segments, You's heatmap (from `sunk` to coral) and an inset
+  line round the up next episode are coral, in place of `text`, a ramp from `hair` to `text` and the
+  plate line. Progress bars on posters stay white (#640).
 - **Movement:** to be filled in by #648.
 - **Tilt:** to be filled in by #646.
 
