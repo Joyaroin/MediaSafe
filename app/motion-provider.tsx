@@ -5,7 +5,6 @@ import { useEffect } from "react";
 
 import { ownsPointer, releasePops, type PressEnd } from "./gesture-rules";
 import { smooth } from "./motion";
-import { flattenTilt, usePosterTilt } from "./poster-tilt";
 
 /**
  * One `MotionConfig` at the root, for one reason each — and one `LazyMotion` around it,
@@ -59,7 +58,6 @@ import { flattenTilt, usePosterTilt } from "./poster-tilt";
  */
 export function MotionProvider({ children }: { children: React.ReactNode }) {
   usePressMarks();
-  usePosterTilt();
 
   return (
     <LazyMotion features={() => import("./motion-features").then((mod) => mod.default)} strict>
@@ -186,7 +184,6 @@ function usePressMarks(): void {
 
     function onPointerDown(event: PointerEvent): void {
       clearPop();
-      flattenTilt();
       if (!event.isPrimary) return;
 
       const element = pressableUnder(event.target);

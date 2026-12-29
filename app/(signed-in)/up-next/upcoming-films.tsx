@@ -79,14 +79,16 @@ function FilmCard({
 }) {
   return (
     <li className="w-28 shrink-0 snap-start">
-      <Link href={`/titles/${film.libraryEntryId}`} className="pressable group block">
-        <Poster
-          posterPath={film.posterPath}
-          name={film.titleName}
-          width={112}
-          className="w-full transition duration-[var(--dur-fast)] group-hover:brightness-110 [--poster-radius:var(--radius-1)]"
-          aboveFold={aboveFold}
-        />
+      <Link href={`/titles/${film.libraryEntryId}`} className="pressable lift-tile group block">
+        <div className="poster-lift">
+          <Poster
+            posterPath={film.posterPath}
+            name={film.titleName}
+            width={112}
+            className="w-full transition duration-[var(--dur-fast)] group-hover:brightness-110 [--poster-radius:var(--radius-1)]"
+            aboveFold={aboveFold}
+          />
+        </div>
 
         <p className="mt-1.5 line-clamp-2 text-item leading-snug font-medium text-text">
           {film.titleName}
