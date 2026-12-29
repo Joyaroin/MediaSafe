@@ -9,8 +9,8 @@ import { toStorageState } from "./support/storage-state";
 
 /**
  * Spec #638, section 4 (#644) — one typeface, in a real browser: no serif is declared, the
- * word *Tonight* over the artwork stays large text, and a heading's letters stay inside its
- * own box, clear of what is under it.
+ * word *Tonight* over the artwork stays large text, a clamped title shows its letters
+ * whole, and no measured heading's letters reach what is under it.
  *
  * The names are written into the headings the app drew, because a section heading never
  * shows a title's name and only one show at a time is featured.
