@@ -3,9 +3,8 @@ import path from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { seedFilm } from "./support/fixture-film";
 import { seedFixtureSession } from "./support/fixture-session";
-import type { SeededTitle } from "./support/fixture-library";
+import { seedUnwatchedTitle, type SeededTitle } from "./support/fixture-library";
 import { toStorageState } from "./support/storage-state";
 
 /**
@@ -36,12 +35,12 @@ interface Box {
 const PHONE = { width: 390, height: 844 };
 const PATIENCE = { timeout: 30_000 };
 
-let films: SeededTitle[];
+let shows: SeededTitle[];
 
 test.beforeAll(async () => {
   const session = await seedFixtureSession();
-  films = [];
-  for (let i = 0; i < 6; i += 1) films.push(await seedFilm(session.userId));
+  shows = [];
+  for (let i = 0; i < 4; i += 1) shows.push(await seedUnwatchedTitle(session.userId, "show"));
 
   const authDir = path.join(__dirname, ".auth");
   mkdirSync(authDir, { recursive: true });
@@ -54,6 +53,8 @@ test.beforeAll(async () => {
 test.use({
   storageState: path.join(__dirname, ".auth", "poster-grow-session.json"),
   viewport: PHONE,
+  hasTouch: true,
+  isMobile: true,
 });
 
 test.beforeEach(async ({ page }) => {
@@ -69,15 +70,21 @@ test.beforeEach(async ({ page }) => {
       }
       return animation;
     };
-    /* Added before the application's own, so it measures the poster as it is pressed. */
+    /* Where the pressed poster is drawn, frame by frame from the press for as long as it is
+       on the page: the last of these is where the copy has to leave from. It is still
+       shrunk from the press when the click lands, and springs back after. */
     document.addEventListener(
       "click",
       (event) => {
         const poster = (event.target as Element).closest("a, button")?.querySelector(".poster");
-        const box = poster?.getBoundingClientRect();
-        window.__pressed = box
-          ? { x: box.x, y: box.y, width: box.width, height: box.height }
-          : null;
+        window.__pressed = null;
+        const watch = () => {
+          if (!poster?.isConnected) return;
+          const box = poster.getBoundingClientRect();
+          window.__pressed = { x: box.x, y: box.y, width: box.width, height: box.height };
+          requestAnimationFrame(watch);
+        };
+        watch();
       },
       true,
     );
@@ -173,12 +180,11 @@ async function nothingLeft(page: Page): Promise<void> {
 /** The whole of one flight: start, the way there, the landing, and the page beneath. */
 async function followsItsPoster(page: Page, title: SeededTitle): Promise<void> {
   await flightStarted(page);
-  const pressed = (await page.evaluate(() => window.__pressed))!;
   await expect(page).toHaveURL(`/titles/${title.libraryEntryId}`, PATIENCE);
+  const pressed = (await page.evaluate(() => window.__pressed))!;
 
   const start = await copyAt(page, 0);
-  /* The press's own 4% shrink may still be easing off when the click is measured. */
-  near(start, pressed, 6);
+  near(start, pressed, 1);
   await expect(titlePoster(page, title)).toBeHidden();
 
   /* The real page, not only its loading screen: the copy follows its poster there. */
@@ -204,16 +210,16 @@ async function followsItsPoster(page: Page, title: SeededTitle): Promise<void> {
   await alwaysOnePoster(page);
 }
 
-/** A film low and to one side of the grid, so it has a way to travel. */
+/** The third show of its row, to one side, so it has a way to travel. */
 async function openLibrary(page: Page): Promise<SeededTitle> {
   await page.goto("/library");
   const posters = page.locator("button .poster img");
-  await expect(posters).toHaveCount(films.length, PATIENCE);
+  await expect(posters).toHaveCount(shows.length, PATIENCE);
   await expect
     .poll(() => posters.evaluateAll((all) => all.every((img) => (img as HTMLImageElement).complete)))
     .toBe(true);
-  const src = (await posters.nth(5).getAttribute("src"))!;
-  return films.find((film) => src.endsWith(film.posterPath))!;
+  const src = (await posters.nth(2).getAttribute("src"))!;
+  return shows.find((show) => src.endsWith(show.posterPath))!;
 }
 
 const libraryCell = (page: Page, title: SeededTitle) =>
@@ -222,10 +228,10 @@ const libraryCell = (page: Page, title: SeededTitle) =>
 test("from Library, the copy starts on the pressed poster and lands on the title's", async ({
   page,
 }) => {
-  const film = await openLibrary(page);
-  await countPosters(page, film);
+  const show = await openLibrary(page);
+  await countPosters(page, show);
 
-  await libraryCell(page, film).click();
+  await libraryCell(page, show).tap();
 
-  await followsItsPoster(page, film);
+  await followsItsPoster(page, show);
 });
