@@ -171,13 +171,6 @@ const ACCENT_CALL_SITES: Readonly<Record<string, AccentSite>> = {
 
   // ── Literal exceptions ─────────────────────────────────────────────────────────────
 
-  "app/press-mark.tsx": {
-    meaning: "LITERAL_EXCEPTION",
-    tokens: 1,
-    reason:
-      "the wordmark's struck bar, fill=\"var(--color-accent)\" — the logo, which spec #638 " +
-      "gives fixed colours of its own (#643)",
-  },
   "app/(signed-in)/settings/delete-account/page.tsx": {
     meaning: "LITERAL_EXCEPTION",
     tokens: 1,
