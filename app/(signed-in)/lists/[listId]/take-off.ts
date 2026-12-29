@@ -11,6 +11,7 @@ import {
 } from "@/app/(signed-in)/lists/actions";
 import type { ListDetailTitleRow } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { attemptReorder } from "./reorderable-title-list";
 
@@ -128,6 +129,7 @@ async function attemptRemove(
   try {
     return await removeTitleFromListAction(listId, titleId);
   } catch (error) {
+    rethrowFromWrite(error);
     return { ok: false, reference: referenceFor(error, { surface: "lists" }) };
   }
 }
@@ -136,6 +138,7 @@ async function attemptAdd(listId: string, titleId: string): Promise<AddTitleToLi
   try {
     return await addTitleToListAction(listId, titleId);
   } catch (error) {
+    rethrowFromWrite(error);
     return { ok: false, reference: referenceFor(error, { surface: "lists" }) };
   }
 }

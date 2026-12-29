@@ -1,6 +1,7 @@
 "use client";
 
 import { DIALOG_FRAME, PILL_TARGET, SECONDARY_PILL } from "@/app/buttons";
+import { unstable_rethrow } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -321,6 +322,7 @@ async function readLists(): Promise<ListsForPickerOutcome> {
   try {
     return await listsForPickerAction();
   } catch (error) {
+    unstable_rethrow(error);
     return {
       ok: false,
       reference: referenceFor(error, { surface: "bulk-add-to-list" }),

@@ -1,0 +1,566 @@
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { and, eq } from "drizzle-orm";
+
+import * as schema from "@/db/schema";
+
+import {
+  LOST_CHANGE,
+  endSessions,
+  expectSignIn,
+  seen,
+  signIn,
+  watchPage,
+  withDb,
+} from "./support/ended-session";
+import { seedShowWithSeason } from "./support/fixture-library";
+
+/**
+ * Issue #697: the server has ended the session and the cookie is still there, so a press is
+ * answered by a redirect to sign-in. Nothing is raised or reported, and sign-in says a change
+ * was lost after a write and not after a read. Welcome and Import are in
+ * `error-treatment.spec.ts`; the writes a store makes, one by one, in
+ * `tests/signed-out.test.ts`.
+ *
+ * Every test has its own account. The search and catalogue ones look up TMDB.
+ */
+
+/** Every failure any of these surfaces could put up. */
+const FAILURES = ["That did not save", "This did not load", "MediaSafe does not know whether"];
+
+const sentence = (page: Page) => page.getByText(LOST_CHANGE);
+
+/** The note a lost write leaves for sign-in, as the tab holds it. */
+const note = (page: Page) => page.evaluate(() => sessionStorage.getItem("mediasafe:lost-change"));
+
+/** Sign-in, arrived at with nothing raised and nothing reported. */
+async function expectQuietSignIn(page: Page, { lost }: { lost: boolean }) {
+  await expectSignIn(page);
+  await expect(sentence(page)).toHaveCount(lost ? 1 : 0);
+  expect(await seen(page)).toEqual({ reports: [], failure: false });
+}
+
+/** Ends the session, then presses. */
+async function pressSignedOut(
+  page: Page,
+  userId: string,
+  press: () => Promise<unknown>,
+  { lost = true } = {},
+) {
+  await watchPage(page, FAILURES);
+  await endSessions(userId);
+  await press();
+  await expectQuietSignIn(page, { lost });
+}
+
+const isAction = (method: string, headers: Record<string, string>) =>
+  method === "POST" && headers["next-action"] !== undefined;
+
+/** Resolves when the next server action has answered. */
+const answered = (page: Page) =>
+  page.waitForResponse((response) =>
+    isAction(response.request().method(), response.request().headers()),
+  );
+
+/** Every server action is handed to `handle` until the page is unrouted. */
+const onActions = (page: Page, handle: (route: Route) => unknown) =>
+  page.route("**/*", (route) =>
+    isAction(route.request().method(), route.request().headers())
+      ? handle(route)
+      : route.fallback(),
+  );
+
+/* ── The title page ─────────────────────────────────────────────────────────────────── */
+
+async function onTitle(page: Page, { abandoned = false } = {}) {
+  const userId = await signIn(page);
+  const show = await seedShowWithSeason(userId, { episodes: 2, watched: [1], abandoned });
+  await page.goto(`/titles/${show.libraryEntryId}`);
+  return { userId, show };
+}
+
+const moreActions = (page: Page) =>
+  page.getByLabel("More actions").filter({ visible: true }).click();
+
+test("Give up on this show", async ({ page }) => {
+  const { userId } = await onTitle(page);
+  await moreActions(page);
+  await pressSignedOut(page, userId, () =>
+    page.getByRole("button", { name: "Give up on this show" }).click(),
+  );
+});
+
+test("Resume watching", async ({ page }) => {
+  const { userId } = await onTitle(page, { abandoned: true });
+  await moreActions(page);
+  await pressSignedOut(page, userId, () =>
+    page.getByRole("button", { name: "Resume watching" }).click(),
+  );
+});
+
+test("marking an episode watched, and nothing is written", async ({ page }) => {
+  const { userId } = await onTitle(page);
+  await pressSignedOut(page, userId, () =>
+    page.getByRole("button", { name: /^Mark .* watched$/ }).first().click(),
+  );
+  const watches = await withDb((db) =>
+    db.select().from(schema.watch).where(eq(schema.watch.userId, userId)),
+  );
+  expect(watches).toHaveLength(1);
+});
+
+test("Remove from library", async ({ page }) => {
+  const { userId, show } = await onTitle(page);
+  await page.goto(`/titles/${show.libraryEntryId}/remove`);
+  await pressSignedOut(page, userId, () =>
+    page.getByRole("button", { name: `Remove ${show.titleName}` }).click(),
+  );
+});
+
+test("a removal that lands leaves no note", async ({ page }) => {
+  const { show } = await onTitle(page);
+  await page.goto(`/titles/${show.libraryEntryId}/remove`);
+  await page.getByRole("button", { name: `Remove ${show.titleName}` }).click();
+  await expect(page).toHaveURL(/\/library$/);
+  expect(await note(page)).toBeNull();
+});
+
+/* ── Lists ──────────────────────────────────────────────────────────────────────────── */
+
+const LIST = "Comfort shows";
+
+/** A list holding `titles` shows, written to the database. */
+async function seedList(userId: string, titles = 0) {
+  const shows = [];
+  for (let i = 0; i < titles; i += 1) {
+    shows.push(await seedShowWithSeason(userId, { episodes: 1, watched: [] }));
+  }
+  const listId = await withDb(async (db) => {
+    const [list] = await db.insert(schema.list).values({ userId, name: LIST }).returning();
+    for (const [index, show] of shows.entries()) {
+      const [entry] = await db
+        .select()
+        .from(schema.libraryEntry)
+        .where(
+          and(
+            eq(schema.libraryEntry.userId, userId),
+            eq(schema.libraryEntry.id, show.libraryEntryId),
+          ),
+        );
+      await db
+        .insert(schema.listMembership)
+        .values({ listId: list!.id, titleId: entry!.titleId, userId, position: index + 1 });
+    }
+    return list!.id;
+  });
+  return { listId, shows };
+}
+
+test("the list picker: adding a title to a list", async ({ page }) => {
+  const userId = await signIn(page);
+  await seedList(userId);
+  const show = await seedShowWithSeason(userId, { episodes: 1, watched: [] });
+  await page.goto(`/titles/${show.libraryEntryId}`);
+  await page.getByRole("button", { name: /^List: add / }).click();
+  const add = page.getByRole("dialog").getByRole("button", { name: `Add to ${LIST}` });
+  await expect(add).toBeVisible();
+  await pressSignedOut(page, userId, () => add.click());
+});
+
+test("the list picker: making a list and adding to it", async ({ page }) => {
+  const { userId } = await onTitle(page);
+  await page.getByRole("button", { name: /^List: add / }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Name a list above")).toBeVisible();
+  await dialog.getByRole("textbox", { name: "List name" }).fill(LIST);
+  await pressSignedOut(page, userId, () =>
+    dialog.getByRole("button", { name: "New list" }).click(),
+  );
+});
+
+test("the list picker: opening it is a read, and says nothing", async ({ page }) => {
+  const { userId } = await onTitle(page);
+  await pressSignedOut(
+    page,
+    userId,
+    () => page.getByRole("button", { name: /^List: add / }).click(),
+    { lost: false },
+  );
+});
+
+/** A hold on a grid cell, which opens the selection bar. */
+async function holdSelect(page: Page, cell: Locator) {
+  // A loaded page fades in from its loading screen, and a hold begun then is lost.
+  await expect
+    .poll(() =>
+      cell.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        const fading = !!(document as { activeViewTransition?: unknown }).activeViewTransition;
+        return el.contains(hit) && !fading;
+      }),
+    )
+    .toBe(true);
+  const box = (await cell.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(page.getByRole("navigation", { name: "Selected titles" })).toBeVisible();
+  await page.mouse.up();
+}
+
+async function onSelection(page: Page) {
+  const userId = await signIn(page);
+  await seedList(userId);
+  const show = await seedShowWithSeason(userId, { episodes: 1, watched: [] });
+  await page.goto("/library?view=show&section=not-started");
+  await holdSelect(page, page.getByRole("button", { name: new RegExp(show.titleName) }));
+  const open = page
+    .getByRole("navigation", { name: "Selected titles" })
+    .getByRole("button", { name: "Add to list" });
+  return { userId, open };
+}
+
+test("adding a selection to a list", async ({ page }) => {
+  const { userId, open } = await onSelection(page);
+  await open.click();
+  const add = page.getByRole("dialog").getByRole("button", { name: `Add to ${LIST}` });
+  await expect(add).toBeVisible();
+  await pressSignedOut(page, userId, () => add.click());
+});
+
+test("opening the selection's list picker is a read, and says nothing", async ({ page }) => {
+  const { userId, open } = await onSelection(page);
+  await pressSignedOut(page, userId, () => open.click(), { lost: false });
+});
+
+test("New list", async ({ page }) => {
+  const userId = await signIn(page);
+  await page.goto("/library?view=lists");
+  await page.getByRole("textbox", { name: "List name" }).fill(LIST);
+  await pressSignedOut(page, userId, () => page.getByRole("button", { name: "New list" }).click());
+});
+
+async function onList(page: Page, titles = 0) {
+  const userId = await signIn(page);
+  const { listId, shows } = await seedList(userId, titles);
+  await page.goto(`/lists/${listId}`);
+  await expect(page.getByRole("heading", { level: 1, name: LIST })).toBeVisible();
+  return { userId, shows };
+}
+
+const listMenu = (page: Page) =>
+  page.getByLabel(`More for ${LIST}`).filter({ visible: true }).click();
+
+test("Delete list", async ({ page }) => {
+  const { userId } = await onList(page);
+  await listMenu(page);
+  await page.getByRole("button", { name: "Delete list" }).click();
+  await pressSignedOut(page, userId, () =>
+    page.getByRole("dialog").getByRole("button", { name: "Delete list" }).click(),
+  );
+});
+
+test("renaming a list", async ({ page }) => {
+  const { userId } = await onList(page);
+  await listMenu(page);
+  await page.getByRole("button", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "List name" }).fill("Rainy days");
+  await pressSignedOut(page, userId, () => page.getByRole("button", { name: "Save" }).click());
+});
+
+test("moving a title in a list", async ({ page }) => {
+  const { userId, shows } = await onList(page, 2);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  const handle = page.getByRole("button", {
+    name: `Reorder ${shows[0]!.titleName}, position 1 of 2`,
+  });
+  await expect(handle).toBeVisible();
+  await pressSignedOut(page, userId, () => handle.press("ArrowDown"));
+});
+
+test("taking a title off a list", async ({ page }) => {
+  const { userId, shows } = await onList(page, 1);
+  const takeOff = page.getByRole("button", { name: `Take ${shows[0]!.titleName} off this list` });
+  await expect(takeOff).toBeVisible();
+  await pressSignedOut(page, userId, () => takeOff.click());
+});
+
+test("undoing a take-off", async ({ page }) => {
+  const { userId, shows } = await onList(page, 1);
+  const taken = answered(page);
+  await page.getByRole("button", { name: `Take ${shows[0]!.titleName} off this list` }).click();
+  await taken;
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
+  await pressSignedOut(page, userId, () => undo.click());
+});
+
+/* ── Search and the catalogue ───────────────────────────────────────────────────────── */
+
+/* A film nothing seeds, so the fixture accounts never own it. */
+const FILM = { query: "Arrival", tmdbId: 329865 };
+
+async function searchRow(page: Page) {
+  const userId = await signIn(page);
+  await page.goto("/search");
+  await page.getByLabel("Search films and shows").fill(FILM.query);
+  const row = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("button", { name: `Add ${FILM.query} to your library` }) })
+    .first();
+  await expect(row).toBeVisible();
+  // The row is found by its title from here on: its *Add* goes once the film is held.
+  const held = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: /is in your library/ }) });
+  return { userId, row, held };
+}
+
+test("a search is a read, and says nothing", async ({ page }) => {
+  const userId = await signIn(page);
+  await page.goto("/search");
+  await pressSignedOut(
+    page,
+    userId,
+    () => page.getByLabel("Search films and shows").fill(FILM.query),
+    { lost: false },
+  );
+});
+
+test("adding from search", async ({ page }) => {
+  const { userId, row } = await searchRow(page);
+  await pressSignedOut(page, userId, () => row.getByRole("button", { name: /^Add/ }).click());
+});
+
+async function addedFromSearch(page: Page) {
+  const { userId, row, held } = await searchRow(page);
+  const added = answered(page);
+  await row.getByRole("button", { name: /^Add/ }).click();
+  await added;
+  const seenIt = held.getByRole("button", { name: /^Seen it/ });
+  await expect(seenIt).toBeVisible();
+  return { userId, seenIt };
+}
+
+test("Seen it, on a search row", async ({ page }) => {
+  const { userId, seenIt } = await addedFromSearch(page);
+  await pressSignedOut(page, userId, () => seenIt.click());
+});
+
+test("taking Seen it back, on a search row", async ({ page }) => {
+  const { userId, seenIt } = await addedFromSearch(page);
+  const marked = answered(page);
+  await seenIt.click();
+  await marked;
+  await expect(seenIt).toHaveAttribute("aria-pressed", "true");
+  await pressSignedOut(page, userId, () => seenIt.click());
+});
+
+for (const [name, label] of [
+  ["Add, on a title not owned", /^Add .* to your library$/],
+  ["I've seen it, on a title not owned", /^I've seen it: /],
+] as const) {
+  test(name, async ({ page }) => {
+    const userId = await signIn(page);
+    await page.goto(`/catalogue/film/${FILM.tmdbId}`);
+    const button = page.getByRole("button", { name: label });
+    await expect(button).toBeVisible();
+    await pressSignedOut(page, userId, () => button.click());
+  });
+}
+
+/* ── Settings and You ───────────────────────────────────────────────────────────────── */
+
+async function onSettings(page: Page) {
+  const userId = await signIn(page);
+  await page.goto("/settings");
+  return userId;
+}
+
+test("making a calendar link", async ({ page }) => {
+  const userId = await onSettings(page);
+  await pressSignedOut(page, userId, () =>
+    page.getByRole("button", { name: "Make a calendar link" }).click(),
+  );
+});
+
+test("switching last watched on", async ({ page }) => {
+  const userId = await onSettings(page);
+  await pressSignedOut(page, userId, () =>
+    page.getByRole("switch", { name: /Sharing is/ }).click(),
+  );
+});
+
+test("Delete my account", async ({ page }) => {
+  const userId = await onSettings(page);
+  await page.goto("/settings/delete-account");
+  await page.getByRole("textbox").fill("delete");
+  await pressSignedOut(page, userId, () =>
+    page.getByRole("button", { name: "Delete my account" }).click(),
+  );
+});
+
+test("an account that is deleted leaves no note", async ({ page }) => {
+  await onSettings(page);
+  await page.goto("/settings/delete-account");
+  await page.getByRole("textbox").fill("delete");
+  await watchPage(page, FAILURES);
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  await expectQuietSignIn(page, { lost: false });
+});
+
+test("Start again, on You", async ({ page }) => {
+  const userId = await signIn(page);
+  const show = await seedShowWithSeason(userId, { episodes: 2, watched: [1], abandoned: true });
+  await page.goto("/you");
+  const again = page.getByRole("button", { name: `Start ${show.titleName} again` });
+  await expect(again).toBeVisible();
+  await pressSignedOut(page, userId, () => again.click());
+});
+
+/* ── The arrival ────────────────────────────────────────────────────────────────────── */
+
+async function loseAWrite(page: Page) {
+  const userId = await onSettings(page);
+  await pressSignedOut(page, userId, () =>
+    page.getByRole("button", { name: "Make a calendar link" }).click(),
+  );
+}
+
+test("the sentence is for one arrival: not a second visit, nor after signing in and out", async ({
+  page,
+}) => {
+  await loseAWrite(page);
+  await expect(sentence(page)).toHaveText(LOST_CHANGE);
+  // The page's own note text.
+  const pageNote = page.getByText(/^Sign in with Google to reach your library/);
+  expect(await sentence(page).getAttribute("class")).toBe(await pageNote.getAttribute("class"));
+
+  await page.reload();
+  await expectSignIn(page);
+  await expect(sentence(page)).toHaveCount(0);
+
+  await signIn(page);
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expectSignIn(page);
+  await expect(sentence(page)).toHaveCount(0);
+});
+
+test("a note sign-in never showed goes with a sign-out", async ({ page }) => {
+  await onSettings(page);
+  await page.evaluate(() => sessionStorage.setItem("mediasafe:lost-change", "1"));
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expectSignIn(page);
+  await expect(sentence(page)).toHaveCount(0);
+});
+
+test("the installed app's sign-in says it too, beside its instruction", async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "standalone", { value: true }),
+  );
+  const userId = await onSettings(page);
+  await watchPage(page, FAILURES);
+  await endSessions(userId);
+  await page.getByRole("button", { name: "Make a calendar link" }).click();
+
+  await expect(page.getByRole("heading", { name: "Sign in from your browser" })).toBeVisible();
+  await expect(sentence(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toHaveCount(0);
+  expect(await seen(page)).toEqual({ reports: [], failure: false });
+});
+
+test("a redirect that loads a whole page keeps the sentence", async ({ page }) => {
+  await onSettings(page);
+  await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+  // What the gate will answer a signed-out action with (#669): no page to apply, so the
+  // router loads sign-in from scratch.
+  await onActions(page, async (route) => {
+    await page.context().clearCookies();
+    await route.fulfill({
+      status: 303,
+      contentType: "text/plain",
+      headers: { "x-action-redirect": "/sign-in;push" },
+      body: "",
+    });
+  });
+  await page.getByRole("button", { name: "Make a calendar link" }).click();
+
+  await expectSignIn(page);
+  await expect(sentence(page)).toBeVisible();
+  expect(await page.evaluate(() => "sameDocument" in window)).toBe(false);
+});
+
+test("two writes lost at once say it once", async ({ page }) => {
+  const userId = await onSettings(page);
+  const routes: Route[] = [];
+  await onActions(page, (route) => routes.push(route));
+  await watchPage(page, FAILURES);
+  await endSessions(userId);
+  await page.getByRole("button", { name: "Make a calendar link" }).click();
+  await page.getByRole("switch", { name: /Sharing is/ }).click();
+
+  // Next sends one action at a time, so the second is asked for once the first has answered.
+  await expect.poll(() => routes.length).toBe(1);
+  const first = answered(page);
+  await routes[0]!.continue();
+  await first;
+  await expect.poll(() => routes.length).toBe(2);
+  const second = answered(page);
+  await routes[1]!.continue();
+  await (await second).finished();
+
+  await expectQuietSignIn(page, { lost: true });
+  await page.unrouteAll();
+  await page.reload();
+  await expectSignIn(page);
+  await expect(sentence(page)).toHaveCount(0);
+});
+
+test("a Try again pressed after the session ended goes to sign-in, with no second toast", async ({
+  page,
+}) => {
+  const userId = await onSettings(page);
+  await onActions(page, (route) => route.abort("failed"));
+  await page.getByRole("button", { name: "Make a calendar link" }).click();
+  const toast = page.getByRole("alert").filter({ hasText: "That did not save" });
+  await expect(toast).toBeVisible();
+  await page.unrouteAll();
+
+  await endSessions(userId);
+  await toast.getByRole("button", { name: "Try again" }).click();
+  await expectSignIn(page);
+  await expect(sentence(page)).toHaveCount(1);
+  // The first write really was lost, so its toast stays until it is dismissed.
+  await expect(toast).toHaveCount(1);
+});
+
+test("a dropped connection on New list and Delete list still surfaces as it did", async ({
+  page,
+}) => {
+  await onList(page);
+  const thrown: string[] = [];
+  page.on("pageerror", (error) => thrown.push(error.message));
+  await onActions(page, (route) => route.abort("failed"));
+
+  await listMenu(page);
+  await page.getByRole("button", { name: "Delete list" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete list" }).click();
+  await expect.poll(() => thrown).toHaveLength(1);
+
+  await page.unrouteAll();
+  await page.goto("/library?view=lists");
+  await onActions(page, (route) => route.abort("failed"));
+  await page.getByRole("textbox", { name: "List name" }).fill("Rainy days");
+  await page.getByRole("button", { name: "New list" }).click();
+  await expect.poll(() => thrown).toHaveLength(2);
+
+  await expect(page).toHaveURL(/\/library\?view=lists$/);
+  expect(await note(page)).toBeNull();
+});
+
+test("a write that lands leaves no note", async ({ page }) => {
+  await onSettings(page);
+  await page.getByRole("button", { name: "Make a calendar link" }).click();
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+  expect(await note(page)).toBeNull();
+});

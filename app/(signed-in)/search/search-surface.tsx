@@ -1,5 +1,6 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { SearchIcon } from "@/app/nav-icons";
@@ -195,13 +196,14 @@ export function SearchSurface({
 }
 
 /**
- * The action, with a thrown failure — a dropped connection, a redirect — turned into the
+ * The action, with a thrown failure — a dropped connection — turned into the
  * same per-kind failure a caught one is, so neither kind reads as *nothing found*.
  */
 async function search(query: string): Promise<BothKinds> {
   try {
     return await searchCatalogueAction(query);
   } catch (error) {
+    unstable_rethrow(error);
     const reference = referenceFor(error, { surface: "search" });
     return { show: { ok: false, reference }, film: { ok: false, reference } };
   }

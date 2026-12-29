@@ -1,6 +1,6 @@
 "use client";
 
-import { unstable_rethrow, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import {
@@ -10,6 +10,7 @@ import {
 } from "@/errors/failure-treatment";
 import { PRIMARY_BUTTON_LARGE, SECONDARY_BUTTON } from "@/app/buttons";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { ReferenceLine } from "@/errors/reference-line";
 import { WarningSign } from "@/errors/warning-sign";
 import { answerImportOfferAction, type AnswerImportOfferOutcome } from "./actions";
@@ -56,7 +57,7 @@ export function WelcomeSurface() {
       outcome = await answerImportOfferAction();
     } catch (error) {
       // An expired session's redirect rejects the call too, and it is not a failure.
-      unstable_rethrow(error);
+      rethrowFromWrite(error);
       outcome = { ok: false, reference: referenceFor(error, { surface: "welcome" }) };
     }
 

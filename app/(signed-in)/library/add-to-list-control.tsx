@@ -1,5 +1,6 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useRef, useState } from "react";
 
 import {
@@ -20,6 +21,7 @@ import {
 import type { ListSummary } from "@/db/access";
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { CheckmarkIcon } from "./checkmark-icon";
 
@@ -299,6 +301,7 @@ async function readLists(): Promise<ListsForPickerOutcome> {
   try {
     return await listsForPickerAction();
   } catch (error) {
+    unstable_rethrow(error);
     return { ok: false, reference: referenceFor(error, { surface: "add-to-list" }) };
   }
 }
@@ -307,6 +310,7 @@ async function add(listId: string, titleId: string): Promise<AddTitleToListActio
   try {
     return await addTitleToListAction(listId, titleId);
   } catch (error) {
+    rethrowFromWrite(error);
     return { ok: false, reference: referenceFor(error, { surface: "add-to-list" }) };
   }
 }
@@ -315,6 +319,7 @@ async function createAndAdd(name: string, titleId: string): Promise<CreateListAn
   try {
     return await createListAndAddTitleAction(name, titleId);
   } catch (error) {
+    rethrowFromWrite(error);
     return {
       ok: false,
       reason: "failed",
