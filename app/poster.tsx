@@ -44,6 +44,11 @@ export function posterSrc(posterPath: string, width: number): string {
   return `https://image.tmdb.org/t/p/${bucketFor(width)}${posterPath}`;
 }
 
+/** The size of the initials in a box `width` wide, for a poster with no artwork. */
+export function initialsSize(width: number): number {
+  return Math.max(11, Math.round(width * 0.28));
+}
+
 export function Poster({
   posterPath,
   name,
@@ -159,11 +164,12 @@ export function Poster({
       {posterPath === null && name ? (
         <span
           aria-hidden="true"
+          data-initials=""
           className="flex h-full w-full items-center justify-center px-2 text-center text-dim"
           // Scaled off the rendered width rather than a type step: this stands in for an
           // image, so it should fill its box the way the image would, at any of the five
           // sizes the application draws a poster at.
-          style={{ fontSize: Math.max(11, Math.round(width * 0.28)) }}
+          style={{ fontSize: initialsSize(width) }}
         >
           {initialsOf(name)}
         </span>

@@ -1,4 +1,6 @@
+import { HERO_POSTER_WIDTH } from "./(signed-in)/library/hero-poster-measure";
 import type { DestinationHref } from "./destinations";
+import { initialsSize } from "./poster";
 
 /**
  * A row's poster travelling to the tab it now belongs to — Charcoal, issue #407 (handoff
@@ -74,7 +76,8 @@ export function flyPosterToTab(poster: Element, destination: DestinationHref): v
  * page or its loading screen draws one (`data-title-poster`), flies there over
  * `--dur-travel`, and follows it where it moves, as it does when the page replaces the
  * loading screen. The title's poster is hidden while the copy is in the air
- * (`html[data-poster-growing]`, `globals.css`), so there is one poster, never two.
+ * (`html[data-poster-growing]`, `globals.css`), so there is one poster, never two. With no
+ * artwork, the copy's initials change size on the way, to the title page's.
  *
  * It gives way, with the page's own poster shown, to any click, to back, and to a screen
  * that draws neither the pressed poster nor the title's: a failed read, or anywhere else.
@@ -134,11 +137,17 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
   follow(copy, source);
   document.body.append(copy);
 
+  const initials = copy.querySelector<HTMLElement>("[data-initials]");
+  const pressed = initials === null ? null : getComputedStyle(initials);
+  const size = Number.parseFloat(pressed?.fontSize ?? "");
+  const padding = Number.parseFloat(pressed?.paddingLeft ?? "");
+
   const shown = source.style.visibility;
   source.style.visibility = "hidden";
   root.dataset.posterGrowing = libraryEntryId;
 
   let flight: Animation | null = null;
+  let lettering: Animation | null = null;
   let from: DOMRect | null = null;
   let aimed = "";
   let frame = 0;
@@ -171,16 +180,29 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
         borderRadius: `${cornerOf(target) / scaleX}px`,
       },
     ];
+    /* The initials are scaled with the box too, so they end that much larger than the title
+       page's, whose size the loading screen's tile has none of to read. The padding goes with
+       them, so letters that wrap do so as the page's do. */
+    const letters: Keyframe[] = [
+      { fontSize: `${size}px`, paddingInline: `${padding}px` },
+      {
+        fontSize: `${initialsSize(HERO_POSTER_WIDTH) / scaleX}px`,
+        paddingInline: `${padding / scaleX}px`,
+      },
+    ];
     if (flight === null) {
       const tokens = getComputedStyle(root);
-      flight = copy.animate(frames, {
+      const timing: KeyframeAnimationOptions = {
         duration: milliseconds(tokens.getPropertyValue("--dur-travel")),
         easing: tokens.getPropertyValue("--ease-in-out-soft").trim() || "ease-in-out",
         fill: "forwards",
-      });
+      };
+      flight = copy.animate(frames, timing);
+      lettering = initials?.animate(letters, timing) ?? null;
       copy.dataset.flying = "";
     } else {
       (flight.effect as KeyframeEffect).setKeyframes(frames);
+      (lettering?.effect as KeyframeEffect | undefined)?.setKeyframes(letters);
     }
   };
 

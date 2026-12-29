@@ -2,7 +2,7 @@
 
 import { Poster } from "@/app/poster";
 import { carriedShownFor } from "@/app/poster-handoff-memory";
-import { HERO_POSTER_MEASURE } from "./hero-poster-measure";
+import { HERO_POSTER_MEASURE, HERO_POSTER_WIDTH } from "./hero-poster-measure";
 
 /**
  * The title hero's poster — drawn by the hero (`title-hero.tsx`) **and** by its pending
@@ -36,7 +36,7 @@ export function HeroPoster({
       <Poster
         posterPath={posterPath}
         name={name}
-        width={200}
+        width={HERO_POSTER_WIDTH}
         className="w-full shadow-[0_24px_48px_rgb(0_0_0/0.35)] [--poster-radius:var(--radius-4)]"
         placeholderSrc={libraryEntryId === undefined ? null : carriedShownFor(libraryEntryId)}
         aboveFold
