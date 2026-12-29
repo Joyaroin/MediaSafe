@@ -64,7 +64,9 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(todayCell).toBeVisible();
 
     // The legend's five swatches, as the bytes a screen is sent, beside the two ends' tokens.
-    const painted = await page.getByText("Less", { exact: true }).evaluate((less) => {
+    // Found inside the region, which leaves out the hidden copy the page streams in from.
+    const less = page.getByRole("region", { name: "A year of watching" }).getByText("Less", { exact: true });
+    const painted = await less.evaluate((less) => {
       const context = document.createElement("canvas").getContext("2d")!;
       const bytes = (colour: string) => {
         context.clearRect(0, 0, 1, 1);
@@ -108,9 +110,9 @@ for (const scheme of ["light", "dark"] as const) {
 
     // Today's one watch is painted as the legend's second step.
     const cell = await todayCell.evaluate((element) => getComputedStyle(element).backgroundColor);
-    const second = await page
-      .getByText("Less", { exact: true })
-      .evaluate((less) => getComputedStyle(less.parentElement!.children[2]).backgroundColor);
+    const second = await less.evaluate(
+      (label) => getComputedStyle(label.parentElement!.children[2]).backgroundColor,
+    );
     expect(cell).toBe(second);
   });
 }
