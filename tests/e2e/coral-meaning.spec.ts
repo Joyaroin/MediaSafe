@@ -126,7 +126,11 @@ test("a row that finishes a season is black and white: tick, line and wash", asy
 
   // The wash is on the row (it is not the colour it rested at), and it is a grey.
   await expect(row).toHaveClass(/\bwatch-hold\b/);
-  await expect.poll(() => style(row, "backgroundColor")).not.toBe(restFill);
+  // Read once the fade has finished: part-way from transparent a grey has no steady bytes.
+  await row.evaluate((element) =>
+    Promise.all(element.getAnimations().map((animation) => animation.finished)),
+  );
+  expect(await style(row, "backgroundColor")).not.toBe(restFill);
   expect(await hue(page, await style(row, "backgroundColor"))).toBeLessThan(4);
   expect(await hue(page, await style(row, "backgroundColor", "::before"))).toBeLessThan(4);
 });
@@ -172,7 +176,8 @@ for (const scheme of ["light", "dark"] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto(`/titles/${restingShow.libraryEntryId}`);
-    const button = page.getByRole("button", { name: /^Mark Season 1, Episode 3 .* watched$/ }).first();
+    // The title's own action comes before the episode rows' ticks; its fill says it is that one.
+    const button = page.getByRole("button", { name: /^Mark Season 1, Episode \d .* watched$/ }).first();
     await expect(button).toHaveCSS("background-color", await token(button, "accent"));
     const rest = await brightness(page, button);
 
