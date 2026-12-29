@@ -95,7 +95,8 @@ const watchForDrawings = (page: Page) =>
   page.evaluate(() => {
     const seen: { animation: string; offset: string }[] = [];
     (window as unknown as { drawings: typeof seen }).drawings = seen;
-    const known = new WeakSet<Element>();
+    // The ticks already drawing when this starts are not new ones.
+    const known = new WeakSet<Element>(document.querySelectorAll(".tick-draw path"));
     const look = (node: Element) => {
       for (const stroke of node.querySelectorAll(".tick-draw path")) {
         if (known.has(stroke)) continue;
