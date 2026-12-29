@@ -7,7 +7,6 @@ import { useLayoutEffect, useState } from "react";
 import { CheckmarkIcon } from "@/app/(signed-in)/library/checkmark-icon";
 import { DrawnTick, useDrawsMark } from "@/app/(signed-in)/library/watch-mark-motion";
 import { stillSrc } from "@/app/(signed-in)/library/episode-still";
-import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
 import { PRIMARY_BUTTON_LARGE, SECONDARY_BUTTON } from "@/app/buttons";
 import { posterSrc } from "@/app/poster";
 import { carryPoster } from "@/app/poster-handoff-memory";
@@ -18,13 +17,14 @@ import {
   tonightScrimVars,
   tonightTitleScrimGradient,
 } from "@/app/poster-tint";
-import { join, smooth } from "@/app/motion";
+import { smooth } from "@/app/motion";
 import { Roll } from "@/app/roll";
 import type { UpNextEntry } from "@/db/access";
 import { cardArrived, risesFromToss, tossCard } from "./card-toss";
 import { episodeCode } from "./episode-card-line";
 import { finishFactsFor, finishLine, WATCHED } from "./finish-line";
 import { useKeptFocus } from "./kept-focus";
+import { SeasonBar } from "./season-bar";
 import { UndoRing, useHold } from "./up-next-card";
 import { markLabel, pressWithPulse, shownFor } from "./up-next-episode-row";
 import {
@@ -33,7 +33,6 @@ import {
   seasonProgress,
   useUpNextMark,
   type CardPicture,
-  type SeasonProgress,
   type UpNextMark,
 } from "./up-next-mark";
 
@@ -43,8 +42,8 @@ import {
  * The show watched most recently (`featuredId`, `tonight-surface.tsx`), drawn over its own
  * artwork: an area at least `344px` high (`480px` between `lg:` and `xl:`; the left column's
  * full height from `xl:`), *Tonight* in white at its top, and anchored to its foot
- * the *Up next* label, the title at Display size, the episode line, the season's segments
- * and one `56px` filled *Mark watched*.
+ * the *Up next* label, the title at Display size, the episode line, the season's progress
+ * (`season-bar.tsx`) and one `56px` filled *Mark watched*.
  *
  * ── One store, so it marks exactly as a row does ─────────────────────────────────────
  *
@@ -70,7 +69,7 @@ import {
  *
  * A mark narrows *Mark watched* into a `56px` filled tick at its left edge, with *Watched*
  * beside it and a quiet *Undo* at the right end, and the ring draining round the tick for
- * as long as *Undo* is offered (`FeaturedMark`). In the same beat the season's segment fills
+ * as long as *Undo* is offered (`FeaturedMark`). In the same beat the season's progress moves
  * and the count rolls. When the hold ends the tick widens back into the button, for the next
  * episode, and only the episode line rolls; the title and the artwork stay still. A press
  * that finishes a season rolls the line into the finish line, and the
@@ -83,7 +82,8 @@ import {
  *
  * ── The end of a season, and of a title — #648 ───────────────────────────────────────
  *
- * Once a finished season's segments have joined, a light runs once along the bar. When the
+ * Once a finished season's segments have joined, a light runs once along the bar; a season
+ * long enough to be one bar already has it run then. When the
  * hold ends on a title with nothing left to watch, the card is tossed aside and the next
  * rises from behind it (`card-toss.ts`). A card that changes title for any other reason just
  * changes. Keyboard focus follows the control it was on (`kept-focus.ts`).
@@ -190,7 +190,7 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
           </Roll>
         </div>
 
-        <SeasonSegments progress={progress} joined={finish !== null} />
+        <SeasonBar progress={progress} joined={finish !== null} />
 
         <div className="mt-4">
           <FeaturedMark
@@ -343,55 +343,3 @@ function FeaturedArtwork({ picture }: { picture: CardPicture }) {
 
 /** Wide enough for the desktop's left column, which both CDN ladders bucket to `w780`. */
 const ARTWORK_WIDTH = 780;
-
-/**
- * The season's progress — handoff §6: one `4px` segment per aired episode, `4px` apart,
- * watched in coral (`HOW_FAR_YOU_ARE.fill`) and the rest in `segment-rest`. It moves as the mark lands, because
- * `progress` is derived from the episode on show; the fill is a colour transition on
- * `--dur-roll`, the count's beat.
- *
- * `joined` is a season's finish (issue #407): the gaps close and the segments become one
- * bar for the hold. Each segment is a Motion `layout` element, so closing the gap is their
- * positions and sizes animating on `join`, over `--dur-travel` — the `gap` itself is never
- * animated. Then a light runs once along the bar (`season-light`, #648). The light sits
- * beside the segments, not among them.
- */
-function SeasonSegments({
-  progress,
-  joined,
-}: {
-  progress: SeasonProgress;
-  joined: boolean;
-}) {
-  return (
-    <div className="relative mt-2.5">
-      <div
-        role="img"
-        aria-label={`${progress.watched} of ${progress.released} episodes this season watched`}
-        data-joined={joined ? "" : undefined}
-        className={`flex ${joined ? "gap-0" : "gap-1"}`}
-      >
-        {Array.from({ length: progress.released }, (_, index) => (
-          <m.span
-            key={index}
-            layout
-            transition={join}
-            data-watched={index < progress.watched ? "" : undefined}
-            className={`h-1 flex-1 transition-colors duration-[var(--dur-roll)] ${
-              index < progress.watched ? HOW_FAR_YOU_ARE.fill : "segment-rest"
-            }`}
-            style={{ borderRadius: joined ? 0 : SEGMENT_RADIUS }}
-          />
-        ))}
-      </div>
-      {joined ? (
-        <span aria-hidden="true" data-season-light="" className="season-light-track">
-          <span className="season-light" />
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-/** Half the segment's `4px` height — a pill until the segments join. */
-const SEGMENT_RADIUS = 2;
