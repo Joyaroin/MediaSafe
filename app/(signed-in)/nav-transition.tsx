@@ -18,11 +18,11 @@ import { ViewTransition } from "react";
  *
  * A dormant screen renders no `ViewTransition` at all. Mapping it to `"none"` would not be
  * enough: React starts a view transition for any commit that inserts a `ViewTransition`,
- * whatever its classes say, so a screen change that starts none would start one, and the
- * next commit would wait for it to end.
+ * whatever its classes say, so a screen change that starts none would start one, and React
+ * would hold the next transition's commit until it had finished.
  *
- * The installed React has no `ViewTransition` outside a Next build, where the tests render
- * screens directly, so without one the children render on their own.
+ * Outside a Next build the installed React has no `ViewTransition`, and there the children
+ * render on their own.
  */
 const NAV_DIRECTIONS = { default: "none" } as const;
 
