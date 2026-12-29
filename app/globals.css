@@ -2376,6 +2376,32 @@ html {
 
 /* ── #638 section: poster (#647) ── start ─────────────────────────────────────── */
 
+/* A pressed poster growing into its title page (`app/poster-flight.ts`, a trial). The page's
+   own poster waits until the copy has landed. */
+html[data-poster-growing] [data-title-poster] {
+  visibility: hidden;
+}
+
+/* A group of its own, so a screen's fade goes on under the copy and not over it. Only the
+   live copy is drawn: a second, older picture of it would be a second poster. */
+.poster-grow {
+  view-transition-name: poster-grow;
+}
+::view-transition-group(poster-grow),
+::view-transition-new(poster-grow) {
+  animation: none;
+}
+::view-transition-old(poster-grow) {
+  display: none;
+}
+
+/* What the pressed poster carried over its artwork, its progress bar, fades on the way. */
+.poster-grow[data-flying] > div {
+  opacity: 0;
+  transition: opacity var(--dur-travel) var(--ease-in-out-soft);
+}
+
+
 /* ── #638 section: poster (#647) ── end ───────────────────────────────────────── */
 
 /* ── #638 section: Tonight (#648) ── start ─────────────────────────────────────── */

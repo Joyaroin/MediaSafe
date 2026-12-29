@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import type { ComponentProps } from "react";
 
+import { growPosterIntoTitle } from "@/app/poster-flight";
 import { carryPoster } from "@/app/poster-handoff-memory";
 
 /**
@@ -12,25 +14,28 @@ import { carryPoster } from "@/app/poster-handoff-memory";
  *
  * A server component can render this: it is the client boundary, and the callers stay on
  * the side of it they were on.
+ *
+ * With `grows`, a copy of the poster also flies to its place on the title page
+ * (`app/poster-flight.ts`, #647). The caller asks: a list's titles only fade.
  */
 export function PosterLink({
   libraryEntryId,
   posterPath,
-  className,
-  children,
+  grows = false,
+  ...link
 }: {
   readonly libraryEntryId: string;
   readonly posterPath: string | null;
-  readonly className?: string;
-  readonly children: React.ReactNode;
-}) {
+  readonly grows?: boolean;
+} & Omit<ComponentProps<typeof Link>, "href" | "onClick">) {
   return (
     <Link
+      {...link}
       href={`/titles/${libraryEntryId}`}
-      onClick={(event) => carryPoster(libraryEntryId, posterPath, event.currentTarget)}
-      className={className}
-    >
-      {children}
-    </Link>
+      onClick={(event) => {
+        carryPoster(libraryEntryId, posterPath, event.currentTarget);
+        if (grows) growPosterIntoTitle(event, libraryEntryId);
+      }}
+    />
   );
 }
