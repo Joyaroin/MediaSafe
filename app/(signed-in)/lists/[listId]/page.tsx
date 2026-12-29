@@ -39,7 +39,7 @@ export default async function ListDetailPage({
   const detail = await cachedListDetail(userId, listId);
 
   return (
-    <NavTransition dormant>
+    <NavTransition>
       <main className="flex w-full flex-1 flex-col">
         {/* Keyed on the list, so moving from one list to another starts from its own name
             and order rather than the last one's client state. */}

@@ -64,7 +64,7 @@ export default async function DeleteAccountPage() {
   const footprint = await accountFootprint(userId);
 
   return (
-    <NavTransition dormant>
+    <NavTransition>
       <main className="mx-auto w-full max-w-2xl px-gutter py-8 lg:py-12">
         <div className={DELETE_ACCOUNT_CARD}>
           <DeleteAccountHeading />

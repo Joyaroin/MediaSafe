@@ -14,8 +14,8 @@ import { NavTransition } from "../nav-transition";
  */
 export default function YouLoading() {
   return (
-    <NavTransition dormant>
-      <main className="arrive-fast flex w-full flex-1 flex-col">
+    <NavTransition>
+      <main className="flex w-full flex-1 flex-col">
         <YouHeading>
           <Block className="h-16 w-16 shrink-0 [--poster-radius:var(--radius-full)]" />
           <h1 id={YOU_HEADING_ID} className="sr-only">

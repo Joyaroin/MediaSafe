@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import {
+  drawnStrength,
+  freezeTransition,
+  releaseTransition,
+  waitForFrozen,
+} from "./support/view-transition";
+
 /**
  * Issue #305's third property, and the one the spec (#300) calls "the property the whole
  * specification exists to restore": the navigation's motion — `app/globals.css`'s root
@@ -141,4 +148,28 @@ test("the navigation's motion begins against the press, not hundreds of millisec
       "press, not hundreds of milliseconds later against a skeleton swap the reader did " +
       "not cause.",
   ).toBeLessThan(HUNDREDS_OF_MILLISECONDS);
+});
+
+/**
+ * Issue #649. A screen change's fade has to be on the screen, not only running: the test
+ * above passes on an animation of a snapshot that is never shown.
+ */
+test("a screen change shows the arriving page part-faded", async ({ page }) => {
+  await page.goto("/up-next");
+  await freezeTransition(page, { atMs: 40, arriving: "Your library is empty" });
+
+  await libraryLink(page).click();
+  await waitForFrozen(page);
+  const marker = emptyLibraryMarker(page);
+  const faded = await drawnStrength(page, marker);
+
+  await releaseTransition(page);
+  await expect
+    .poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 15_000 })
+    .toBe(0);
+  const whole = await drawnStrength(page, marker);
+
+  expect(whole, "the line was not drawn at all once the change was over").toBeGreaterThan(100);
+  expect(faded, `drawn at ${faded} of ${whole} part-way through`).toBeGreaterThan(whole * 0.1);
+  expect(faded, `drawn at ${faded} of ${whole} part-way through`).toBeLessThan(whole * 0.85);
 });

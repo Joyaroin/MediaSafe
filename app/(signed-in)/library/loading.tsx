@@ -9,8 +9,8 @@ import { NavTransition } from "../nav-transition";
  */
 export default function LibraryLoading() {
   return (
-    <NavTransition dormant>
-      <main className="arrive-fast flex w-full flex-1 flex-col">
+    <NavTransition>
+      <main className="flex w-full flex-1 flex-col">
         <LibraryHeading
           control={
             // The pending shimmer without a second `role="status"`: the region below is

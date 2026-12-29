@@ -15,8 +15,8 @@ import { NavTransition } from "../../nav-transition";
  */
 export default function ListDetailLoading() {
   return (
-    <NavTransition dormant>
-      <main className="arrive-fast flex w-full flex-1 flex-col">
+    <NavTransition>
+      <main className="flex w-full flex-1 flex-col">
         <BackToListsBar />
 
         {/* The list's name, then one screen of its rows — a position, a `40px` poster and a

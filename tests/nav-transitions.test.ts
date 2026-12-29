@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { ESLint } from "eslint";
@@ -8,7 +8,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { NavTransition } from "@/app/(signed-in)/nav-transition";
-import { DESTINATIONS } from "@/app/destinations";
 
 import { smooth } from "@/app/motion";
 import { backOrigin, isCurrentRoute, isTabRepress } from "@/app/nav-route";
@@ -25,9 +24,8 @@ import { backOrigin, isCurrentRoute, isTabRepress } from "@/app/nav-route";
  *  2. **The wrapper is in the pages, never the layout.** A layout persists across
  *     navigations in its group, so enter and exit would never fire from there. Next's own
  *     guide is explicit about this and it is the easiest thing to "tidy up" wrongly.
- *  3. **`default: "none"` is on both.** Without it these four pages animate during the
- *     poster morph and every Suspense reveal, which is two animations fighting for the
- *     same pixels.
+ *  3. **A screen's classes are named, and `default="none"` is beside them.** A wrapper
+ *     whose classes are all `none` is a cut (issue #649).
  *  4. **The chrome is anchored.** If the tab bar loses its name it slides
  *     with the content, the whole viewport appears to move, and the direction stops
  *     meaning anything.
@@ -39,34 +37,17 @@ const TAB_BAR = readFileSync("app/tab-bar.tsx", "utf8");
 const WRAPPER = readFileSync("app/(signed-in)/nav-transition.tsx", "utf8");
 const LAYOUT = readFileSync("app/(signed-in)/layout.tsx", "utf8");
 
-/** The root pair's rule body. There is one motion now and it is drawn on `root`, so this
- * takes no class: the four `nav-*` classes it used to select are gone, and with them the
- * question of which navigation gets which. */
-const rootBlock = (side: "old" | "new") =>
-  GLOBALS.match(new RegExp(`::view-transition-${side}\\(root\\)\\s*\\{[^}]*\\}`))![0];
+/** A rule's body, by the view-transition pseudo-element it is for. */
+const ruleFor = (side: "old" | "new", target: string) =>
+  GLOBALS.match(
+    new RegExp(`::view-transition-${side}\\(${target.replace(".", "\\.")}\\)\\s*\\{[^}]*\\}`),
+  )![0];
 
-/** The screens that take part in a transition today. `lists/page.tsx` is a redirect and
- *  draws no screen. */
-const NAV_PAGES = [
-  ...DESTINATIONS.map(({ href }) => `app/(signed-in)${href}/page.tsx`),
-  "app/(signed-in)/settings/page.tsx",
-];
-
-/** Inside the wrapper and taking no part yet (issue #651): the other screens #649 slides,
- *  and every loading screen of them and of the ones above. */
-const DORMANT_SCREENS = [
-  "app/(signed-in)/lists/[listId]/page.tsx",
-  "app/(signed-in)/import/page.tsx",
-  "app/(signed-in)/settings/delete-account/page.tsx",
-  "app/(signed-in)/up-next/loading.tsx",
-  "app/(signed-in)/coming-up/loading.tsx",
-  "app/(signed-in)/search/loading.tsx",
-  "app/(signed-in)/library/loading.tsx",
-  "app/(signed-in)/you/loading.tsx",
-  "app/(signed-in)/lists/[listId]/loading.tsx",
-  "app/(signed-in)/settings/loading.tsx",
-  "app/(signed-in)/settings/delete-account/loading.tsx",
-];
+/** Every screen and loading screen under the signed-in shell. `lists/page.tsx` is a redirect
+ *  and draws no screen. */
+const SCREENS = readdirSync("app/(signed-in)", { recursive: true, encoding: "utf8" })
+  .filter((file) => /(^|\/)(page|loading)\.tsx$/.test(file) && file !== "lists/page.tsx")
+  .map((file) => `app/(signed-in)/${file}`);
 
 describe("one motion, and nothing that has to choose between motions", () => {
   it("attaches no transition type anywhere, so nothing can attach the wrong one", () => {
@@ -105,26 +86,31 @@ describe("one motion, and nothing that has to choose between motions", () => {
     }
   });
 
-  it("maps nothing but the default, on the mapping and on the component", () => {
-    expect(WRAPPER).toMatch(/default:\s*"none"/);
+  it("gives a screen the fade's class when it arrives or leaves, and nothing otherwise", () => {
+    expect(WRAPPER).toMatch(/default:\s*"screen-fade"/);
     expect(WRAPPER).toMatch(/default="none"/);
     expect(WRAPPER).not.toMatch(/"nav-(forward|back|deeper|upward)"/);
   });
 
   it("fades the leaving screen and rises the arriving one into place", () => {
-    expect(rootBlock("new")).toMatch(/nav-fade/);
-    expect(rootBlock("new")).toMatch(/nav-rise/);
-    expect(rootBlock("old")).toMatch(/nav-fade/);
+    expect(ruleFor("new", ".screen-fade")).toMatch(/nav-fade/);
+    expect(ruleFor("new", ".screen-fade")).toMatch(/nav-rise/);
+    expect(ruleFor("old", ".screen-fade")).toMatch(/nav-fade/);
     // Nothing travels on the way out: a screen that is leaving has nowhere to arrive.
-    expect(rootBlock("old")).not.toMatch(/nav-rise/);
+    expect(ruleFor("old", ".screen-fade")).not.toMatch(/nav-rise/);
+  });
+
+  it("holds the root still where React shows it", () => {
+    expect(ruleFor("old", "root")).toMatch(/display:\s*none/);
+    expect(ruleFor("new", "root")).toMatch(/animation:\s*none/);
   });
 
   it("leaves quickly and arrives slowly, off this file's own motion tokens", () => {
     // The asymmetry this file has always held — arriving is where the character lives,
     // leaving is where impatience does — now stated once instead of three times.
-    expect(rootBlock("old")).toContain("var(--dur-fast)");
-    expect(rootBlock("new")).toContain("var(--dur-quick)");
-    expect(rootBlock("new")).not.toContain("var(--dur-fast)");
+    expect(ruleFor("old", ".screen-fade")).toContain("var(--dur-fast)");
+    expect(ruleFor("new", ".screen-fade")).toContain("var(--dur-quick)");
+    expect(ruleFor("new", ".screen-fade")).not.toContain("var(--dur-fast)");
 
     // And the whole thing settles sooner than the slide it replaced, which ran at base.
     const quick = Number(GLOBALS.match(/--dur-quick:\s*(\d+)ms/)![1]);
@@ -303,37 +289,14 @@ describe("the poster morph's spring is scoped to posters, not to every group", (
 });
 
 describe("where the wrapper lives", () => {
-  it("is in every screen that takes part, Settings included", () => {
-    for (const page of NAV_PAGES) {
-      expect(readFileSync(page, "utf8"), `${page} is not wrapped`).toContain("<NavTransition>");
+  it("is in every screen and loading screen", () => {
+    // The sweep's setup: it found the screens at all.
+    expect(SCREENS).toContain("app/(signed-in)/settings/page.tsx");
+    expect(SCREENS).toContain("app/(signed-in)/titles/[entryId]/loading.tsx");
+
+    for (const screen of SCREENS) {
+      expect(readFileSync(screen, "utf8"), `${screen} is not wrapped`).toContain("<NavTransition>");
     }
-  });
-
-  it("holds every other screen and loading screen, dormant", () => {
-    // The whole `<main>` inside the wrapper, as what the component returns.
-    const dormant =
-      /return \(\s*<NavTransition dormant>\s*<main[\s\S]*<\/main>\s*<\/NavTransition>\s*\);/;
-
-    for (const screen of DORMANT_SCREENS) {
-      expect(readFileSync(screen, "utf8"), `${screen} is not dormant in the wrapper`).toMatch(
-        dormant,
-      );
-    }
-  });
-
-  it("leaves out no screen or loading screen of those routes", () => {
-    const routes = [
-      ...DESTINATIONS.map(({ href }) => href),
-      "/lists/[listId]",
-      "/settings",
-      "/import",
-      "/settings/delete-account",
-    ];
-    const onDisk = routes
-      .flatMap((route) => ["page.tsx", "loading.tsx"].map((f) => `app/(signed-in)${route}/${f}`))
-      .filter((file) => existsSync(file));
-
-    expect([...NAV_PAGES, ...DORMANT_SCREENS].sort()).toEqual(onDisk.sort());
   });
 
   it("is NOT in the signed-in layout, where enter and exit could never fire", () => {
@@ -356,7 +319,7 @@ describe("the wrapper itself", () => {
     );
   });
 
-  it("renders no ViewTransition for a dormant screen, where React has one", async () => {
+  it("gives its screen a ViewTransition where React has one", async () => {
     const Stand = () => null;
     vi.resetModules();
     vi.doMock("react", async () => ({
@@ -366,9 +329,7 @@ describe("the wrapper itself", () => {
     const { NavTransition: Wrapper } = await import("@/app/(signed-in)/nav-transition");
     vi.doUnmock("react");
 
-    // The setup: this React has one, and a screen that takes part is given it.
     expect((Wrapper({ children: screen }) as React.ReactElement).type).toBe(Stand);
-    expect(Wrapper({ children: screen, dormant: true })).toBe(screen);
   });
 });
 

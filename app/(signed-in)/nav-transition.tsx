@@ -9,34 +9,25 @@ import { ViewTransition } from "react";
  * `(signed-in)/layout.tsx` would never unmount or mount, and its enter and exit would never
  * fire. What is shared here is the mapping, not the position.
  *
- * ── `default="none"` ─────────────────────────────────────────────────────────────────
+ * ── Named classes, so that the change can be seen — issue #649 ───────────────────────
  *
- * Without it a wrapped screen animates during every transition on the page, not only its own.
- * No navigation attaches a transition type, so the mapping names `default` alone.
+ * A wrapper whose classes are all `"none"` takes no part: React then hides the whole
+ * snapshot, and the screen change is a cut. `screen-fade` is what puts the leaving and the
+ * arriving screen into the transition, where `app/globals.css` fades them.
  *
- * ── `dormant`: inside the wrapper, taking no part yet — issue #651 ───────────────────
- *
- * A dormant screen renders no `ViewTransition` at all. Mapping it to `"none"` would not be
- * enough: React starts a view transition for any commit that inserts a `ViewTransition`,
- * whatever its classes say, so a screen change that starts none would start one, and React
- * would hold the next transition's commit until it had finished.
+ * `default="none"` keeps a screen still through a transition it neither arrives nor leaves
+ * in.
  *
  * Outside a Next build the installed React has no `ViewTransition`, and there the children
  * render on their own.
  */
-const NAV_DIRECTIONS = { default: "none" } as const;
+const SCREEN = { default: "screen-fade" } as const;
 
-export function NavTransition({
-  children,
-  dormant = false,
-}: {
-  readonly children: React.ReactNode;
-  readonly dormant?: boolean;
-}) {
-  if (dormant || ViewTransition === undefined) return children;
+export function NavTransition({ children }: { readonly children: React.ReactNode }) {
+  if (ViewTransition === undefined) return children;
 
   return (
-    <ViewTransition enter={NAV_DIRECTIONS} exit={NAV_DIRECTIONS} default="none">
+    <ViewTransition enter={SCREEN} exit={SCREEN} default="none">
       {children}
     </ViewTransition>
   );

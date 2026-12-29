@@ -3,6 +3,7 @@ import { titleFootprint } from "@/db/access";
 import { requireUserId } from "@/lib/session";
 import { BackToLibrary, RemoveTitleHeading } from "./remove-frame";
 import { RemoveTitleForm } from "./remove-title-form";
+import { NavTransition } from "../../../nav-transition";
 
 /**
  * Removing one title from your library — issue #142, and the second irreversible thing in
@@ -83,65 +84,67 @@ export default async function RemoveTitlePage({
   const footprint = await titleFootprint(userId, entryId);
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-gutter py-12 lg:py-16">
-      <RemoveTitleHeading />
+    <NavTransition>
+      <main className="mx-auto w-full max-w-3xl px-gutter py-12 lg:py-16">
+        <RemoveTitleHeading />
 
-      <p className="mt-8 max-w-[62ch] text-note leading-relaxed text-text">
-        This removes <span className="text-text">{footprint.name}</span> from your library
-        and destroys everything MediaSafe holds about your watching of it. It happens
-        immediately and it cannot be undone — there is no grace period, nothing is kept, and
-        there is nothing to restore from.
-      </p>
-
-      <section aria-labelledby="destroyed-h" className="mt-12 border-t border-hair pt-6">
-        <h2 id="destroyed-h" className="code-line text-dim">
-          What this destroys
-        </h2>
-
-        {/*
-          The delete-account page's description list, unchanged: `flex-col-reverse` so each
-          number reads above its label while `dt` still precedes `dd` in the markup, and
-          `flex-wrap` with a row gap so two figures across a desktop become one per row on a
-          phone without a breakpoint deciding it.
-        */}
-        <dl className="mt-6 flex flex-wrap gap-x-16 gap-y-8">
-          <DestroyedFigure label="Watches" count={footprint.watches} />
-          {footprint.rating === null ? null : (
-            <DestroyedFigure label="Your rating" count={footprint.rating} outOf={10} />
-          )}
-        </dl>
-
-        <p className="mt-8 max-w-[62ch] text-note leading-relaxed text-dim">
-          {footprint.name} itself is not destroyed — it stays in the catalogue MediaSafe
-          shares between accounts, and nobody else&rsquo;s library is touched. You can add it
-          again afterwards, and it arrives on your watchlist with none of this behind it.
+        <p className="mt-8 max-w-[62ch] text-note leading-relaxed text-text">
+          This removes <span className="text-text">{footprint.name}</span> from your library
+          and destroys everything MediaSafe holds about your watching of it. It happens
+          immediately and it cannot be undone — there is no grace period, nothing is kept, and
+          there is nothing to restore from.
         </p>
-      </section>
 
-      <section aria-labelledby="instead-h" className="mt-12 border-t border-hair pt-6">
-        <h2 id="instead-h" className="code-line text-dim">
-          If you only want to stop watching it
-        </h2>
+        <section aria-labelledby="destroyed-h" className="mt-12 border-t border-hair pt-6">
+          <h2 id="destroyed-h" className="code-line text-dim">
+            What this destroys
+          </h2>
 
-        <p className="mt-4 max-w-[62ch] text-note leading-relaxed text-dim">
-          If this is a show, give up on it instead. That keeps every watch, takes it out of Up
-          next, and undoes itself the moment you watch it again. It is in the &hellip; menu on
-          the show&rsquo;s own page.
-        </p>
-      </section>
+          {/*
+            The delete-account page's description list, unchanged: `flex-col-reverse` so each
+            number reads above its label while `dt` still precedes `dd` in the markup, and
+            `flex-wrap` with a row gap so two figures across a desktop become one per row on a
+            phone without a breakpoint deciding it.
+          */}
+          <dl className="mt-6 flex flex-wrap gap-x-16 gap-y-8">
+            <DestroyedFigure label="Watches" count={footprint.watches} />
+            {footprint.rating === null ? null : (
+              <DestroyedFigure label="Your rating" count={footprint.rating} outOf={10} />
+            )}
+          </dl>
 
-      <section aria-labelledby="confirm-h" className="mt-12 border-t border-hair pt-6">
-        <h2 id="confirm-h" className="code-line text-dim">
-          Confirm
-        </h2>
+          <p className="mt-8 max-w-[62ch] text-note leading-relaxed text-dim">
+            {footprint.name} itself is not destroyed — it stays in the catalogue MediaSafe
+            shares between accounts, and nobody else&rsquo;s library is touched. You can add it
+            again afterwards, and it arrives on your watchlist with none of this behind it.
+          </p>
+        </section>
 
-        <div className="mt-6">
-          <RemoveTitleForm libraryEntryId={entryId} titleName={footprint.name} />
-        </div>
+        <section aria-labelledby="instead-h" className="mt-12 border-t border-hair pt-6">
+          <h2 id="instead-h" className="code-line text-dim">
+            If you only want to stop watching it
+          </h2>
 
-        <BackToLibrary />
-      </section>
-    </main>
+          <p className="mt-4 max-w-[62ch] text-note leading-relaxed text-dim">
+            If this is a show, give up on it instead. That keeps every watch, takes it out of Up
+            next, and undoes itself the moment you watch it again. It is in the &hellip; menu on
+            the show&rsquo;s own page.
+          </p>
+        </section>
+
+        <section aria-labelledby="confirm-h" className="mt-12 border-t border-hair pt-6">
+          <h2 id="confirm-h" className="code-line text-dim">
+            Confirm
+          </h2>
+
+          <div className="mt-6">
+            <RemoveTitleForm libraryEntryId={entryId} titleName={footprint.name} />
+          </div>
+
+          <BackToLibrary />
+        </section>
+      </main>
+    </NavTransition>
   );
 }
 

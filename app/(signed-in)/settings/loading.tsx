@@ -13,8 +13,8 @@ import { NavTransition } from "../nav-transition";
  */
 export default function SettingsLoading() {
   return (
-    <NavTransition dormant>
-      <main className="arrive-fast flex w-full flex-1 flex-col">
+    <NavTransition>
+      <main className="flex w-full flex-1 flex-col">
         <BackBar origin={YOU} round />
         <SettingsHeading />
 

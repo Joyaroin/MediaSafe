@@ -10,8 +10,8 @@ import { NavTransition } from "../nav-transition";
  */
 export default function ComingUpLoading() {
   return (
-    <NavTransition dormant>
-      <main className="arrive-fast flex w-full flex-1 flex-col">
+    <NavTransition>
+      <main className="flex w-full flex-1 flex-col">
         <ComingUpHeading />
         <div className="w-full lg:max-w-6xl">
           <SkeletonRegion className="gap-0 px-gutter lg:max-w-3xl">
