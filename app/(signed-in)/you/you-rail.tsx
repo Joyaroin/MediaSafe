@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
+import { RailTrack } from "@/app/rail-track";
+
 /**
  * The rail chrome shared by You's lists, shows and films rails — issue #248.
  *
@@ -117,7 +119,7 @@ export function YouRail<T>({
           a lift, which a sideways scroller would otherwise clip. It moves nothing, and the head
           row is `relative` so it stays above the overlap. `scroll-px` on both sides, so a tile
           scrolled into view by the keyboard keeps the gutter to draw in. */}
-      <ol
+      <RailTrack
         ref={trackRef}
         onScroll={measure}
         aria-labelledby={railId}
@@ -128,7 +130,7 @@ export function YouRail<T>({
             {renderItem(entry, index < FIRST_RUN)}
           </li>
         ))}
-      </ol>
+      </RailTrack>
 
       {reach.back || reach.forward ? (
         <>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { Poster } from "@/app/poster";
+import { RailTrack } from "@/app/rail-track";
 
 /**
  * One tile of an idle-Search rail: a poster that is a link, a name, and at most a dim line.
@@ -51,7 +52,7 @@ export function PosterRail({
         )}
       </div>
 
-      <ol
+      <RailTrack
         aria-labelledby={headingId}
         // `overflow-x-auto` clips the y axis too (issue #604), so the track keeps room to draw in:
         // `24px` above a poster for its ring and its lift (`pt-6 -mt-6`), and `6px` below a
@@ -81,7 +82,7 @@ export function PosterRail({
             </Link>
           </li>
         ))}
-      </ol>
+      </RailTrack>
     </section>
   );
 }

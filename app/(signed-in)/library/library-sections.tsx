@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import type { LibrarySectionEntry, LibrarySectionSummary } from "@/db/access";
 import { EMPTY_PANEL } from "@/app/buttons";
+import { RailTrack } from "@/app/rail-track";
 import { LibraryEntryCell } from "./library-entry-cell";
 import {
   type LibrarySection,
@@ -116,7 +117,7 @@ function SectionBlock({
       </div>
 
       {collapsible && !open ? null : (
-        <ol
+        <RailTrack
           id={rowId}
           aria-labelledby={headingId}
           // `pt-6 -mt-4` is `24px` of drawing room above a poster, for its ring, its glow and its
@@ -137,7 +138,7 @@ function SectionBlock({
               inRow
             />
           ))}
-        </ol>
+        </RailTrack>
       )}
     </section>
   );

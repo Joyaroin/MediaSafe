@@ -132,7 +132,10 @@ const TABS = DESTINATIONS.map(({ href, label }) => ({
  * fade on a surface that only exists where there is no pointer to hover with; the press
  * it keeps is what a finger gets. `hover:text-text` still applies, instantly.
  */
-const TAB = "pressable [--press-register:1] flex h-11 flex-col items-center justify-center gap-1";
+/* `mx-[5px]` is room for the keyboard's ring on the end tabs, which would otherwise be drawn
+ * past the screen's edge; the icons stay where they were, centred in their cells. */
+const TAB =
+  "pressable [--press-register:1] mx-[5px] flex h-11 flex-col items-center justify-center gap-1 rounded-[var(--radius-4)]";
 
 /**
  * **The icon leads.** `press-lead` (`app/globals.css`) compresses the element that wears it

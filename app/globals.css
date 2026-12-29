@@ -2364,6 +2364,17 @@
   content-visibility: visible;
 }
 
+/* The browser scrolls a focused control just into view, flush with the edge, where `5px` of its
+   ring would be past it: under the screen's own edge, or under the phone's bar. */
+html {
+  scroll-padding-block: 5px;
+}
+@media (width < 64rem) {
+  html {
+    scroll-padding-bottom: calc(var(--tab-bar-height) + 5px);
+  }
+}
+
 /* ── #638 section: selection (#642) ── end ───────────────────────────────────────── */
 
 /* ── #638 section: type (#644) ── start ─────────────────────────────────────── */
