@@ -201,8 +201,7 @@ describe("which way a screen change moves", () => {
   });
 
   it("stops moving for a reader who asked for reduced motion", () => {
-    // §6's rule: the navigation still happens, it just stops travelling. With one motion
-    // there is one pair to neutralise instead of four.
+    // §6's rule: the navigation still happens, it just stops travelling.
     const reduced = GLOBALS.match(
       /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\n\}/g,
     )!.join("\n");

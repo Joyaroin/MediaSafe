@@ -2139,12 +2139,12 @@
    a shorter fade: `--dur-fast` out against `--dur-quick` in, and `10px` of rise. Three
    earlier vocabularies (a directional slide on the tab bar, a scale-up into a title, a
    rise from below for Settings) were each removed because Adham found the transitions off
-   with them; spec #638 brings one of them back, the slide, in its own section below.
+   with them; spec #638 brings a slide back, in its own section below.
 
    **The two screens are what move, not `root`** (issue #649). `app/(signed-in)/nav-transition.tsx`
-   gives each the `screen-fade` class; the rules on `root` this file had were never seen,
-   because React hides `root` when only wrapped content changes. `root` is still held here
-   for the changes where React does show it, so the chrome in it never moves. */
+   gives each the `screen-fade` class. React hides `root` when only wrapped content changes, so
+   rules on `root` alone showed nothing. `root` is held still here for any change where React
+   leaves it showing. */
 ::view-transition-old(.screen-fade) {
   animation: var(--dur-fast) var(--ease-out-quart) both nav-fade reverse;
 }

@@ -12,13 +12,13 @@ import { ViewTransition } from "react";
  *
  * ── Named classes, so that the change can be seen — issue #649 ───────────────────────
  *
- * A wrapper whose classes are all `"none"` takes no part: React then hides the whole
- * snapshot, and the screen change is a cut. `screen-fade` is what puts the leaving and the
+ * A wrapper whose classes are all `"none"` takes no part: React then hides the root's
+ * snapshot too, and the screen change is a cut. `screen-fade` is what puts the leaving and the
  * arriving screen into the transition, where `app/globals.css` fades them.
  *
- * A navigation that slides carries a transition type (`app/screen-change.ts`), which names
- * the slide's class instead. A read that arrives later carries none, so the screen it
- * brings fades in over its loading screen in place.
+ * A link's or the router's navigation that slides carries a transition type
+ * (`app/screen-change.ts`), which names the slide's class instead. A read that arrives later
+ * carries none, so the screen it brings fades in over its loading screen in place.
  *
  * `default="none"` keeps a screen still through a transition it neither arrives nor leaves
  * in.
