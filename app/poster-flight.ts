@@ -180,9 +180,10 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
         borderRadius: `${cornerOf(target) / scaleX}px`,
       },
     ];
-    /* The initials are scaled with the box too, so they end that much larger than the title
-       page's, whose size the loading screen's tile has none of to read. The padding goes with
-       them, so letters that wrap do so as the page's do. */
+    /* The initials end at the title page's size. They are scaled with the box, so, like the
+       corner, that size is divided by the same amount. It is worked out rather than read off
+       the target, because the loading screen's tile draws no initials. The padding is divided
+       too, so letters that wrap do so as the page's do. */
     const letters: Keyframe[] = [
       { fontSize: `${size}px`, paddingInline: `${padding}px` },
       {
