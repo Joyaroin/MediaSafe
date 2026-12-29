@@ -8,10 +8,11 @@ import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
 
 /**
- * What coral means, as a browser paints it (spec #638, section 2; #650): nothing recorded,
- * finished or offline is coral, the title page's bar is, and the coral button lights under a
- * pointer unless it is busy. `tests/accent-sweep.test.ts` holds who may name the accent; this holds the
- * resolved colours.
+ * What coral means, as a browser paints it (spec #638, section 2; #650, #640): nothing
+ * recorded, finished or offline is coral; how far you are is (the title page's bar, Tonight's
+ * watched segments, the line round *Up next*); and the coral button lights under a pointer
+ * unless it is busy. `tests/accent-sweep.test.ts` holds who may name the accent; this holds
+ * the resolved colours.
  *
  * Its own fixture account, and serial: the first two tests each finish a show.
  */
@@ -143,15 +144,56 @@ test("a row that finishes a season is black and white: tick, line and wash", asy
   expect(await hue(page, await style(row, "backgroundColor", "::before"))).toBeLessThan(4);
 });
 
-test("the featured title's finish line is the text colour", async ({ page }) => {
+test("the featured title's watched segments are coral, joined too, and its finish line is not", async ({
+  page,
+}) => {
   const button = await tonightHeld(page, featuredShow);
   const featured = page.locator("[data-featured]");
+  const segments = featured.getByRole("img", { name: /episodes this season watched/ }).locator("span");
+
+  // One of two watched: the first segment is coral and the one still to watch is a grey.
+  await expect(segments).toHaveCount(2);
+  expect(await settledFill(segments.nth(0))).toBe(await token(featured, "accent"));
+  expect(await hue(page, await settledFill(segments.nth(1)))).toBeLessThan(4);
 
   await button.click();
+  // Both, once they have joined, in the scheme they were marked in and the other.
+  await expect(featured.locator("[data-joined]")).toHaveCount(1);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const segment of [segments.nth(0), segments.nth(1)]) {
+      expect(await settledFill(segment)).toBe(await token(featured, "accent"));
+    }
+  }
   const finish = featured.locator(".finish-line", { hasText: "Season 1 done" });
   await expect(finish).toBeVisible();
   await expect(finish).toHaveCSS("color", await token(finish, "text"));
 });
+
+/** The box-shadows a row draws, the empty ones Tailwind composes left out. */
+const shadows = (row: Locator) =>
+  row.evaluate((node) =>
+    getComputedStyle(node)
+      .boxShadow.split(/,(?![^(]*\))/)
+      .map((shadow) => shadow.trim())
+      .filter((shadow) => shadow !== "none" && !shadow.startsWith("rgba(0, 0, 0, 0)")),
+  );
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`the Up next episode wears an inset coral line in ${scheme}, and no other line`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(`/titles/${restingShow.libraryEntryId}`);
+    const rows = page.getByRole("region", { name: "Episodes" }).locator("li");
+    const upNext = rows.filter({ hasText: "Up next" });
+    await expect(upNext).toHaveCount(1);
+    await expect(upNext).toContainText("Fixture Episode 2");
+
+    expect(await shadows(upNext)).toEqual([`${await token(upNext, "accent")} 0px 0px 0px 1px inset`]);
+    expect(await shadows(rows.filter({ hasText: "Fixture Episode 3" }))).toEqual([]);
+  });
+}
 
 test("a title page's drawn tick is black and white, and its progress bar is coral", async ({
   page,
@@ -172,6 +214,14 @@ test("a title page's drawn tick is black and white, and its progress bar is cora
   await expect(tick).toHaveCSS("background-color", await token(bar, "text"));
   await expect(tick).toHaveCSS("color", await token(bar, "ground"));
   await written;
+
+  // The line leaves the recorded episode and is round the next one.
+  await page.reload();
+  const rows = page.getByRole("region", { name: "Episodes" }).locator("li");
+  const upNext = rows.filter({ hasText: "Up next" });
+  await expect(upNext).toContainText("Fixture Episode 3");
+  expect(await shadows(upNext)).toEqual([`${await token(upNext, "accent")} 0px 0px 0px 1px inset`]);
+  expect(await shadows(rows.filter({ hasText: "Fixture Episode 2" }))).toEqual([]);
 });
 
 for (const scheme of ["light", "dark"] as const) {
