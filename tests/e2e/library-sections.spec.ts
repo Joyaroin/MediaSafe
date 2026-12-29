@@ -239,6 +239,16 @@ test.describe("the mixed library", () => {
     // makes the row's nothing a result and not a gesture this harness cannot make.
     await page.goto("/library?view=show&section=not-started");
     const inGrid = cell(page, notStarted[1]);
+    // The loaded page fades in from its loading screen (#649), and can't be hit until it
+    // has: a hold begun then is lost.
+    const canBeHit = () =>
+      inGrid.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        const fading = !!(document as { activeViewTransition?: unknown }).activeViewTransition;
+        return el.contains(hit) && !fading;
+      });
+    await expect.poll(canBeHit).toBe(true);
     const gridBox = await inGrid.boundingBox();
     expect(gridBox).not.toBeNull();
     await page.mouse.move(gridBox!.x + gridBox!.width / 2, gridBox!.y + gridBox!.height / 2);
