@@ -258,8 +258,9 @@ describe("a failed query on a secret link, reported by onRequestError", () => {
   });
 
   it("had every private value in what the SDK gathered", () => {
-    // The breadcrumbs are filtered as they are added, so their values are looked for in
-    // what was planted, below, rather than here.
+    // No body here: with these options the SDK does not gather one. The browser-shaped
+    // request further down plants it. Breadcrumbs are filtered as they are added, so what
+    // shows they were planted is that each kind arrived, below.
     for (const name of [
       "sessionToken",
       "email",

@@ -5,8 +5,8 @@ import type { Breadcrumb, ErrorEvent, init } from "@sentry/nextjs";
  * about a reader leaves: the session cookie, the sweep's secret, a secret link's token, a
  * failed query's values.
  *
- * `sendDefaultPii: false` does not do this. With it, the SDK (10.70.0) still copies every
- * request header and cookie onto an event, and an error's whole message.
+ * `sendDefaultPii: false` does not do this. With it, the SDK (10.70.0) still copies a
+ * request's cookies and `Authorization` header onto an event, and an error's whole message.
  *
  * The three configs spread `sentryFilter` into `Sentry.init`. It runs in the browser too,
  * so it imports types only.
