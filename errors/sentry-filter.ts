@@ -186,20 +186,12 @@ function filtered(event: ErrorEvent): ErrorEvent {
   return kept;
 }
 
-/** Set while the line below is printed, so that it does not become a breadcrumb itself. */
-let printing = false;
-
 /** Run `filter`; if it throws, drop what it was filtering and say so. */
 function orDrop<T>(filter: () => T): T | null {
   try {
     return filter();
   } catch {
-    printing = true;
-    try {
-      console.error(DROPPED_LINE);
-    } finally {
-      printing = false;
-    }
+    console.error(DROPPED_LINE);
     return null;
   }
 }
@@ -233,7 +225,7 @@ export const sentryFilter = {
   beforeSend: (event: ErrorEvent): ErrorEvent | null => orDrop(() => filtered(event)),
 
   beforeBreadcrumb: (breadcrumb: Breadcrumb): Breadcrumb | null =>
-    printing ? null : orDrop(() => keptBreadcrumb(breadcrumb)),
+    orDrop(() => keptBreadcrumb(breadcrumb)),
 
   /**
    * Tracing is off, and `tracesSampleRate: 0` does not hold it off alone: a request

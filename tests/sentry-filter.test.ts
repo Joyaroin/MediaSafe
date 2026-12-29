@@ -17,10 +17,19 @@ import { referenceFor } from "@/errors/reference";
  * points at a closed local port. Every value here is made up.
  */
 
-const { sent, inits } = vi.hoisted(() => {
+const { sent, inits, printed } = vi.hoisted(() => {
   // A closed port: were the fake transport ever bypassed, nothing would leave the machine.
   process.env.SENTRY_DSN = "http://e2e@127.0.0.1:9/1";
+  // Kept from before the SDK wraps `console`: it calls `beforeBreadcrumb` with its own
+  // wrapper taken off, so a spy put on afterwards would not see that line.
+  const printed: unknown[][] = [];
+  const error = console.error;
+  console.error = (...args: unknown[]) => {
+    printed.push(args);
+    error(...args);
+  };
   return {
+    printed,
     sent: [] as unknown[],
     inits: [] as Array<Record<string, unknown>>,
   };
@@ -154,7 +163,6 @@ describe("a failed query on a secret link, reported by onRequestError", () => {
   let envelopes: string;
 
   beforeAll(async () => {
-    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     onRequest = async (path, method, headers) => {
       const inner = { headers: { "x-inner": "1" } };
       // Real outgoing requests to both secret links: the SDK's own fetch breadcrumbs.
@@ -171,6 +179,13 @@ describe("a failed query on a secret link, reported by onRequestError", () => {
           from: `/search?q=${SECRETS.query}`,
           to: `/api/last-watched/${SECRETS.lastWatched}`,
         },
+      });
+
+      // Put straight on the scope, which `beforeBreadcrumb` never sees.
+      Sentry.getIsolationScope().addBreadcrumb({
+        category: "ui.input",
+        message: `input[name="${SECRETS.listName}"]`,
+        data: { arguments: [SECRETS.sessionToken] },
       });
 
       const nested = new Error("Could not add the title.", {
@@ -266,6 +281,7 @@ describe("a failed query on a secret link, reported by onRequestError", () => {
     expect(crumbs.filter((crumb) => crumb.category === "http")).toHaveLength(2);
     expect(crumbs.map((crumb) => crumb.category)).toContain("fetch");
     expect(crumbs.map((crumb) => crumb.category)).toContain("navigation");
+    expect(crumbs.map((crumb) => crumb.category)).toContain("ui.input");
     // The nested cause arrived as its own exceptions, the failed query among them.
     expect(events[0].exception!.values.length).toBeGreaterThanOrEqual(4);
   });
@@ -446,7 +462,7 @@ describe("a filter that throws", () => {
   });
 
   it("drops a breadcrumb it cannot filter, without a breadcrumb of its own line", async () => {
-    const written = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    printed.length = 0;
     Sentry.addBreadcrumb({
       category: "fetch",
       data: {
@@ -458,8 +474,8 @@ describe("a filter that throws", () => {
     Sentry.captureException(new Error("after the breadcrumb"));
     await Sentry.flush(2000);
 
+    expect(printed).toEqual([[LINE]]);
     expect(sentItems("event")[0].breadcrumbs ?? []).toEqual([]);
-    expect(written).toHaveBeenCalledTimes(0);
   });
 });
 
