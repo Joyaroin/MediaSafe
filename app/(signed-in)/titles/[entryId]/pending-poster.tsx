@@ -70,8 +70,10 @@ export function PendingTitlePoster() {
 
   return (
     // `viewTransitionClass` scopes the morph's spring to posters — issue #338.
+    // `data-title-poster` is where a growing copy lands (`app/poster-flight.ts`, #647).
     <div
       className="shrink-0"
+      data-title-poster={entryId}
       style={{
         viewTransitionName: railPosterTransitionName(entryId),
         viewTransitionClass: "poster",

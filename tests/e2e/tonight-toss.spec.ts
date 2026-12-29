@@ -562,6 +562,78 @@ test("a row's poster that sets off mid-toss ends the toss, and flies", async ({
   expect(await drawn(featured(page))).toMatchObject({ scale: 1, down: 0 });
 });
 
+test("a row's title pressed mid-toss: its poster flies, and no copy of either kind is left", async ({
+  page,
+  context,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [done, , pressed] = await tonight(page, context, [LAST_ONE, MORE, MORE]);
+
+  await written(page, () => mark(featured(page), done).click());
+  await endHold(page);
+  await expect(tossed(page)).toContainText(done.titleName);
+  await seek(tossed(page), 0.5);
+  /* The poster's flight runs on the page's frames, which a stopped clock holds. */
+  await page.clock.resume();
+
+  await page.evaluate(() => {
+    const seen = window as unknown as {
+      flight?: Animation;
+      tossAtPress?: boolean;
+      tossUnderFlight?: boolean;
+    };
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args: Parameters<typeof animate>) {
+      const animation = animate.apply(this, args);
+      if (this.matches(".poster-grow")) {
+        animation.pause();
+        seen.flight = animation;
+      }
+      return animation;
+    };
+    document.addEventListener(
+      "click",
+      () => (seen.tossAtPress = document.querySelector("[data-tossed]") !== null),
+      { capture: true, once: true },
+    );
+    /* Watches from after the toss began, so it is told of the copy after the toss is. */
+    new MutationObserver((_, observer) => {
+      if (document.querySelector("body > .poster-grow") === null) return;
+      seen.tossUnderFlight = document.querySelector("[data-tossed]") !== null;
+      observer.disconnect();
+    }).observe(document.body, { childList: true });
+  });
+
+  await row(page, pressed)
+    .getByRole("link", { name: new RegExp(pressed.titleName) })
+    .click();
+
+  await page.waitForFunction(() => (window as unknown as { flight?: Animation }).flight);
+  expect(await page.evaluate(() => (window as unknown as { tossAtPress: boolean }).tossAtPress)).toBe(
+    true,
+  );
+  expect(
+    await page.evaluate(() => (window as unknown as { tossUnderFlight: boolean }).tossUnderFlight),
+  ).toBe(false);
+  await expect(page).toHaveURL(`/titles/${pressed.libraryEntryId}`);
+  await expect(page.locator("h1", { hasText: pressed.titleName })).toBeVisible();
+  await expect(page.locator("body > .poster-grow")).toHaveCount(1);
+
+  await page.evaluate(() => (window as unknown as { flight: Animation }).flight.play());
+  await expect(page.locator(".poster-flight")).toHaveCount(0);
+  await expect(page.locator("html[data-poster-growing]")).toHaveCount(0);
+  await expect(tossed(page)).toHaveCount(0);
+
+  await page.goBack();
+  await expect(featured(page)).toBeVisible();
+  await expect(tossed(page)).toHaveCount(0);
+  await expect(page.locator(".poster-flight")).toHaveCount(0);
+  expect(await timesTossed(page)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test("a press on the next card during the toss marks that card", async ({ page, context }) => {
   const [done, next] = await tonight(page, context, [LAST_ONE, MORE]);
 

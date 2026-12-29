@@ -49,6 +49,7 @@ export function YouTitleTile({
     <PosterLink
       libraryEntryId={entry.libraryEntryId}
       posterPath={entry.posterPath}
+      grows
       className={`pressable lift-tile group block ${compact ? COMPACT_TILE : TILE} text-left`}
     >
       {/* The wrapper lifts and casts the shadow, not the poster: `.poster` already spends

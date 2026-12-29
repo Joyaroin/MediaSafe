@@ -447,8 +447,10 @@ describe("the poster morph, on one transition-name family", () => {
   });
 
   it("still carries the tapped poster's picture to the loading frame", () => {
-    expect(ROW).toContain(
-      "onClick={(event) => carryPoster(entry.libraryEntryId, entry.posterPath, event.currentTarget)}",
+    /* `PosterLink` is what carries it: `app/(signed-in)/library/poster-link.tsx`. */
+    expect(ROW).toMatch(/<PosterLink\s[^>]*posterPath=\{entry\.posterPath\}/);
+    expect(readFileSync("app/(signed-in)/library/poster-link.tsx", "utf8")).toContain(
+      "carryPoster(libraryEntryId, posterPath, event.currentTarget)",
     );
   });
 

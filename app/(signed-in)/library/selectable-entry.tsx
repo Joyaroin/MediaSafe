@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { createContext, useContext } from "react";
 
+import { growPosterIntoTitle } from "@/app/poster-flight";
 import { carryPoster } from "@/app/poster-handoff-memory";
 import type { SelectableTitle } from "./bulk-selection";
 import { useBulkSelection, useIsSelected, useIsSelecting } from "./bulk-selection-context";
@@ -115,6 +116,7 @@ export function SelectableEntry({
 
     // Every screen size opens the title's own page. There is no side pane to load it into.
     carryPoster(title.libraryEntryId, posterPath, event.currentTarget);
+    growPosterIntoTitle(event, title.libraryEntryId);
     router.push(`/titles/${title.libraryEntryId}`);
   }
 

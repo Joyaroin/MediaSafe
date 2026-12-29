@@ -109,6 +109,7 @@ export function TitleHero({
 
         <div
           className="hero-recede-poster shrink-0"
+          data-title-poster={libraryEntryId}
           style={
             posterTransitionName === undefined
               ? undefined
