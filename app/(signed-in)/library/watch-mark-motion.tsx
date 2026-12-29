@@ -123,10 +123,10 @@ export const SETTLED_GLYPH = `${WATCHED_TICK} group-hover:bg-transparent group-h
  * **Why this control and not the others.** Recording a watch is the act the product is
  * built around and the most repeated gesture in it.
  *
- * **It is scale and the pop and nothing else.** No tint under the thumb. No shadow either, because
- * the application's one depth vocabulary is the raised/ground tone step and a bare 44px hit
- * box has no ground of its own to settle toward (`globals.css`'s tone rule is qualified by
- * `.bg-raised`, which this box deliberately does not wear).
+ * **It is scale and the pop and nothing else.** No tint under the thumb. No shadow either: no
+ * card here casts one, and a bare 44px hit box has no ground of its own to settle toward
+ * (`globals.css`'s tone rule is qualified by `.bg-raised`, which this box deliberately does
+ * not wear).
  *
  * One property and not two, set here rather than reached for as a second utility, for
  * `--poster-radius`'s reason restated two paragraphs up: two utilities setting one

@@ -10,7 +10,7 @@ import { toStorageState } from "./support/storage-state";
 /**
  * What coral means, as a browser paints it (spec #638, section 2; #650): nothing recorded,
  * finished or offline is coral, the title page's bar is, and the coral button lights under a
- * pointer. `tests/accent-sweep.test.ts` holds who may name the accent; this holds the
+ * pointer unless it is busy. `tests/accent-sweep.test.ts` holds who may name the accent; this holds the
  * resolved colours.
  *
  * Its own fixture account, and serial: the first two tests each finish a show.
@@ -90,6 +90,14 @@ const hue = async (page: Page, value: string) => {
 const brightness = async (page: Page, element: Locator) => {
   const [r, g, b] = await bytes(page, await style(element, "backgroundColor"));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+/** The fill once every fade on it has finished. */
+const settledFill = async (element: Locator) => {
+  await element.evaluate((node) =>
+    Promise.all(node.getAnimations().map((animation) => animation.finished)),
+  );
+  return style(element, "backgroundColor");
 };
 
 const markName = (show: SeededTitle) =>
@@ -188,6 +196,22 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
+test("a busy coral button keeps its colour under a pointer", async ({ page }) => {
+  await page.goto("/lists");
+  // The write is never answered, so the button stays busy and no list is made.
+  await page.route("**/*", (route) =>
+    route.request().method() === "POST" ? undefined : route.fallback(),
+  );
+  await page.getByPlaceholder("Name a new list").fill("Busy");
+  await page.getByRole("button", { name: "New list" }).click();
+
+  const button = page.getByRole("button", { name: "Creating" });
+  await expect(button).toBeDisabled();
+  await button.hover({ force: true });
+  expect(await button.evaluate((element) => element.matches(":hover"))).toBe(true);
+  expect(await settledFill(button)).toBe(await token(button, "accent"));
+});
+
 test("a filled button that is not armed stays grey under a pointer", async ({ page }) => {
   await page.goto("/lists");
   const button = page.getByRole("button", { name: "New list" });
@@ -225,4 +249,9 @@ test("Search's coral Add pill gets darker under a pointer on its target", async 
   // Just inside the target's top edge, above the drawn pill: the whole target lights it.
   await add.hover({ position: { x: 10, y: 2 } });
   await expect.poll(() => brightness(page, pill)).toBeLessThan(rest - 3);
+
+  // No screen disables this pill today, so the test does.
+  await add.evaluate((element: HTMLButtonElement) => (element.disabled = true));
+  expect(await add.evaluate((element) => element.matches(":hover"))).toBe(true);
+  expect(await settledFill(pill)).toBe(await token(page.locator("main"), "accent"));
 });

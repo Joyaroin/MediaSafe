@@ -14,8 +14,9 @@ import { describe, expect, it } from "vitest";
  * ── What counts as an accent use ─────────────────────────────────────────────────────
  *
  * Every utility class that ends in `-accent` or `-accent-ink` (with or without variant
- * prefixes), every `var(--accent)` or `var(--color-accent)`, and every read of one of
- * `app/accent-meaning.ts`'s meanings or icon exports. Read from source with comments
+ * prefixes), `filled-pointed` (the accent under a name of its own), every `var(--accent)` or
+ * `var(--color-accent)`, and every read of one of `app/accent-meaning.ts`'s meanings or icon
+ * exports. Read from source with comments
  * blanked first, because this codebase discusses the accent at length in prose, and from
  * TypeScript with the `import` statements blanked too, so naming a meaning at the top of a
  * file is not a use of it. `app/globals.css` is read as well as the components; the lines
@@ -98,6 +99,10 @@ const MEANING_NAMES = "THE_BUTTON_REGISTER|HOW_FAR_YOU_ARE|WHERE_YOU_ARE";
 /** `var(--accent)`, `var(--color-accent)`, `var(--dark-accent)` and their `-ink`s. */
 const ACCENT_VAR = String.raw`var\(\s*--(?:color-|dark-)?accent(?:-ink)?\b[^)]*\)`;
 
+/** The filled button's face under a pointer, a utility in the stylesheet: the accent, under a
+ *  name that does not say so. It belongs to `THE_BUTTON_REGISTER` alone. */
+const FILLED_POINTED = "filled-pointed";
+
 /**
  * Every accent use in already stripped source, in order. The utility alternative folds
  * variant prefixes into the match, so `hover:bg-accent` and `bg-accent` are two uses.
@@ -105,6 +110,7 @@ const ACCENT_VAR = String.raw`var\(\s*--(?:color-|dark-)?accent(?:-ink)?\b[^)]*\
 const ACCENT_TOKEN = new RegExp(
   [
     String.raw`(?:[\w-]+:)*(?:text|bg|border(?:-[trblxyse])?|decoration|outline|ring|inset-ring|ring-offset|fill|stroke|from|via|to|shadow|inset-shadow|caret|divide|placeholder|accent)-accent(?:-ink)?\b`,
+    String.raw`(?:[\w-]+(?:/[\w-]+)?:)*(?<![\w-])${FILLED_POINTED}(?![\w-])`,
     String.raw`\b(?:${MEANING_NAMES})(?:_ICON\b|\.\w+|\b)`,
     ACCENT_VAR,
   ].join("|"),
@@ -152,13 +158,15 @@ const ACCENT_CALL_SITES: Readonly<Record<string, AccentSite>> = {
 
   "app/buttons.ts": {
     meaning: "THE_BUTTON_REGISTER",
-    tokens: 1,
-    reason: "the primary button — issue #357's one solid main action per surface",
+    tokens: 3,
+    reason:
+      "the primary button — issue #357's one solid main action per surface — and the face " +
+      "it and Search's Add pill take under a pointer",
   },
   "app/globals.css": {
     meaning: "THE_BUTTON_REGISTER",
-    tokens: 1,
-    reason: "filled-pointed, the filled button's face under a pointer",
+    tokens: 2,
+    reason: "filled-pointed, the filled button's face under a pointer: its name and its fill",
   },
 
   // ── How far you are ────────────────────────────────────────────────────────────────
@@ -232,6 +240,7 @@ describe("every accent use in the shipping tree is classified, and no others", (
     ),
   )("%s names its meaning at every use", (file, site) => {
     for (const token of accentTokens(file)) {
+      if (site.meaning === "THE_BUTTON_REGISTER" && token.endsWith(FILLED_POINTED)) continue;
       expect(token).toMatch(new RegExp(`^${site.meaning}(?:_ICON$|\\.)`));
     }
   });
@@ -257,6 +266,8 @@ describe("what the sweep catches", () => {
     'const a = "hover:border-t-accent";',
     'const a = "inset-ring inset-ring-accent";',
     'const a = "fill-accent";',
+    'const a = "filled-pointed";',
+    'const a = "group-hover/pill:filled-pointed";',
     'const a = "bg-[var(--color-accent)]";',
     'const a = "bg-[color-mix(in_oklab,var(--accent)_14%,transparent)]";',
   ])("a use that names no meaning: %s", (text) => {
