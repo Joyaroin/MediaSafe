@@ -774,7 +774,8 @@
    episode, watched in coral, the rest at 16% ink in light and 24% white in dark. The
    one place the two themes want a different share of the same token, so the share is
    chosen under the same three theme states every token resolves through. Tonight's
-   featured episode is the first caller (issue #400). */
+   featured episode is the first caller (issue #400), and it is the track of the one bar a
+   very long season gets instead (#674). */
 @utility segment-rest {
   background-color: color-mix(in oklab, var(--color-text) 16%, transparent);
 }

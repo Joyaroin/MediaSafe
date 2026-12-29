@@ -27,6 +27,7 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
 - **How far you are:** Tonight's watched segments, You's heatmap (from `sunk` to coral) and an inset
   line round the up next episode are coral, in place of `text`, a ramp from `hair` to `text` and the
   plate line. Progress bars on posters stay white (#640).
+  A season whose segments would be under 4px wide on Tonight's row is one bar instead (#674).
 - **Movement:** a marked tick draws itself (#645), so section 11.2's *Mark from a row* no longer
   pops: `check-pop` is gone. On Tonight a finished pick is tossed aside and the next rises from
   behind it, and a finished season's segments join over `--dur-travel` before a light runs once

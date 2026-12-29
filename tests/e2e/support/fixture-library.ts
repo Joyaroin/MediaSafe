@@ -167,6 +167,7 @@ export async function seedShowWithSeason(
     abandoned = false,
     watchedAt = new Date(),
     inProduction = true,
+    nextSeason = 0,
   }: {
     readonly episodes: number;
     readonly watched: readonly number[];
@@ -176,6 +177,8 @@ export async function seedShowWithSeason(
     readonly watchedAt?: Date;
     /** `false` makes a show whose every episode is watched *finished*, not caught up. */
     readonly inProduction?: boolean;
+    /** Aired, unwatched episodes of a second season. */
+    readonly nextSeason?: number;
   },
 ): Promise<SeededTitle> {
   const pool = createPool(requireDatabaseUrl());
@@ -216,6 +219,19 @@ export async function seedShowWithSeason(
         })),
       )
       .returning({ id: schema.episode.id, episodeNo: schema.episode.episodeNo });
+
+    if (nextSeason > 0) {
+      await db.insert(schema.episode).values(
+        Array.from({ length: nextSeason }, (_, index) => ({
+          titleId: titleRow.id,
+          tmdbEpisodeId: tmdbId * 100 + episodes + index + 1,
+          seasonNo: 2,
+          episodeNo: index + 1,
+          name: `Fixture Episode ${index + 1}`,
+          airDate: aired,
+        })),
+      );
+    }
 
     const [entryRow] = await db
       .insert(schema.libraryEntry)

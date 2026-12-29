@@ -24,6 +24,7 @@ const ROW = at("app/(signed-in)/up-next/up-next-episode-row.tsx");
 const FILM = at("app/(signed-in)/up-next/film-row.tsx");
 const LIST = at("app/(signed-in)/up-next/tonight-list.tsx");
 const CARD = at("app/(signed-in)/up-next/up-next-card.tsx");
+const SEASON_BAR = at("app/(signed-in)/up-next/season-bar.tsx");
 const FLIGHT = at("app/poster-flight.ts");
 
 /** The body of `@utility name { … }` or of a plain rule, up to its closing brace. */
@@ -121,7 +122,7 @@ describe("the moments (handoff §11.2)", () => {
   it("joins the season's segments by layout, never by animating the gap", () => {
     expect(FEATURED).toMatch(/joined=\{finish !== null\}/);
     // On `join`, whose number `tests/motion-timing.test.ts` holds to --dur-travel.
-    expect(FEATURED).toMatch(/<m\.span\s+key=\{index\}\s+layout\s+transition=\{join\}/);
+    expect(SEASON_BAR).toMatch(/<m\.span\s+key=\{index\}\s+layout\s+transition=\{join\}/);
   });
 
   it("times the toss and the rise on --dur-travel, and the fade after them", () => {
