@@ -27,8 +27,9 @@
    `tests/contrast.test.ts` holds every pairing the interface relies on to its floor, in
    both schemes. It cannot see two of spec #638's rules: **`--accent` never sets text, and
    `--danger` never sets text** — neither clears the text floor in both schemes, so text
-   beside them is `--text`. Call sites that still do are #650's (accent) and #641's (danger)
-   to change. `app/accent-meaning.ts` names what may spend the accent.
+   beside them is `--text`. `tests/accent-sweep.test.ts` holds the accent to it; the call
+   sites that still set `--danger` as text are #641's to change. `app/accent-meaning.ts`
+   names what may spend the accent.
 
    ── Treatments ──────────────────────────────────────────────────────────────────────
 
@@ -761,6 +762,13 @@
   background-color: var(--color-sunk);
 }
 
+/* The **filled** button under a pointer (`app/buttons.ts`). The accent mixed towards
+   `text`, so it gets darker in light and lighter in dark with no rule per scheme.
+   `tests/contrast.test.ts` holds the label on it. */
+@utility filled-pointed {
+  background-color: color-mix(in oklab, var(--color-accent) 85%, var(--color-text));
+}
+
 /* What makes a surface *a card* to `field-well` above: being raised. `.bg-raised` is the
    discriminator here for the reason `pressable`'s tone rule gives below — it is the one
    class every raised container in `app/` already carries, and `tests/plate-line.test.ts`
@@ -1267,7 +1275,7 @@
 }
 
 /* ── The sweep — issue #139, title detail's episode row ──────────────────────────────
-   A wash of the accent across the row it marks,
+   A wash of `text` across the row it marks,
    scaling in from the left and fading out over the same run, so nothing of it is left once
    it settles — the row itself, dimmed, is what says *watched* from here. `position: absolute; inset: 0` inside the
    row's own `relative` `<li>` (`programme-note-episodes.tsx`) is what keeps it out of
@@ -1282,7 +1290,7 @@
 @utility watch-sweep {
   position: absolute;
   inset: 0;
-  background: var(--color-accent);
+  background: var(--color-text);
   transform: scaleX(0);
   transform-origin: left center;
   pointer-events: none;
@@ -1310,22 +1318,21 @@
 }
 
 /* The hold — the UI overhaul's replacement for the sweep on Up next's cards. The card
-   washes in the accent the moment a watch is recorded
+   washes in `text` the moment a watch is recorded
    and stays washed for `HOLD_MS` (`up-next-card.tsx`), so the confirmation is a state the
-   reader can see rather than a flash they have to catch. `RECORDS_A_WATCH` is the meaning:
-   a watch exists because of a press here. A tint and not the filled face, so the row's
-   text keeps its contrast.
+   reader can see rather than a flash they have to catch. A tint and not the filled face,
+   so the row's text keeps its contrast.
 
    The wash comes in from the check's side and fades up together, so it reads as spreading
    from the press rather than switching on. */
 @utility watch-hold {
-  background-color: color-mix(in oklab, var(--color-accent) 14%, var(--color-raised));
+  background-color: color-mix(in oklab, var(--color-text) 14%, var(--color-raised));
   transition: background-color var(--dur-slow) var(--ease-press);
   &::before {
     content: "";
     position: absolute;
     inset: 0;
-    background: color-mix(in oklab, var(--color-accent) 22%, transparent);
+    background: color-mix(in oklab, var(--color-text) 22%, transparent);
     transform-origin: right center;
     pointer-events: none;
     animation: watch-hold-in var(--dur-slow) var(--ease-press) forwards;

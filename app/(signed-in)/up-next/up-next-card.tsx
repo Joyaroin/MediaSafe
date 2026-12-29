@@ -55,7 +55,7 @@ export function finishPulse(): void {
  * The check is drawn, not offered — it is a `span`, not a disabled button. The next episode
  * is not on the card yet, so there is nothing a second press could knowingly record.
  *
- * Solid is `RECORDS_A_WATCH`'s own form, through `WATCHED_TICK`, and that is exactly what it
+ * Solid is `WATCHED_TICK`, and that is exactly what it
  * says here: a watch now exists because of a press on this card. It pops once as it fills
  * (`check-pop`), and while *Undo* is on offer the ring drains around it (`UndoRing`) —
  * handoff §11.2's *Mark from a row*, issue #407. With no *Undo* (a row leaving the list) it

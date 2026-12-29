@@ -16,7 +16,6 @@ import {
   tonightScrimVars,
   tonightTitleScrimGradient,
 } from "@/app/poster-tint";
-import { RECORDS_A_WATCH } from "@/app/accent-meaning";
 import { smooth } from "@/app/motion";
 import { Roll } from "@/app/roll";
 import type { UpNextEntry } from "@/db/access";
@@ -150,7 +149,7 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
               className={`truncate leading-6 font-medium ${
                 finish === null
                   ? "text-row text-text"
-                  : `finish-line text-bill-md ${RECORDS_A_WATCH.ink}`
+                  : "finish-line text-bill-md text-text"
               }`}
             >
               {finish ?? episodeLine}

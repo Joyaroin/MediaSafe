@@ -36,7 +36,7 @@ const COMPACT = "h-11 min-w-11 px-4 text-note";
 
 const FILLED = THE_BUTTON_REGISTER.solid;
 
-const PRIMARY = `${FILLED} hover:brightness-95`;
+const PRIMARY = `${FILLED} hover:filled-pointed`;
 const SECONDARY = "quiet-fill text-text";
 const PLAIN = "text-text hover:text-dim";
 const DESTRUCTIVE = "danger-line text-danger hover:bg-danger hover:text-ground";
@@ -78,12 +78,13 @@ export const DESTRUCTIVE_BUTTON_COMPACT = `${BASE} ${COMPACT} ${DESTRUCTIVE}`;
  * nothing its parent adds reaches it — and the face is a `<span>` inside it.
  *
  * `PRIMARY_PILL` is filled, for *Add*; `SECONDARY_PILL` is quiet, for everything else.
+ * A pointer on the target lights the filled face, as it does a filled button.
  */
-export const PILL_TARGET = `flex h-11 shrink-0 items-center ${IN_FLIGHT}`;
+export const PILL_TARGET = `group/pill flex h-11 shrink-0 items-center ${IN_FLIGHT}`;
 
 const PILL = "flex h-8 items-center gap-1.5 rounded-[var(--radius-full)] px-3.5 text-item font-semibold";
 
-export const PRIMARY_PILL = `${PILL} ${FILLED}`;
+export const PRIMARY_PILL = `${PILL} ${FILLED} group-hover/pill:filled-pointed`;
 export const SECONDARY_PILL = `${PILL} quiet-fill text-text`;
 
 /**

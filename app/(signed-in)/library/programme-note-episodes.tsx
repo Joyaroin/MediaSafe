@@ -537,13 +537,7 @@ const TRAILING = "flex w-20 shrink-0 items-center justify-end gap-2";
  * fill, a control that must not compete with the daily gesture. Issue #195 removed that
  * distinction: every one of the fourteen underlined controls in the app, this pair
  * included, now takes `GHOST_RECOVERY` — the same bordered outline the
- * Buttons register specifies, spent knowingly rather than by accident. What still separates the two is only the words. *Rewatch* stays **accent**
- * for the reason it always did — it records a watch, and the accent is what recording a
- * watch looks like — and it needed no override to keep it, since it already painted accent
- * before this ticket touched it. *Unwatch* is the one that changed: it used to be dim and
- * never accent, exactly as the retired abandon control was, and now takes the same
- * `GHOST_RECOVERY` as everything else in the batch — a knowing accent spend
- * `remove-control.tsx`'s own docblock names too.
+ * Buttons register specifies, spent knowingly rather than by accident. What still separates the two is only the words.
  *
  * Issue #203 keeps every word of that and changes the measure: the pair wears
  * `GHOST_RECOVERY_COMPACT`, `GHOST_RECOVERY` at `px-2.5 py-1` — the padding the row's own

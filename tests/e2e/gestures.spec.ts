@@ -115,7 +115,7 @@ test.describe("swipe a row to mark", () => {
     // Armed: the tick is drawn filled, as letting go will record.
     await expect(
       target.getByRole("button", { name: markRow(swiped, 2) }).locator("span").first(),
-    ).toHaveClass(/\bbg-accent\b/);
+    ).toHaveClass(/\bbg-text\b/);
     const marked = page.waitForResponse((response) => isAction(response.request()));
     await page.mouse.up();
 
@@ -171,7 +171,7 @@ test.describe("paint to mark", () => {
 
     await page.mouse.move(start.x + start.width / 2, fifth.y + fifth.height / 2, { steps: 16 });
     for (const filled of [2, 3, 4, 5]) {
-      await expect(episodeRow(page, filled).locator(".bg-accent").first()).toBeVisible();
+      await expect(episodeRow(page, filled).locator(".bg-text").first()).toBeVisible();
     }
 
     let writes = 0;

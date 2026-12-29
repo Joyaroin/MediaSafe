@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
 import { posterSrc } from "@/app/poster";
 import { posterBandStyle, titleScrimGradient } from "@/app/poster-tint";
 import { HeroPoster } from "./hero-poster";
@@ -206,7 +207,7 @@ function HeroBand({ posterPath }: { posterPath: string | null }) {
 
 /**
  * How far through **this season** you are (Charcoal §8.6): one `4px` bar, then *1 of 8 ·
- * Season 1*. The fill is the accent, which is `text` now; the track is `text` at 20%, one
+ * Season 1*. The fill is coral, `HOW_FAR_YOU_ARE`; the track is `text` at 20%, one
  * value that reads as §6's *24% white* in dark and *16% ink* in light closely enough to
  * need no theme branch.
  */
@@ -229,7 +230,7 @@ function WatchedBar({
       >
         {/* Slid, not sized: handoff §11.4 never animates `width` (issue #407). */}
         <div
-          className="progress-fill h-full w-full rounded-[var(--radius-full)] bg-accent transition-transform duration-[var(--dur-base)]"
+          className={`progress-fill h-full w-full rounded-[var(--radius-full)] ${HOW_FAR_YOU_ARE.fill} transition-transform duration-[var(--dur-base)]`}
           style={{ transform: `translateX(${filled - 100}%)` }}
         />
       </div>

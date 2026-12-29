@@ -48,10 +48,8 @@ function classesOf(meaning: declared.AccentMeaning): string[] {
 }
 
 describe("the accent's three meanings", () => {
-  it("are these, each with an icon export, and no fourth but the one that is leaving", () => {
-    // `RECORDS_A_WATCH` goes with its last call site (#650), so it may be here or not.
-    const exported = Object.keys(declared).filter((name) => name !== "RECORDS_A_WATCH");
-    expect(exported.sort()).toEqual(
+  it("are these, each with an icon export, and no fourth", () => {
+    expect(Object.keys(declared).sort()).toEqual(
       Object.keys(MEANINGS)
         .flatMap((name) => [name, `${name}_ICON`])
         .sort(),
