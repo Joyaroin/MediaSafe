@@ -45,7 +45,12 @@ export async function Sidebar() {
   const displayName = await currentDisplayName();
 
   return (
-    <aside className="frosted hidden w-[196px] shrink-0 flex-col border-r border-hair lg:sticky lg:top-0 lg:flex lg:h-screen">
+    // `viewTransitionName` takes the sidebar out of the `root` snapshot, so it holds still
+    // through a screen change as the phone bar does (issue #651, `app/globals.css`).
+    <aside
+      className="frosted hidden w-[196px] shrink-0 flex-col border-r border-hair lg:sticky lg:top-0 lg:flex lg:h-screen"
+      style={{ viewTransitionName: "sidebar" }}
+    >
       <div className="border-b border-hair px-4 py-4">
         <Wordmark markClassName="h-5 w-5" />
       </div>

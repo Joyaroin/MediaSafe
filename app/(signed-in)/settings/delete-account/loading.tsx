@@ -4,6 +4,7 @@ import {
   DELETE_ACCOUNT_CARD,
   DeleteAccountHeading,
 } from "./delete-account-frame";
+import { NavTransition } from "../../nav-transition";
 
 /**
  * The counts are still being read, so there is nothing here to confirm yet — the same
@@ -18,16 +19,18 @@ import {
  */
 export default function DeleteAccountLoading() {
   return (
-    <main className="arrive-fast mx-auto w-full max-w-2xl px-gutter py-8 lg:py-12">
-      <div className={DELETE_ACCOUNT_CARD}>
-        <DeleteAccountHeading />
+    <NavTransition dormant>
+      <main className="arrive-fast mx-auto w-full max-w-2xl px-gutter py-8 lg:py-12">
+        <div className={DELETE_ACCOUNT_CARD}>
+          <DeleteAccountHeading />
 
-        <div className="mt-5">
-          <PendingLine shape="form" held />
+          <div className="mt-5">
+            <PendingLine shape="form" held />
+          </div>
+
+          <BackToSettings />
         </div>
-
-        <BackToSettings />
-      </div>
-    </main>
+      </main>
+    </NavTransition>
   );
 }

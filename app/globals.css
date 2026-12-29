@@ -2384,4 +2384,18 @@
 
 /* ── #638 section: slides (#649) ── start ─────────────────────────────────────── */
 
+/* The sidebar holds still through a screen change, as `phone-tab-bar` does above: its own
+   name (`app/sidebar.tsx`) gives it a group of its own, which does not animate, and the
+   outgoing copy is not painted — issue #651. */
+::view-transition-group(sidebar) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(sidebar) {
+  display: none;
+}
+::view-transition-new(sidebar) {
+  animation: none;
+}
+
 /* ── #638 section: slides (#649) ── end ───────────────────────────────────────── */

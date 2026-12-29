@@ -2,6 +2,7 @@ import { TmdbAttribution } from "@/app/tmdb-attribution";
 import { cachedListDetail } from "@/cache/tags";
 import { requireUserId } from "@/lib/session";
 import { ListDetailSurface } from "./list-detail-surface";
+import { NavTransition } from "../../nav-transition";
 
 /**
  * One list's contents, in order — issue #147. `lists/page.tsx`'s own row said *"nothing
@@ -38,14 +39,16 @@ export default async function ListDetailPage({
   const detail = await cachedListDetail(userId, listId);
 
   return (
-    <main className="flex w-full flex-1 flex-col">
-      {/* Keyed on the list, so moving from one list to another starts from its own name
-          and order rather than the last one's client state. */}
-      <ListDetailSurface key={detail.id} detail={detail} />
+    <NavTransition dormant>
+      <main className="flex w-full flex-1 flex-col">
+        {/* Keyed on the list, so moving from one list to another starts from its own name
+            and order rather than the last one's client state. */}
+        <ListDetailSurface key={detail.id} detail={detail} />
 
-      {detail.titles.length === 0 ? null : (
-        <TmdbAttribution className="mt-4 px-gutter py-3" />
-      )}
-    </main>
+        {detail.titles.length === 0 ? null : (
+          <TmdbAttribution className="mt-4 px-gutter py-3" />
+        )}
+      </main>
+    </NavTransition>
   );
 }

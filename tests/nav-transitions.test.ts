@@ -1,8 +1,14 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import * as React from "react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+import { NavTransition } from "@/app/(signed-in)/nav-transition";
+import { DESTINATIONS } from "@/app/destinations";
 
 import { smooth } from "@/app/motion";
 import { backOrigin, isCurrentRoute, isTabRepress } from "@/app/nav-route";
@@ -39,26 +45,27 @@ const LAYOUT = readFileSync("app/(signed-in)/layout.tsx", "utf8");
 const rootBlock = (side: "old" | "new") =>
   GLOBALS.match(new RegExp(`::view-transition-${side}\\(root\\)\\s*\\{[^}]*\\}`))![0];
 
-/**
- * Every screen that participates — the five tabs, and Settings, which is a push out of
- * them rather than a move along them. A screen that navigates but is not wrapped is a
- * screen that arrives with nothing while everything around it slides, and that reads as
- * the animation being broken rather than absent.
- */
+/** The screens that take part in a transition today. `lists/page.tsx` is a redirect and
+ *  draws no screen. */
 const NAV_PAGES = [
-  "app/(signed-in)/up-next/page.tsx",
-  /** Issue #399: Coming up left the landing pager for a tab of its own. */
-  "app/(signed-in)/coming-up/page.tsx",
-  "app/(signed-in)/search/page.tsx",
-  "app/(signed-in)/library/page.tsx",
-  /** `lists/page.tsx` left this list in the UI overhaul: it is a redirect, and draws no
-   *  page for a transition to carry. */
-  /** Issue #247, and the phone's fourth tab since #249 pointed it here and deleted the
-   *  `/stats` line that used to sit above this one. #247's own note said wrapping the
-   *  page before it was on the bar would leave that ticket changing one `href` rather
-   *  than this file as well, and that is what happened. */
-  "app/(signed-in)/you/page.tsx",
+  ...DESTINATIONS.map(({ href }) => `app/(signed-in)${href}/page.tsx`),
   "app/(signed-in)/settings/page.tsx",
+];
+
+/** Inside the wrapper and taking no part yet (issue #651): the other screens #649 slides,
+ *  and every loading screen of them and of the ones above. */
+const DORMANT_SCREENS = [
+  "app/(signed-in)/lists/[listId]/page.tsx",
+  "app/(signed-in)/import/page.tsx",
+  "app/(signed-in)/settings/delete-account/page.tsx",
+  "app/(signed-in)/up-next/loading.tsx",
+  "app/(signed-in)/coming-up/loading.tsx",
+  "app/(signed-in)/search/loading.tsx",
+  "app/(signed-in)/library/loading.tsx",
+  "app/(signed-in)/you/loading.tsx",
+  "app/(signed-in)/lists/[listId]/loading.tsx",
+  "app/(signed-in)/settings/loading.tsx",
+  "app/(signed-in)/settings/delete-account/loading.tsx",
 ];
 
 describe("one motion, and nothing that has to choose between motions", () => {
@@ -296,11 +303,37 @@ describe("the poster morph's spring is scoped to posters, not to every group", (
 });
 
 describe("where the wrapper lives", () => {
-  it("is in every page that participates, Settings included", () => {
+  it("is in every screen that takes part, Settings included", () => {
     for (const page of NAV_PAGES) {
-      const source = readFileSync(page, "utf8");
-      expect(source, `${page} is not wrapped`).toContain("<NavTransition>");
+      expect(readFileSync(page, "utf8"), `${page} is not wrapped`).toContain("<NavTransition>");
     }
+  });
+
+  it("holds every other screen and loading screen, dormant", () => {
+    // The whole `<main>` inside the wrapper, as what the component returns.
+    const dormant =
+      /return \(\s*<NavTransition dormant>\s*<main[\s\S]*<\/main>\s*<\/NavTransition>\s*\);/;
+
+    for (const screen of DORMANT_SCREENS) {
+      expect(readFileSync(screen, "utf8"), `${screen} is not dormant in the wrapper`).toMatch(
+        dormant,
+      );
+    }
+  });
+
+  it("leaves out no screen or loading screen of those routes", () => {
+    const routes = [
+      ...DESTINATIONS.map(({ href }) => href),
+      "/lists/[listId]",
+      "/settings",
+      "/import",
+      "/settings/delete-account",
+    ];
+    const onDisk = routes
+      .flatMap((route) => ["page.tsx", "loading.tsx"].map((f) => `app/(signed-in)${route}/${f}`))
+      .filter((file) => existsSync(file));
+
+    expect([...NAV_PAGES, ...DORMANT_SCREENS].sort()).toEqual(onDisk.sort());
   });
 
   it("is NOT in the signed-in layout, where enter and exit could never fire", () => {
@@ -310,6 +343,33 @@ describe("where the wrapper lives", () => {
     expect(LAYOUT).not.toContain("ViewTransition");
   });
 
+});
+
+describe("the wrapper itself", () => {
+  const screen = createElement("main", null, "screen");
+
+  it("draws its screen where the installed React has no ViewTransition", () => {
+    // The setup: outside a Next build there is none, which is what this case is about.
+    expect("ViewTransition" in React).toBe(false);
+    expect(renderToStaticMarkup(createElement(NavTransition, null, screen))).toBe(
+      "<main>screen</main>",
+    );
+  });
+
+  it("renders no ViewTransition for a dormant screen, where React has one", async () => {
+    const Stand = () => null;
+    vi.resetModules();
+    vi.doMock("react", async () => ({
+      ...(await vi.importActual<typeof React>("react")),
+      ViewTransition: Stand,
+    }));
+    const { NavTransition: Wrapper } = await import("@/app/(signed-in)/nav-transition");
+    vi.doUnmock("react");
+
+    // The setup: this React has one, and a screen that takes part is given it.
+    expect((Wrapper({ children: screen }) as React.ReactElement).type).toBe(Stand);
+    expect(Wrapper({ children: screen, dormant: true })).toBe(screen);
+  });
 });
 
 describe("the chrome stays still", () => {
@@ -327,6 +387,15 @@ describe("the chrome stays still", () => {
     expect(GLOBALS).toMatch(
       /::view-transition-old\(phone-tab-bar\)\s*\{[^}]*display:\s*none/,
     );
+  });
+
+  it("names the sidebar and holds it still in the same way", () => {
+    expect(readFileSync("app/sidebar.tsx", "utf8")).toContain(
+      'style={{ viewTransitionName: "sidebar" }}',
+    );
+    expect(GLOBALS).toMatch(/::view-transition-group\(sidebar\)\s*\{[^}]*animation:\s*none/);
+    expect(GLOBALS).toMatch(/::view-transition-old\(sidebar\)\s*\{[^}]*display:\s*none/);
+    expect(GLOBALS).toMatch(/::view-transition-new\(sidebar\)\s*\{[^}]*animation:\s*none/);
   });
 
   it("keeps the page tappable while a transition runs", () => {

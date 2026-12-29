@@ -1,6 +1,7 @@
 import { PendingLine } from "@/app/pending-line";
 import { BackBar } from "../back-bar";
 import { SettingsHeading, YOU } from "./settings-heading";
+import { NavTransition } from "../nav-transition";
 
 /**
  * Settings, which is still reading.
@@ -12,13 +13,15 @@ import { SettingsHeading, YOU } from "./settings-heading";
  */
 export default function SettingsLoading() {
   return (
-    <main className="arrive-fast flex w-full flex-1 flex-col">
-      <BackBar origin={YOU} round />
-      <SettingsHeading />
+    <NavTransition dormant>
+      <main className="arrive-fast flex w-full flex-1 flex-col">
+        <BackBar origin={YOU} round />
+        <SettingsHeading />
 
-      <div className="mt-6 w-full max-w-2xl px-gutter lg:px-10">
-        <PendingLine shape="form" held />
-      </div>
-    </main>
+        <div className="mt-6 w-full max-w-2xl px-gutter lg:px-10">
+          <PendingLine shape="form" held />
+        </div>
+      </main>
+    </NavTransition>
   );
 }
