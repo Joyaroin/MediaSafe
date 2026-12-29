@@ -154,6 +154,119 @@ const pageMarkName = (episode: number) =>
 const changeName = (episode: number) =>
   `Season 1, Episode ${episode} — Fixture Episode ${episode}, watched. Change this watch`;
 
+/* Tonight first: a watch recorded on a title's page would change which title is featured. */
+
+/* ── Tonight ── */
+
+const featured = (page: Page) => page.locator("[data-featured]");
+const row = (page: Page, title: SeededTitle) =>
+  page.locator("li", { has: page.getByRole("link", { name: new RegExp(title.titleName) }) });
+const filmRow = (page: Page) =>
+  page.locator("li", {
+    has: page.getByRole("link", { name: new RegExp(film.titleName) }),
+  });
+
+/** Tonight, with the page's clock stopped, so a hold lasts as long as the test looks at it. */
+async function openTonight(page: Page) {
+  await page.clock.install();
+  await page.goto("/up-next");
+  await expect(row(page, rowShow)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+}
+
+const tonight = {
+  featured: {
+    scope: (page: Page) => featured(page),
+    mark: (page: Page) => featured(page).getByRole("button", { name: markName(featuredShow, 2) }),
+  },
+  row: {
+    scope: (page: Page) => row(page, rowShow),
+    mark: (page: Page) => row(page, rowShow).getByRole("button", { name: markName(rowShow, 2) }),
+  },
+  film: {
+    scope: (page: Page) => filmRow(page),
+    mark: (page: Page) =>
+      filmRow(page).getByRole("button", { name: `Mark ${film.titleName} watched` }),
+  },
+};
+
+for (const [name, { scope, mark }] of Object.entries(tonight)) {
+  test(`Tonight's ${name} tick is part-drawn after a press; Undo shows the outlined tick`, async ({
+    page,
+  }) => {
+    await openTonight(page);
+    await holdDrawings(page);
+
+    await mark(page).click();
+    await expectPartDrawn(scope(page).locator(".tick-draw path"));
+
+    await scope(page).getByRole("button", { name: /^Undo marking/ }).click();
+    await expect(mark(page)).toBeVisible();
+    await expect(scope(page).locator(".tick-draw")).toHaveCount(0);
+    await page.waitForLoadState("networkidle");
+  });
+
+  test(`Tonight's ${name} tick is whole at once under reduced motion`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openTonight(page);
+
+    await mark(page).click();
+
+    const stroke = scope(page).locator(".tick-draw path");
+    await expect(stroke).toHaveCount(1);
+    expect(await offset(stroke)).toBe(0);
+    expect(await stroke.evaluate((element) => element.getAnimations().length)).toBe(0);
+
+    await scope(page).getByRole("button", { name: /^Undo marking/ }).click();
+    await expect(mark(page)).toBeVisible();
+    await page.waitForLoadState("networkidle");
+  });
+}
+
+for (const [name, show, scope, label] of [
+  ["row", () => lostShow, () => lostShow, (show: SeededTitle) => markName(show, 2)],
+  ["film", () => film, () => film, (show: SeededTitle) => `Mark ${show.titleName} watched`],
+] as const) {
+  test(`a ${name}'s write lost mid-drawing empties the tick from where the stroke had got`, async ({
+    page,
+  }) => {
+    await openTonight(page);
+    await holdDrawings(page);
+    const writes = await holdWrites(page);
+    const lostRow = row(page, scope());
+
+    await lostRow.getByRole("button", { name: label(show()) }).click();
+    const stroke = lostRow.locator(".tick-draw path");
+    await expectPartDrawn(stroke);
+    const reached = await offset(stroke);
+
+    await writes.lose();
+
+    await expect(page.getByRole("alert").getByText("That did not save")).toBeVisible();
+    const tick = lostRow.getByRole("button", { name: label(show()) }).locator(".tick-rewind");
+    await expect(tick).toHaveCount(1);
+    // The new tick takes the stroke up where the held one left it, not whole and not from
+    // nothing. It is held still, so this is its first frame.
+    expect(await offset(tick.locator("path"))).toBeCloseTo(reached, 3);
+  });
+}
+
+test("a tick that was there when the page opened does not draw", async ({ page }) => {
+  await openTonight(page);
+  await row(page, rowShow).getByRole("button", { name: markName(rowShow, 2) }).click();
+  await expect(row(page, rowShow).locator(".tick-draw")).toHaveCount(1);
+  await page.waitForLoadState("networkidle");
+
+  // Off to the title's page mid-hold, without a reload: the mark is still being shown.
+  await watchForDrawings(page);
+  await row(page, rowShow).getByRole("link").click();
+  await page.waitForURL(`**/titles/${rowShow.libraryEntryId}`);
+
+  await expectSettled(page, 2);
+  expect(await drawings(page)).toEqual([]);
+});
+
 /* ── A title's page ── */
 
 const episodes = (page: Page) => page.getByRole("region", { name: "Episodes" });
@@ -291,115 +404,4 @@ test("marking several at once draws nothing; only the one pressed draws", async 
   await expectSettled(page, 5);
 
   expect(await drawings(page)).toHaveLength(1);
-});
-
-/* ── Tonight ── */
-
-const featured = (page: Page) => page.locator("[data-featured]");
-const row = (page: Page, title: SeededTitle) =>
-  page.locator("li", { has: page.getByRole("link", { name: new RegExp(title.titleName) }) });
-const filmRow = (page: Page) =>
-  page.locator("li", {
-    has: page.getByRole("link", { name: new RegExp(film.titleName) }),
-  });
-
-/** Tonight, with the page's clock stopped, so a hold lasts as long as the test looks at it. */
-async function openTonight(page: Page) {
-  await page.clock.install();
-  await page.goto("/up-next");
-  await expect(row(page, rowShow)).toBeVisible();
-  await page.waitForLoadState("networkidle");
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
-}
-
-const tonight = {
-  featured: {
-    scope: (page: Page) => featured(page),
-    mark: (page: Page) => featured(page).getByRole("button", { name: markName(featuredShow, 2) }),
-  },
-  row: {
-    scope: (page: Page) => row(page, rowShow),
-    mark: (page: Page) => row(page, rowShow).getByRole("button", { name: markName(rowShow, 2) }),
-  },
-  film: {
-    scope: (page: Page) => filmRow(page),
-    mark: (page: Page) =>
-      filmRow(page).getByRole("button", { name: `Mark ${film.titleName} watched` }),
-  },
-};
-
-for (const [name, { scope, mark }] of Object.entries(tonight)) {
-  test(`Tonight's ${name} tick is part-drawn after a press; Undo shows the outlined tick`, async ({
-    page,
-  }) => {
-    await openTonight(page);
-    await holdDrawings(page);
-
-    await mark(page).click();
-    await expectPartDrawn(scope(page).locator(".tick-draw path"));
-
-    await scope(page).getByRole("button", { name: /^Undo marking/ }).click();
-    await expect(mark(page)).toBeVisible();
-    await expect(scope(page).locator(".tick-draw")).toHaveCount(0);
-    await page.waitForLoadState("networkidle");
-  });
-
-  test(`Tonight's ${name} tick is whole at once under reduced motion`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await openTonight(page);
-
-    await mark(page).click();
-
-    const stroke = scope(page).locator(".tick-draw path");
-    await expect(stroke).toHaveCount(1);
-    expect(await offset(stroke)).toBe(0);
-    expect(await stroke.evaluate((element) => element.getAnimations().length)).toBe(0);
-
-    await scope(page).getByRole("button", { name: /^Undo marking/ }).click();
-    await expect(mark(page)).toBeVisible();
-    await page.waitForLoadState("networkidle");
-  });
-}
-
-for (const [name, show, scope, label] of [
-  ["row", () => lostShow, () => lostShow, (show: SeededTitle) => markName(show, 2)],
-  ["film", () => film, () => film, (show: SeededTitle) => `Mark ${show.titleName} watched`],
-] as const) {
-  test(`a ${name}'s write lost mid-drawing empties the tick from where the stroke had got`, async ({
-    page,
-  }) => {
-    await openTonight(page);
-    await holdDrawings(page);
-    const writes = await holdWrites(page);
-    const lostRow = row(page, scope());
-
-    await lostRow.getByRole("button", { name: label(show()) }).click();
-    const stroke = lostRow.locator(".tick-draw path");
-    await expectPartDrawn(stroke);
-    const reached = await offset(stroke);
-
-    await writes.lose();
-
-    await expect(page.getByRole("alert").getByText("That did not save")).toBeVisible();
-    const tick = lostRow.getByRole("button", { name: label(show()) }).locator(".tick-rewind");
-    await expect(tick).toHaveCount(1);
-    // The new tick takes the stroke up where the held one left it, not whole and not from
-    // nothing. It is held still, so this is its first frame.
-    expect(await offset(tick.locator("path"))).toBeCloseTo(reached, 3);
-  });
-}
-
-test("a tick that was there when the page opened does not draw", async ({ page }) => {
-  await openTonight(page);
-  await row(page, rowShow).getByRole("button", { name: markName(rowShow, 2) }).click();
-  await expect(row(page, rowShow).locator(".tick-draw")).toHaveCount(1);
-  await page.waitForLoadState("networkidle");
-
-  // Off to the title's page mid-hold, without a reload: the mark is still being shown.
-  await watchForDrawings(page);
-  await row(page, rowShow).getByRole("link").click();
-  await page.waitForURL(`**/titles/${rowShow.libraryEntryId}`);
-
-  await expectSettled(page, 2);
-  expect(await drawings(page)).toEqual([]);
 });
