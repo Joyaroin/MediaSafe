@@ -1,53 +1,88 @@
 import * as React from "react";
 
-import { screenChange } from "./nav-route";
+import { screenChange, type ScreenChange } from "./nav-route";
 
 /**
- * Where a screen change gets its direction (issue #649).
+ * How a screen change gets its movement (issue #649).
  *
- * Next tells `instrumentation-client.ts` about every navigation as it starts, inside the
- * React transition that carries it, and that is where this is called from. So a link, a
- * `router.push` and the app's own back button are all answered in one place, and no link
- * has to say which way it goes.
+ * A link or a `router.push` is typed as it starts: Next tells `instrumentation-client.ts`
+ * about it inside the React transition that carries it, so it is answered in one place and
+ * no link has to say which way it goes. `app/(signed-in)/nav-transition.tsx` turns the type
+ * into the class `app/globals.css` slides; with no type a screen fades.
  *
- * The answer is a transition type. `app/(signed-in)/nav-transition.tsx` turns it into the
- * class `app/globals.css` slides; with no type a screen fades.
+ * A walk through history is different. React renders a `popstate` at once, with no view
+ * transition, so the app's own back button starts one itself (`walkBack`). The browser's
+ * back and forward start none, and never slide.
  */
 
-/** How long the app's back button's mark waits for its `popstate`. A walk through history
- *  answers at once; this only ends a mark whose walk never happened. */
-export const APP_BACK_MARK_MS = 1000;
-
-/** The pathname the app's back button was pressed on, until that walk arrives. */
-let appBackFrom: string | null = null;
-let forget: ReturnType<typeof setTimeout> | undefined;
-
-function takeAppBack(): string | null {
-  const from = appBackFrom;
-  appBackFrom = null;
-  clearTimeout(forget);
-  return from;
-}
-
-/**
- * The app's back button is about to walk history, which to Next is the same event as the
- * browser's own back. This is what tells the two apart.
- */
-export function markAppBack(from: string): void {
-  takeAppBack();
-  appBackFrom = from;
-  forget = setTimeout(takeAppBack, APP_BACK_MARK_MS);
-}
-
-/** A navigation has started: `url` is where it goes. */
+/** A navigation by a link or the router has started: `url` is where it goes. */
 export function announceScreenChange(url: string, type: "push" | "replace" | "traverse"): void {
-  const marked = takeAppBack();
-  // By the time a walk through history is announced the address bar already reads the
-  // destination, so only the mark knows where it started. An unmarked walk is the
-  // browser's own back or forward, which never slides.
-  const from = type === "traverse" ? marked : window.location.pathname;
-  if (from === null) return;
+  if (type === "traverse") return;
 
-  const change = screenChange(from, new URL(url, window.location.href).pathname);
+  const to = new URL(url, window.location.href).pathname;
+  const change = screenChange(window.location.pathname, to);
   if (change !== "fade") React.addTransitionType?.(`slide-${change}`);
+}
+
+/** How long a walk through history has to draw its screen before the back button gives up
+ *  on moving it. A walk answers at once; this only ends one that never happens. */
+export const APP_BACK_LIMIT_MS = 1000;
+
+let walking = false;
+let ownPopstate = false;
+
+/** Whether the `popstate` being handled is the app's own back button's; asked once. */
+export function takeOwnPopstate(): boolean {
+  const own = ownPopstate;
+  ownPopstate = false;
+  return own;
+}
+
+/**
+ * The app's back button: `history.back()`, inside a view transition so that the screen
+ * moves. `data-app-back` on the document element is what names the screen for it, and says
+ * how it moves (`app/globals.css`). The walk itself, and the scroll position it restores,
+ * are the browser's own.
+ */
+export function walkBack(change: ScreenChange): void {
+  if (walking) return;
+  if (document.startViewTransition === undefined) {
+    history.back();
+    return;
+  }
+
+  const root = document.documentElement;
+  const leaving = document.querySelector("main");
+  walking = true;
+  root.dataset.appBack = change === "back" ? "slide-back" : "screen-fade";
+
+  const transition = document.startViewTransition(
+    () =>
+      new Promise<void>((drawn) => {
+        const observer = new MutationObserver(() => {
+          if (document.querySelector("main") !== leaving) finish();
+        });
+        const finish = () => {
+          observer.disconnect();
+          clearTimeout(limit);
+          drawn();
+        };
+        const limit = setTimeout(() => {
+          ownPopstate = false;
+          transition.skipTransition();
+          finish();
+        }, APP_BACK_LIMIT_MS);
+        observer.observe(document.body, { childList: true, subtree: true });
+        ownPopstate = true;
+        history.back();
+      }),
+  );
+
+  const over = () => {
+    walking = false;
+    delete root.dataset.appBack;
+  };
+  // A skipped transition rejects `ready`; that is not a failure to report.
+  transition.ready.catch(() => {});
+  transition.finished.then(over, over);
 }

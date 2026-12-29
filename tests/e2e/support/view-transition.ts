@@ -165,17 +165,18 @@ export function transitions(page: Page): Promise<string[][]> {
 
 /**
  * Waits until a screen change is wholly over: no loading screen left, and no view transition
- * running, for two frames together. A read that arrives later starts its own transition,
- * after the change's first one has ended.
+ * running, for three frames together. A read that arrives later starts its own transition,
+ * after the change's first one has ended. `loading: true` leaves a loading screen standing,
+ * for a read the test is still holding.
  */
-export async function settled(page: Page): Promise<void> {
+export async function settled(page: Page, { loading = false } = {}): Promise<void> {
   await page.evaluate(
-    () =>
+    (mayLoad) =>
       new Promise<void>((resolve) => {
         let quiet = 0;
         const look = (): void => {
           const busy =
-            document.querySelector("main .route-pending-hold") !== null ||
+            (!mayLoad && document.querySelector("main .route-pending-hold") !== null) ||
             document
               .getAnimations()
               .some((one) =>
@@ -189,6 +190,7 @@ export async function settled(page: Page): Promise<void> {
         };
         requestAnimationFrame(look);
       }),
+    loading,
   );
 }
 

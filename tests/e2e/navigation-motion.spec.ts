@@ -289,7 +289,7 @@ test("a slow read slides its loading screen in, drawn from the first frame, and 
   await expect(loading).toHaveCount(1);
   await expect(loading).toHaveCSS("opacity", "1");
   await releaseTransition(page);
-  await settled(page);
+  await settled(page, { loading: true });
 
   await freezeTransition(page, { atMs: 0 });
   answer();
@@ -407,7 +407,7 @@ test("the browser's back mid-slide goes back at once, with no slide", async ({ p
   expect((await transitions(page)).slice(before).flat().join()).not.toContain("slide-");
 });
 
-test("a back press whose walk never happens does not let the browser's back slide", async ({
+test("a back press whose walk never happens moves nothing and leaves the screen usable", async ({
   page,
 }) => {
   await recordTransitions(page);
@@ -422,10 +422,22 @@ test("a back press whose walk never happens does not let the browser's back slid
       history.back = walk;
     };
   });
+  // Kept by the page itself, so a slow machine can't look too late to see the mark.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      const mark = document.documentElement.dataset.appBack;
+      if (mark) document.body.dataset.marked = mark;
+    }).observe(document.documentElement, { attributeFilter: ["data-app-back"] });
+  });
   await backButton(page, "You").click();
-  // Longer than the mark lasts (`APP_BACK_MARK_MS`); a slower machine only waits longer.
-  await page.waitForTimeout(1_500);
+  // The setup: the button marked the document for its walk.
+  await expect(page.locator("body")).toHaveAttribute("data-marked", "slide-back");
+  // The mark goes once the walk's limit passes, however long that takes here.
+  await expect(page.locator("html")).not.toHaveAttribute("data-app-back", /.*/, {
+    timeout: 15_000,
+  });
   await expect(heading(page, "Settings")).toBeVisible();
+  await settled(page);
   const before = (await transitions(page)).length;
 
   await page.goBack();
@@ -433,6 +445,10 @@ test("a back press whose walk never happens does not let the browser's back slid
   await settled(page);
 
   expect((await transitions(page)).slice(before).flat().join()).not.toContain("slide-");
+
+  // And the next screen change is an ordinary one.
+  await sidebarLink(page, "/library").click();
+  await expect(heading(page, "Library")).toBeVisible();
 });
 
 test("with reduced motion nothing slides, and every screen still arrives", async ({ page }) => {

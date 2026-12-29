@@ -25,7 +25,7 @@ Sentry.init({
 });
 
 /** Every navigation, as it starts: Sentry's breadcrumb, then which way the screen moves
- *  (`app/screen-change.ts`). */
+ *  for a link or the router (`app/screen-change.ts`). */
 export function onRouterTransitionStart(url: string, type: "push" | "replace" | "traverse"): void {
   Sentry.captureRouterTransitionStart(url, type);
   announceScreenChange(url, type);

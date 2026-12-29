@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 
+import { takeOwnPopstate } from "./screen-change";
+
 /**
  * Presses made while a screen is changing (issue #649).
  *
@@ -70,11 +72,16 @@ export function ScreenChangePresses(): null {
       if (fellThrough) link.click();
     }
 
+    // The app's back button walks history too, inside the transition that moves its screen.
+    function onPopState(): void {
+      if (!takeOwnPopstate()) finishScreenChange();
+    }
+
     window.addEventListener("click", onClick, true);
-    window.addEventListener("popstate", finishScreenChange, true);
+    window.addEventListener("popstate", onPopState, true);
     return () => {
       window.removeEventListener("click", onClick, true);
-      window.removeEventListener("popstate", finishScreenChange, true);
+      window.removeEventListener("popstate", onPopState, true);
     };
   }, []);
 

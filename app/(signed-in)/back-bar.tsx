@@ -3,9 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { backOrigin, isCurrentRoute, type BackOrigin } from "@/app/nav-route";
+import {
+  backOrigin,
+  isCurrentRoute,
+  screenChange,
+  type BackOrigin,
+} from "@/app/nav-route";
 import { previousPathname } from "@/app/previous-pathname";
-import { markAppBack } from "@/app/screen-change";
+import { walkBack as walkScreenBack } from "@/app/screen-change";
 import { ICON_BUTTON, ICON_BUTTON_OVER_ARTWORK } from "@/app/buttons";
 import { GHOST_RECOVERY } from "@/errors/recovery-buttons";
 
@@ -40,7 +45,7 @@ import { GHOST_RECOVERY } from "@/errors/recovery-buttons";
  * - **A modified click is left alone** for the same reason — that press is a request for
  *   the address, not for the back gesture.
  *
- * `history.back()` rather than `useRouter().back()`, which is the same call underneath —
+ * `history.back()` (`app/screen-change.ts`) rather than `useRouter().back()`, which is the same call underneath —
  * the App Router handles the resulting `popstate` either way. Reaching for the hook would
  * put an `invariant expected app router to be mounted` throw inside a component that is
  * rendered as plain markup by the pending-render suite, in exchange for nothing.
@@ -86,9 +91,8 @@ export function BackBar({
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
     event.preventDefault();
-    // So that this walk can slide, which the browser's own back never does (#649).
-    markAppBack(pathname);
-    history.back();
+    // `history.back()`, moving the screen as it goes (#649).
+    walkScreenBack(screenChange(pathname, destination));
   }
 
   if (round || overArtwork) {

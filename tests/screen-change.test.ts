@@ -1,11 +1,17 @@
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { announceScreenChange, APP_BACK_MARK_MS, markAppBack } from "@/app/screen-change";
+import {
+  announceScreenChange,
+  APP_BACK_LIMIT_MS,
+  takeOwnPopstate,
+  walkBack,
+} from "@/app/screen-change";
 
 /**
- * Which transition type a navigation is given as it starts (issue #649), above all the app's
- * back button's mark: the browser's own back is the same event, and must never slide.
+ * How a navigation gets its movement (issue #649): the transition type a link's or the
+ * router's is given as it starts, and the transition the app's back button runs round its
+ * own walk through history, with every way that walk can end.
  */
 
 const addTransitionType = vi.hoisted(() => vi.fn());
@@ -14,22 +20,13 @@ vi.mock("react", async () => ({
   addTransitionType,
 }));
 
-/** The address the app is on when a navigation is announced. */
+const types = () => addTransitionType.mock.calls.map(([type]) => type);
+
 function at(pathname: string): void {
   vi.stubGlobal("window", { location: new URL(pathname, "http://app.test") });
 }
 
-/** The types the announced navigations were given. */
-const types = () => addTransitionType.mock.calls.map(([type]) => type);
-
-beforeEach(() => {
-  vi.useFakeTimers();
-});
-
 afterEach(() => {
-  // Ends any mark a test left standing.
-  vi.runAllTimers();
-  vi.useRealTimers();
   vi.unstubAllGlobals();
   addTransitionType.mockClear();
 });
@@ -57,76 +54,144 @@ describe("a navigation by a link or the router", () => {
 
     expect(types()).toEqual([]);
   });
+
+  it("is given no type for a walk through history, whoever started it", () => {
+    at("/settings");
+    announceScreenChange("http://app.test/you", "traverse");
+
+    expect(types()).toEqual([]);
+  });
 });
 
-describe("a walk through history", () => {
-  it("is given no type when it is the browser's own", () => {
-    at("/you");
-    announceScreenChange("http://app.test/you", "traverse");
+describe("the app's back button", () => {
+  /** A document and a history that record, with a screen that a walk can replace. */
+  function browser({ transitions = true } = {}) {
+    let screen: object = {};
+    let redrawn: () => void = () => {};
+    let finish!: () => void;
+    const dataset: Record<string, string> = {};
+    const seen: string[] = [];
+    const skipTransition = vi.fn(() => finish());
+    const back = vi.fn();
+    const startViewTransition = vi.fn((update: () => Promise<void>) => {
+      seen.push(dataset.appBack);
+      const finished = new Promise<void>((resolve) => (finish = resolve));
+      void update();
+      return { ready: Promise.resolve(), finished, skipTransition };
+    });
+    vi.stubGlobal("history", { back });
+    vi.stubGlobal("document", {
+      documentElement: { dataset },
+      body: {},
+      querySelector: () => screen,
+      startViewTransition: transitions ? startViewTransition : undefined,
+    });
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        constructor(callback: () => void) {
+          redrawn = callback;
+        }
+        observe() {}
+        disconnect() {
+          redrawn = () => {};
+        }
+      },
+    );
+    return {
+      dataset,
+      seen,
+      back,
+      skipTransition,
+      startViewTransition,
+      /** The walk draws the screen gone back to. */
+      arrive() {
+        screen = {};
+        redrawn();
+      },
+      /** The transition's animations end. */
+      async end() {
+        finish();
+        await vi.advanceTimersByTimeAsync(0);
+      },
+    };
+  }
 
-    expect(types()).toEqual([]);
+  beforeEach(() => {
+    vi.useFakeTimers();
   });
 
-  it("slides back when the app's own button marked it, from where the mark says", () => {
-    markAppBack("/settings");
-    // The address bar already reads the destination by now.
-    at("/you");
-    announceScreenChange("http://app.test/you", "traverse");
-
-    expect(types()).toEqual(["slide-back"]);
+  afterEach(async () => {
+    await vi.advanceTimersByTimeAsync(APP_BACK_LIMIT_MS);
+    takeOwnPopstate();
+    vi.useRealTimers();
   });
 
-  it("fades from a title, marked or not", () => {
-    markAppBack("/titles/entry-1");
-    at("/library");
-    announceScreenChange("http://app.test/library", "traverse");
+  it("walks inside a transition that slides back, and clears its mark at the end", async () => {
+    const page = browser();
+    walkBack("back");
 
-    expect(types()).toEqual([]);
+    expect(page.back).toHaveBeenCalledTimes(1);
+    expect(page.seen).toEqual(["slide-back"]);
+    page.arrive();
+    expect(page.dataset.appBack).toBe("slide-back");
+    await page.end();
+    expect(page.dataset).toEqual({});
+    expect(page.skipTransition).not.toHaveBeenCalled();
   });
 
-  it("spends the mark once, so the browser's next back doesn't slide", () => {
-    markAppBack("/settings");
-    at("/you");
-    announceScreenChange("http://app.test/you", "traverse");
-    announceScreenChange("http://app.test/library", "traverse");
+  it("fades where the direction is a fade", async () => {
+    const page = browser();
+    walkBack("fade");
 
-    expect(types()).toEqual(["slide-back"]);
+    expect(page.seen).toEqual(["screen-fade"]);
+    page.arrive();
+    await page.end();
   });
 
-  it("slides once for a double press of the button", () => {
-    markAppBack("/settings");
-    markAppBack("/settings");
-    at("/you");
-    announceScreenChange("http://app.test/you", "traverse");
+  it("claims its own walk's popstate, once", async () => {
+    const page = browser();
+    walkBack("back");
 
-    expect(types()).toEqual(["slide-back"]);
+    expect(takeOwnPopstate()).toBe(true);
+    expect(takeOwnPopstate()).toBe(false);
+    page.arrive();
+    await page.end();
   });
 
-  it("drops the mark when another navigation starts first", () => {
-    markAppBack("/settings");
-    at("/settings");
-    announceScreenChange("/titles/entry-1", "push");
-    at("/you");
-    announceScreenChange("http://app.test/you", "traverse");
+  it("walks once for a double press", async () => {
+    const page = browser();
+    walkBack("back");
+    walkBack("back");
 
-    expect(types()).toEqual([]);
+    expect(page.back).toHaveBeenCalledTimes(1);
+    page.arrive();
+    await page.end();
   });
 
-  it("drops the mark when the walk never happens", () => {
-    markAppBack("/settings");
-    vi.advanceTimersByTime(APP_BACK_MARK_MS);
-    at("/you");
-    announceScreenChange("http://app.test/you", "traverse");
+  it("moves nothing and lets go when the walk never happens", async () => {
+    const page = browser();
+    walkBack("back");
 
-    expect(types()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(APP_BACK_LIMIT_MS - 1);
+    expect(page.skipTransition).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(page.skipTransition).toHaveBeenCalledTimes(1);
+    expect(page.dataset).toEqual({});
+    // The browser's next back is not taken for the button's, and the button works again.
+    expect(takeOwnPopstate()).toBe(false);
+    walkBack("back");
+    expect(page.back).toHaveBeenCalledTimes(2);
+    page.arrive();
+    await page.end();
   });
 
-  it("still holds the mark just before it runs out", () => {
-    markAppBack("/settings");
-    vi.advanceTimersByTime(APP_BACK_MARK_MS - 1);
-    at("/you");
-    announceScreenChange("http://app.test/you", "traverse");
+  it("just walks where the browser has no view transitions", () => {
+    const page = browser({ transitions: false });
+    walkBack("back");
 
-    expect(types()).toEqual(["slide-back"]);
+    expect(page.back).toHaveBeenCalledTimes(1);
+    expect(page.dataset).toEqual({});
   });
 });

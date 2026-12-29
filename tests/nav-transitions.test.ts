@@ -580,7 +580,8 @@ describe("both detail routes leave by that bar", () => {
     // The link's `href` is what a reloaded page and a middle-click get. A reader who
     // arrived by navigating gets `history.back()` instead, so #276's restoration runs and
     // the rails they left come back where they were.
-    expect(BACK_BAR).toContain("history.back()");
+    expect(BACK_BAR).toContain("walkScreenBack(");
+    expect(readFileSync("app/screen-change.ts", "utf8")).toContain("history.back()");
     expect(BACK_BAR).toContain("preventDefault()");
   });
 

@@ -2406,4 +2406,24 @@ html {
   }
 }
 
+/* The app's back button's own transition (`app/screen-change.ts`), since React starts none
+   for a walk through history. The screen is named here instead, the leaving and the
+   arriving one alike, so the two share one group; the bars stay as they are in every other
+   change. */
+:root[data-app-back] {
+  view-transition-name: none;
+}
+:root[data-app-back] main {
+  view-transition-name: app-screen;
+}
+:root[data-app-back="slide-back"] main {
+  view-transition-class: slide-back;
+}
+:root[data-app-back="screen-fade"] main {
+  view-transition-class: screen-fade;
+}
+::view-transition-group(app-screen) {
+  animation: none;
+}
+
 /* ── #638 section: slides (#649) ── end ───────────────────────────────────────── */
