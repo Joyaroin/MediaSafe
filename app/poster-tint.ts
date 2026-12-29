@@ -71,7 +71,7 @@ export function posterGlowStyle(colour: string | null): CSSProperties | undefine
  *
  * **One value for both themes**, like the glow: it sits under a scrim in the theme's own
  * `ground` (`TITLE_SCRIM` below), so it never has to clear a theme's text by itself.
- * A title with no stored colour gets no band at all — the area shows `raised`. Never on
+ * A title with no stored colour gets no band at all — the area shows `sunk`. Never on
  * a control, never on watch state.
  */
 export const BAND = { l: 0.52, maxChroma: 0.17 } as const;
@@ -100,7 +100,7 @@ export function bandFor(colour: string): string {
 
 /**
  * The custom property a banded surface carries, or nothing for a title with no colour —
- * which then reads `var(--band, var(--color-raised))` as `raised`. Nothing is guessed.
+ * which then reads `var(--band, var(--color-sunk))` as `sunk`. Nothing is guessed.
  */
 export function posterBandStyle(colour: string | null): CSSProperties | undefined {
   if (colour === null) return undefined;

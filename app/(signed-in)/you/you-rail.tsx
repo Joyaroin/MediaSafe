@@ -21,7 +21,7 @@ import { useEffect, useId, useRef, useState } from "react";
  * simpler `index < 4` below covers what a phone or a narrow desktop shows before any
  * scroll).
  *
- * Everything else — `snap-x snap-mandatory`, `scroll-pl` matching the page gutter, the
+ * Everything else — `snap-x snap-mandatory`, `scroll-px` matching the page gutter, the
  * hidden scrollbar, both-or-neither arrows that go `disabled` rather than unmount, the
  * `prefers-reduced-motion` branch on the scroll behaviour — is `up-next-rail.tsx`'s own
  * reasoning, applied unchanged.
@@ -107,17 +107,21 @@ export function YouRail<T>({
 
   return (
     <section className="group/rail relative pb-6">
-      <div className="px-gutter pt-4 pb-2.5 lg:px-10">
+      <div className="relative px-gutter pt-4 pb-2.5 lg:px-10">
         <h2 id={railId} className="bill-title text-bill-lg text-text">
           {label}
         </h2>
       </div>
 
+      {/* `py-6 -my-6` is `24px` of drawing room above and below the tiles, for a ring, a glow and
+          a lift, which a sideways scroller would otherwise clip. It moves nothing, and the head
+          row is `relative` so it stays above the overlap. `scroll-px` on both sides, so a tile
+          scrolled into view by the keyboard keeps the gutter to draw in. */}
       <ol
         ref={trackRef}
         onScroll={measure}
         aria-labelledby={railId}
-        className="stagger-rise flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-pl-gutter px-gutter [-ms-overflow-style:none] [scrollbar-width:none] lg:scroll-pl-10 lg:px-10 [&::-webkit-scrollbar]:hidden"
+        className="stagger-rise -my-6 flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-px-gutter px-gutter py-6 [-ms-overflow-style:none] [scrollbar-width:none] lg:scroll-px-10 lg:px-10 [&::-webkit-scrollbar]:hidden"
       >
         {entries.map((entry, index) => (
           <li key={keyFor(entry)} className="shrink-0 snap-start">

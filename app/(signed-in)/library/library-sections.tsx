@@ -82,7 +82,7 @@ function SectionBlock({
 
   return (
     <section aria-labelledby={headingId} className="mt-6 first:mt-2">
-      <div className="flex min-h-11 items-center justify-between gap-3 px-gutter lg:px-10">
+      <div className="relative flex min-h-11 items-center justify-between gap-3 px-gutter lg:px-10">
         {/* The uppercase 11px `label-line` register the film groups used: these name a
             region of one screen, and a heading that competes with the screen title would
             read as several screens. */}
@@ -119,10 +119,15 @@ function SectionBlock({
         <ol
           id={rowId}
           aria-labelledby={headingId}
+          // `pt-6 -mt-4` is `24px` of drawing room above a poster, for its ring, its glow and its
+          // lift, in the place `8px` was: a sideways scroller clips top and bottom too. Below a
+          // poster its two lines of words are the room. The head row is `relative`, so it stays
+          // above the overlap and keeps its target.
+          //
           // Scrolls on both devices. The scrollbar is hidden on a phone, where a swipe is
           // the gesture, and left thin on a desktop, where a mouse wheel does not scroll
           // sideways and a bar is the way a row can be seen to scroll at all.
-          className="stagger-rise flex snap-x scroll-px-gutter gap-x-3.5 overflow-x-auto px-gutter pt-2 pb-2 lg:scroll-px-10 [scrollbar-width:none] lg:px-10 lg:[scrollbar-width:thin] [&::-webkit-scrollbar]:hidden lg:[&::-webkit-scrollbar]:block"
+          className="stagger-rise flex snap-x scroll-px-gutter gap-x-3.5 overflow-x-auto px-gutter -mt-4 pt-6 pb-2 lg:scroll-px-10 [scrollbar-width:none] lg:px-10 lg:[scrollbar-width:thin] [&::-webkit-scrollbar]:hidden lg:[&::-webkit-scrollbar]:block"
         >
           {entries.map((entry, index) => (
             <LibraryEntryCell

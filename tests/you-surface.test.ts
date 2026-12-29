@@ -226,7 +226,7 @@ describe("the hero", () => {
       createElement(YouHero, { displayName: "Adham Sedik", avatarUrl: null }),
     );
 
-    expect(markup).toContain("bg-raised");
+    expect(markup).toContain("bg-sunk");
     expect(markup).toContain("rounded-[var(--radius-full)]");
   });
 });

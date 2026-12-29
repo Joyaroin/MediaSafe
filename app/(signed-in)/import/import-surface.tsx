@@ -186,7 +186,7 @@ function FilePicker({ onChoose }: { onChoose: (files: FileList | null) => void }
       </p>
 
       <label
-        className={`${PRIMARY_BUTTON} mt-6 w-full cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-text sm:w-auto`}
+        className={`${PRIMARY_BUTTON} mt-6 w-full cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-text sm:w-auto`}
       >
         Choose your file
         <input

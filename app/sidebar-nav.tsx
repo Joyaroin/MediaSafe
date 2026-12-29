@@ -5,7 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { smooth } from "./motion";
-import { SELECTED, SELECTED_MARKER, UNSELECTED } from "./selection";
+import { WHERE_YOU_ARE_ICON } from "./accent-meaning";
+import { OVER_MARKER, SELECTED, SELECTED_MARKER, UNSELECTED } from "./selection";
 import { DESTINATIONS } from "./destinations";
 import { DESTINATION_ICONS } from "./nav-icons";
 import { isCurrentRoute } from "./nav-route";
@@ -25,22 +26,10 @@ import { useUpNextRepress } from "./use-up-next-repress";
  * item in `PRIMARY` for that reason — not a fresh design decision made here, but the one
  * #146 already made, carried into the nav that finally exists to carry it.
  *
- * ── No accent, on purpose ─────────────────────────────────────────────────────────────
+ * ── The current item ─────────────────────────────────────────────────────────────────
  *
- * **Charcoal (issue #397) replaced the left rule below with the outlined item** — every
- * selection in the app is one line now (`app/selection.ts`). The history stands:
- *
- * Every other "current" treatment in the build before this ticket was full inversion —
- * a solid `text`-coloured block with `ground`-coloured type, on the masthead's nav cells,
- * the phone tab bar, the selected filter chip — and the Navigation register still
- * says so for the desktop cells this sidebar replaces. This one is neither that nor
- * `accent` (vermilion/amber): full-strength `text` label against `dim` siblings, plus a
- * `2px` left rule in `text` when current, taken directly from
- * `.impeccable/mocks/catalogue-wall.html`'s `.side a.on` rule — *no accent here — accent
- * means live action*. Issue #134 reserved `accent` for recording a watch; a sidebar that
- * borrowed it for "you are here" would spend the one colour in the application on the one
- * thing it was reserved against. This is carried as a recorded divergence
- * rather than a deviation argued only here.
+ * Spec #638 (#642): the current destination is filled with `sunk`, its label in `text`
+ * (`app/selection.ts`), and its icon is coral — *where you are* (`app/accent-meaning.ts`).
  *
  * ── `isCurrentRoute`, not equality ───────────────────────────────────────────────────
  *
@@ -80,18 +69,18 @@ const PRIMARY = DESTINATIONS.map(({ href, label }) => ({
 }));
 
 
-/* Charcoal, issue #397: the current item is *outlined* (`app/selection.ts`), where it was a
-   `2px` left rule — `44px` high, a `20px` icon and a `15px` label. The line is
+/* `44px` high, a `20px` icon and a `15px` label. The current item's fill is
    `<CurrentMarker />`, one `layoutId` element that Motion slides down the column between
-   destinations rather than repainting a line in a new cell. */
+   destinations rather than repainting a fill in a new cell. */
 const ITEM =
-  "relative flex h-11 items-center gap-3 rounded-[var(--radius-4)] px-3 text-note";
+  "relative flex h-11 items-center gap-3 rounded-[var(--radius-4)] px-3 text-note focus-visible:z-[3]";
 const CURRENT = `${ITEM} ${SELECTED}`;
 const NOT_CURRENT = `${ITEM} ${UNSELECTED}`;
 
 function CurrentMarker() {
   return (
     <m.span
+      data-selection-fill=""
       layoutId="sidebar-current"
       className={`${SELECTED_MARKER} rounded-[var(--radius-4)]`}
       transition={smooth}
@@ -106,7 +95,7 @@ export function SidebarNav() {
 
   return (
     <>
-      <nav aria-label="Primary" className="flex flex-col gap-1 px-2 py-2">
+      <nav aria-label="Primary" className="isolate flex flex-col gap-1 px-2 py-2">
         {PRIMARY.map(({ href, label, Icon }) => {
           const current = isCurrent(href);
 
@@ -123,10 +112,10 @@ export function SidebarNav() {
             >
               {current ? <CurrentMarker /> : null}
               {/* Where a finished row's poster lands (`poster-flight.ts`, issue #407). */}
-              <span data-nav-icon={href} className="flex shrink-0">
-                <Icon className="h-5 w-5" />
+              <span data-nav-icon={href} className={`${OVER_MARKER} flex shrink-0`}>
+                <Icon className={`h-5 w-5 ${current ? WHERE_YOU_ARE_ICON : ""}`} />
               </span>
-              <span>{label}</span>
+              <span className={OVER_MARKER}>{label}</span>
             </Link>
           );
         })}

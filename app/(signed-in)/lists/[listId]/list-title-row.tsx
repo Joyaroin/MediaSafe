@@ -125,7 +125,7 @@ export function ListTitleRow({
   );
 
   const rowClass =
-    "flex min-h-[76px] min-w-0 flex-1 items-center gap-3 py-2 transition-colors duration-[var(--dur-fast)] hover:bg-raised";
+    "flex min-h-[76px] min-w-0 flex-1 items-center gap-3 py-2 transition-colors duration-[var(--dur-fast)] hover:bg-sunk";
 
   const inner =
     title.libraryEntryId === null ? (

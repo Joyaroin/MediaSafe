@@ -43,7 +43,7 @@ export function YouHero({
     <>
       {avatarUrl === null ? (
         /**
-         * The fallback: the initials at Heading size, as a title, on a `raised` circle.
+         * The fallback: the initials at Heading size, as a title, on a `sunk` circle.
          *
          * `aria-hidden`, because the name is real text immediately beside it. Initials
          * announced as *A S* before the name they abbreviate is the same title read twice,
@@ -51,7 +51,7 @@ export function YouHero({
          */
         <div
           aria-hidden="true"
-          className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[var(--radius-full)] bg-raised bill-title text-bill-lg text-dim"
+          className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[var(--radius-full)] bg-sunk bill-title text-bill-lg text-dim"
         >
           {initials}
         </div>
@@ -66,7 +66,7 @@ export function YouHero({
          */
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          className="h-16 w-16 shrink-0 rounded-[var(--radius-full)] bg-raised object-cover"
+          className="h-16 w-16 shrink-0 rounded-[var(--radius-full)] bg-sunk object-cover"
           src={avatarUrl}
           alt=""
           aria-hidden="true"

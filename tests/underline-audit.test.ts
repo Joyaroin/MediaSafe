@@ -4,36 +4,24 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * Issue #195, *The underline goes*. Fourteen controls were underlined prose wearing a
- * link's clothes — six of them already `<button>` elements, eight of them navigation — and
- * the complaint was visual, not semantic: nothing on screen read as pressable. Every one of
- * them now carries `GHOST_RECOVERY` instead, the same accent-ghost register `New list` and
- * `Import a library ›` already used, reused here knowingly ahead of the ticket
- * owed to settle what the accent means.
+ * **Nothing is ever underlined** — spec #638, section 5 (#642), and issue #195 before it,
+ * which took the underline off fourteen controls that were prose wearing a link's clothes.
  *
- * Two audits, matching the parent ticket's (#194) Testing Decisions section directly:
+ * Three audits:
  *
- *  1. **No underlined text affordance survives under `app/`.** A repo-wide source scan, not
- *     a fixed file list — the fixed list is exactly what let this drift to fourteen in the
- *     first place. One file is named exempt below, with its own reason.
- *  2. **Element type held constant.** The seven controls that navigate are still `<Link>`;
- *     the seven that act are still `<button>`. Looking like a button and being one are
- *     different facts, and this ticket changed only the first.
- *
- *     Two of the acting seven were `abandon-control.tsx`'s *Give up on this* and *Take it
- *     back*, and they went when that control was retired. The count holds because the
- *     selection bar's two took their place — it had none in this table, and its *Add to
- *     list* is the ternary-labelled case `rendersAs` below is written to cope with.
+ *  1. **No underline under `app/` or `errors/`.** A source scan of every `.ts`, `.tsx` and
+ *     `.css` file, not a fixed file list, with no exemptions.
+ *  2. **No bottom border in any colour but `hair`.** A bar under a tab is an underline by
+ *     another name. Every bottom border the app draws is a `hair` divider.
+ *  3. **Element type held constant.** The controls that navigate are still `<Link>`, the ones
+ *     that act are still `<button>`: looking like a button and being one are different facts.
  *
  * ── Why this reads source rather than rendering ───────────────────────────────────────
  *
- * Several of the fourteen sit inside `programme-note-episodes.tsx` and `title-sheet.tsx`,
- * both downstream of components that import React's `ViewTransition` (#141), which the
- * installed React does not export outside a Next build — `tests/phone-groups-scroll.test.ts`
- * and `tests/remove-from-library-control.test.ts` hit the same wall and give the same
- * answer. A property about the whole source tree is the route-manifest audit's own shape
- * too, just over files instead of a build manifest — `readAppSourceFiles` is this file's
- * impure edge, the same role `readBuildArtifacts` plays there.
+ * Several of the controls sit inside components that import React's `ViewTransition` (#141),
+ * which the installed React does not export outside a Next build. A property about the whole
+ * source tree is the route-manifest audit's own shape too, just over files instead of a build
+ * manifest — `readSourceFiles` is this file's impure edge.
  */
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, "..");
@@ -42,8 +30,10 @@ function sourceAt(relativePath: string): string {
   return readFileSync(path.join(REPOSITORY_ROOT, relativePath), "utf8");
 }
 
-/** Every `.ts`/`.tsx` file under `app/`, as a path relative to the repository root. */
-function collectAppSourceFiles(): string[] {
+const AUDITED_DIRECTORIES = ["app", "errors"];
+
+/** Every `.ts`, `.tsx` and `.css` file under the audited directories, relative to the root. */
+function collectSourceFiles(): string[] {
   const files: string[] = [];
 
   function walk(dir: string): void {
@@ -51,120 +41,163 @@ function collectAppSourceFiles(): string[] {
       const full = path.join(dir, entry);
       if (statSync(full).isDirectory()) {
         walk(full);
-      } else if (/\.tsx?$/.test(entry)) {
+      } else if (/\.(tsx?|css)$/.test(entry)) {
         files.push(path.relative(REPOSITORY_ROOT, full));
       }
     }
   }
 
-  walk(path.join(REPOSITORY_ROOT, "app"));
+  for (const dir of AUDITED_DIRECTORIES) walk(path.join(REPOSITORY_ROOT, dir));
   return files;
 }
 
-/** The impure edge: real files under `app/`, read once per run. */
-function readAppSourceFiles(): { readonly path: string; readonly source: string }[] {
-  return collectAppSourceFiles().map((file) => ({ path: file, source: sourceAt(file) }));
+interface SourceFile {
+  readonly path: string;
+  readonly source: string;
+}
+
+/** The impure edge: the real files, read once per run. */
+function readSourceFiles(): SourceFile[] {
+  return collectSourceFiles().map((file) => ({ path: file, source: sourceAt(file) }));
 }
 
 /**
  * Comments discuss the word *underline* far more than code does — this file's own docblock
- * is proof, and `back-to-lists-bar.tsx` and `home-group.tsx` both narrate the conversion in
- * prose that would otherwise self-report as a violation. Stripped the same way
- * `phone-groups-scroll.test.ts` strips them before asking the same kind of question.
+ * is proof. A `//` after a `:` is a URL's, not a comment's: stripping from there would hide an
+ * underline written after an `href` on the same line.
  */
 function stripComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*/g, "");
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(?<!:)\/\/.*/g, "");
 }
 
-function hasUnderlinedAffordance(source: string): boolean {
-  return /\bunderline\b/.test(stripComments(source));
+/** The utility, the CSS and inline-style values, and the element. */
+function hasUnderline(source: string): boolean {
+  return /\bunderline\b|<u[\s/>]/.test(stripComments(source));
 }
 
-/**
- * **The one exemption, named.** `settings/delete-account/page.tsx`'s link to
- * `myaccount.google.com/permissions` is a citation inside a paragraph of explanatory prose
- * about a Google account, not a control on MediaSafe's own data — it already opens in a new
- * tab by its own `target="_blank"`, and the underlined-blue-link convention for an outbound
- * citation is not the thing the fourteen in-app controls were mistaken for buttons by being.
- * Named here, the way `route-manifest.test.ts`'s own `EXEMPT` is, so a second one has to be
- * argued for rather than added by widening a regular expression nobody reads.
- */
-const EXEMPT = ["app/(signed-in)/settings/delete-account/page.tsx"];
-
-/** The pure edge: given files as `{ path, source }` pairs, which are unexempted violations
- *  and which named exemptions no longer need to be one. */
-function auditUnderlineUsage(
-  files: readonly { readonly path: string; readonly source: string }[],
-  exempt: readonly string[],
-): { readonly violating: string[]; readonly staleExemptions: string[] } {
-  const violating: string[] = [];
-  const staleExemptions: string[] = [];
-
-  for (const file of files) {
-    const has = hasUnderlinedAffordance(file.source);
-    if (exempt.includes(file.path)) {
-      if (!has) staleExemptions.push(file.path);
-    } else if (has) {
-      violating.push(file.path);
-    }
-  }
-
-  return { violating, staleExemptions };
+/** A token without its variants: `not-last:border-b` is `border-b`, and a colon inside
+ *  square brackets (`border-b-[color:red]`) is not a variant's. */
+function utility(token: string): string {
+  return token.replace(/^(?:(?:\[[^\]]*\]|[^:[\]])+(?:\[[^\]]*\])?:)+/, "").replace(/^!|!$/g, "");
 }
 
-describe("no underlined text affordance survives under app/", () => {
-  it("finds none outside the one named exemption", () => {
-    const audit = auditUnderlineUsage(readAppSourceFiles(), EXEMPT);
+/** `border-b`, `border-y`, their widths, and `divide-y`, which draws them between rows.
+ *  A width of zero draws nothing. A frame round all four sides (`border`) is not a bar. */
+const BOTTOM_WIDTH = /^(?:border-[by]|divide-y)(?:-(?:\d*[1-9]\d*(?:\.\d+)?|\[\d[^\]]*\]))?$/;
 
-    // Two separate assertions, matching route-manifest.test.ts's own habit, so a failure
-    // names which mistake was made rather than printing a diff of both at once.
-    expect(audit.violating).toEqual([]);
-    expect(audit.staleExemptions).toEqual([]);
+/** What may be written after `border-`, `border-b-` or `divide-` that is not a colour. */
+const NOT_A_COLOUR = /^(?:\d+(?:\.\d+)?|\[\d[^\]]*\]|solid|dashed|dotted|double|none|hidden|[trblxyse](?:-.*)?|reverse)$/;
+
+/** The two colours a bottom border may be: the hairline, or none at all. */
+const ALLOWED_COLOUR = /^(?:hair|transparent)$/;
+
+/** A bottom border a list of utilities draws in a colour other than `hair` — or with no colour
+ *  in the same string, which Tailwind draws in the text colour. */
+function badClassList(literal: string): boolean {
+  const tokens = literal.split(/\s+/).map(utility);
+  const bottomColours = tokens.flatMap((token) => {
+    const match = token.match(/^(border-b|border-y)-(.+)$/);
+    return match && !NOT_A_COLOUR.test(match[2]) ? [match[2]] : [];
+  });
+  if (bottomColours.some((colour) => !ALLOWED_COLOUR.test(colour))) return true;
+  if (!tokens.some((token) => BOTTOM_WIDTH.test(token))) return false;
+
+  const colours = [
+    ...bottomColours,
+    ...tokens.flatMap((token) => {
+      const match = token.match(/^(?:border|divide)-(.+)$/);
+      return match && !NOT_A_COLOUR.test(match[1]) ? [match[1]] : [];
+    }),
+  ];
+  return colours.length === 0 || colours.some((colour) => !ALLOWED_COLOUR.test(colour));
+}
+
+/** The same rule for a stylesheet declaration or an inline style. */
+const BOTTOM_DECLARATION =
+  /(?:border-bottom|border-block-end|borderBottom|borderBlockEnd)[\w-]*\s*:\s*([^;,}\n]+)/g;
+
+function hasOtherBottomBorder(source: string): boolean {
+  const code = stripComments(source);
+  const declared = [...code.matchAll(BOTTOM_DECLARATION)].some(
+    ([, value]) => !/--(?:color-)?hair\b|\b(?:none|transparent)\b|^\s*["']?0/.test(value),
+  );
+  const literals = code.match(/"[^"\n]*"|'[^'\n]*'|`[^`]*`/g) ?? [];
+  return declared || literals.some((literal) => badClassList(literal.slice(1, -1)));
+}
+
+/** The pure edge: which files break each rule. */
+function audit(files: readonly SourceFile[]) {
+  return {
+    underlined: files.filter((file) => hasUnderline(file.source)).map((file) => file.path),
+    bottomBordered: files
+      .filter((file) => hasOtherBottomBorder(file.source))
+      .map((file) => file.path),
+  };
+}
+
+describe("nothing under app/ or errors/ is underlined, or has a bar under it", () => {
+  const found = audit(readSourceFiles());
+
+  it("finds no underline", () => {
+    expect(found.underlined).toEqual([]);
   });
 
-  it("is looking at a tree that has files in it", () => {
-    // A floor, not a count — there is a standing reason a route or file count is
-    // never written down: a number duplicated into a file with no reason to know it is
-    // wrong by default. This only proves the walk did not silently return nothing.
-    expect(collectAppSourceFiles().length).toBeGreaterThan(50);
+  it("finds no bottom border in any colour but hair", () => {
+    expect(found.bottomBordered).toEqual([]);
+  });
+
+  it("is looking at a tree that has files in it, in both directories", () => {
+    // A floor, not a count: it only proves the walk did not silently return nothing.
+    const files = collectSourceFiles();
+    expect(files.length).toBeGreaterThan(50);
+    expect(files).toContain("errors/reference-line.tsx");
+    expect(files).toContain("app/globals.css");
   });
 });
 
 describe("the check can fail", () => {
-  it("reports a file with a new underlined control", () => {
-    const audit = auditUnderlineUsage(
-      [{ path: "app/x.tsx", source: '<Link className="underline">Go</Link>' }],
-      [],
-    );
+  const one = (source: string) => audit([{ path: "errors/x.tsx", source }]);
 
-    expect(audit.violating).toEqual(["app/x.tsx"]);
+  it.each([
+    '<Link className="underline">Go</Link>',
+    '<a className="hover:underline">Go</a>',
+    '<a href="https://example.com" className="underline">Go</a>',
+    "a { text-decoration: underline; }",
+    'const s = { textDecoration: "underline" };',
+    "<u>Go</u>",
+  ])("an underline: %s", (source) => {
+    expect(one(source).underlined).toEqual(["errors/x.tsx"]);
   });
 
   it("ignores underline mentioned only in a comment", () => {
-    const audit = auditUnderlineUsage(
-      [{ path: "app/x.tsx", source: '// drop the underline\n<button type="button">Go</button>' }],
-      [],
-    );
-
-    expect(audit.violating).toEqual([]);
+    expect(one('// drop the underline\n<button type="button">Go</button>').underlined).toEqual([]);
   });
 
-  it("reports an exemption that no longer needs to be one", () => {
-    const audit = auditUnderlineUsage(
-      [{ path: "app/x.tsx", source: '<button type="button">Go</button>' }],
-      ["app/x.tsx"],
-    );
-
-    expect(audit.staleExemptions).toEqual(["app/x.tsx"]);
+  it.each([
+    'const a = "border-b-2 border-text";',
+    'const a = "border-b border-b-accent";',
+    'const a = "aria-selected:border-b-text";',
+    'const a = "border-b-2";',
+    'const a = "border-b-[3px] border-[var(--color-text)]";',
+    'const a = selected ? "border-b-2 border-text" : "border-b-2 border-hair";',
+    'const a = `border-b ${selected ? "x" : "y"}`;',
+    'const a = "divide-y divide-text";',
+    ".tab { border-bottom: 2px solid var(--color-text); }",
+    'const s = { borderBottom: "2px solid currentColor" };',
+  ])("a bar in another colour: %s", (source) => {
+    expect(one(source).bottomBordered).toEqual(["errors/x.tsx"]);
   });
 
-  it("does not exempt a file's neighbour", () => {
-    const audit = auditUnderlineUsage(
-      [{ path: "app/y.tsx", source: '<Link className="underline">Go</Link>' }],
-      ["app/x.tsx"],
-    );
-
-    expect(audit.violating).toEqual(["app/y.tsx"]);
+  it.each([
+    'const a = "border-b border-hair last:border-b-0";',
+    'const a = "not-last:border-b not-last:border-hair";',
+    'const a = "divide-y divide-hair";',
+    'const a = "border-transparent bg-raised";',
+    'const a = "border-t-2 border-text";',
+    'const a = "border-[1.5px] border-text";',
+    ".tab { border-bottom: 1px solid var(--color-hair); }",
+  ])("leaves a hairline, and a border that is no bar, alone: %s", (source) => {
+    expect(one(source).bottomBordered).toEqual([]);
   });
 });
 

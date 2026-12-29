@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { IN_FLIGHT } from "@/app/button-states";
-import { CHIP_FACE } from "@/app/(signed-in)/library/chip";
-import { SELECTED, SELECTED_MARKER, UNSELECTED } from "@/app/selection";
+import { CHIP_FACE, CHIP_TARGET, CHIP_UNPICKED } from "@/app/(signed-in)/library/chip";
+import { OVER_MARKER, SELECTED_CHIP, SELECTED_CHIP_MARKER } from "@/app/selection";
 import type { MarkedResult } from "./actions";
 import type { RowChoice, RowState } from "./row-writes";
 import {
@@ -30,9 +30,8 @@ import {
  * the film, off takes that watch back.
  *
  * Every button's accessible name starts with its visible label (`where-up-to-labels.ts`).
- * The chips are the quiet register, chosen drawn *outlined* (`app/selection.ts`) like every
- * other selection in the app — never the filled pill, which is the row's *Add* and was the
- * one exception to the filled limit already.
+ * The chips are `library/chip.tsx`'s: chosen is filled with `text`, never the accent, which
+ * is the row's *Add*.
  *
  * The writes are `row-writes.ts`'s: a press here only says what the reader chose. A chip
  * moves at once and goes back if its write is lost, with the lost-write toast carrying the
@@ -149,7 +148,7 @@ export function WhereUpTo({
 
 /**
  * One chip: a `36px` pill inside a `44px` target — `library/chip.tsx`'s face, so the two
- * chip registers are one — drawn outlined when chosen. It is a radio, a toggle or a plain
+ * chip registers are one — filled when chosen. It is a radio, a toggle or a plain
  * button by the props it is given, and a radio is the only one with a roving tab stop: the
  * chosen one is in the tab order and the other is reached by arrow.
  */
@@ -184,13 +183,13 @@ function Chip({
       tabIndex={radio && !selected ? -1 : undefined}
       disabled={disabled}
       onClick={onPress}
-      className={`pressable [--press-register:1] flex h-11 shrink-0 items-center ${IN_FLIGHT}`}
+      className={`pressable [--press-register:1] ${CHIP_TARGET} ${IN_FLIGHT}`}
     >
-      <span className={`${CHIP_FACE} ${selected ? SELECTED : UNSELECTED}`}>
+      <span className={`${CHIP_FACE} ${selected ? SELECTED_CHIP : CHIP_UNPICKED}`}>
         {selected ? (
-          <span aria-hidden="true" className={`${SELECTED_MARKER} rounded-[var(--radius-full)]`} />
+          <span aria-hidden="true" className={`${SELECTED_CHIP_MARKER} rounded-[var(--radius-full)]`} />
         ) : null}
-        {label}
+        <span className={OVER_MARKER}>{label}</span>
       </span>
     </button>
   );

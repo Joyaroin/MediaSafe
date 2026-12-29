@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 
+import { WHERE_YOU_ARE_ICON } from "./accent-meaning";
 import { DESTINATIONS } from "./destinations";
 import { DESTINATION_ICONS } from "./nav-icons";
 import { isCurrentRoute } from "./nav-route";
@@ -24,12 +25,9 @@ import { useUpNextRepress } from "./use-up-next-repress";
  * - **No dividers between cells.** `divide-x divide-hair` drew three hairlines down the
  *   bar. Turn 9 draws none: four labelled cells in a row do not need ruling apart, and on
  *   a ground this warm the lines were the loudest thing in the chrome.
- * - **No inverted active cell**, and with it no travelling `layoutId` block. The active
- *   tab is now its icon and label in `text` against inactive `dim` — a weight
- *   difference rather than a filled rectangle. Motion's shared-layout element went with
- *   the inversion because there is no longer a ground for it to move: it animated the
- *   *block*, and the block is what turn 9 removed. The library chips keep theirs, where
- *   there is still a filled pill to travel.
+ * - **No inverted active cell**, and with it no travelling `layoutId` block. Motion's
+ *   shared-layout element went with the inversion because there is no longer a ground for
+ *   it to move: it animated the *block*, and the block is what turn 9 removed.
  *
  * The top border drops from `2px` to `1px` — the redesign has one hairline weight — and
  * the frosting is turn 9's own recipe rather than the deleted `masthead.tsx`'s: `78%` of the ground
@@ -37,12 +35,10 @@ import { useUpNextRepress } from "./use-up-next-repress";
  * The masthead carried the same pair until it was deleted, so the two read as one family; what
  * changed is that the family is genuinely translucent rather than nearly opaque.
  *
- * ── `text` for the active tab ───────────────────────────────────────────────────────
+ * ── Coral for the active tab's icon ─────────────────────────────────────────────────
  *
- * The linen handoff drew this cell in vermilion and named the alternative in the same
- * breath — the full-strength neutral — because an accent on the one piece of chrome that is
- * on every screen is wallpaper, and wallpaper cannot also be a signal. The active tab is
- * `text` against `dim` siblings.
+ * Spec #638 (#642): the current destination's icon is coral — *where you are*
+ * (`app/accent-meaning.ts`) — with nothing filled behind it, against `dim` siblings.
  *
  * ── Why this is a client component ───────────────────────────────────────────────────
  *
@@ -237,7 +233,7 @@ export function TabBar() {
                 does (`poster-flight.ts`, issue #407) — a wrapper, so the nod's scale never
                 meets the press's on the icon itself. */}
             <span data-nav-icon={href} className="flex">
-              <Icon className={TAB_ICON} />
+              <Icon className={`${TAB_ICON} ${current ? WHERE_YOU_ARE_ICON : ""}`} />
             </span>
             <span className={TAB_LABEL}>{label}</span>
           </Link>

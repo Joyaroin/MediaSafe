@@ -12,7 +12,10 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   in place of the outlined panel with no alarm colour. Its own main button is solid `text`, not
   coral. A destructive button or menu item keeps `text` words, with a `danger` line or icon.
   No text is set in `danger` (#641).
-- **Selection:** to be filled in by #642.
+- **Selection:** a fill, in place of the outlined selection: `sunk` for a segment or the sidebar's
+  current item, `text` with `ground` words for a chip, and on the phone bar the coral icon alone. A
+  picked poster keeps its outline. Keyboard focus is a 2px `text` ring, 3px out; a field keeps its
+  inset line. Nothing is underlined (#642).
 - **Type:** Instrument Sans everywhere, in place of Instrument Serif titles and the italic serif
   finish line. Headings, screen titles and numerals are weight 650 at 0.8 of the sizes below, and
   the word *Tonight* over the artwork is never under 24px (#644).
