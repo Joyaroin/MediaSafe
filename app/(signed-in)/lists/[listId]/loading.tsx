@@ -22,7 +22,7 @@ export default function ListDetailLoading() {
         {/* The list's name, then one screen of its rows — a position, a `40px` poster and a
             name and meta line — the row view it opens in (`app/skeleton.tsx`). */}
         <SkeletonRegion className="gap-0 px-gutter pt-3 pb-5 lg:px-10">
-          <Block className="h-12 w-56" />
+          <Block className="h-10 w-56" />
           <div className="mt-3 flex items-center justify-between">
             <Block className="h-3 w-16" />
             <Block className="h-11 w-36 [--poster-radius:var(--radius-5)]" />

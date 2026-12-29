@@ -43,7 +43,7 @@ export const EPISODE_ROW = "flex min-h-14 items-center gap-3 py-1.5";
 export const EPISODE_ROW_UP_NEXT =
   "-mx-3 my-1.5 min-h-16 rounded-[var(--radius-5)] border-transparent bg-raised plate-line px-3";
 
-/** The number, as a serif numeral (Charcoal §5.3's Numeral, `22px`), dim. */
+/** The number, at Numeral size (Charcoal §5.3), dim. */
 export const EPISODE_NUMBER = "bill-title w-6 shrink-0 text-bill-md leading-none text-dim";
 
 /** The same numeral in `text` — the one episode that is up next. */

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -226,14 +228,25 @@ describe("Tonight's two scrims keep §10's floors (Charcoal, issue #400)", () =>
   }
 
   /**
+   * `--text-display` in px at the browser's default base, as `app/globals.css` declares it:
+   * the phone's in `@theme`, then the one under `xl:`.
+   */
+  function displaySizes(): Record<(typeof LAYOUTS)[number], number> {
+    const declared = [
+      ...readFileSync("app/globals.css", "utf8").matchAll(/--text-display:\s*([\d.]+)rem;/g),
+    ].map((match) => Number(match[1]) * 16);
+    expect(declared, "one Display size per layout").toHaveLength(2);
+    return { phone: declared[0], desktop: declared[1] };
+  }
+
+  /**
    * Where each line of the text block starts, in px from the label's top, for a title of
-   * one line and of two — the Display size's line box (`80px` at `0.9` on a phone, `128px`
-   * from `xl:`), the block's own gaps, and `kind` for which floor applies. The label is
-   * small text at the very top; the title is large; the episode line and the count are
-   * small, under the title.
+   * one line and of two — the Display size's line box (at `0.9`), the block's own gaps, and
+   * `kind` for which floor applies. The label is small text at the very top; the title is
+   * large; the episode line and the count are small, under the title.
    */
   function linesOf(layout: (typeof LAYOUTS)[number], titleLines: 1 | 2) {
-    const display = layout === "phone" ? 80 * 0.9 : 128 * 0.9;
+    const display = displaySizes()[layout] * 0.9;
     const title = 16 + 6;
     const episode = title + display * titleLines + 8;
     return [

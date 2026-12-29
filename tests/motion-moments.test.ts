@@ -122,10 +122,10 @@ describe("the moments (handoff §11.2)", () => {
     expect(FEATURED).toMatch(/<m\.span\s+key=\{index\}\s+layout/);
   });
 
-  it("sets the finish line in italic serif", () => {
+  it("sets the finish line in the sans, upright", () => {
     const rule = block(".finish-line {");
-    expect(rule).toContain("var(--font-display)");
-    expect(rule).toContain("italic");
+    expect(rule).toContain("var(--font-text)");
+    expect(rule).toContain("font-style: normal");
   });
 
   it("pops the row's tick, rings it while Undo is offered, and rewinds it on a lost write", () => {

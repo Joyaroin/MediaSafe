@@ -218,7 +218,7 @@ describe("nothing upcoming, and a read that failed", () => {
     );
 
     // Charcoal (issue #397): both are the outlined panel, so the frame is shared. The
-    // heading's voice is not — the empty state heads in the serif, the failure in the sans
+    // heading's voice is not — the empty state heads as a title, the failure
     // at Row size — and only the failure carries a reference.
     expect(empty).toContain("bill-title");
     expect(failed).not.toContain("bill-title");

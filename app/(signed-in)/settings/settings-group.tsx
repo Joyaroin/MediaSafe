@@ -1,5 +1,5 @@
 /**
- * Settings' one shape — handoff §8.9, issue #405. Each group is a serif Heading over one
+ * Settings' one shape — handoff §8.9, issue #405. Each group is a Heading over one
  * card, and inside the card each setting is a Label, its value or control, and a line of
  * help in Meta, divided by hairlines.
  *

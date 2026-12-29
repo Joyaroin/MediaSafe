@@ -38,7 +38,7 @@ import {
  *
  * The show watched most recently (`featuredId`, `tonight-surface.tsx`), drawn over its own
  * artwork: an area at least `344px` high (`480px` between `lg:` and `xl:`; the left column's
- * full height from `xl:`), *Tonight* in white serif at its top, and anchored to its foot
+ * full height from `xl:`), *Tonight* in white at its top, and anchored to its foot
  * the *Up next* label, the title at Display size, the episode line, the season's segments
  * and one `56px` filled *Mark watched*.
  *
@@ -69,7 +69,7 @@ import {
  * as long as *Undo* is offered (`FeaturedMark`). In the same beat the season's segment fills
  * and the count rolls. When the hold ends the tick widens back into the button, for the next
  * episode, and only the episode line rolls; the title and the artwork stay still. A press
- * that finishes a season rolls the line into the finish line, in italic serif, and the
+ * that finishes a season rolls the line into the finish line, and the
  * segments close their gaps into one bar for the hold.
  *
  * The narrowing and the joining are Motion's layout animation on `smooth` — a size changing
@@ -113,7 +113,7 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
         className="absolute inset-x-0 top-0 px-gutter pt-6 pb-[var(--tonight-gone)] xl:px-8 xl:pt-7"
         style={{ backgroundImage: tonightTitleScrimGradient() }}
       >
-        <h1 className="bill-title text-bill-lg leading-none text-white xl:text-[2rem]">Tonight</h1>
+        <h1 className="bill-title text-tonight leading-none text-white">Tonight</h1>
       </div>
 
       <div
@@ -139,7 +139,7 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
           </Link>
         </h2>
 
-        {/* One fixed line box, so the finish line's larger italic never moves what is
+        {/* One fixed line box, so the finish line's larger size never moves what is
             under it. */}
         <div className="mt-2 flex h-6 items-baseline justify-between gap-3">
           {/* Only this line rolls when the hold ends: the episode just recorded lifts out and

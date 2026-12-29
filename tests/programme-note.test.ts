@@ -213,7 +213,7 @@ describe("the episode list", () => {
      * slot for a count to hide among.
      */
     // The chip's tick carries a screen-reader word — ", watched" — for a finished season.
-    // The number is a bare serif numeral since Charcoal (§8.6), not *E1*.
+    // The number is a bare numeral since Charcoal (§8.6), not *E1*.
     expect(visible).toEqual(["Season 1", ", watched", "1", "Winter Is Coming"]);
   });
 

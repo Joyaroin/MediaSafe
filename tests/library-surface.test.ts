@@ -108,8 +108,8 @@ describe("the empty library, an empty section, and a failed read", () => {
    * Charcoal (issue #397) frames all three in the one outlined panel (handoff §6), so a
    * frame no longer tells them apart — it used to be centring for the two empty states and
    * an accent top rule for the failure. What tells them apart now is the voice of the
-   * heading and the reference id below: the two empty states head in the serif
-   * (`bill-title`), the failure at Row size in the sans, and only the failure carries a
+   * heading and the reference id below: the two empty states head as titles
+   * (`bill-title`), the failure at Row size, and only the failure carries a
    * reference.
    */
   it("share one frame, the outlined panel", () => {
@@ -118,7 +118,7 @@ describe("the empty library, an empty section, and a failed read", () => {
     expect(zero).not.toContain("text-center");
   });
 
-  it("head the two empty states in the serif, and the failure alone in the sans at Row size", () => {
+  it("head the two empty states as titles, and the failure alone at Row size", () => {
     expect(empty).toContain("bill-title");
     expect(zero).toContain("bill-title");
     expect(failed).not.toContain("bill-title");

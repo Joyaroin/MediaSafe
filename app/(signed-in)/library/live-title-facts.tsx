@@ -164,7 +164,7 @@ export function LiveFactPlaceholder({
  * its own blocks at that step (the poster row to the controls beneath it), and a `1.75rem`
  * gap inside a card reads as a gap *between* cards.
  */
-// Flat on the page under a serif Heading (Charcoal §8.7), not a raised card: the boards
+// Flat on the page under a Heading (Charcoal §8.7), not a raised card: the boards
 // draw Where to watch and Cast as sections of the page, like the episode list above them.
 const SECTION_CARD = PROGRAMME_NOTE_SECTION;
 const NESTED_SECTION = "mt-5";
@@ -279,7 +279,7 @@ function LiveFactSection<T>({
 }
 
 /**
- * A section Heading — `h2` under the page's one `h1` (Charcoal §12), in the serif at
+ * A section Heading — `h2` under the page's one `h1` (Charcoal §12), at
  * Heading size. `hidden` keeps it for assistive technology alone: the title synopsis,
  * which the board sets with no heading at all.
  */

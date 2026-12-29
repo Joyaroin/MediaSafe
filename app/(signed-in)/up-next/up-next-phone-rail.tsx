@@ -62,7 +62,7 @@ export function RailSection({
       {/* The head keeps the page's gutter; the track below carries its own, so that it can
           bleed to the viewport edges.
 
-          The Rail's head is the serif Heading (Charcoal §6, §8.2), the same voice as the
+          The Rail's head is the Heading (Charcoal §6, §8.2), the same voice as the
           day headings above it on Coming up. It was the dim label register, from when a
           rail head was *the way through this screen* and not a section of it. */}
       <div className="px-gutter pb-2.5">
