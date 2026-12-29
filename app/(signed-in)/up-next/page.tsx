@@ -114,6 +114,18 @@ export default async function UpNextPage() {
   const readLibraryIsEmpty = async () =>
     (await cachedLibrarySections(userId)).every((section) => section.count === 0);
 
+  /* Awaited here rather than rendered as a component. A component under `HoldOver` is first
+     drawn when a hold lets go, and the empty screen's own read is then still on the way if the
+     write was slow: the route would fall back to its loading screen, over the card being
+     tossed (#648). */
+  const watching = await UpNextWatching({
+    rails,
+    films,
+    notStarted,
+    comingUp: <TonightComingUp episodes={upcoming} today={readerDay(zone, new Date())} />,
+    readLibraryIsEmpty,
+  });
+
   return (
     <NavTransition>
       <main className="flex w-full flex-1 flex-col">
@@ -123,17 +135,7 @@ export default async function UpNextPage() {
             poster sharing a name, which breaks the poster morph on both. The `h1` is drawn
             inside it, over the featured artwork or as a Screen heading. */}
         <div data-toss-stage="" className="relative w-full lg:max-w-6xl">
-          <HoldOver>
-            <UpNextWatching
-              rails={rails}
-              films={films}
-              notStarted={notStarted}
-              comingUp={
-                <TonightComingUp episodes={upcoming} today={readerDay(zone, new Date())} />
-              }
-              readLibraryIsEmpty={readLibraryIsEmpty}
-            />
-          </HoldOver>
+          <HoldOver>{watching}</HoldOver>
         </div>
       </main>
     </NavTransition>

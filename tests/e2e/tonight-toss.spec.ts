@@ -99,14 +99,21 @@ async function expectKeyboardFocus(target: Locator) {
 const focusIsNowhere = (page: Page) =>
   page.evaluate(() => document.activeElement === document.body);
 
-/** The hold ends. Its render has to have landed, or Tonight keeps the last one on screen. */
-async function endHold(page: Page) {
-  await page.waitForLoadState("networkidle");
-  await page.clock.runFor(HOLD_MS);
-}
-
 const isAction = (route: Route) =>
   route.request().method() === "POST" && route.request().headers()["next-action"] !== undefined;
+
+/** Presses, and waits for the write it sends to be answered in full. */
+async function written(page: Page, press: () => Promise<void>) {
+  const answer = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.request().headers()["next-action"] !== undefined,
+  );
+  await press();
+  await (await answer).finished();
+}
+
+const endHold = (page: Page) => page.clock.runFor(HOLD_MS);
 
 /** Holds every write on the wire; `lose()` then fails them all. */
 async function holdWrites(page: Page) {
@@ -170,8 +177,7 @@ for (const [device, size] of [
     const [done, next] = await tonight(page, context, [LAST_ONE, MORE]);
     const before = await drawn(featured(page));
 
-    await mark(featured(page), done).click();
-    await page.waitForLoadState("networkidle");
+    await written(page, () => mark(featured(page), done).click());
     // Short of the hold, nothing has moved.
     await page.clock.runFor(HOLD_MS - 100);
     await expect(undo(featured(page))).toBeVisible();
@@ -224,7 +230,7 @@ test("with nothing left, the card is tossed and the empty screen fades in after 
 }) => {
   const [done] = await tonight(page, context, [LAST_ONE]);
 
-  await mark(featured(page), done).click();
+  await written(page, () => mark(featured(page), done).click());
   await endHold(page);
 
   console.log("DEBUG", await timesTossed(page), await page.evaluate(() => ({ stage: document.querySelector("[data-toss-stage]")?.innerHTML.slice(0, 600), anims: document.getAnimations().map((a) => (a as CSSAnimation).animationName) })));
@@ -247,7 +253,7 @@ test("the same show moving on an episode is not tossed: its line rolls", async (
 }) => {
   const [show] = await tonight(page, context, [MORE, MORE]);
 
-  await mark(featured(page), show).click();
+  await written(page, () => mark(featured(page), show).click());
   await endHold(page);
 
   await expect(mark(featured(page), show, 3)).toBeVisible();
@@ -259,7 +265,7 @@ test("the same show moving on an episode is not tossed: its line rolls", async (
 test("another show taking over is not tossed", async ({ page, context }) => {
   const [first, second] = await tonight(page, context, [MORE, MORE]);
 
-  await mark(row(page, second), second).click();
+  await written(page, () => mark(row(page, second), second).click());
   await endHold(page);
 
   await expect(featured(page)).toContainText(second.titleName);
@@ -310,9 +316,9 @@ test("Undo in the hold cancels the join, the light and the toss: the card stays"
 }) => {
   const [done] = await tonight(page, context, [LAST_ONE, MORE]);
 
-  await mark(featured(page), done).click();
+  await written(page, () => mark(featured(page), done).click());
   await expect(featured(page).locator(".season-light")).toHaveCount(1);
-  await undo(featured(page)).click();
+  await written(page, () => undo(featured(page)).click());
   await expect(featured(page).locator("[data-joined]")).toHaveCount(0);
   await expect(featured(page).locator(".season-light")).toHaveCount(0);
   await endHold(page);
@@ -362,12 +368,12 @@ test("with a row's poster flying to its tab, the card changes without a toss", a
   page,
   context,
 }) => {
-  const [done, leaving, next] = await tonight(page, context, [LAST_ONE, LAST_ONE, MORE]);
+  // A third row stays behind: the list's last row goes with the list, and flies nowhere.
+  const [done, leaving, next] = await tonight(page, context, [LAST_ONE, LAST_ONE, MORE, MORE]);
 
-  await mark(row(page, leaving), leaving).click();
+  await written(page, () => mark(row(page, leaving), leaving).click());
   await page.clock.runFor(300);
-  await mark(featured(page), done).click();
-  await page.waitForLoadState("networkidle");
+  await written(page, () => mark(featured(page), done).click());
   // The row's hold ends first, and its poster is in the air when the card's does.
   await page.clock.runFor(HOLD_MS - 300);
   await expect(page.locator(".poster-flight")).toHaveCount(1);
@@ -384,13 +390,13 @@ test("a row's poster that sets off mid-toss ends the toss, and flies", async ({
   page,
   context,
 }) => {
-  // `leaving` is third, so that it is still a row when `next` has taken the card.
-  const [done, next, leaving] = await tonight(page, context, [LAST_ONE, MORE, LAST_ONE]);
+  // `leaving` is third, so that it is still a row when `next` has taken the card, and a
+  // fourth stays behind it.
+  const [done, next, leaving] = await tonight(page, context, [LAST_ONE, MORE, LAST_ONE, MORE]);
 
-  await mark(featured(page), done).click();
+  await written(page, () => mark(featured(page), done).click());
   await page.clock.runFor(300);
-  await mark(row(page, leaving), leaving).click();
-  await page.waitForLoadState("networkidle");
+  await written(page, () => mark(row(page, leaving), leaving).click());
   await page.clock.runFor(HOLD_MS - 300);
   await expect(tossed(page)).toHaveCount(1);
   await expect(page.locator(".poster-flight")).toHaveCount(0);
@@ -405,12 +411,12 @@ test("a row's poster that sets off mid-toss ends the toss, and flies", async ({
 test("a press on the next card during the toss marks that card", async ({ page, context }) => {
   const [done, next] = await tonight(page, context, [LAST_ONE, MORE]);
 
-  await mark(featured(page), done).click();
+  await written(page, () => mark(featured(page), done).click());
   await endHold(page);
   await expect(tossed(page)).toHaveCount(1);
 
   // Through the card in the air, which is over the button.
-  await mark(featured(page), next).click();
+  await written(page, () => mark(featured(page), next).click());
   await expect(undo(featured(page))).toBeVisible();
   await expect(featured(page)).toContainText(next.titleName);
   await expect(tossed(page)).toHaveCount(1);
@@ -426,7 +432,7 @@ test("a press on the next card during the toss marks that card", async ({ page, 
 test("leaving Tonight mid-toss takes the card with the screen", async ({ page, context }) => {
   const [done, next] = await tonight(page, context, [LAST_ONE, MORE]);
 
-  await mark(featured(page), done).click();
+  await written(page, () => mark(featured(page), done).click());
   await endHold(page);
   await expect(tossed(page)).toHaveCount(1);
 
@@ -453,7 +459,7 @@ test("with reduced motion the next card and the joined bar show at once", async 
   const gap = async () =>
     (await drawn(segments().nth(1))).left - (await drawn(segments().nth(0))).right;
 
-  await mark(featured(page), done).click();
+  await written(page, () => mark(featured(page), done).click());
   await expect(featured(page).locator("[data-joined]")).toHaveCount(1);
   // One frame or so, far short of --dur-travel: the bar is already whole.
   await page.clock.runFor(50);
@@ -465,7 +471,7 @@ test("with reduced motion the next card and the joined bar show at once", async 
   expect(await timesTossed(page)).toBe(0);
   expect(await movements(featured(page))).toEqual([]);
 
-  await mark(featured(page), next).click();
+  await written(page, () => mark(featured(page), next).click());
   await endHold(page);
   await expect(page.getByText("Nothing queued for tonight")).toBeVisible();
   await expect(page.locator(".toss-fade")).toHaveCount(0);
@@ -479,20 +485,20 @@ test("keyboard focus stays on Undo, then on the next Mark watched, then on the h
   const [first, second] = await tonight(page, context, [MORE, LAST_ONE]);
 
   // The same show moves on.
-  await pressByKeyboard(mark(featured(page), first));
+  await written(page, () => pressByKeyboard(mark(featured(page), first)));
   await expectKeyboardFocus(undo(featured(page)));
   await endHold(page);
   await expectKeyboardFocus(mark(featured(page), first, 3));
 
   // It finishes, and another is next.
-  await mark(featured(page), first, 3).press("Enter");
+  await written(page, () => mark(featured(page), first, 3).press("Enter"));
   await expectKeyboardFocus(undo(featured(page)));
   await endHold(page);
   await expect(tossed(page)).toHaveCount(1);
   await expectKeyboardFocus(mark(featured(page), second));
 
   // That one finishes, and nothing is left.
-  await mark(featured(page), second).press("Enter");
+  await written(page, () => mark(featured(page), second).press("Enter"));
   await expectKeyboardFocus(undo(featured(page)));
   await endHold(page);
   await expect(featured(page)).toHaveCount(0);
@@ -503,12 +509,10 @@ test("keyboard focus stays on Undo, then on the next Mark watched, then on the h
 test("keyboard focus goes back to Mark watched after Undo", async ({ page, context }) => {
   const [done] = await tonight(page, context, [LAST_ONE, MORE]);
 
-  await pressByKeyboard(mark(featured(page), done));
+  await written(page, () => pressByKeyboard(mark(featured(page), done)));
   await expectKeyboardFocus(undo(featured(page)));
-  await undo(featured(page)).press("Enter");
   // The button is disabled while the Undo is on the wire, and takes the focus when it is not.
-  // Its write waits for the mark's, which needs the clock to move.
-  await endHold(page);
+  await written(page, () => undo(featured(page)).press("Enter"));
 
   await expectKeyboardFocus(mark(featured(page), done));
 });
@@ -551,7 +555,7 @@ test("focus the reader has moved elsewhere stays there when the hold ends", asyn
 }) => {
   const [done, next, third] = await tonight(page, context, [LAST_ONE, MORE, MORE]);
 
-  await pressByKeyboard(mark(featured(page), done));
+  await written(page, () => pressByKeyboard(mark(featured(page), done)));
   await expectKeyboardFocus(undo(featured(page)));
   const elsewhere = row(page, third).getByRole("link");
   for (let presses = 0; presses < 12; presses += 1) {
@@ -568,15 +572,15 @@ test("focus the reader has moved elsewhere stays there when the hold ends", asyn
 test("a pointer's press moves no focus, in the hold or after it", async ({ page, context }) => {
   const [first, second] = await tonight(page, context, [LAST_ONE, MORE]);
 
-  await mark(featured(page), first).click();
+  await written(page, () => mark(featured(page), first).click());
   await expect(undo(featured(page))).toBeVisible();
   expect(await focusIsNowhere(page)).toBe(true);
   await endHold(page);
   await expect(featured(page)).toContainText(second.titleName);
   expect(await focusIsNowhere(page)).toBe(true);
 
-  await mark(featured(page), second).click();
-  await undo(featured(page)).click();
+  await written(page, () => mark(featured(page), second).click());
+  await written(page, () => undo(featured(page)).click());
   await expect(mark(featured(page), second)).toBeEnabled();
   expect(await focusIsNowhere(page)).toBe(true);
 });
