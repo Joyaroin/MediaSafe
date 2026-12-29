@@ -233,7 +233,7 @@ function titlePoster(libraryEntryId: string): HTMLElement | null {
 }
 
 /** The pressed poster's file may be a thumbnail: once the title's larger one has arrived, the
- *  copy draws it over its own, so landing changes nothing. */
+ *  copy draws it over its own, so the picture does not sharpen at the landing. */
 function sharpen(copy: HTMLElement, target: HTMLElement): void {
   if (copy.querySelector("img[data-sharp]") !== null) return;
   const larger = target.querySelector("img");
