@@ -92,7 +92,7 @@ const NOT_A_COLOUR = /^(?:\d+(?:\.\d+)?|\[\d[^\]]*\]|solid|dashed|dotted|double|
 const ALLOWED_COLOUR = /^(?:hair|transparent)$/;
 
 /** A bottom border a list of utilities draws in a colour other than `hair` — or with no colour
- *  in the same string, which Tailwind draws in the text colour. */
+ *  in the same stretch of source, which Tailwind draws in the text colour. */
 function badClassList(literal: string): boolean {
   const tokens = literal.split(/\s+/).map(utility);
   const bottomColours = tokens.flatMap((token) => {
@@ -121,8 +121,9 @@ function hasOtherBottomBorder(source: string): boolean {
   const declared = [...code.matchAll(BOTTOM_DECLARATION)].some(
     ([, value]) => !/--(?:color-)?hair\b|\b(?:none|transparent)\b|^\s*["']?0/.test(value),
   );
-  const literals = code.match(/"[^"\n]*"|'[^'\n]*'|`[^`]*`/g) ?? [];
-  return declared || literals.some((literal) => badClassList(literal.slice(1, -1)));
+  // Every stretch between two quote characters, inside a string or not. Pairing them up would
+  // lose what a template nested in another template says.
+  return declared || code.split(/["'`]/).some(badClassList);
 }
 
 /** The pure edge: which files break each rule. */
@@ -181,6 +182,7 @@ describe("the check can fail", () => {
     'const a = "border-b-[3px] border-[var(--color-text)]";',
     'const a = selected ? "border-b-2 border-text" : "border-b-2 border-hair";',
     'const a = `border-b ${selected ? "x" : "y"}`;',
+    'const a = `relative ${selected ? `${SELECTED} border-b-2 border-text` : UNSELECTED}`;',
     'const a = "divide-y divide-text";',
     ".tab { border-bottom: 2px solid var(--color-text); }",
     'const s = { borderBottom: "2px solid currentColor" };',
