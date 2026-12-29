@@ -217,8 +217,8 @@ describe("nothing upcoming, and a read that failed", () => {
       createElement(ReadFailure, { reference: "abc123", retry: () => {} }),
     );
 
-    // The empty state heads in the serif, the failure in the sans at Row size, and only the
-    // failure carries a reference.
+    // The empty state heads as a title, the failure at Row size, and only the failure
+    // carries a reference.
     expect(empty).toContain("bill-title");
     expect(failed).not.toContain("bill-title");
     expect(failed).toContain("text-row font-semibold");

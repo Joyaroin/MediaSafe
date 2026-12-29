@@ -15,8 +15,8 @@ export default function SearchLoading() {
         <SkeletonRegion className="mt-5 gap-0">
           <Block className="h-12 w-full [--poster-radius:var(--radius-5)]" />
           <div className="pt-8">
-            {/* The rail's serif Heading, `28px` high. */}
-            <Block className="h-7 w-52" />
+            {/* The rail's Heading. */}
+            <Block className="h-6 w-52" />
             <div className="mt-3 flex gap-3 overflow-hidden">
               {["a", "b", "c", "d", "e"].map((key) => (
                 <span key={key} className="flex w-28 shrink-0 flex-col gap-2">

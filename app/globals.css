@@ -331,11 +331,10 @@
   --color-accent-ink: var(--accent-ink);
   --color-danger: var(--danger);
 
-  /* Two families, one role each — Charcoal, issue #396. Self-hosted by `next/font`
-     (`app/fonts.ts`), which mints each family name into its own variable. The system
-     stacks after them are not decoration: titles arrive in many languages, and a script
-     neither family draws falls through to them rather than to the browser's default. */
-  --font-display: var(--font-instrument-serif), ui-serif, Georgia, serif;
+  /* One family (spec #638, section 4). Self-hosted by `next/font` (`app/fonts.ts`), which
+     mints its name into a variable. The system stack after it is not decoration: titles
+     arrive in many languages, and a script the family doesn't draw falls through to it
+     rather than to the browser's default. */
   --font-text: var(--font-instrument-sans), ui-sans-serif, system-ui, sans-serif;
 
   /* ── The type scale — one scale, issue #357 ────────────────────
@@ -354,16 +353,16 @@
 
      Charcoal (issue #396) re-valued the names rather than renaming
      them, so call sites change as little as possible; the roles are
-     the handoff's (§5.3): Display down to Numeral are the serif at
-     400, Row and below the sans. `--text-bill-sm` had no role in
-     that scale and is gone — its call sites became Heading, Row or
-     Control by what they title. */
-  --text-display: 5rem; /* Tonight's featured title — 8rem from `xl:`, below */
-  --text-bill-xl: 3.5rem; /* Title: a title's own page          */
-  --text-screen: 3rem; /* Screen: the destinations' titles      */
-  --text-figure: 2.125rem; /* Figure: You's name and counts     */
-  --text-bill-lg: 1.75rem; /* Heading: sections, empty states, dialogs */
-  --text-bill-md: 1.375rem; /* Numeral: episode numbers, positions */
+     the handoff's (§5.3). Spec #638 set Display down to Numeral at
+     0.8 of Charcoal's sizes. Numeral lands almost level with Row,
+     which is meant. */
+  --text-display: 4rem; /* Tonight's featured title — 6.4rem from `xl:`, below */
+  --text-bill-xl: 2.8rem; /* Title: a title's own page          */
+  --text-screen: 2.4rem; /* Screen: the destinations' titles    */
+  --text-figure: 1.7rem; /* Figure: You's name and counts       */
+  --text-tonight: 1.5rem; /* the word *Tonight* over the artwork, never under 24px — 1.6rem from `xl:` */
+  --text-bill-lg: 1.4rem; /* Heading: sections, empty states, dialogs */
+  --text-bill-md: 1.1rem; /* Numeral: episode numbers, positions */
   --text-row: 1.0625rem; /* Row: row titles, failure headings   */
   --text-bill-xs: 1rem; /* Control: 48px buttons, episode names, toast titles */
   --text-note: 0.9375rem; /* Body: synopsis, prose, 44px buttons */
@@ -562,13 +561,14 @@
     color-scheme: light dark;
   }
 
-  /* Display is one token at two sizes (handoff §5.3: 80px, 128px on the desktop). Moving
-     the value rather than adding a `--text-display-xl` keeps one name for one role, so
-     the call site writes `text-display` and nothing breakpoint-shaped. `base` sits after
-     `theme` in the layer order, so this wins over the `@theme` declaration above. */
+  /* Display and Tonight are each one token at two sizes. Moving the value rather than adding
+     a `--text-display-xl` keeps one name for one role, so the call site writes
+     `text-display` and nothing breakpoint-shaped. `base` sits after `theme` in the layer
+     order, so this wins over the `@theme` declaration above. */
   :root {
     @variant xl {
-      --text-display: 8rem;
+      --text-display: 6.4rem;
+      --text-tonight: 1.6rem;
     }
   }
 
@@ -656,13 +656,11 @@
    together. A title that arrives without its family and weight is not a smaller title,
    it is a different voice.                                                           */
 
-/* Both title bundles are Instrument Serif at its one weight, 400 (Charcoal, issue #396).
-   Weight is `font-weight` now, not a `wght` setting: the serif has no variable axes, and
-   Archivo's `wdth 85` cut has no counterpart to carry over. Tracking is the boards'
-   `-0.01em` throughout. */
+/* Both title bundles are Instrument Sans at weight 650, tracked `-0.01em` (spec #638,
+   section 4). */
 @utility bill-title {
-  font-family: var(--font-display);
-  font-weight: 400;
+  font-family: var(--font-text);
+  font-weight: 650;
   letter-spacing: -0.01em;
   line-height: 1.05;
   text-wrap: balance;
@@ -673,13 +671,12 @@
    is not a smaller title, and a label that arrives without its caps and its tracking is
    not a quieter label — it is a 12px sentence nobody can read.
 
-   `screen-title` is **not** `bill-title` at a bigger step, though since Charcoal the two
-   differ only in leading: a destination's title is one line at `48 / 1` (handoff §5.3),
-   where `bill-title` serves Title, Heading and Numeral and keeps the looser `1.05` that
-   lets a two-line name breathe. */
+   `screen-title` is **not** `bill-title` at a bigger step, though the two differ only in
+   leading: a destination's title is set solid, where `bill-title` keeps the looser `1.05`
+   that lets a two-line name breathe. */
 @utility screen-title {
-  font-family: var(--font-display);
-  font-weight: 400;
+  font-family: var(--font-text);
+  font-weight: 650;
   letter-spacing: -0.01em;
   line-height: 1;
   text-wrap: balance;
@@ -1385,15 +1382,14 @@
   }
 }
 
-/* ── The finish moment's line — issue #367, set in italic serif by #407 ──────────────
+/* ── The finish moment's line — issue #367 ───────────────────────────────────────────
    *All caught up*, *Season N done*, *That's the show*: the episode line is replaced by
-   this one for the mark hold (handoff §11.2, *Finish a season*). The italic serif is the
-   whole of the change to the line; it arrives by the roll below, like any other line,
-   so under reduced motion it simply shows. */
+   this one for the mark hold (handoff §11.2, *Finish a season*). It is sans and upright,
+   like the line it replaces (spec #638, section 4), and arrives by the roll below, like
+   any other line, so under reduced motion it simply shows. */
 .finish-line {
-  font-family: var(--font-display);
-  font-style: italic;
-  font-weight: 400;
+  font-family: var(--font-text);
+  font-style: normal;
 }
 
 /* ── The roll — issue #407 (handoff §11.2) ───────────────────────────────────────────

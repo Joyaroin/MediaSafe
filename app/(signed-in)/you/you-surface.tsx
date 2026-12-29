@@ -24,9 +24,9 @@ import { YouTitleRail } from "./you-title-rail";
  *
  * ── Charcoal: a card and a row of numerals — issue #405 ──────────────────────────────
  *
- * Handoff §8.8. Each section is a serif Heading. *Watch time* is one raised card (with
+ * Handoff §8.8. Each section is a Heading. *Watch time* is one raised card (with
  * `plate-line`, like every raised container) holding Television and Film as two rows
- * divided by a hairline, the values in serif at Numeral size. *What you have watched* is
+ * divided by a hairline, the values at Numeral size. *What you have watched* is
  * four counts at Figure size on the page itself — no card each — with their two-line
  * labels under them. No accent anywhere: nothing here is live and nothing is the screen's
  * one action, so `text` carries the numbers.
@@ -56,7 +56,7 @@ function Section({
 }
 
 /**
- * One watch time: its name on the left, the value in serif at Numeral size on the right.
+ * One watch time: its name on the left, the value at Numeral size on the right.
  *
  * `data-numeric` is `globals.css`'s hook for tabular figures. The value arrives through
  * `figure-arrival.tsx` (issue #368) — faded in, and the server's markup is the final value.

@@ -12,15 +12,14 @@ import { YOU_HEADING_ID } from "./you-heading";
  *
  * ── The name is the page's `h1`, at Figure size, on one line ─────────────────────────
  *
- * Serif at `--text-figure`, the token You's name shares with its four counts (handoff §4).
+ * A screen title at `--text-figure`, the token You's name shares with its four counts (handoff §4).
  * `truncate` with `min-w-0 flex-1` keeps it to one line however long it is — the cap is 24
- * characters, and 24 at `34px` is wider than a phone — so it gives way and the settings
- * button beside it never does.
+ * characters — so it gives way and the settings button beside it never does.
  *
  * `truncate` is on a span inside the `h1`, not on the `h1`: `screen-title` sets
  * `text-wrap: balance`, which resets the wrap mode `truncate`'s `white-space: nowrap`
  * sets, and on one element the name wrapped to two lines instead (measured in a browser).
- * `py-1` because `truncate` clips to the box, and at the serif's line height of `1` the box
+ * `py-1` because `truncate` clips to the box, and at `screen-title`'s line height of `1` the box
  * would clip a *g* or a *y*.
  *
  * ── The avatar is a plain `<img>` ────────────────────────────────────────────────────
@@ -44,7 +43,7 @@ export function YouHero({
     <>
       {avatarUrl === null ? (
         /**
-         * The fallback: the initials in serif at Heading size on a `raised` circle.
+         * The fallback: the initials at Heading size, as a title, on a `raised` circle.
          *
          * `aria-hidden`, because the name is real text immediately beside it. Initials
          * announced as *A S* before the name they abbreviate is the same title read twice,
@@ -52,7 +51,7 @@ export function YouHero({
          */
         <div
           aria-hidden="true"
-          className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[var(--radius-full)] bg-raised font-display text-bill-lg text-dim"
+          className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[var(--radius-full)] bg-raised bill-title text-bill-lg text-dim"
         >
           {initials}
         </div>

@@ -20,8 +20,7 @@ export function Wordmark({
   nameClassName = "text-bill-xs font-semibold leading-none",
 }: {
   markClassName: string;
-  /** The name's type register. Defaults to Instrument Sans 600 — never the serif, which
-   *  is for titles (handoff §4, issue #396). */
+  /** The name's type register. Defaults to Instrument Sans 600. */
   nameClassName?: string;
 }) {
   return (

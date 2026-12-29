@@ -91,7 +91,7 @@ export function ListTitleRow({
 
   const content = (
     <>
-      {/* The position as a serif Numeral (handoff §8.5), centred in its own column so one
+      {/* The position as a Numeral (handoff §8.5), centred in its own column so one
           and two digits line up on the same axis. */}
       <span className="bill-title w-6 shrink-0 text-center text-bill-md text-dim" data-numeric>
         {title.position}
@@ -113,8 +113,7 @@ export function ListTitleRow({
       </div>
 
       <div className="min-w-0 flex-1">
-        {/* The name in the sans at Row size, over a Meta line (handoff §8.5) — the
-            serif is the position's, to the left. */}
+        {/* The name at Row size, over a Meta line (handoff §8.5). */}
         <h2 className="truncate text-row font-semibold text-text">{title.name}</h2>
         {meta === null ? null : (
           <p className="mt-0.5 text-meta text-dim" data-numeric>

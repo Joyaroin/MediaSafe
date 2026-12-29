@@ -1,5 +1,5 @@
 /**
- * Coming up's screen heading — the serif at Screen size (Charcoal §8.2), painted as the
+ * Coming up's screen heading — set at Screen size (Charcoal §8.2), painted as the
  * boards draw it. It was an unpainted `h1` while this screen was still the pager's second
  * page redrawn as a route (slice 5).
  *

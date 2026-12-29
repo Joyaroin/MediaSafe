@@ -124,7 +124,7 @@ describe("the empty library, an empty section, and a failed read", () => {
     }
   });
 
-  it("head the two empty states in the serif, and the failure alone in the sans at Row size", () => {
+  it("head the two empty states as titles, and the failure alone at Row size", () => {
     expect(empty).toContain("bill-title");
     expect(zero).toContain("bill-title");
     expect(failed).not.toContain("bill-title");

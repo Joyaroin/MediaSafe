@@ -101,7 +101,7 @@ describe("the up-next episode is marked by its row, not a colour — Charcoal, i
   // `EPISODE_NUMBER_UP_NEXT` used to be the live edge's solid chip. With the accent equal
   // to `text` that chip is only a pale square, and handoff §5.2 marks the Up next episode
   // by its label and a raised row instead (`EPISODE_ROW_UP_NEXT`). The number is the same
-  // serif numeral as every other, in `text` rather than `dim`. No meaning is added.
+  // numeral as every other, in `text` rather than `dim`. No meaning is added.
   it("draws the up-next number as the plain numeral, in text, with no accent", () => {
     expect(EPISODE_NUMBER_UP_NEXT).toContain("text-text");
     expect(EPISODE_NUMBER_UP_NEXT).not.toMatch(/\b(?:bg|text)-accent/);

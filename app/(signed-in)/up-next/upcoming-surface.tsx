@@ -97,7 +97,7 @@ export function UpcomingSurface({
 }
 
 /**
- * The episodes, under their days — Charcoal §8.2. A serif Heading per day (*Today*,
+ * The episodes, under their days — Charcoal §8.2. A Heading per day (*Today*,
  * *Tomorrow*, a weekday, *Later*) with its date on the right in Meta, and the rows beneath.
  *
  * The day headings were removed once, when each row printed its own *In 3 days* and a

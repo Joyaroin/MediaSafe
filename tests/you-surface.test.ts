@@ -188,7 +188,7 @@ describe("an account with an empty library", () => {
     expect(empty).not.toContain(">0<");
   });
 
-  it("heads in the serif and carries no reference, where the read failure does neither", () => {
+  it("heads as a title and carries no reference, where the read failure does neither", () => {
     // The two states have to be structurally different on the glass, and
     // `error.tsx`'s own docblock. This is the empty half of that pair.
     expect(empty).toContain("bill-title");

@@ -65,7 +65,7 @@ export function UnownedEpisodes({
   return (
     <>
       {groupBySeason(episodes).map(([seasonNo, inSeason]) => (
-        // No chips here — every season is listed in turn — so each is headed in the serif
+        // No chips here — every season is listed in turn — so each is headed
         // at Heading size, `h3` under the page's hidden *Episodes* `h2` (Charcoal §12).
         // `first:mt-1` because the first sits right under the synopsis.
         <div key={seasonNo} className={`${PROGRAMME_NOTE_SECTION} first:mt-1`}>

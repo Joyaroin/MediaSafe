@@ -74,7 +74,7 @@ import {
  * ── Nothing teleports — issue #407 (handoff §11.2) ───────────────────────────────────
  *
  * - **The line rolls** (`Roll`), on `--dur-roll`: at the end of the hold, and into the
- *   finish line — italic serif — when the press finished a season. A plain mark leaves the
+ *   finish line when the press finished a season. A plain mark leaves the
  *   line as it is through the hold; the tick and the ring are the confirmation.
  * - **A lost write rewinds**: the tick empties on `--dur-travel` while the toast arrives
  *   (`lost`, `tick-rewind`).

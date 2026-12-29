@@ -13,7 +13,9 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   coral. A destructive button or menu item keeps `text` words, with a `danger` line or icon.
   No text is set in `danger` (#641).
 - **Selection:** to be filled in by #642.
-- **Type:** to be filled in by #644.
+- **Type:** Instrument Sans everywhere, in place of Instrument Serif titles and the italic serif
+  finish line. Headings, screen titles and numerals are weight 650 at 0.8 of the sizes below, and
+  the word *Tonight* over the artwork is never under 24px (#644).
 - **Movement:** to be filled in by #648.
 - **Tilt:** to be filled in by #646.
 
