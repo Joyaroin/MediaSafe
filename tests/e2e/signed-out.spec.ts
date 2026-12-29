@@ -12,7 +12,7 @@ import {
   watchPage,
   withDb,
 } from "./support/ended-session";
-import { seedShowWithSeason } from "./support/fixture-library";
+import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 
 /**
  * Issue #697: the server has ended the session and the cookie is still there, so a press is
@@ -130,7 +130,7 @@ const LIST = "Comfort shows";
 
 /** A list holding `titles` shows, written to the database. */
 async function seedList(userId: string, titles = 0) {
-  const shows = [];
+  const shows: SeededTitle[] = [];
   for (let i = 0; i < titles; i += 1) {
     shows.push(await seedShowWithSeason(userId, { episodes: 1, watched: [] }));
   }
