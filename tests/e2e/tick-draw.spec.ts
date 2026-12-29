@@ -253,6 +253,21 @@ for (const [name, show, scope, label] of [
   });
 }
 
+test("the featured title's write lost mid-drawing puts its button back", async ({ page }) => {
+  await openTonight(page);
+  await holdDrawings(page);
+  const writes = await holdWrites(page);
+  const { scope, mark } = tonight.featured;
+
+  await mark(page).click();
+  await expectPartDrawn(scope(page).locator(".tick-draw path"));
+  await writes.lose();
+
+  await expect(page.getByRole("alert").getByText("That did not save")).toBeVisible();
+  await expect(mark(page)).toBeVisible();
+  await expect(scope(page).locator(".tick-draw")).toHaveCount(0);
+});
+
 test("a tick that was there when the page opened does not draw", async ({ page }) => {
   await openTonight(page);
   await row(page, rowShow).getByRole("button", { name: markName(rowShow, 2) }).click();
@@ -387,6 +402,23 @@ test("a write lost mid-drawing shows the outlined tick at once on a title's page
   await expect(mark).toBeVisible();
   await expect(row.locator(".tick-draw")).toHaveCount(0);
   expect(await offset(mark.locator("path"))).toBe(0);
+});
+
+test("the page's main button and Rewatch draw the episode's tick too", async ({ page }) => {
+  await openTitle(page, paged);
+  await watchForDrawings(page);
+
+  // The main button comes before the list's own ticks, and wears the same name as one.
+  const main = page.getByRole("button", { name: /^Mark Season 1, Episode \d .* watched$/ }).first();
+  const next = Number((await main.getAttribute("aria-label"))!.match(/Episode (\d)/)![1]);
+  await main.click();
+  await expectSettled(page, next);
+  expect(await drawings(page)).toHaveLength(1);
+
+  await episodeRow(page, next).getByRole("button", { name: changeName(next) }).click();
+  await page.getByRole("button", { name: /Rewatch/ }).click();
+  await expectSettled(page, next);
+  await expect.poll(async () => (await drawings(page)).length).toBe(2);
 });
 
 test("marking several at once draws nothing; only the one pressed draws", async ({ page }) => {
