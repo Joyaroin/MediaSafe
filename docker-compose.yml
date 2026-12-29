@@ -1,5 +1,5 @@
-# Local environment. One of the two long-lived environments; the other
-# is production on Neon. There is no staging.
+# Local environment. One of the three long-lived environments; the others
+# are staging and production, both on the k3s cluster with Neon databases.
 #
 # Two database containers, because the app and the migration runner use ONE driver —
 # `drizzle-orm/neon-serverless` over a WebSocket `Pool`. That driver speaks
