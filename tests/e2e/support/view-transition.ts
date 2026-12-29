@@ -22,7 +22,8 @@ interface Freeze {
 /**
  * Stops the next view transition that matches, as soon as its animations exist. Every other
  * animation on the page is finished, so an entrance of the screen's own can't be taken for
- * the transition's.
+ * the transition's; a loading screen's hold (`route-pending-reveal`) is left as it is, since
+ * whether it is held is something a test asks.
  */
 export async function freezeTransition(page: Page, { atMs, arriving = "" }: Freeze): Promise<void> {
   await page.evaluate(
@@ -47,6 +48,7 @@ export async function freezeTransition(page: Page, { atMs, arriving = "" }: Free
         for (const one of all) {
           const effect = one.effect as KeyframeEffect | null;
           if (effect?.pseudoElement?.startsWith("::view-transition")) continue;
+          if (one instanceof CSSAnimation && one.animationName === "route-pending-reveal") continue;
           if (effect?.getComputedTiming().endTime !== Infinity) one.finish();
         }
         window.__frozenTransition = true;

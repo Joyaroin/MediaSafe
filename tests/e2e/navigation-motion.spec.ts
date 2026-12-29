@@ -303,6 +303,9 @@ test("a slow read slides its loading screen in, drawn from the first frame, and 
   // The loading screen, not the page: the read has not answered.
   const loading = page.locator('main [role="status"]');
   await expect(loading).toHaveCount(1);
+  // No hold while it slides. The delay is read rather than the opacity, which the hold
+  // itself would bring to 1 for a test that looked late.
+  await expect(loading).toHaveCSS("animation-delay", "0s");
   await expect(loading).toHaveCSS("opacity", "1");
   await releaseTransition(page);
   await settled(page, { loading: true });
