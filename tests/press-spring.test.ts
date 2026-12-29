@@ -701,7 +701,7 @@ describe("the press answers the gesture the product is built around", () => {
 
     // And the control slot is rendered after the pressable link closes, so the check is a
     // sibling of it rather than a descendant.
-    const linkCloses = source.indexOf("</Link>");
+    const linkCloses = source.indexOf("</PosterLink>");
     expect(linkCloses).toBeGreaterThan(-1);
     expect(source.indexOf("{control}", linkCloses)).toBeGreaterThan(linkCloses);
     expect(source.indexOf("{control}")).toBeGreaterThan(source.indexOf("</RowLink>"));

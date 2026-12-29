@@ -1,9 +1,9 @@
 "use client";
 
 import * as m from "motion/react-m";
-import Link from "next/link";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
 
+import { PosterLink } from "@/app/(signed-in)/library/poster-link";
 import { titleMetaLine } from "@/app/(signed-in)/library/title-meta-line";
 import { useWatchMark } from "@/app/(signed-in)/library/use-watch-mark";
 import { watchMarks, type WatchMarkView } from "@/app/(signed-in)/library/watch-marks";
@@ -103,9 +103,11 @@ export function FilmRow({
       {...swipe.handlers}
     >
       <SwipeWash wash={swipe.wash} />
-      <Link
+      <PosterLink
         ref={link}
-        href={`/titles/${film.libraryEntryId}`}
+        libraryEntryId={film.libraryEntryId}
+        posterPath={film.posterPath}
+        grows
         className="pressable group flex min-w-0 flex-1 items-center gap-3"
       >
         <Poster
@@ -132,7 +134,7 @@ export function FilmRow({
             </p>
           )}
         </div>
-      </Link>
+      </PosterLink>
 
       {held || leaving ? (
         <HeldControl

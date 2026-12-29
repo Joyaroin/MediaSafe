@@ -1,5 +1,4 @@
-import Link from "next/link";
-
+import { PosterLink } from "@/app/(signed-in)/library/poster-link";
 import { Poster } from "@/app/poster";
 import type { UpcomingFilm } from "@/db/access";
 import type { AwaitedFilm } from "./upcoming-grouping";
@@ -79,7 +78,12 @@ function FilmCard({
 }) {
   return (
     <li className="w-28 shrink-0 snap-start">
-      <Link href={`/titles/${film.libraryEntryId}`} className="pressable lift-tile group block">
+      <PosterLink
+        libraryEntryId={film.libraryEntryId}
+        posterPath={film.posterPath}
+        grows
+        className="pressable lift-tile group block"
+      >
         <div className="poster-lift">
           <Poster
             posterPath={film.posterPath}
@@ -99,7 +103,7 @@ function FilmCard({
         <p className="mt-0.5 text-label text-dim" data-numeric>
           {`${releaseDateInWords(film.releaseDate)} · ${countdown}`}
         </p>
-      </Link>
+      </PosterLink>
     </li>
   );
 }
