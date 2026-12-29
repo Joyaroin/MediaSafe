@@ -58,24 +58,24 @@ test.beforeAll(async () => {
 
 test.use({ storageState: path.join(__dirname, ".auth", "title-tint-session.json") });
 
-/** The hero's band layer: the `--band` it reads, and whether it painted `raised`. */
+/** The hero's band layer: the `--band` it reads, and whether it painted `sunk`. */
 async function heroBand(
   page: Page,
   entry: SeededTitle,
-): Promise<{ band: string | null; paintsRaised: boolean }> {
+): Promise<{ band: string | null; paintsSunk: boolean }> {
   await page.goto(`/titles/${entry.libraryEntryId}`);
   await expect(page.getByRole("heading", { level: 1, name: entry.titleName })).toBeVisible();
   return page.locator(".hero-recede-band").evaluate((el) => {
     const band = getComputedStyle(el).getPropertyValue("--band").trim();
-    // `raised` resolved the way the browser resolves it, on a probe beside the band.
+    // `sunk` resolved the way the browser resolves it, on a probe beside the band.
     const probe = document.createElement("div");
-    probe.style.backgroundColor = "var(--color-raised)";
+    probe.style.backgroundColor = "var(--color-sunk)";
     el.appendChild(probe);
-    const raised = getComputedStyle(probe).backgroundColor;
+    const sunk = getComputedStyle(probe).backgroundColor;
     probe.remove();
     return {
       band: band === "" ? null : band,
-      paintsRaised: getComputedStyle(el).backgroundColor === raised,
+      paintsSunk: getComputedStyle(el).backgroundColor === sunk,
     };
   });
 }
@@ -83,18 +83,18 @@ async function heroBand(
 for (const theme of ["light", "dark"] as const) {
   test(`the hero takes the poster's band, the same value in ${theme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: theme });
-    const { band, paintsRaised } = await heroBand(page, tinted);
+    const { band, paintsSunk } = await heroBand(page, tinted);
     expect(band).toBe(bandFor(COLOUR));
-    expect(paintsRaised).toBe(false);
+    expect(paintsSunk).toBe(false);
   });
 
-  test(`a title with no colour shows raised where the band would be, in ${theme}`, async ({
+  test(`a title with no colour shows sunk where the band would be, in ${theme}`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: theme });
-    const { band, paintsRaised } = await heroBand(page, plain);
+    const { band, paintsSunk } = await heroBand(page, plain);
     expect(band).toBeNull();
-    expect(paintsRaised).toBe(true);
+    expect(paintsSunk).toBe(true);
   });
 }
 

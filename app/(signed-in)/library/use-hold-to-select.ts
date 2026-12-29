@@ -82,8 +82,8 @@ export const HOLD_SLOP_PX = 10;
 export const HOLDABLE = "select-none [-webkit-touch-callout:none]";
 
 /**
- * The ring on a selected cell or tile — **`text`, and not the accent issue #197 asked
- * for**. Selection is not one of `app/accent-meaning.ts`'s meanings, and an accent ring would
+ * The outline on a selected cell or tile — **`text`, and not the accent issue #197 asked
+ * for**. Selection is not one of `app/accent-meaning.ts`'s meanings, and an accent outline would
  * claim one of them for a title that was only picked.
  *
  * `outline`, not a border and not a shadow: a `2px` border occupies layout and would move a
@@ -91,9 +91,19 @@ export const HOLDABLE = "select-none [-webkit-touch-callout:none]";
  * rules out the usual answer to that. `outline` costs no layout and is not a shadow, so
  * both hold. The negative offset draws it inside the border box, so whichever box actually
  * clips to a corner at each call site — the bill cell's own `li`, a group tile's poster —
- * is what gives the ring its radius; this never restates one.
+ * is what gives the outline its radius; this never restates one.
+ *
+ * **Picked and focused shows both** (spec #638, #642). The keyboard's ring is an `outline` too,
+ * and an element draws only one, so while focused the element's outline is the ring, `3px`
+ * out, and the picked outline is redrawn on `::after`, over the contents as before.
  */
-export const SELECTED = "outline-2 -outline-offset-2 outline-text";
+export const SELECTED = [
+  "relative outline-2 -outline-offset-2 outline-text",
+  "focus-visible:outline-offset-3",
+  "focus-visible:after:pointer-events-none focus-visible:after:absolute focus-visible:after:inset-0",
+  "focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-text",
+  "focus-visible:after:content-['']",
+].join(" ");
 
 /**
  * `bulk` is read once per call rather than closed over from a stable reference, because

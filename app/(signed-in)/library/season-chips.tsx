@@ -16,6 +16,9 @@ import { seasonHeading } from "./season-grouping";
  * also the one place that owns the live episode list this is grouped from, so there is no
  * second place a specials-last rule could drift from the row that renders it.
  *
+ * `py-1 -my-1` (and `mt-3` for the `mt-4` it was) is room for a chip's focus ring, which a
+ * sideways scroller would otherwise clip, and it moves nothing.
+ *
  * ── `-mx-6 px-6`, not the Library filter bar's old `-mx-gutter px-gutter` (gone with its chips, #552) ────────────────
  *
  * Both bleed a scrolling row to the edges of whatever pads their own surface, but the two
@@ -25,7 +28,7 @@ import { seasonHeading } from "./season-grouping";
  * the other at runtime with a shared, parameterised class name.
  */
 const SEASON_CHIP_ROW =
-  "-mx-gutter mt-4 flex items-center gap-2 overflow-x-auto px-gutter [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+  "-mx-gutter -my-1 mt-3 flex items-center gap-2 overflow-x-auto px-gutter py-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
 export function SeasonChips({
   seasons,
@@ -39,7 +42,7 @@ export function SeasonChips({
   finished: ReadonlySet<number>;
   selected: number;
   onSelect: (seasonNo: number) => void;
-  /** Namespaces the travelling selected line's `layoutId` (`chip.tsx`) to this title, so the
+  /** Namespaces the travelling fill's `layoutId` (`chip.tsx`) to this title, so the
    *  desktop pane and a phone route open on a different show at the same time never
    *  share a shared-layout group. */
   libraryEntryId: string;

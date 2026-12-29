@@ -115,7 +115,7 @@ describe("stopped", () => {
   it("is a failure: Row heading, the sentence, the counter and the reference line", () => {
     expect(text(markup)).toContain("The import stopped");
     expect(text(markup)).toContain(
-      "Something went wrong partway through your file. What was already written stays written, and the rest has not been touched. Running it again is safe.",
+      "Something went wrong partway through your file. What was already written stays written. Running it again is safe.",
     );
     expect(text(markup)).toContain("212 of 472 titles · 1,804 watches · 9 marked dropped");
     expect(text(markup)).toContain("Reference abc123");

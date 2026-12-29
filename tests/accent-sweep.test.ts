@@ -177,14 +177,17 @@ const ACCENT_CALL_SITES: Readonly<Record<string, AccentSite>> = {
     reason: "the title page's season progress bar",
   },
 
-  // ── Literal exceptions ─────────────────────────────────────────────────────────────
+  // ── Where you are ──────────────────────────────────────────────────────────────────
 
-  "app/(signed-in)/settings/delete-account/page.tsx": {
-    meaning: "LITERAL_EXCEPTION",
+  "app/sidebar-nav.tsx": {
+    meaning: "WHERE_YOU_ARE",
     tokens: 1,
-    reason:
-      "hover:decoration-accent on the outbound 'Google connected apps' link, which spec " +
-      "#638 turns into a button (#642)",
+    reason: "the current destination's icon on the sidebar",
+  },
+  "app/tab-bar.tsx": {
+    meaning: "WHERE_YOU_ARE",
+    tokens: 1,
+    reason: "the current destination's icon on the phone bar",
   },
 };
 

@@ -9,11 +9,17 @@
 - **Playwright's port.** `playwright.config.ts` uses `TEST_PORT` when it is set and 3100 when it
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
   ports, or one tests the other's build.
+- **The reference id in a browser.** The app shows one only when it can report to Sentry, so
+  `tests/e2e/selection-and-focus.spec.ts` skips that test unless
+  `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere
+  will do: `http://e2e@localhost:<port>/1`.
 - **CI** (`ci.yml`): typecheck, lint, build, route manifest, fixture archive, conversion mapping,
   corners, cache handler, squawk, and the colour and timing rules (`tests/contrast.test.ts`,
   `tests/motion-timing.test.ts`), which need no database. **It does not run the full suite, so the
   batch's own full run is the proof**, and its result goes on the batch PR. A builder runs the tests
   its ticket names or touches.
+- **TMDB.** The import tests in `tests/e2e/error-treatment.spec.ts` send a file to the server,
+  which looks each title up on TMDB. They need `TMDB_READ_ACCESS_TOKEN` in `.env`.
 - No test carries a timing or heavy-rendering tag.
 
 ## Heavy commands

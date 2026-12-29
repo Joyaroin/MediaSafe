@@ -7,7 +7,7 @@ import { LIST_VIEW_MODES, type ListViewMode } from "./list-view-mode";
  * The view toggle — Finder's Icons/List, beside a list's name. The compact form of the one
  * segmented control (`app/segmented.tsx`): `36px` segments in a `44px` track, because it
  * sits in a heading row rather than spanning a filter bar. Its own `layoutId`, so its
- * selected line never slides toward another control's.
+ * selected fill never slides toward another control's.
  */
 export function ListViewControl({
   value,

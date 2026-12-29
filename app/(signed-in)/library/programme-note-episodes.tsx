@@ -34,11 +34,12 @@ import { watchMarks, type UpToPress, type WatchNaming, type WatchSubject } from 
 import {
   RECORDING_GLYPH,
   RECORDING_GLYPH_UP_NEXT,
+  DrawnTick,
   RECORDING_HIT_BOX,
   SETTLED_GLYPH,
+  useDrawsMark,
   WATCHED_NAME,
   WATCHED_TICK,
-  WatchSweep,
 } from "./watch-mark-motion";
 
 /**
@@ -444,67 +445,10 @@ const TRAILING = "flex w-20 shrink-0 items-center justify-end gap-2";
  * `watched` (the optimistic flag) and `phase` are deliberately two different pieces of
  * state. `watched` flips the instant the row is touched — the button disappears and the
  * trailing label reads *Watched* immediately, which is what "marks the episode
- * immediately, before the server has answered" means. `phase` governs only the sweep:
- * while it is `marking`, `WatchSweep` plays over the row; `phase` reaches `settled` on the
- * sweep's own `onAnimationEnd` (`~200ms`), at which point the row falls back to exactly
- * the static, already-watched appearance — the dimmed name, and nothing else.
- *
- * ── The bounding rect ──────────────────────────────────────────────────────────────────
- *
- * The sweep is `position: absolute` (`watch-mark-motion.tsx`'s `WatchSweep`,
- * `app/globals.css`'s `watch-sweep` utility) inside this `<li>`'s own `relative`
- * container, so it never takes up flow space — the same guarantee `watch-strike` /
- * `watch-stamp` held for the strike-and-stamp this replaces, and the one property this
- * ticket exists to keep exactly as it was: **the row's bounding rect, before the sweep and
- * after it, has to be the same rect.** What *is* in flow, and does change between the two
- * states, is the recording control itself: it disappears the instant `watched` flips, and
- * its own box (border, `0.25rem`/`0.625rem` padding) is taller than the plain code-line
- * text either side of it renders on its own. Left alone, that shrinks the row by a
- * fraction of a pixel the moment the button goes — measured, not assumed, and it did not
- * pass the first time: `min-h-[1.375rem]`, sized to the button's padding box alone, still
- * let the row settle about `0.6px` shorter once the button was gone, because Tailwind's
- * preflight box-sizing means `min-height` competes with the *taller* of the row's two
- * states, not the control alone. `min-h-11` (`2.75rem`, Tailwind's own step — not an
- * arbitrary value) is sized to comfortably clear the row's own tallest natural content
- * (name line + `py-2.5`) instead, which is what actually dominates, and pinning to that
- * clamps both states to the same number.
- *
- * **Re-measured for issue #139** against the compiled CSS in a real Chromium tab
- * (`getBoundingClientRect`), not assumed from the class names, over the sweep's own cycle
- * — unwatched-with-button, mid-sweep, `260ms` in (past the sweep's own `200ms`, so the
- * fully-settled paint), and settled-with-rewatch-and-unwatch: the `<li>` came back
- * `372 × 44px`, at `x 24 / y 51.44`, identical across all four, at a `420px` pane width.
- * Re-measured again at a `375px` pane (the phone width, minus the same `1.5rem` gutters):
- * `327 × 44px` before the press and after the mark settled, identical again.
- * `film-watch-row.tsx` reuses this exact `li` shape for the same reason — a row that
- * resizes when it succeeds is still a row that moves under a thumb still resting on it,
- * whether the row is an episode's or a film's.
- *
- * **Re-measured for issue #89** before the sweep existed, which put two more controls on
- * the row and so could have broken it: same method, against the compiled CSS in a real
- * browser, over every state the row had then — unwatched, unwatched-and-up-next,
- * watched-with-unwatch, watched-from-an-import (which #145 has since removed), and a name
- * long enough to wrap. The `li` came back `371 × 44px` at a `420px` pane, `326 × 44px` at
- * `375px` and `291 × 44px` at `340px`, **identical in every state at each width**, and the
- * episode name beside it came back identical too (`151px`, `106px`, `71px`) rather than
- * moving as the controls changed. Nothing was clipped at any width. The two things that
- * buy that are the fixed trailing measure (`TRAILING`) and the name's `truncate`; without
- * the second, a long name wraps and takes the row's height with it. The `1px` gap between
- * that measurement and #139's own (`371` against `372`) is rounding noise between two
- * separately-built harnesses, not a regression — both land on the same `44px` height.
- *
- * **Re-measured for issue #217**, which put a real `44px` hit box into the row for the
- * first time (`RECORDING_HIT_BOX`, `TRAILING`'s own docblock has the full width table).
- * The concern this time was not width but the button's own `-my-2` margin math actually
- * holding in a real browser rather than only on paper — `episode-line.ts`'s own account of
- * `min-h-[1.375rem]` missing by `0.6px` is the standing reason not to trust that kind of
- * arithmetic unverified. `getBoundingClientRect` confirmed it: the checkmark's `44px`
- * border box paints exactly flush with the `<li>`'s own top and bottom edge (`btnTop ===
- * liTop`, `btnBottom === liBottom`, not merely close), and the `<li>` itself holds `44px`
- * at all three pane widths, both alone and beside *Up next* and the up-to control. Taken
- * against a standalone harness built from this file's own class strings rather than
- * `npm run dev` (no database or auth was available in the session that did this), so worth
- * a second pass in the real app before this note is trusted as fully as #89's and #139's.
+ * immediately, before the server has answered" means. `phase` governs only the drawing:
+ * while it is `marking` the tick draws itself, and `phase` reaches `settled` when the
+ * drawing is over (`DrawnTick`), at which point the row falls back to exactly the static,
+ * already-watched appearance — the dimmed name and the solid tick.
  *
  * ── Idempotency, one key per outstanding write ───────────────────────────────────────
  *
@@ -551,17 +495,11 @@ const TRAILING = "flex w-20 shrink-0 items-center justify-end gap-2";
  * these two from the row's own recording control is still gone, deliberately; what came
  * back for #203 was only its **size**.
  *
- * **Neither appears while the mark is still playing.** The trailing slot reads *Watched*
- * for the length of the sweep, and the controls arrive with `settled`. A control that
- * materialises under a thumb still resting on the row it just touched is the same mistake
- * as a row that resizes under it.
- *
  * *Unwatch* takes the trailing state line's place rather than sitting beside it, so a
  * settled watched row reads *Rewatch · Unwatch*. The dimmed name is what says *watched*
  * now (the Episode Line, as issue #139 redraws it); the code line beside it gives
  * way to the control that acts on it, the way the abandon control's own reassurance gives
- * way when it stops being the true statement. The *Watched* code line survives in one
- * place only — the length of the sweep, before either control arrives.
+ * way when it stops being the true statement.
  *
  * ── Unwatch is offered on every watched row — issue #145 ─────────────────────────────
  *
@@ -651,9 +589,12 @@ function EpisodeLine({
   // marked, so the row settles into an ordinary watched row.
   const upNext = episode.upNext && !watched;
 
+  /* A mark made elsewhere and still `marking` when this row appeared is not drawn again. */
+  const draws = useDrawsMark(phase === "marking");
+
   return (
     <li
-      className={`relative ${EPISODE_ROW}${upNext ? ` ${EPISODE_ROW_UP_NEXT}` : ""}${watched || paint !== null ? ` ${HOLDABLE}` : ""}`}
+      className={`${EPISODE_ROW}${upNext ? ` ${EPISODE_ROW_UP_NEXT}` : ""}${watched || paint !== null ? ` ${HOLDABLE}` : ""}`}
       {...hold.handlers}
       onContextMenu={openMenu}
       data-holding={hold.holding ? "true" : undefined}
@@ -710,8 +651,8 @@ function EpisodeLine({
           />
         ) : phase === "marking" ? (
           <span className={RECORDING_HIT_BOX}>
-            <span className={SETTLED_GLYPH}>
-              <CheckmarkIcon className="block h-4 w-4" />
+            <span className={WATCHED_TICK}>
+              <DrawnTick className="block h-4 w-4" draw={draws} onDrawn={settle} />
             </span>
           </span>
         ) : (
@@ -741,8 +682,6 @@ function EpisodeLine({
           </>
         )}
       </span>
-
-      {phase === "marking" ? <WatchSweep onSettled={settle} /> : null}
     </li>
   );
 }

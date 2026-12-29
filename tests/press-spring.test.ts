@@ -1393,7 +1393,8 @@ describe("the tab bar's icon leads its label", () => {
 
     // And both are the strings the bar actually renders, not two constants beside it.
     const source = codeOf(TAB_BAR);
-    expect(source).toContain("className={TAB_ICON}");
+    // The icon adds the current destination's coral after it (#642).
+    expect(source).toContain("className={`${TAB_ICON} ");
     expect(source).toContain("className={TAB_LABEL}");
   });
 

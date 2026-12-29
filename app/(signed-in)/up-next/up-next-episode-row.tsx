@@ -5,11 +5,12 @@ import * as m from "motion/react-m";
 import Link from "next/link";
 import { useEffect, useRef, type Ref } from "react";
 
-import { CheckmarkIcon } from "@/app/(signed-in)/library/checkmark-icon";
 import { carryPoster } from "@/app/poster-handoff-memory";
 import {
+  DrawnTick,
   RECORDING_GLYPH,
   RECORDING_HIT_BOX,
+  useDrawsMark,
   WATCHED_TICK,
 } from "@/app/(signed-in)/library/watch-mark-motion";
 import type { DestinationHref } from "@/app/destinations";
@@ -66,7 +67,7 @@ import {
  *
  * A press records the episode at once (`watch-marks.ts`, optimistic as ever), and the row
  * then **holds** on the episode it just recorded for `HOLD_MS`: washed, the tick filled and
- * popped, *Undo* beside it with the ring draining round the tick. When the hold ends only
+ * drawn, *Undo* beside it with the ring draining round the tick. When the hold ends only
  * the episode line rolls to the next episode, or — if that was the last aired episode — the
  * row leaves. `useUpNextMark`'s `held` is the episode being held, and the store's own
  * `marking` phase is the hold: nothing new is stored.
@@ -77,7 +78,7 @@ import {
  *   finish line when the press finished a season. A plain mark leaves the
  *   line as it is through the hold; the tick and the ring are the confirmation.
  * - **A lost write rewinds**: the tick empties on `--dur-travel` while the toast arrives
- *   (`lost`, `tick-rewind`).
+ *   (`lost`, `tick-rewind`), its stroke carrying on from where the drawing had got to.
  * - **A finished row leaves for its tab**: it closes (the rows below take its place by
  *   layout, on `smooth`) and a copy of its poster travels to Coming up or Library, whose
  *   icon nods (`poster-flight.ts`). A row that leaves only because it became the featured
@@ -248,6 +249,9 @@ function MarkableRow({
   const line =
     recorded === null || startsHere ? WATCHED : finishLine(finishFactsFor(entry, recorded));
   const press = pressWithPulse(entry, mark);
+  const draws = useDrawsMark(mark.held !== null || leaving);
+  /* How far the held tick's stroke had got, for the rewind if its write is lost. */
+  const stoppedAt = useRef<string | null>(null);
 
   /* Swipe to mark (issue #408) is the tick's press by another route, so it is live exactly
      when the tick is. */
@@ -273,13 +277,20 @@ function MarkableRow({
       control={
         mark.held !== null || leaving ? (
           <HeldControl
+            draws={draws}
+            stoppedAt={stoppedAt}
             onUndo={mark.undoable === null || leaving ? null : mark.undo}
             undoLabel={
               recorded === null ? "" : `Undo marking ${queuedEpisodeFullName(recorded)} watched`
             }
           />
         ) : (
-          <MarkControl titleName={entry.titleName} mark={press} armed={swipe.armed} />
+          <MarkControl
+            titleName={entry.titleName}
+            mark={press}
+            armed={swipe.armed}
+            stoppedAt={stoppedAt}
+          />
         )
       }
     />
@@ -472,11 +483,14 @@ function MarkControl({
   titleName,
   mark,
   armed = false,
+  stoppedAt,
 }: {
   titleName: string;
   mark: UpNextMark;
   /** A swipe has crossed its threshold: the tick shows filled, as letting go would record. */
   armed?: boolean;
+  /** How far the held tick's stroke had got, where a lost write takes it up again. */
+  stoppedAt: React.RefObject<string | null>;
 }) {
   const { episode, pending, lost } = mark;
 
@@ -498,7 +512,7 @@ function MarkControl({
           armed ? WATCHED_TICK : lost ? `${RECORDING_GLYPH} tick-rewind` : RECORDING_GLYPH
         }
       >
-        <CheckmarkIcon className="h-4 w-4" />
+        <DrawnTick className="h-4 w-4" draw={lost} from={stoppedAt} />
       </span>
     </button>
   );

@@ -105,7 +105,7 @@ export interface UpNextMark {
    *  `null` the moment the window closes, the reader marks again, or the write is rolled
    *  back — a failed mark has nothing to undo. */
   readonly undoable: QueuedEpisode | null;
-  /** The just-marked episode's animation phase, so the slot can play the sweep once. */
+  /** The just-marked episode's animation phase; `marking` is the hold. */
   readonly phase: WatchMarkPhase;
   /**
    * The episode the card is holding on — the one just recorded, while its mark is still
@@ -128,7 +128,7 @@ export interface UpNextMark {
   readonly picture: CardPicture;
   mark(): void;
   undo(): void;
-  /** The sweep ended. */
+  /** The hold ended. */
   settle(): void;
 }
 
@@ -169,7 +169,7 @@ interface Position {
    *  the card is showing. Equal to the run's length once it is spent. */
   readonly position: number;
   readonly pending: boolean;
-  /** The **just-marked** episode's phase, which is the one the sweep plays over. */
+  /** The **just-marked** episode's phase. */
   readonly phase: WatchMarkPhase;
 }
 

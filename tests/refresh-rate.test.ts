@@ -72,12 +72,12 @@ describe("nothing animates a backdrop filter", () => {
    * opacity animated across the whole viewport; #250 deleted that file along with the five
    * vertical groups that were its only callers.
    *
-   * The episode row is where the rule now bites. `watch-sweep` animates `opacity` and
-   * `transform` over the card it marks (`globals.css`), so a frosted card would be a
-   * backdrop filter repainted at every step of that animation — the identical cost on a
-   * smaller box, and one that repeats per card on a rail.
+   * The episode row is where the rule now bites. The hold's wash (`watch-hold`,
+   * `globals.css`) animates `opacity` and `transform` over the row it marks, so a frosted
+   * row would be a backdrop filter repainted at every step of that animation — the
+   * identical cost on a smaller box, and one that repeats per row.
    */
-  it("keeps the episode row, which the sweep animates over, unfrosted", () => {
+  it("keeps the episode row, which the hold's wash animates over, unfrosted", () => {
     expect(sourceAt(EPISODE_ROW)).not.toMatch(/backdrop-blur/);
   });
 

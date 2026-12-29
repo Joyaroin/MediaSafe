@@ -4,7 +4,12 @@ import * as m from "motion/react-m";
 import type { ReactNode } from "react";
 
 import { snappy } from "@/app/motion";
-import { SELECTED, SELECTED_MARKER, UNSELECTED } from "@/app/selection";
+import {
+  OVER_MARKER,
+  SELECTED_CHIP,
+  SELECTED_CHIP_MARKER,
+  UNSELECTED,
+} from "@/app/selection";
 
 /**
  * The chip — first built for the Library filter bar (whose chips went when Library became
@@ -14,24 +19,29 @@ import { SELECTED, SELECTED_MARKER, UNSELECTED } from "@/app/selection";
  * vocabulary on an adjacent surface is what the design system's one-register rule exists
  * to prevent."
  *
- * ── Charcoal, issue #397 ─────────────────────────────────────────────────────────────
+ * ── The look, spec #638 (#642) ───────────────────────────────────────────────────────
  *
- * A `36px` pill, `raised`, its label `dim`; selected is *outlined* (`app/selection.ts`) —
- * the `1.5px` `text` line and the label in `text` at 600 — where it used to invert to a
- * solid `text` fill. The Watching chip's accent exception is gone with the accent: it
- * looks like every other chip (handoff §5.2).
+ * A `36px` pill. Unpicked it is `raised` with a `hair` line and its label `dim`; picked it is
+ * filled with `text`, the label in `ground` at 600 (`app/selection.ts`).
  *
  * The pill draws `36px` inside a `44px` target, so it is two elements: the `<button>` is
  * the target, the face is a `<span>` inside it. That is also why this is a component now
  * rather than a class string — two callers each wrapping a face in a target is the drift
- * this file was extracted to stop.
+ * this file was extracted to stop. The keyboard's ring is drawn round the face, the thing a
+ * reader sees, and not round the target (`CHIP_TARGET`, `CHIP_FACE`).
  *
- * The selected line **travels**, as the fill did: one `layoutId` marker slides to the
- * pressed chip on `snappy`, the spring for a thing a finger just let go of. `layoutId` is
- * the caller's own, so two chip rows mounted at once never slide into each other.
+ * The fill **travels**: one `layoutId` marker slides to the pressed chip on `snappy`, the
+ * spring for a thing a finger just let go of. `layoutId` is the caller's own, so two chip rows
+ * mounted at once never slide into each other.
  */
 export const CHIP_FACE =
-  "relative flex h-9 items-center gap-1.5 rounded-[var(--radius-full)] bg-raised px-3.5 text-item";
+  "relative flex h-9 items-center gap-1.5 rounded-[var(--radius-full)] bg-raised px-3.5 text-item group-focus-visible/chip:outline-2 group-focus-visible/chip:outline-offset-3 group-focus-visible/chip:outline-text";
+
+/** The unpicked face's line and words. */
+export const CHIP_UNPICKED = `hair-line ${UNSELECTED}`;
+
+/** The `44px` target around a face. It draws no ring of its own: the face does. */
+export const CHIP_TARGET = "group/chip flex h-11 shrink-0 items-center focus-visible:outline-none";
 
 export function ChipButton({
   selected,
@@ -49,17 +59,18 @@ export function ChipButton({
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className="flex h-11 shrink-0 items-center"
+      className={CHIP_TARGET}
     >
-      <span className={`${CHIP_FACE} ${selected ? SELECTED : UNSELECTED}`}>
+      <span className={`${CHIP_FACE} ${selected ? SELECTED_CHIP : CHIP_UNPICKED}`}>
         {selected ? (
           <m.span
+            data-selection-fill=""
             layoutId={layoutId}
-            className={`${SELECTED_MARKER} rounded-[var(--radius-full)]`}
+            className={`${SELECTED_CHIP_MARKER} rounded-[var(--radius-full)]`}
             transition={snappy}
           />
         ) : null}
-        {children}
+        <span className={`${OVER_MARKER} flex items-center gap-1.5`}>{children}</span>
       </span>
     </button>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { PRIMARY_BUTTON } from "@/app/buttons";
@@ -15,7 +16,11 @@ import { ReferenceLine } from "@/errors/reference-line";
 import { WarningSign } from "@/errors/warning-sign";
 import { chunkImportFile } from "@/import/chunking";
 import { readNativeImportFile, type NativeImportFile } from "@/import/native-format";
-import { applyImportChunkAction, type SkippedTitle } from "./actions";
+import {
+  applyImportChunkAction,
+  type ImportChunkActionOutcome,
+  type SkippedTitle,
+} from "./actions";
 
 /**
  * The import screen's whole state machine.
@@ -107,7 +112,14 @@ export function ImportSurface() {
     setPhase({ kind: "running", totalTitles, ...counters });
 
     for (const chunk of chunks) {
-      const outcome = await applyImportChunkAction(file.source, chunk.titles, chunk.watches);
+      let outcome: ImportChunkActionOutcome;
+      try {
+        outcome = await applyImportChunkAction(file.source, chunk.titles, chunk.watches);
+      } catch (error) {
+        // An expired session's redirect rejects the call too, and it is not a failure.
+        unstable_rethrow(error);
+        outcome = { ok: false, reference: referenceFor(error, { surface: "import-chunk" }) };
+      }
 
       if (!outcome.ok) {
         setPhase({ kind: "halted", totalTitles, reference: outcome.reference, skipped, ...counters });
@@ -186,7 +198,7 @@ function FilePicker({ onChoose }: { onChoose: (files: FileList | null) => void }
       </p>
 
       <label
-        className={`${PRIMARY_BUTTON} mt-6 w-full cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-text sm:w-auto`}
+        className={`${PRIMARY_BUTTON} mt-6 w-full cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-text sm:w-auto`}
       >
         Choose your file
         <input
@@ -333,7 +345,7 @@ function Halted({
       </h2>
       <p className={FAILURE_PROSE}>
         Something went wrong partway through your file. What was already written stays
-        written, and the rest has not been touched. Running it again is safe.
+        written. Running it again is safe.
       </p>
 
       <div className="mt-4">

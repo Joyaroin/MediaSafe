@@ -1,3 +1,4 @@
+import { SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
 import { DestroyedFigure } from "@/app/destroyed-figure";
 import { accountFootprint } from "@/db/access";
 import { requireUserId } from "@/lib/session";
@@ -114,16 +115,17 @@ export default async function DeleteAccountPage() {
             */}
             <p className="mt-2 max-w-[62ch] text-meta leading-snug text-dim">
               Deleting your account here does not remove MediaSafe from your Google account. It
-              stays listed under your connected apps until you remove it there.{" "}
-              <a
-                href="https://myaccount.google.com/permissions"
-                target="_blank"
-                rel="noreferrer"
-                className="text-text underline decoration-hair underline-offset-4 transition-colors duration-[var(--dur-fast)] hover:decoration-accent"
-              >
-                Your Google connected apps ›
-              </a>
+              stays listed under your connected apps until you remove it there.
             </p>
+
+            <a
+              href="https://myaccount.google.com/permissions"
+              target="_blank"
+              rel="noreferrer"
+              className={`${SECONDARY_BUTTON_COMPACT} mt-3`}
+            >
+              Your Google connected apps ›
+            </a>
           </section>
 
           <section aria-labelledby="confirm-h" className="mt-6 border-t border-hair pt-5">

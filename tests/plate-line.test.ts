@@ -161,8 +161,6 @@ const RAISED_CONTAINERS: readonly { readonly file: string; readonly count: numbe
  */
 const EXEMPT_BG_RAISED: readonly { readonly file: string; readonly count: number; readonly reason: string }[] = [
   { file: "app/(signed-in)/library/chip.tsx", count: 1, reason: "a filter chip" },
-  { file: "app/(signed-in)/lists/[listId]/list-title-row.tsx", count: 1, reason: "raised only on hover, not at rest" },
-  { file: "app/(signed-in)/you/you-hero.tsx", count: 2, reason: "the account avatar well" },
   { file: "app/segmented.tsx", count: 1, reason: "the segmented control track — Library's view, a list's view and Settings' appearance share it (#397)" },
   { file: "app/poster-frames.tsx", count: 1, reason: "the raised middle frame of the sign-in and first-run picture, edged by hair-line like the frames beside it (#406)" },
   { file: "app/buttons.ts", count: 1, reason: "DIALOG_FRAME, which keeps its border and its one shadow; plate-line is a box-shadow too, and two on one element fight (#397)" },
