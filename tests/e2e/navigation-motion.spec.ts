@@ -43,12 +43,19 @@ declare global {
 }
 
 let show: SeededTitle;
-let userId: string;
+let listId: string;
 
 test.beforeAll(async () => {
   const session = await seedFixtureSession();
-  userId = session.userId;
-  show = await seedShowWithSeason(userId, { episodes: 3, watched: [1] });
+  show = await seedShowWithSeason(session.userId, { episodes: 3, watched: [1] });
+  // Seeded before any page is read: the account's lists are cached from the first read on.
+  await onDatabase(async (db) => {
+    const [row] = await db
+      .insert(schema.list)
+      .values({ userId: session.userId, name: "Gone list" })
+      .returning({ id: schema.list.id });
+    listId = row.id;
+  });
 
   const authDir = path.join(__dirname, ".auth");
   mkdirSync(authDir, { recursive: true });
@@ -59,6 +66,15 @@ test.beforeAll(async () => {
 });
 
 test.use({ storageState: path.join(__dirname, ".auth", "navigation-motion-session.json") });
+
+async function onDatabase(write: (db: ReturnType<typeof drizzle>) => Promise<void>): Promise<void> {
+  const pool = createPool(requireDatabaseUrl());
+  try {
+    await write(drizzle(pool, { schema }));
+  } finally {
+    await pool.end();
+  }
+}
 
 const sidebarLink = (page: Page, href: string) =>
   page.locator(`aside nav[aria-label="Primary"] a[href="${href}"]`);
@@ -300,29 +316,21 @@ test("a slow read slides its loading screen in, drawn from the first frame, and 
 });
 
 test("a read that fails slides in and says so in place", async ({ page }) => {
-  const pool = createPool(requireDatabaseUrl());
-  const db = drizzle(pool, { schema });
-  try {
-    const [list] = await db
-      .insert(schema.list)
-      .values({ userId, name: "Gone list" })
-      .returning({ id: schema.list.id });
-    await recordTransitions(page);
-    await open(page, "/library?view=lists");
-    const row = page.getByRole("link", { name: /Gone list/ });
-    await expect(row).toBeVisible();
-    // Deleted since the page was drawn, so the list's own read throws.
-    await db.delete(schema.list).where(eq(schema.list.id, list.id));
+  await recordTransitions(page);
+  await open(page, "/library?view=lists");
+  const row = page.getByRole("link", { name: /Gone list/ });
+  await expect(row).toBeVisible();
+  // Deleted since the page was drawn, so the list's own read throws.
+  await onDatabase(async (db) => {
+    await db.delete(schema.list).where(eq(schema.list.id, listId));
+  });
 
-    await row.click();
-    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
-    await settled(page);
+  await row.click();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await settled(page);
 
-    const slides = (await transitions(page)).filter((one) => one.join().includes("slide-in"));
-    expect(slides, "slides on the way to the failure").toHaveLength(1);
-  } finally {
-    await pool.end();
-  }
+  const slides = (await transitions(page)).filter((one) => one.join().includes("slide-in"));
+  expect(slides, "slides on the way to the failure").toHaveLength(1);
 });
 
 for (const bar of [
