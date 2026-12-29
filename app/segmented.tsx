@@ -15,8 +15,8 @@ import { OVER_MARKER, SELECTED, SELECTED_MARKER, UNSELECTED } from "./selection"
  * high at `--radius-4` (the outer `16px` less the `4px` padding). The selected segment is
  * filled with `sunk` (`app/selection.ts`), and the fill travels between segments on `snappy`,
  * the way the thumb did — `layoutId` is the caller's, so two controls on one screen never
- * slide into each other. A focused segment is lifted over its neighbours, so the fill of the
- * one beside it cannot cover the edge of its ring.
+ * slide into each other. A focused segment is lifted over its neighbours' fills, so the one
+ * beside it cannot cover the edge of its ring, and stays under their words.
  *
  * **Compact** is the Icons/List form that sits beside a heading: `36px` segments in a
  * `44px` track. A segment's hit area is stretched to the track's full height by a

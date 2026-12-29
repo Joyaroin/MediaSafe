@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -12,7 +13,8 @@ import { describe, expect, it } from "vitest";
  *  1. **No underline under `app/` or `errors/`.** A source scan of every `.ts`, `.tsx` and
  *     `.css` file, not a fixed file list, with no exemptions.
  *  2. **No bottom border in any colour but `hair`.** A bar under a tab is an underline by
- *     another name. Every bottom border the app draws is a `hair` divider.
+ *     another name. Every bottom border the app draws is a `hair` divider. A class is judged
+ *     whole, because a picked tab has its width in one string and its colour in another.
  *  3. **Element type held constant.** The controls that navigate are still `<Link>`, the ones
  *     that act are still `<button>`: looking like a button and being one are different facts.
  *
@@ -116,6 +118,127 @@ function badClassList(literal: string): boolean {
 const BOTTOM_DECLARATION =
   /(?:border-bottom|border-block-end|borderBottom|borderBlockEnd)[\w-]*\s*:\s*([^;,}\n]+)/g;
 
+/** What a file's names stand for: its own constants, and what it imports from the others. */
+interface Names {
+  readonly constants: Map<string, ts.Expression[]>;
+  readonly imports: Map<string, { readonly name: string; readonly from: string }>;
+}
+
+interface ParsedFile extends Names {
+  readonly tree: ts.SourceFile;
+}
+
+function eachNode(node: ts.Node, visit: (node: ts.Node) => void): void {
+  visit(node);
+  ts.forEachChild(node, (child) => eachNode(child, visit));
+}
+
+function parse({ path: file, source }: SourceFile): ParsedFile {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  const parsed: ParsedFile = { tree, constants: new Map(), imports: new Map() };
+  eachNode(tree, (node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      const { text } = node.name;
+      parsed.constants.set(text, [...(parsed.constants.get(text) ?? []), node.initializer]);
+    }
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const { text } = node.moduleSpecifier;
+      const from = text.startsWith("@/") ? text.slice(2) : path.join(path.dirname(file), text);
+      const named = node.importClause?.namedBindings;
+      if (!named || !ts.isNamedImports(named)) return;
+      for (const { name, propertyName } of named.elements) {
+        parsed.imports.set(name.text, { name: (propertyName ?? name).text, from });
+      }
+    }
+  });
+  return parsed;
+}
+
+/**
+ * Every list of utilities an expression can come to: the pieces of a template, a `+` or a
+ * `join` put together, the two sides of a choice kept apart, a constant read where it is
+ * declared. What only runs — a prop, a function's result, an object's member — says nothing.
+ */
+function classLists(
+  node: ts.Node,
+  names: Names,
+  fileAt: (from: string) => Names | undefined,
+  reading: readonly ts.Node[] = [],
+): string[] {
+  const listsOf = (inner: ts.Node, its = names) =>
+    reading.includes(inner) ? [""] : classLists(inner, its, fileAt, [...reading, inner]);
+  const together = (parts: string[][], gap: string) =>
+    parts.reduce(
+      (before, after) => [...new Set(before.flatMap((a) => after.map((b) => a + gap + b)))],
+      [""],
+    );
+
+  if (ts.isStringLiteralLike(node)) return [node.text];
+  if (ts.isTemplateExpression(node)) {
+    const spans = node.templateSpans.flatMap((one) => [listsOf(one.expression), [one.literal.text]]);
+    return together([[node.head.text], ...spans], "");
+  }
+  if (ts.isConditionalExpression(node)) {
+    return [...listsOf(node.whenTrue), ...listsOf(node.whenFalse)];
+  }
+  if (ts.isBinaryExpression(node)) {
+    const [left, right] = [listsOf(node.left), listsOf(node.right)];
+    switch (node.operatorToken.kind) {
+      case ts.SyntaxKind.PlusToken:
+        return together([left, right], "");
+      case ts.SyntaxKind.AmpersandAmpersandToken:
+        return ["", ...right];
+      case ts.SyntaxKind.BarBarToken:
+      case ts.SyntaxKind.QuestionQuestionToken:
+        return [...left, ...right];
+      default:
+        return [""];
+    }
+  }
+  if (ts.isIdentifier(node)) {
+    const imported = names.imports.get(node.text);
+    const its = imported ? fileAt(imported.from) : names;
+    const values = its?.constants.get(imported?.name ?? node.text) ?? [];
+    return values.length > 0 ? values.flatMap((value) => listsOf(value, its)) : [""];
+  }
+  // The value, not the names beside it: `className` itself, or the `join` in `[…].join(" ")`.
+  if (ts.isJsxAttribute(node)) return node.initializer ? listsOf(node.initializer) : [""];
+  if (ts.isPropertyAccessExpression(node)) return listsOf(node.expression);
+  if (ts.isObjectLiteralExpression(node) || ts.isFunctionLike(node)) return [""];
+  const children: string[][] = [];
+  ts.forEachChild(node, (child) => void children.push(listsOf(child)));
+  return together(children, " ");
+}
+
+/** Whether a node puts a class together: a `className` of any name, a template, a `+`, a `join`. */
+function makesClass(node: ts.Node, tree: ts.SourceFile): boolean {
+  return (
+    (ts.isJsxAttribute(node) && /classname$/i.test(node.name.getText(tree))) ||
+    ts.isTemplateExpression(node) ||
+    (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) ||
+    (ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "join")
+  );
+}
+
+/** The files that put together a class with a bar in it, whichever strings its parts are in. */
+function filesWithBadClass(files: readonly SourceFile[]): Set<string> {
+  const parsed = new Map(
+    files.filter((file) => /\.tsx?$/.test(file.path)).map((file) => [file.path, parse(file)]),
+  );
+  const fileAt = (from: string) => parsed.get(`${from}.ts`) ?? parsed.get(`${from}.tsx`);
+  const bad = new Set<string>();
+  for (const [file, { tree, ...names }] of parsed) {
+    eachNode(tree, (node) => {
+      if (!bad.has(file) && makesClass(node, tree) && classLists(node, names, fileAt).some(badClassList)) {
+        bad.add(file);
+      }
+    });
+  }
+  return bad;
+}
+
 function hasOtherBottomBorder(source: string): boolean {
   const code = stripComments(source);
   const declared = [...code.matchAll(BOTTOM_DECLARATION)].some(
@@ -128,10 +251,11 @@ function hasOtherBottomBorder(source: string): boolean {
 
 /** The pure edge: which files break each rule. */
 function audit(files: readonly SourceFile[]) {
+  const badClass = filesWithBadClass(files);
   return {
     underlined: files.filter((file) => hasUnderline(file.source)).map((file) => file.path),
     bottomBordered: files
-      .filter((file) => hasOtherBottomBorder(file.source))
+      .filter((file) => hasOtherBottomBorder(file.source) || badClass.has(file.path))
       .map((file) => file.path),
   };
 }
@@ -186,6 +310,14 @@ describe("the check can fail", () => {
     'const a = "divide-y divide-text";',
     ".tab { border-bottom: 2px solid var(--color-text); }",
     'const s = { borderBottom: "2px solid currentColor" };',
+    // The width in one string and the colour in another: a picked tab as it is usually written.
+    '<b className={`relative border-b-2 border-transparent ${selected ? "border-text" : ""}`} />',
+    '<b className={`border-b-2 border-hair ${selected ? `x ${"border-text"}` : UNSELECTED}`} />',
+    '<b className={"border-b-2 border-hair " + (selected && "border-text")} />',
+    '<b className={["border-b-2 border-hair", selected ? "border-text" : ""].join(" ")} />',
+    '<b labelClassName={`border-b-2 border-hair ${selected ? "border-text" : ""}`} />',
+    'const TAB = `border-b-2 border-hair ${selected ? "border-text" : ""}`;',
+    'const TAB = "border-b-2 border-hair"; <b className={`${TAB} ${selected ? "border-text" : ""}`} />',
   ])("a bar in another colour: %s", (source) => {
     expect(one(source).bottomBordered).toEqual(["errors/x.tsx"]);
   });
@@ -198,8 +330,25 @@ describe("the check can fail", () => {
     'const a = "border-t-2 border-text";',
     'const a = "border-[1.5px] border-text";',
     ".tab { border-bottom: 1px solid var(--color-hair); }",
+    // Two elements, one inside the other, and the two sides of one choice: neither is one class.
+    '<ul className="border-b border-hair"><li className="border border-text" /></ul>',
+    '<b className={`p-1 ${last ? "border border-text" : "border-b border-hair"}`} />',
+    '<b className={`border-b border-hair ${selected ? "text-text" : "text-dim"}`} />',
+    'const selected = "border-text"; <b className={`border-b border-hair ${row.selected}`} />',
   ])("leaves a hairline, and a border that is no bar, alone: %s", (source) => {
     expect(one(source).bottomBordered).toEqual([]);
+  });
+
+  it("a bar whose colour is a constant from another file", () => {
+    const picked = { path: "app/picked.ts", source: 'export const PICKED = "border-text";' };
+    const tab = (from: string) => ({
+      path: "app/tabs/tab.tsx",
+      source: `import { PICKED as ON } from "${from}";
+        const TAB = "border-b-2 border-hair";
+        const CURRENT = \`\${TAB} \${ON}\`;`,
+    });
+    expect(audit([picked, tab("../picked")]).bottomBordered).toEqual(["app/tabs/tab.tsx"]);
+    expect(audit([picked, tab("@/app/picked")]).bottomBordered).toEqual(["app/tabs/tab.tsx"]);
   });
 });
 

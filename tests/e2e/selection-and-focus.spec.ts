@@ -558,6 +558,97 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   });
 }
 
+/**
+ * The words and icons of a group's options that the fill is over now, and whether each is painted
+ * above it. Read from what the browser hits first, once the fill can be hit at all.
+ */
+function underFill(group: Locator): Promise<{ option: string; above: boolean }[]> {
+  return group.evaluate((root) => {
+    const fill = root.querySelector<HTMLElement>("[data-selection-fill]")!;
+    const area = fill.getBoundingClientRect();
+    fill.style.setProperty("pointer-events", "auto", "important");
+    const found = [...root.children].flatMap((option) =>
+      [...option.children]
+        .filter((part) => part !== fill)
+        .flatMap((part) => {
+          const box = part.getBoundingClientRect();
+          const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+          if (x < area.left || x > area.right || y < area.top || y > area.bottom) return [];
+          const stack = document.elementsFromPoint(x, y);
+          const words = stack.findIndex((one) => part.contains(one));
+          return [
+            { option: option.textContent!, above: words >= 0 && words < stack.indexOf(fill) },
+          ];
+        }),
+    );
+    fill.style.removeProperty("pointer-events");
+    return found;
+  });
+}
+
+for (const by of ["keyboard", "mouse"] as const) {
+  test(`the fill passes under the words of the options between, picked by ${by}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(DESKTOP);
+    await page.clock.install();
+    await page.goto("/settings");
+    const group = page.locator('[role="group"][aria-label="Appearance"]');
+    const dark = group.getByRole("button", { name: "Dark" });
+    await expect(group.getByRole("button", { name: "System" })).toHaveAttribute("aria-pressed", "true");
+    await settled(page);
+    await page.waitForLoadState("networkidle");
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+
+    if (by === "keyboard") {
+      await page.keyboard.press("Tab");
+      await dark.focus();
+      expect(await dark.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+      await page.keyboard.press("Space");
+    } else {
+      await dark.click();
+    }
+    await expect(dark).toHaveAttribute("aria-pressed", "true");
+
+    const passed: { option: string; above: boolean }[] = [];
+    for (let frame = 0; frame < 60; frame += 1) {
+      await page.clock.runFor(16);
+      passed.push(...(await underFill(group)));
+    }
+    expect(new Set(passed.map(({ option }) => option))).toEqual(new Set(["System", "Light", "Dark"]));
+    expect(passed.filter(({ above }) => !above)).toEqual([]);
+  });
+}
+
+test("the sidebar's fill passes under every destination's icon and words, from a focused one", async ({
+  page,
+}) => {
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/search");
+  await settled(page);
+  const nav = page.locator('aside nav[aria-label="Primary"]');
+  const current = nav.locator('a[aria-current="page"]');
+  await page.keyboard.press("Tab");
+  await current.focus();
+  expect(await current.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+
+  // Held over each destination by hand: the real trip is over in a few frames of a navigation.
+  const names = await nav.locator("a").allTextContents();
+  expect(names.length).toBe(5);
+  for (const [n, option] of names.entries()) {
+    await nav.evaluate((root, to) => {
+      const fill = root.querySelector<HTMLElement>("[data-selection-fill]")!;
+      fill.style.transform = "none";
+      const by = root.children[to].getBoundingClientRect().y - fill.getBoundingClientRect().y;
+      fill.style.transform = `translateY(${by}px)`;
+    }, n);
+    expect(await underFill(nav)).toEqual([
+      { option, above: true },
+      { option, above: true },
+    ]);
+  }
+});
+
 test("the Google connected apps link is a quiet button under its paragraph, and opens a new tab", async ({
   page,
   context,

@@ -10,9 +10,13 @@
  *
  * The fill is its own element (`SELECTED_MARKER`, `SELECTED_CHIP_MARKER`) rather than the
  * option's background, so that it can travel between options under a `layoutId`. The label
- * sits over it (`OVER_MARKER`), the fill's own stacking level being below it, so a fill on its
- * way past another option runs under that option's words. The caller gives the fill its
- * radius, because it takes the shape of what it marks.
+ * sits over it (`OVER_MARKER`), so a fill on its way past another option runs under that
+ * option's words. The caller gives the fill its radius, because it takes the shape of what it
+ * marks.
+ *
+ * Three levels, in a group that is `isolate`: a fill (1), a focused option (3), words (4). An
+ * option with keyboard focus is lifted so that a neighbour's fill cannot cover its ring, and its
+ * own fill is lifted with it, so the other options' words have to be higher still.
  *
  * A picked poster is none of these: it keeps an outline, because a fill would hide the
  * artwork (`library/use-hold-to-select.ts`).
@@ -30,4 +34,4 @@ export const SELECTED_MARKER = "pointer-events-none absolute inset-0 z-[1] bg-su
 export const SELECTED_CHIP_MARKER = "pointer-events-none absolute inset-0 z-[1] bg-text";
 
 /** The words and icons of an option, drawn over a fill. */
-export const OVER_MARKER = "relative z-[2]";
+export const OVER_MARKER = "relative z-[4]";
