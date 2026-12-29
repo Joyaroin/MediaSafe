@@ -3,9 +3,10 @@
 - **Status:** Accepted, done 2026-12-03. The R2 snapshot bucket goes after its last snapshot
   expires (about 2026-12-17), and `/mnt/vault-data` on `hermit` after 2027-01-02
 - **Date:** 2026-12-03
-- **Amends:** [ADR 0001](0001-deploy-to-k3s-on-linode-with-gitops.md), for where secrets live, and
+- **Amends:** [ADR 0001](0001-deploy-to-k3s-on-linode-with-gitops.md), for where secrets live,
   [ADR 0002](0002-run-k3s-at-home-behind-a-cloudflare-tunnel.md), for Vault with External Secrets,
-  unsealing by hand and R2 for Vault snapshots. Their GitOps, Argo CD and Helm decisions stand.
+  unsealing by hand and R2 for Vault snapshots, and [ADR 0003](0003-run-the-cluster-on-one-node.md),
+  for Vault's place on `hermit`. Their GitOps, Argo CD and Helm decisions stand.
 
 ## Context
 

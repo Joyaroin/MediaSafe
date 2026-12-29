@@ -126,7 +126,8 @@ flowchart LR
 4. Production gets exactly the image staging already ran, via a one-click `promote.yml` workflow.
 
 Git is the only way the cluster changes: Argo CD reverts hand edits and prunes anything removed
-from the repo, and no secret is ever in git.
+from the repo, and no unencrypted secret is ever in git: the cluster's are in `morioh-cho-gitops`,
+encrypted with SOPS.
 
 ## Engineering decisions worth a look
 
