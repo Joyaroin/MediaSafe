@@ -22,8 +22,9 @@ interface Toss {
 
 let tossing: Toss | null = null;
 
-/** The page a card was tossed on, while no card has arrived since: what replaces it there
- *  fades in. A page left and come back to is another element, and owes nothing. */
+/** The page a card was tossed on, until a card arrives or the fade starts to show: what
+ *  replaces the card there fades in. A page left and come back to is another element, and
+ *  owes nothing. */
 let emptyOwed: HTMLElement | null = null;
 
 export function tossCard(card: HTMLElement, entryId: string): void {
@@ -99,8 +100,12 @@ export function fadesInAfterToss(): boolean {
   return emptyOwed?.isConnected === true;
 }
 
-/** The empty screen has arrived: it is faded in once. */
-export function emptyArrived(): void {
+/**
+ * The fade has started to show, so it is spent: a toss is followed by one. The empty screen
+ * can come later than that, from a slow write or a film marked since, and it just shows. One
+ * that comes sooner, with the heading still waiting for the toss, waits in its turn.
+ */
+export function fadeStarted(): void {
   emptyOwed = null;
 }
 

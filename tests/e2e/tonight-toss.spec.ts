@@ -82,6 +82,10 @@ async function tonight(
 
 const featured = (page: Page) => page.locator("[data-featured]");
 const tossed = (page: Page) => page.locator("[data-tossed]");
+/** The screen's heading while it fades in after a toss, and how much of it shows. */
+const fadingHeading = (page: Page) => page.locator(".toss-fade:has(> h1)");
+const headingOpacity = async (page: Page) =>
+  (await drawn(page.locator(":has(> h1)"))).opacity;
 const timesTossed = (page: Page) =>
   page.evaluate(() => (window as unknown as { tossed: number }).tossed);
 const timesLoading = (page: Page) =>
@@ -315,6 +319,61 @@ test("a slow write with nothing left brings no loading screen over the toss", as
   expect(await timesLoading(page)).toBe(0);
   await expect(empty).toBeAttached();
   await expect(tossed(page)).toHaveCount(1);
+  // The heading that came with it still waits for the toss.
+  await expect(fadingHeading(page)).toHaveCSS("opacity", "0");
+});
+
+for (const [when, moveFade] of [
+  ["part-way through its fade", (fade: Locator) => seek(fade, 0.5)],
+  ["once its fade is over", finish],
+] as const) {
+  test(`the empty screen arriving ${when} leaves the heading on screen as it is`, async ({
+    page,
+    context,
+  }) => {
+    const [done] = await tonight(page, context, [LAST_ONE]);
+    const writes = await holdWrites(page);
+
+    await pressByKeyboard(mark(featured(page), done));
+    await expect(undo(featured(page))).toBeVisible();
+    await page.clock.runFor(HOLD_MS);
+    await finish(tossed(page));
+    await expect(tossed(page)).toHaveCount(0);
+    await moveFade(fadingHeading(page));
+    await expect.poll(() => headingOpacity(page)).toBeGreaterThan(0);
+
+    await writes.land();
+    await page.clock.runFor(100);
+
+    await expect(page.getByText("Nothing queued for tonight")).toBeVisible();
+    expect(await headingOpacity(page)).toBe(1);
+    await expect(page.locator(".toss-fade")).toHaveCount(0);
+    await expectKeyboardFocus(page.getByRole("heading", { level: 1, name: "Tonight" }));
+  });
+}
+
+test("a film marked after the toss empties the screen without a fade", async ({
+  page,
+  context,
+}) => {
+  const [done] = await tonight(page, context, [LAST_ONE], { film: true });
+
+  await written(page, () => mark(featured(page), done).click());
+  await endHold(page);
+  await finish(tossed(page));
+  await finish(fadingHeading(page));
+  await expect(page.locator(".toss-fade")).toHaveCount(0);
+  await page.clock.runFor(5_000);
+  expect(await headingOpacity(page)).toBe(1);
+
+  await written(page, () =>
+    page.getByRole("button", { name: /^Mark E2E Fixture Unwatched film .* watched$/ }).click(),
+  );
+  await endHold(page);
+
+  await expect(page.getByText("Nothing queued for tonight")).toBeAttached();
+  expect(await headingOpacity(page)).toBe(1);
+  await expect(page.locator(".toss-fade")).toHaveCount(0);
 });
 
 test("with only a film left, the heading fades in after the toss, and not on a later visit", async ({
