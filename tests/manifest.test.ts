@@ -1,8 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
+import AppleIcon from "@/app/apple-icon";
 import manifest from "@/app/manifest";
+import { PressMark, Wordmark } from "@/app/press-mark";
 import { DARK_THEME_COLOR, LIGHT_THEME_COLOR, THEME_COLOR_SCHEME } from "@/app/theme-color";
 
 /**
@@ -47,10 +52,9 @@ describe("the web app manifest", () => {
   /**
    * Static fields — `manifest.json` has no `prefers-color-scheme` to read, the same
    * limitation `app/icon.svg`'s own docblock names for the favicon. So this fixes to the
-   * dark palette's ground, exactly as the icon already does, rather than inventing a
-   * second static answer to the same question.
+   * dark palette's ground.
    */
-  it("declares a theme colour fixed to the dark palette's ground, the icon's own choice", () => {
+  it("declares a theme colour fixed to the dark palette's ground", () => {
     expect(result.theme_color).toBe(declaredOnce("dark-ground"));
     expect(result.background_color).toBe(declaredOnce("dark-ground"));
   });
@@ -86,34 +90,131 @@ describe("the status bar's colour, in both schemes", () => {
   });
 });
 
+/**
+ * The safe dial — spec #638, section 6. One drawing, on a 32 grid, in two fixed colours.
+ * The favicon (`app/icon.svg`), the mark beside the name and the touch icon are each held
+ * to it, for shape and colour.
+ */
+const TILE = "#090909";
+const CORAL = "#ff978f";
+const DRAWING = `<rect width="32" height="32" rx="7.5" fill="${TILE}"/>
+<g stroke="${CORAL}" stroke-width="3.2" stroke-linecap="round" fill="none"><circle cx="16" cy="16" r="8.8"/>
+<path d="M16 7.2V3.8M23.6 20.4l3 1.7M8.4 20.4l-3 1.7"/></g><path d="M13.3 11.6v8.8l7.2-4.4z" fill="${CORAL}"/>`;
+
+/** Everything a drawing paints: each element inside the `<svg>`, with how deep it sits (so
+ *  what a group hands down is part of the shape) and every attribute it carries. */
+function shapes(markup: string): string[] {
+  const found: string[] = [];
+  let depth = 0;
+  const tags = markup.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<(\/?)([a-zA-Z]+)([^>]*?)(\/?)>/g);
+  for (const [, closing, name, attributes, selfClosing] of tags) {
+    if (name === "svg") continue;
+    if (closing) {
+      depth -= 1;
+      continue;
+    }
+    const pairs = [...attributes.matchAll(/([\w:-]+)="([^"]*)"/g)].map((a) => `${a[1]}=${a[2]}`);
+    found.push(`${depth} ${name} ${pairs.sort().join(" ")}`);
+    if (!selfClosing) depth += 1;
+  }
+  return found;
+}
+
+const viewBox = (markup: string) => markup.match(/<svg\b[^>]*\bviewBox="([^"]*)"/)?.[1];
+
+async function pixels(image: Buffer) {
+  return sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+}
+
+describe("the favicon", () => {
+  const icon = readFileSync(join(ROOT, "app/icon.svg"), "utf8");
+
+  it("is the drawing", () => {
+    expect(viewBox(icon)).toBe("0 0 32 32");
+    expect(shapes(icon)).toEqual(shapes(DRAWING));
+  });
+
+  /** A tab draws the file as XML, where one stray `--` in its comment is a broken
+   *  document and no icon at all. */
+  it("parses as an image", async () => {
+    const { info } = await pixels(Buffer.from(icon));
+
+    expect([info.width, info.height]).toEqual([32, 32]);
+  });
+});
+
+describe("the mark beside the name", () => {
+  const mark = renderToStaticMarkup(createElement(PressMark));
+
+  it("is the drawing, in the same fixed colours in every scheme", () => {
+    expect(viewBox(mark)).toBe("0 0 32 32");
+    expect(shapes(mark)).toEqual(shapes(DRAWING));
+  });
+
+  it("is hidden from screen readers beside the word", () => {
+    const wordmark = renderToStaticMarkup(createElement(Wordmark, { markClassName: "h-5 w-5" }));
+
+    expect(wordmark).toMatch(/<svg\b[^>]*aria-hidden="true"/);
+    expect(wordmark).toContain(">MediaSafe</span>");
+  });
+});
+
 describe("the apple touch icon", () => {
-  const SOURCE = readFileSync(join(ROOT, "app/apple-icon.tsx"), "utf8");
-
   /**
-   * The acceptance criterion in its literal form: "The accent remains a hard-coded
-   * literal only in the places already documented as literals; no new literal is
-   * introduced." `app/icon.svg`'s own comment already names itself as one of two places
-   * the accent is allowed to live as a literal — so this file must read that value
-   * rather than retype it.
+   * Read off the PNG the route serves, against a second rasteriser's picture of the
+   * drawing with its corners squared, because iOS rounds them itself. The two disagree
+   * only about how to shade an edge, so wherever the reference is one flat colour the
+   * icon has to be exactly that colour.
    */
-  it("does not retype the accent as a literal", () => {
-    expect(SOURCE.toLowerCase()).not.toContain("ffb020");
-  });
+  it("is the drawing as a full, opaque 180px square", async () => {
+    const icon = await pixels(Buffer.from(await AppleIcon().arrayBuffer()));
+    const reference = await pixels(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="180" height="180">` +
+          `${DRAWING.replace(' rx="7.5"', "")}</svg>`,
+      ),
+    );
+    expect([icon.info.width, icon.info.height]).toEqual([180, 180]);
+    expect([reference.info.width, reference.info.height]).toEqual([180, 180]);
 
-  it("derives its drawing from the icon already in the tree", () => {
-    expect(SOURCE).toContain("icon.svg");
-  });
+    const colourAt = (data: Buffer, x: number, y: number) =>
+      `#${data.subarray((y * 180 + x) * 4, (y * 180 + x) * 4 + 3).toString("hex")}`;
+    const flat: Record<string, number> = {};
+    const wrong: string[] = [];
+    let farOff = 0;
+    let seeThrough = 0;
 
-  it("renders a real PNG, not a blank frame", async () => {
-    const AppleIcon = (await import("@/app/apple-icon")).default;
-    const response = AppleIcon();
-    const bytes = new Uint8Array(await response.arrayBuffer());
+    for (let y = 0; y < 180; y += 1) {
+      for (let x = 0; x < 180; x += 1) {
+        const at = (y * 180 + x) * 4;
+        if (icon.data[at + 3] !== 255) seeThrough += 1;
+        if ([0, 1, 2].some((c) => Math.abs(icon.data[at + c] - reference.data[at + c]) > 96)) {
+          farOff += 1;
+        }
 
-    // The PNG signature — proves this is a decodable image and not an empty response.
-    expect([...bytes.slice(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    // A blank 180×180 PNG (the `<img src="data:image/svg+xml...">` attempt that does not
-    // render satori's/resvg's own drawing) compiled to 228 bytes in the same setup; the
-    // four flat rectangles this file actually draws compile to something bigger than that.
-    expect(bytes.length).toBeGreaterThan(400);
+        const colour = colourAt(reference.data, x, y);
+        const isFlat = [-1, 0, 1].every((dy) =>
+          [-1, 0, 1].every((dx) => {
+            const nx = Math.min(179, Math.max(0, x + dx));
+            const ny = Math.min(179, Math.max(0, y + dy));
+            return colourAt(reference.data, nx, ny) === colour;
+          }),
+        );
+        if (!isFlat) continue;
+        flat[colour] = (flat[colour] ?? 0) + 1;
+        if (colourAt(icon.data, x, y) !== colour) {
+          wrong.push(`${x},${y} is ${colourAt(icon.data, x, y)}, not ${colour}`);
+        }
+      }
+    }
+
+    // The reference really drew both colours; a blank one would agree with a blank icon.
+    expect(Object.keys(flat).sort()).toEqual([TILE, CORAL]);
+    expect(flat[TILE]).toBeGreaterThan(10_000);
+    expect(flat[CORAL]).toBeGreaterThan(3_000);
+
+    expect(seeThrough).toBe(0);
+    expect(wrong.slice(0, 5)).toEqual([]);
+    expect(farOff).toBeLessThan(50);
   });
 });
