@@ -30,6 +30,7 @@ import { toStorageState } from "./support/storage-state";
 declare global {
   interface Window {
     __grow?: Animation[];
+    __inside?: Animation[];
     __copies?: number;
     __pressed?: Box | null;
     __shown?: number[];
@@ -62,6 +63,8 @@ let watchedFilm: SeededTitle;
 /** Coming up's: a show with an episode on the way, and a film. */
 let awaitedShow: SeededTitle;
 let awaitedFilm: SeededTitle;
+/** A watched film with no artwork: You's, so its link has the loading screen fetched. */
+let bareFilm: SeededTitle;
 /** Deleted by the test that opens it. */
 let gone: SeededTitle;
 let listId: string;
@@ -91,6 +94,7 @@ test.beforeAll(async () => {
   finishing = await seedFilm(user);
   watchedFilm = await seedFilm(user, { watched: true });
   awaitedFilm = await seedFilm(user, { released: false });
+  bareFilm = await seedFilm(user, { watched: true });
 
   const pool = createPool(requireDatabaseUrl());
   try {
@@ -101,13 +105,16 @@ test.beforeAll(async () => {
       .where(
         inArray(
           schema.libraryEntry.id,
-          [bare, awaitedShow, library[0]!].map((one) => one.libraryEntryId),
+          [bare, bareFilm, awaitedShow, library[0]!].map((one) => one.libraryEntryId),
         ),
       );
     const titleOf = (seeded: SeededTitle) =>
       entries.find((entry) => entry.id === seeded.libraryEntryId)!.titleId;
 
-    await db.update(schema.title).set({ posterPath: null }).where(eq(schema.title.id, titleOf(bare)));
+    await db
+      .update(schema.title)
+      .set({ posterPath: null })
+      .where(inArray(schema.title.id, [titleOf(bare), titleOf(bareFilm)]));
     await db.insert(schema.episode).values({
       titleId: titleOf(awaitedShow),
       tmdbEpisodeId: Math.floor(Math.random() * 2_000_000_000),
@@ -143,6 +150,7 @@ test.beforeEach(async ({ page }) => {
   await drawArtwork(page);
   await page.addInitScript(() => {
     window.__grow = [];
+    window.__inside = [];
     window.__copies = 0;
     new MutationObserver((changes) => {
       for (const change of changes) {
@@ -156,9 +164,10 @@ test.beforeEach(async ({ page }) => {
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (...args: Parameters<typeof animate>) {
       const animation = animate.apply(this, args);
-      if (this.classList.contains("poster-grow")) {
+      /* The copy's flight, and whatever moves inside it with the flight. */
+      if (this.closest(".poster-grow") !== null) {
         animation.pause();
-        window.__grow!.push(animation);
+        (this.classList.contains("poster-grow") ? window.__grow! : window.__inside!).push(animation);
       }
       return animation;
     };
@@ -229,6 +238,15 @@ async function nextFrames(page: Page): Promise<void> {
 
 const flying = (page: Page) => page.locator("body > .poster-grow");
 
+/** Where the initials of a poster with no artwork are drawn, the letters themselves. */
+const initialsOf = (poster: Locator): Promise<Box> =>
+  poster.locator(":scope > span").evaluate((span) => {
+    const letters = document.createRange();
+    letters.selectNodeContents(span);
+    const { x, y, width, height } = letters.getBoundingClientRect();
+    return { x, y, width, height };
+  });
+
 /** The title page's poster, or its loading screen's. */
 const titlePoster = (page: Page, title: SeededTitle) =>
   page.locator(`[data-title-poster="${title.libraryEntryId}"] .poster`);
@@ -240,8 +258,12 @@ async function flightStarted(page: Page): Promise<void> {
 /** Holds the copy at `fraction` of its flight and answers where it is drawn. */
 async function copyAt(page: Page, fraction: number): Promise<Box> {
   await page.evaluate((at) => {
-    const flight = window.__grow!.at(-1)!;
-    flight.currentTime = at * Number(flight.effect!.getTiming().duration);
+    const inside = window.__inside!.filter(
+      (one) => (one.effect as KeyframeEffect).target?.isConnected,
+    );
+    for (const moving of [window.__grow!.at(-1)!, ...inside]) {
+      moving.currentTime = at * Number(moving.effect!.getTiming().duration);
+    }
   }, fraction);
   await nextFrames(page);
   return (await flying(page).boundingBox())!;
@@ -405,6 +427,37 @@ for (const [width, device] of [
         await followsItsPoster(page, title);
       });
     }
+
+    test("with no artwork, the initials end the size and place of the title page's", async ({
+      page,
+    }) => {
+      await open(page, "/library");
+      const cell = libraryCell(page, bare);
+      await cell.scrollIntoViewIfNeeded();
+      await (device.hasTouch ? cell.tap() : cell.click());
+      await flightStarted(page);
+      await expect(page.locator("h1", { hasText: bare.titleName })).toBeVisible(PATIENCE);
+      await expect(flying(page)).toHaveText("EFU");
+      await expect(titlePoster(page, bare)).toBeHidden();
+
+      await copyAt(page, 0);
+      const start = await initialsOf(flying(page));
+      await copyAt(page, 0.5);
+      const half = await initialsOf(flying(page));
+      const landing = await copyAt(page, 1);
+      const end = await initialsOf(flying(page));
+      const own = await initialsOf(titlePoster(page, bare));
+      near(landing, (await titlePoster(page, bare).boundingBox())!, 1);
+      near(end, own, 1);
+
+      /* There was a size to change, and it changes on the way. */
+      expect(end.height - start.height).toBeGreaterThan(2);
+      expect(half.height).toBeGreaterThan(start.height);
+      expect(half.height).toBeLessThan(end.height);
+
+      await land(page, bare);
+      near(await initialsOf(titlePoster(page, bare)), end, 1);
+    });
   });
 }
 
@@ -628,17 +681,28 @@ test.describe("however it ends, the page's poster shows and no copy is left", ()
     await expect(titlePoster(page, title)).toBeVisible();
   });
 
-  test("a poster with no artwork", async ({ page }) => {
-    await open(page, "/library");
-    const cell = libraryCell(page, bare);
-    await cell.scrollIntoViewIfNeeded();
-    await cell.tap();
+  test("no artwork, a slow read: the initials keep their size onto the page", async ({
+    page,
+  }) => {
+    await openFetched(page, "/you", bareFilm);
+    const titles = await holdTitles(page);
+    await linkTo(page, bareFilm).tap();
     await flightStarted(page);
-    await expect(page.locator("h1", { hasText: bare.titleName })).toBeVisible(PATIENCE);
-    await expect(flying(page)).toHaveText("EFU");
-    await expect(titlePoster(page, bare)).toBeHidden();
-    near(await copyAt(page, 1), (await titlePoster(page, bare).boundingBox())!, 1);
-    await land(page, bare);
+    await titles.asked();
+
+    await copyAt(page, 1);
+    /* The loading screen's tile, which has no initials of its own to copy. */
+    await expect(titlePoster(page, bareFilm)).toHaveText("");
+    await expect(page.locator("h1")).toHaveCount(0);
+    const onLoading = await initialsOf(flying(page));
+
+    await titles.answer();
+    await expect(titlePoster(page, bareFilm)).toHaveText("EFF", PATIENCE);
+    await nextFrames(page);
+    const own = await initialsOf(titlePoster(page, bareFilm));
+    near(onLoading, own, 1);
+    near(await initialsOf(flying(page)), own, 1);
+    await land(page, bareFilm);
   });
 
   test("a finished row's poster on its way to a tab gives way to a title", async ({ page }) => {
