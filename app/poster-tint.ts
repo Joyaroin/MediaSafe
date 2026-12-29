@@ -3,8 +3,8 @@ import type { CSSProperties } from "react";
 import { hexToOklch, inSrgbGamut } from "@/lib/oklab";
 
 /**
- * A title's poster colour, in the two roles it plays — the glow (issue #363) and the band
- * (Charcoal, issue #398) — plus the scrims that keep text legible over artwork.
+ * A title's poster colour, in the two roles it plays — the lift's shadow (spec #638, #646)
+ * and the band (Charcoal, issue #398) — plus the scrims that keep text legible over artwork.
  *
  * `title.poster_colour` is the poster's dominant colour as it is, and as it is it can be
  * anything: a near-black, a neon green. So it is never painted as stored: each role keeps
@@ -25,43 +25,37 @@ import { hexToOklch, inSrgbGamut } from "@/lib/oklab";
  */
 
 /**
- * The hover glow's colour — issue #363 — the other role a poster's colour plays.
+ * The colour of the shadow a lifted poster casts (`.poster-lift`, `app/globals.css`).
  *
- * A glow has no text on it, so the wash's contrast clamp does not apply, and the wash's
- * own values would be invisible here: a 96% glow around a poster on a 96.9% ground is no
- * glow at all. So it is a separate pair of numbers, at a mid lightness either theme can
- * see against its ground, with the chroma capped so a neon poster glows rather than
- * shouts. The hue is the poster's, as it is for the wash.
- *
- * **One value for both themes**, unlike the wash: a mid lightness is seen against either
- * ground, so there is nothing for the theme to choose.
+ * A mid lightness either theme can see against its ground, with the chroma capped so a neon
+ * poster casts softly. The hue is the poster's. One value for both themes: there is no text
+ * on a shadow, so there is nothing for the theme to choose.
  */
-export const GLOW = { l: 0.62, maxChroma: 0.14 } as const;
+export const LIFT = { l: 0.62, maxChroma: 0.14 } as const;
 
-/** The glow, as the `oklch()` a stylesheet reads. */
-export function glowFor(colour: string): string {
+/** The shadow's colour, as the `oklch()` a stylesheet reads. */
+export function liftColourFor(colour: string): string {
   const { c, h } = hexToOklch(colour);
-  const { l, maxChroma } = GLOW;
+  const { l, maxChroma } = LIFT;
   return `oklch(${round(l * 100, 1)}% ${round(Math.min(c, maxChroma), 4)} ${round(h, 1)})`;
 }
 
 /**
- * The custom property a glowing poster carries, read by `.poster-glow` in
- * `app/globals.css` — or nothing for a title with no colour, which then has no glow at
- * all rather than a guessed one.
+ * The custom property a coloured poster carries, read by `.poster-lift` in `app/globals.css`,
+ * or nothing for a title with no colour, which then casts the plain shadow.
  */
-export function posterGlowStyle(colour: string | null): CSSProperties | undefined {
+export function posterLiftStyle(colour: string | null): CSSProperties | undefined {
   if (colour === null) return undefined;
-  return { "--glow": glowFor(colour) } as CSSProperties;
+  return { "--lift-colour": liftColourFor(colour) } as CSSProperties;
 }
 
 /**
  * The band — Charcoal, issue #398 (handoff §10). The fill behind a title's hero artwork,
  * and what shows while the artwork loads or when there is none. The third role a poster's
  * colour plays, and the first one with white over it: the wash's numbers only ever had
- * `--text` and `--dim` on them, and the glow has no text at all.
+ * `--text` and `--dim` on them, and the lift's shadow has no text at all.
  *
- * - **The stored hue**, as the wash and the glow keep it.
+ * - **The stored hue**, as the wash and the lift's shadow keep it.
  * - **52% lightness**, where white on it clears 4.5:1 at every hue the sRGB gamut allows.
  * - **Chroma capped at 0.17**, then **reduced until the colour is inside sRGB**. At 52%
  *   lightness a vivid green or blue is far outside the gamut, and a browser handed one
@@ -69,7 +63,7 @@ export function posterGlowStyle(colour: string | null): CSSProperties | undefine
  *   So the gamut mapping happens here, along chroma alone, and the browser is only ever
  *   handed a colour it can paint as written.
  *
- * **One value for both themes**, like the glow: it sits under a scrim in the theme's own
+ * **One value for both themes**, like the lift's shadow: it sits under a scrim in the theme's own
  * `ground` (`TITLE_SCRIM` below), so it never has to clear a theme's text by itself.
  * A title with no stored colour gets no band at all — the area shows `sunk`. Never on
  * a control, never on watch state.

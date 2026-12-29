@@ -268,8 +268,8 @@ describe("the library entry cell", () => {
      * poster's own edge, exactly as on the lists icon grid, and a `--raised` panel behind
      * a full-bleed poster would be a ground nobody can see.
      *
-     * *No shadow, no lift* survives all of it and is the half that has never
-     * moved — a card is told apart by its hairline, and this is not a card.
+     * No shadow and no lift at rest — a card is told apart by its hairline, and this is not
+     * a card. Under a mouse the poster lifts, which is the stylesheet's (`.poster-lift`).
      */
     expect(one).not.toContain("rounded-[18px]");
     expect(one).not.toContain("bg-raised");

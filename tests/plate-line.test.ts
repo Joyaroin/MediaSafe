@@ -3,6 +3,9 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { EPISODE_ROW_UP_NEXT } from "@/app/(signed-in)/library/episode-line";
+import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
+
 /**
  * Issue #330 — the plate line, and the dark poster ring that replaces it (the
  * spec-326 Polish section).
@@ -146,7 +149,6 @@ const RAISED_CONTAINERS: readonly { readonly file: string; readonly count: numbe
   { file: "app/(signed-in)/lists/list-row.tsx", count: 1 }, // a list row
   { file: "app/(signed-in)/lists/[listId]/list-detail-surface.tsx", count: 1 }, // a list's three-dot menu (#402)
   { file: "app/(signed-in)/library/title-actions.tsx", count: 1 }, // a title's three-dot menu (#403)
-  { file: "app/(signed-in)/library/episode-line.ts", count: 1 }, // the Up next episode's raised row (#403)
   { file: "app/(signed-in)/import/import-surface.tsx", count: 1 }, // the running import's card (#406)
   { file: "app/(signed-in)/you/you-surface.tsx", count: 1 }, // You's watch-time card (#405)
   { file: "app/(signed-in)/settings/settings-group.tsx", count: 1 }, // Settings' group card (#405)
@@ -164,6 +166,7 @@ const EXEMPT_BG_RAISED: readonly { readonly file: string; readonly count: number
   { file: "app/segmented.tsx", count: 1, reason: "the segmented control track — Library's view, a list's view and Settings' appearance share it (#397)" },
   { file: "app/poster-frames.tsx", count: 1, reason: "the raised middle frame of the sign-in and first-run picture, edged by hair-line like the frames beside it (#406)" },
   { file: "app/buttons.ts", count: 1, reason: "DIALOG_FRAME, which keeps its border and its one shadow; plate-line is a box-shadow too, and two on one element fight (#397)" },
+  { file: "app/(signed-in)/library/episode-line.ts", count: 1, reason: "the Up next episode's raised row, which wears the coral line instead: a box-shadow too (#640)" },
 ];
 
 /** `you-list-card.tsx` carries both a must-carry and an exempt site, so a file's
@@ -176,6 +179,13 @@ function withPlateLine(file: string): string[] {
 function withoutPlateLine(file: string): string[] {
   return bgRaisedLines(file).filter((line) => !/\bplate-line\b/.test(line));
 }
+
+describe("the Up next row's line is coral, in the plate line's place", () => {
+  it("wears HOW_FAR_YOU_ARE.line and not plate-line", () => {
+    expect(EPISODE_ROW_UP_NEXT).toContain(HOW_FAR_YOU_ARE.line);
+    expect(EPISODE_ROW_UP_NEXT).not.toMatch(/\bplate-line\b/);
+  });
+});
 
 describe("every raised container carries the plate line", () => {
   for (const { file, count } of RAISED_CONTAINERS) {

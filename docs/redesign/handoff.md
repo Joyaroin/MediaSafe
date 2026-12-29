@@ -11,7 +11,8 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
 - **Errors:** every error has a `danger` line, a warning sign in `danger` and words in `text`,
   in place of the outlined panel with no alarm colour. Its own main button is solid `text`, not
   coral. A destructive button or menu item keeps `text` words, with a `danger` line or icon.
-  No text is set in `danger` (#641).
+  No text is set in `danger` (#641). The did-not-start page gets the solid button only, and the
+  offline banner stays plain `text` and `ground`.
 - **Selection:** a fill, in place of the outlined selection: `sunk` for a segment or the sidebar's
   current item, `text` with `ground` words for a chip, and on the phone bar the coral icon alone. A
   picked poster keeps its outline. Keyboard focus is a 2px `text` ring, 3px out; a field keeps its
@@ -23,8 +24,13 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   place of the framed bar that read `--color-accent`. `app/icon.svg` and the mark in
   `app/press-mark.tsx` each draw it, the touch icon is that mark with square corners, and
   `tests/manifest.test.ts` holds all three to one drawing (#643).
+- **How far you are:** Tonight's watched segments, You's heatmap (from `sunk` to coral) and an inset
+  line round the up next episode are coral, in place of `text`, a ramp from `hair` to `text` and the
+  plate line. Progress bars on posters stay white (#640).
 - **Movement:** to be filled in by #648.
-- **Tilt:** to be filled in by #646.
+- **Tilt:** gone. Under a mouse a poster in a grid, rail or shelf lifts 7px instead, with a soft
+  shadow in its own colour (black in light and very faint in dark without one), in place of the tilt
+  and the hover glow. Nothing lifts on touch or with reduced motion (#646).
 
 Written 11 October 2026 against `main` at `efb4b59`. Design name: **Charcoal**.
 

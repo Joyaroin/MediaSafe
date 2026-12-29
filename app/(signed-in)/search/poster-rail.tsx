@@ -63,16 +63,19 @@ export function PosterRail({
       >
         {tiles.map((tile, index) => (
           <li key={tile.key} className="w-28 shrink-0 snap-start">
-            <Link href={tile.href} className="group block">
-              <Poster
-                posterPath={tile.posterPath}
-                name={tile.name}
-                width={112}
-                className="w-full transition duration-[var(--dur-fast)] group-hover:brightness-110 [--poster-radius:var(--radius-1)]"
-                // The first two are on screen without scrolling at every width this rail
-                // is drawn at; the rest arrive as the track is swiped.
-                aboveFold={index < 2}
-              />
+            <Link href={tile.href} className="lift-tile group block">
+              {/* A rail tile is given no colour, so its shadow is the plain one. */}
+              <div className="poster-lift">
+                <Poster
+                  posterPath={tile.posterPath}
+                  name={tile.name}
+                  width={112}
+                  className="w-full transition duration-[var(--dur-fast)] group-hover:brightness-110 [--poster-radius:var(--radius-1)]"
+                  // The first two are on screen without scrolling at every width this rail
+                  // is drawn at; the rest arrive as the track is swiped.
+                  aboveFold={index < 2}
+                />
+              </div>
 
               {/* The Rail's caption (Charcoal §6): a `14/500` name over a `12px` dim line. */}
               <p className="mt-1.5 truncate text-item font-medium text-text">{tile.name}</p>

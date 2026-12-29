@@ -246,34 +246,6 @@
   }
 }
 
-/* ── The poster glow — issue #363 ────────────────────────────────────────────────────
-   Hovering a poster in the Library grid or a You rail lights a soft glow around it in the
-   title's own colour; the rest of the tile stays neutral. `--glow` is set inline from
-   `app/poster-tint.ts`'s `posterGlowStyle`, and only on a title that has a colour, so a
-   title without one never gets this class and never glows.
-
-   On the tile's existing hover — the `pressable` the cell and the tile already are — and
-   only where hover is real (`hover: hover`), so a phone's tap never strands a glow on the
-   poster it opened. CSS only: the cell and the tile stay server components. Under reduced
-   motion the glow still comes, without easing in. The radius follows the poster inside it
-   (`--poster-radius`), so the glow is the poster's shape. */
-.poster-glow {
-  border-radius: var(--poster-radius, var(--radius-1));
-  transition: box-shadow var(--dur-base) var(--ease-out-quart);
-}
-
-@media (hover: hover) {
-  .pressable:hover .poster-glow {
-    box-shadow: 0 14px 30px -10px color-mix(in oklab, var(--glow) 85%, transparent);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .poster-glow {
-    transition: none;
-  }
-}
-
 /* ── The reader has asked for more contrast — issue #329 ─────────────────────────────
    `prefers-contrast: more` used to be ignored outright. It now closes the ramp by one
    step, in both schemes, with no value declared beyond the two tokens already on it:
@@ -787,7 +759,7 @@
    container the way `field-well` and `frosted` record their own pre-naming history; nothing
    here is a custom property, and nothing new is added to §2's palette.
 
-   **Applied to every raised container — result rows, list rows, rail cards, programme-note
+   **Applied to raised containers — result rows, list rows, rail cards, programme-note
    panels — and never to a field.** `field-well`'s own inset ring above is load-bearing: it
    thickens to `2px` on focus and *is* the focus indicator, so a second inset shadow on the
    same element would either stack at rest or fight the state that already owns this
@@ -799,7 +771,7 @@
    dark — see the note beside them for why a poster needs the stronger value and a card does
    not. */
 /* A season's progress segments at rest — handoff §6: one `4px` segment per aired
-   episode, watched in `text`, the rest at 16% ink in light and 24% white in dark. The
+   episode, watched in coral, the rest at 16% ink in light and 24% white in dark. The
    one place the two themes want a different share of the same token, so the share is
    chosen under the same three theme states every token resolves through. Tonight's
    featured episode is the first caller (issue #400). */
@@ -1215,31 +1187,6 @@
      asking each call site to add a class. Overridden for dark just below, to the poster
      ring — one ring per element, always, never both. */
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-text) 9%, transparent);
-}
-
-/* The desktop tilt (`app/poster-tilt.ts`, UI overhaul): a poster under a mouse leans toward
-   it, and settles back when the mouse leaves. Fine pointers with hover only — a phone never
-   gets `data-tilting` — and nothing at all under reduced motion. `transform` rather than
-   `translate`/`rotate`, because the perspective has to be part of the same function list. */
-@media (hover: hover) and (pointer: fine) {
-  .poster {
-    /* `filter` too: this unlayered rule outranks the `transition` utility some call sites
-       put on a poster for their hover brighten, so it has to carry that one as well. */
-    transition:
-      transform var(--dur-slow) var(--ease-out-quart),
-      filter var(--dur-fast) var(--ease-out-quart);
-  }
-  .poster[data-tilting] {
-    transform: perspective(700px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg))
-      scale(1.03);
-    transition-duration: var(--dur-fast);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .poster[data-tilting] {
-    transform: none;
-  }
 }
 
 /* ── The dark poster ring — issue #330 ───────────────────────────────────────────────
@@ -2312,7 +2259,7 @@
 /* ── #638 section: selection (#642) ── start ─────────────────────────────────────── */
 
 /* The library grid's cell is `offscreen-skippable`, whose `content-visibility` contains paint
-   to the cell, which would cut a glow or a focus ring off flat at the poster's sides. The clip
+   to the cell, which would cut a shadow or a focus ring off flat at the poster's sides. The clip
    margin is `24px` of room to draw in round every cell. A browser that does not know
    `overflow-clip-margin` is given the ring by the second rule, which lifts the containment off
    the one cell the keyboard is in. */
@@ -2345,6 +2292,85 @@ html {
 /* ── #638 section: tick (#645) ── end ───────────────────────────────────────── */
 
 /* ── #638 section: lift (#646) ── start ─────────────────────────────────────── */
+
+/* A poster under a mouse lifts, with a soft shadow in the title's own colour (spec #638, #646).
+   `lift-tile` marks what is pointed at (the link, the cell or the list's entry), `poster-lift`
+   the box that rises and casts, `poster-lift-along` what rises with it and casts nothing. The
+   tile holds still, so pointing near a poster's edge cannot lift and drop it by turns.
+
+   `--lift-colour` is set inline by `app/poster-tint.ts`'s `posterLiftStyle`. A poster with no
+   colour casts `--lift-plain`: black in light, 10% `text` in dark.
+
+   A tile being pressed, picked or reached by the keyboard stays flat: a risen poster would be
+   painted over the ring and the picked outline. */
+.lift-tile {
+  --lift-by: 7px;
+}
+
+.poster-lift {
+  position: relative;
+  border-radius: var(--poster-radius, var(--radius-1));
+  --lift-plain: rgb(0 0 0 / 45%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .poster-lift {
+    --lift-plain: color-mix(in oklab, var(--color-text) 10%, transparent);
+  }
+}
+
+:root[data-theme="dark"] .poster-lift {
+  --lift-plain: color-mix(in oklab, var(--color-text) 10%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lift-tile:hover:not(:active, [aria-pressed="true"], :focus-visible, :has(:focus-visible)) .poster-lift {
+    box-shadow: 0 16px 30px -12px var(--lift-colour, var(--lift-plain));
+  }
+
+  /* The grid cell's `content-visibility` contains paint. A browser that does not know
+     `overflow-clip-margin` would cut the risen poster off at the cell's top. */
+  .offscreen-skippable:hover {
+    content-visibility: visible;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .poster-lift,
+  .poster-lift-along {
+    transition:
+      translate var(--dur-base) var(--ease-out-quart),
+      box-shadow var(--dur-base) var(--ease-out-quart);
+  }
+
+  .poster-lift-along {
+    position: relative;
+  }
+
+  .lift-tile:hover:not(:active, [aria-pressed="true"], :focus-visible, :has(:focus-visible))
+    :is(.poster-lift, .poster-lift-along) {
+    translate: 0 calc(-1 * var(--lift-by));
+  }
+
+  /* Flat at once on a press, not eased back. */
+  .lift-tile:active :is(.poster-lift, .poster-lift-along) {
+    transition: none;
+  }
+
+  /* The pressed poster drops from under a pointer that was on its top edge. This keeps the
+     tile there, so the click and the hold still land. The `12px` is for the press's own
+     shrink, which pulls the tile's top down. What rises along with the poster gets the same,
+     only while its own button is pressed: on any press it would cover the poster's strip. */
+  .lift-tile:active .poster-lift::before,
+  :active > .poster-lift-along::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: 100%;
+    height: calc(var(--lift-by) + 12px);
+  }
+}
+
 
 /* ── #638 section: lift (#646) ── end ───────────────────────────────────────── */
 
