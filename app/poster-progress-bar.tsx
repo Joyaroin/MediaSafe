@@ -20,12 +20,10 @@ import { libraryProgressFraction } from "@/app/(signed-in)/library/library-progr
  * ── Charcoal: `3px` of white, and no track (handoff §6) ────────────────────────────
  *
  * The poster cell's bar is *a `3px` white bar along the poster's bottom edge*, the same on
- * phone and desktop. White rather than the accent, because the accent is the text colour
- * now and would be near-black on a light theme, over artwork it does not know; and no
- * track, because the boards draw none. The `5px` rule on a `--ground` track it replaces
- * was the accent's answer to the same question.
+ * phone and desktop. White rather than the accent, which has no contrast floor over
+ * artwork it does not know; and no track, because the boards draw none.
  *
- * White over artwork only: a title with no artwork is the `raised` initials tile, white
+ * White over artwork only: a title with no artwork is the `sunk` initials tile, pale
  * in light, so `Poster` sets `--poster-ink` to `text` there and the bar reads it.
  *
  * What the track used to say — *started, none watched* — is still in the markup as a bar

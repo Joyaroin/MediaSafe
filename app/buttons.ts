@@ -2,13 +2,12 @@ import { THE_BUTTON_REGISTER } from "./accent-meaning";
 import { IN_FLIGHT } from "./button-states";
 
 /**
- * The buttons — issue #357's three kinds, redrawn for Charcoal (issue #397, handoff §5.2
- * and §6). There is no accent hue any more, so emphasis is a shape, not a colour:
+ * The buttons — issue #357's three kinds, redrawn by issue #397 and recoloured by #639.
  *
- * - **Primary** is *filled* — `text` ground, `ground` ink. The one main action on a
+ * - **Primary** is *filled* — the accent with `accent-ink` on it. The one main action on a
  *   surface (a screen, a dialog, a sheet or a toast), and nothing else. Search's per-row
  *   *Add* pill is the one exception: each is the main action of its own row.
- * - **Secondary** is *quiet* — `raised` on the page, `hair` on a card or dialog
+ * - **Secondary** is *quiet* — `sunk`, on the page and on a card alike
  *   (`quiet-fill`, `app/globals.css`). Every other action.
  * - **Plain** is text alone — links, tertiary actions, *Dismiss*.
  * - **Destructive** is *danger* — a `1px` inset `danger` line and `danger` text, never a
@@ -89,7 +88,7 @@ export const SECONDARY_PILL = `${PILL} quiet-fill text-text`;
 
 /**
  * Every modal `<dialog>`'s frame — one shape, one hairline, one entrance. Raised since
- * Charcoal, so a quiet button or a field inside takes its on-card form by itself
+ * Charcoal, so a field inside takes its on-card form by itself
  * (`.bg-raised` in `app/globals.css`). It keeps its `border` and its one shadow rather
  * than taking `plate-line`: both are box-shadows, and two on one element is a fight over
  * which Tailwind emits last.

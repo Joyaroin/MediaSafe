@@ -8,8 +8,8 @@
  * which card it is in, so the row's classes are shared here rather than restated in five
  * files that would drift.
  *
- * The card is `raised`, so a quiet button or a field inside it takes its on-card form by
- * itself (`.bg-raised` in `app/globals.css`) — no control here has to be told.
+ * The card is `raised`, so a field inside it takes its on-card form by itself
+ * (`.bg-raised` in `app/globals.css`) — no control here has to be told.
  */
 export function SettingsGroup({
   id,

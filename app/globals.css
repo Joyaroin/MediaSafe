@@ -1,121 +1,97 @@
 @import "tailwindcss";
 
 /* ═══════════════════════════════════════════════════════════════════════════════════
-   The visual world — Charcoal (issue #394, `docs/redesign/handoff.md`). **This stylesheet
+   The visual world — black and coral (spec #638, its first step #639). **This stylesheet
    is the single declaration site for every token**, and there is no second copy of any
    value anywhere.
 
-   Warm charcoal greys in both schemes, and **no accent hue**: the posters carry the
-   colour and the interface stays neutral. The one hue the interface has of its own is
-   `--danger`, for what takes something away. The history is in `git log`: the
-   letterpress world of #134, the Catalogue Wall dark palette, the linen light palette of
-   #255 and #327 — none of their values survives here.
+   Black and white grounds, neutral greys, and two hues of the interface's own: `--accent`
+   (coral) and `--danger` (a deeper red). The posters carry the rest of the colour. The
+   visual reference is `design/refined/`. The history is in `git log`.
 
-   The colour tokens are declared once — `--ground`, `--raised`, `--hair`, `--text`,
-   `--dim`, `--accent`, `--accent-ink`, `--danger` — as plain custom properties on `:root`,
-   with one dark set (`--dark-*`) mapped in for the system's dark scheme and for a reader
-   who chose *Dark* (the three theme states, below). `@theme` points Tailwind's generated
-   colour utilities at those properties rather than at fixed values, which is what makes
-   one declared token resolve per scheme with no `.dark` class and no second copy of the
-   palette.
+   The colour tokens are declared once — `--ground`, `--raised`, `--sunk`, `--hair`,
+   `--text`, `--dim`, `--accent`, `--accent-ink`, `--danger` — as plain custom properties
+   on `:root`, with one dark set (`--dark-*`) mapped in for the system's dark scheme and
+   for a reader who chose *Dark* (the three theme states, below). `@theme` points
+   Tailwind's generated colour utilities at those properties rather than at fixed values,
+   which is what makes one declared token resolve per scheme with no `.dark` class and no
+   second copy of the palette.
 
    Neither theme is "the" theme — the phone at 11pm and the desktop in daylight are both
    real scenes, so the system decides unless the reader has said otherwise, and the
    browser's own surfaces (selection, scrollbars, caret, focus ring) are painted from the
    same tokens in both.
 
-   ── Emphasis without colour — handoff §5.2 ──────────────────────────────────────────
+   ── What holds the colours ──────────────────────────────────────────────────────────
 
-   With no accent hue, emphasis is a treatment, not a colour:
+   `tests/contrast.test.ts` holds every pairing the interface relies on to its floor, in
+   both schemes. It cannot see two of spec #638's rules: **`--accent` never sets text, and
+   `--danger` never sets text** — neither clears the text floor in both schemes, so text
+   beside them is `--text`. Call sites that still do are #650's (accent) and #641's (danger)
+   to change. `app/accent-meaning.ts` names what may spend the accent.
 
-   - **Filled** — `text` ground, `ground` ink. The one main action on a surface (a screen,
-     a dialog, a sheet or a toast), or a recorded watch (the filled tick). At most one
-     filled button per surface; Search's per-row *Add* is the one exception, each the main
-     action of its own row.
+   ── Treatments ──────────────────────────────────────────────────────────────────────
+
+   - **Filled** — a solid face. The one main action on a surface (a screen, a dialog, a
+     sheet or a toast) is the accent with `--accent-ink` on it, at most one per surface;
+     Search's per-row *Add* is the one exception, each the main action of its own row. A
+     recorded watch is a filled tick.
    - **Outlined** — a 1.5px inset `text` line (`selected-line`): what is currently
-     selected, and nothing else.
-   - **Quiet** — a `raised` fill on the page, a `hair` fill on a card: every other action.
+     selected.
+   - **Quiet** — a `sunk` fill, on the page and on a card alike: every other action.
    - **Plain** — text alone, in `text` or `dim`.
-   - **Danger** — a 1px inset line and text in `danger`, never a fill at rest.
-
-   `--accent` survives as a name, equal to `--text` (and `--accent-ink` to `--ground`), so
-   every `bg-accent text-accent-ink` call site draws the filled face. What may be filled is
-   rationed by **meaning**, not by colour: `app/accent-meaning.ts` names the two —
-   `RECORDS_A_WATCH` (the filled tick) and `THE_BUTTON_REGISTER` (the filled button) — and
-   every call site declares one. Focus, selection and the caret use the brightest neutral
-   too; none of them is a meaning.
+   - **Danger** — a 1px inset line in `danger`, never a fill at rest.
    ═══════════════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  /* Light — the desktop in daylight, and the phone in daylight too.
-
-     ── Charcoal — issue #395 ────────────────────────────────────────────────────────────
-     Warm charcoal greys with **no accent hue**: the posters carry the colour and the
-     interface stays neutral. The values are the Charcoal handoff's table (§5.1 of
-     `docs/redesign/handoff.md`), whose hex is the source of truth; each `oklch()` below
-     resolves to that hex exactly. They stay `oklch()` rather than hex for issue #327's
+  /* Light — the desktop in daylight, and the phone in daylight too. The values are the
+     table in spec #638, section 1. They are `oklch()` rather than hex for issue #327's
      reason — lightness, chroma and hue drift are a glance here and colour math at a hex.
 
-     **`--raised` now sits *above* `--ground` in light.** The linen palette inverted the
-     usual step — its `--raised` was a well pressed *below* the sheet (`#eeede6` on
-     `#f7f5ed`) — and that no longer holds: a card is white (`#ffffff`) on a warm
-     off-white page (`#f4f2ee`), the same direction dark has always had. What has not
-     changed is the rule the step served: **no shadows on cards**. The tone step from
-     `--ground` to `--raised`, plus `plate-line`, is the only lift.
+     **`--raised` is all but `--ground`** (99.2% on 100%, and 11.2% on black in dark), so a
+     card is told apart by its hairline (`plate-line`), not by its tone, and there are **no
+     shadows on cards**.
 
-     **`--accent` is `--text`, and `--accent-ink` is `--ground`** — the same strings,
-     declared again rather than pointed at with `var()`, because every suite that reads
-     the palette reads each token's single declaration as an `oklch()` literal. Every
-     `bg-accent text-accent-ink` and `text-accent` call site keeps working; a filled
-     control now draws in the text colour rather than in vermilion, and the meanings in
-     `app/accent-meaning.ts` keep their names. */
-  --ground: oklch(96.2% 0.006 85);
-  --raised: oklch(100% 0 0);
-  --hair: oklch(88% 0.012 85);
-  --text: oklch(21.8% 0.006 92);
-  --dim: oklch(47.2% 0.014 85);
-  --accent: oklch(21.8% 0.006 92);
-  --accent-ink: oklch(96.2% 0.006 85);
-  /* The destructive action's colour — issue #357. Since Charcoal, the only hue in the
-     interface besides the artwork; never a fill at rest, so Remove cannot be mistaken for
-     the primary action. */
-  --danger: oklch(50.1% 0.178 28.7);
+     **`--sunk` is the fill that says something is there**: a quiet button, a loading block
+     and an artwork placeholder. It clears 1.2:1 on both `--ground` and `--raised`, as
+     `--hair` does. */
+  --ground: oklch(100% 0 0);
+  --raised: oklch(99.2% 0 0);
+  --sunk: oklch(91.5% 0 0);
+  --hair: oklch(85% 0 0);
+  --text: oklch(21.8% 0 0);
+  --dim: oklch(43% 0 0);
+  --accent: oklch(66% 0.19 25);
+  --accent-ink: oklch(0% 0 0);
+  /* The destructive action's and the failure's colour — issue #357. Never a fill at rest,
+     so Remove cannot be mistaken for the primary action. */
+  --danger: oklch(45% 0.185 27);
 
-  /* ── `--dim` clears its floor on the harder ground, in both schemes ─────────────────
-     `--dim` carries the metadata line (year, runtime, episode count) at 12–13px, which is
-     normal text by any reading, so it is held to the same floors as `--text`
-     (`tests/contrast.test.ts`): **4.5:1 on `--raised` in light** (6.8:1 here) and **the
-     APCA content-text floor, Lc 60, on `--dark-raised` in dark** (Lc 60 here, and 62 on
-     `--dark-ground`). WCAG 2 has nothing useful to say near black, which is why dark is
-     held to the perceptual floor instead. The first dark `--dim` the Charcoal boards drew,
-     `#aba69d`, measured Lc 52 on `--dark-raised` — it fails, and must not come back.
-
-     Issue #327 found both `--dim` values landing **20 L from `--text`** and asked the next
-     re-tint to hold that step. Charcoal cannot: its dark ground is lighter, so the darkest
-     dark `--dim` that clears Lc 60 on `--dark-raised` is 18 L from `--dark-text`, and the
-     light one is 25 L from `--text`. The step was a coincidence of the linen palette, not
-     a rule; the floors are the rule.
+  /* ── `--dim` carries the metadata ────────────────────────────────────────────────────
+     Year, runtime, episode count, at 12–13px: normal text by any reading, so it is held to
+     the same floors as `--text` (`tests/contrast.test.ts`), on every ground including
+     `--sunk`: 4.5:1 in light and the APCA content-text floor, Lc 60, in dark. WCAG 2 has
+     nothing useful to say near black, which is why dark is held to the perceptual floor
+     instead.
 
      `--dim` is still never load-bearing on its own — every state it colours is also carried
      by the label register or a dimmed name (`library-state.ts`, `library-entry-cell.tsx`) —
-     but a year, a runtime or an episode count is `--dim` and nothing else, and that is
-     exactly the text this fix was for. */
+     but a year, a runtime or an episode count is `--dim` and nothing else. */
 
   /* ── The three tokens the handoff proposes to add, and why none of them is here ──────
      Its table names `--well` for the artwork placeholder, and offers `--body` for synopsis
      paragraphs and `--rule-soft` for the episode-row divider. All three already exist under
-     other names: **the well is `--raised`**, **the soft rule is `--hair`**, and **the body
+     other names: **the well is `--sunk`**, **the soft rule is `--hair`**, and **the body
      colour is `--text`**. Nothing new is declared, so dark keeps working without three
      further values to map twice — which is the whole cost this file's one-declaration-site
-     argument is trying to avoid. `bg-raised`, `border-hair` and `text-text` are what the
+     argument is trying to avoid. `bg-sunk`, `border-hair` and `text-text` are what the
      handoff's three names resolve to; there is no `bg-well`, `text-body` or
      `border-rule-soft` to reach for, deliberately. */
 
   /* ── No separate heading step — issue #357 ──────────────────────────────────────────
      There was an `--ink` a step darker than `--text` for headings. In dark the two were the
      same value, and the code used them interchangeably, so it is gone: headings and body
-     share `--text`, which is 11.5:1 on the light ground. Weight and size carry the
-     hierarchy. */
+     share `--text`. Weight and size carry the hierarchy. */
 
   /* ── The phone tab bar's height, and why it is declared here ──────────────────────
      `44px` cell + `8px` top padding + `22px` bottom padding + the `1px` `hair` top
@@ -132,16 +108,9 @@
   --tab-bar-height: 75px;
 
   /* ── The dark palette's values, declared here and applied below ───────────────────
-     Dark — the phone at 11pm. The Charcoal handoff's dark column (issue #395), on the same
-     warm greys as light, so night reads as the same product as day. The ground is lighter
-     than the near-black it replaces (`#181715`), and `--dark-accent` / `--dark-accent-ink`
-     are `--dark-text` / `--dark-ground` declared again, for the reason the light pair is.
-
-     `--dark-danger` (`#ff7a6b`) measures about Lc 50–52 on the two dark grounds: above the
-     Lc 45 floor for large text, under the Lc 60 content floor `--text` and `--dim` are held
-     to, and where the previous dark danger already sat. The handoff leaves it open; until
-     answered, danger text is set at 14px or larger at weight 500 or more, and is never the
-     only cue.
+     Dark — the phone at 11pm. The dark column of spec #638's table, on black. `--sunk` and
+     `--hair` are lighter here than in the visual reference, because at the reference's
+     values a picked item and a loading block almost vanish on black.
 
      **Why the dark palette is a named set rather than a second `:root` block.** There are
      two ways to be in dark — the system asked, or the reader answered — and they are two
@@ -151,14 +120,15 @@
      site**. Declared once here and mapped twice below, each colour still appears exactly
      once; what repeats is the mapping, where a mistake is a visibly wrong colour rather
      than a silent drift between two copies. */
-  --dark-ground: oklch(20.5% 0.004 85);
-  --dark-raised: oklch(24.9% 0.005 68);
-  --dark-hair: oklch(33.1% 0.008 75);
-  --dark-text: oklch(95.6% 0.009 85);
-  --dark-dim: oklch(77.5% 0.014 82);
-  --dark-accent: oklch(95.6% 0.009 85);
-  --dark-accent-ink: oklch(20.5% 0.004 85);
-  --dark-danger: oklch(73.18% 0.165 28.3);
+  --dark-ground: oklch(0% 0 0);
+  --dark-raised: oklch(11.2% 0 0);
+  --dark-sunk: oklch(24% 0 0);
+  --dark-hair: oklch(31% 0 0);
+  --dark-text: oklch(95.6% 0 0);
+  --dark-dim: oklch(79% 0 0);
+  --dark-accent: oklch(78.3% 0.126 25);
+  --dark-accent-ink: oklch(0% 0 0);
+  --dark-danger: oklch(64% 0.235 27);
 }
 
 /* ── The three theme states ──────────────────────────────────────────────────────────
@@ -183,6 +153,7 @@
     color-scheme: dark;
     --ground: var(--dark-ground);
     --raised: var(--dark-raised);
+    --sunk: var(--dark-sunk);
     --hair: var(--dark-hair);
     --text: var(--dark-text);
     --dim: var(--dark-dim);
@@ -197,6 +168,7 @@
   color-scheme: dark;
   --ground: var(--dark-ground);
   --raised: var(--dark-raised);
+  --sunk: var(--dark-sunk);
   --hair: var(--dark-hair);
   --text: var(--dark-text);
   --dim: var(--dark-dim);
@@ -348,11 +320,11 @@
      a ground for. */
   --color-ground: var(--ground);
   --color-raised: var(--raised);
+  --color-sunk: var(--sunk);
   --color-hair: var(--hair);
   --color-text: var(--text);
   --color-dim: var(--dim);
-  /* The accent: the one main action on a surface, and a watch — `app/accent-meaning.ts`
-     names every reason it may be spent. */
+  /* The accent, coral — `app/accent-meaning.ts` names every reason it may be spent. */
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-danger: var(--danger);
@@ -403,8 +375,7 @@
 
      **Half of that is now false.** The linen redesign rounds every card, field, chip and
      pill it draws. What survives untouched is the other half: there are still **no drop
-     shadows anywhere** in the application, and the tone step between `--raised` and
-     `--ground` is the only lift there is.
+     shadows on cards**.
 
      The token stays because the bill's own surfaces — the programme note, Settings,
      sign-in — are not redrawn and are still square.
@@ -566,6 +537,10 @@
   /* Charcoal, issue #407 (handoff §11.1). */
   --dur-roll: 280ms; /* a line of text replaced in place          */
   --dur-travel: 420ms; /* something moving to another place, and a failure rewinding */
+  /* Spec #638, section 7: the light that runs once along a finished season's bar, after
+     the segments have joined. `tests/motion-timing.test.ts` holds join and light inside
+     the mark's hold. Nothing reads it yet; the Tonight ticket (#648) will. */
+  --dur-sweep: 700ms;
   /* Issue #301. Not a motion — nothing here travels or eases — but named and kept on
      this ramp for the same reason the ramp exists at all: a delay a reader can feel is
      a decision, not a literal buried at a call site. Up next renders in 175–235ms and
@@ -635,8 +610,8 @@
   }
 
   /* Browser surfaces carry the design too. Selection, the caret and the focus ring are the
-     brightest neutral against the ground — `text` — as every emphasis in Charcoal is
-     (handoff §5.2). None of them is one of `app/accent-meaning.ts`'s meanings. */
+     brightest neutral against the ground — `text`. None of them is one of
+     `app/accent-meaning.ts`'s meanings. */
   ::selection {
     background: var(--color-text);
     color: var(--color-ground);
@@ -757,7 +732,7 @@
   }
 }
 
-/* ── Emphasis without colour — Charcoal §5.2, issue #397 ─────────────────────────────
+/* ── The three lines — issue #397 ────────────────────────────────────────────────────
    Two lines, both inset `box-shadow`s for `field-well`'s reason: a border occupies layout,
    so a chip gaining its selected line would grow by a pixel and a half and nudge its row.
 
@@ -780,21 +755,19 @@
   box-shadow: inset 0 0 0 1px var(--color-hair);
 }
 
-/* The **quiet** fill: `raised` on the page, `hair` on a card or dialog — the one control
-   that has to change tone with what it sits on, or it vanishes into a raised card. Read
-   from `--quiet-fill` for the same reason `field-well` reads `--field-fill`. */
+/* The **quiet** fill: `sunk`, on the page and on a card or dialog alike (#639). `raised`
+   is too close to `ground` to show a control, and `sunk` clears its floor on both. */
 @utility quiet-fill {
-  background-color: var(--quiet-fill, var(--color-raised));
+  background-color: var(--color-sunk);
 }
 
-/* What makes a surface *a card* to the two fills above: being raised. `.bg-raised` is the
+/* What makes a surface *a card* to `field-well` above: being raised. `.bg-raised` is the
    discriminator here for the reason `pressable`'s tone rule gives below — it is the one
    class every raised container in `app/` already carries, and `tests/plate-line.test.ts`
-   holds that list. Custom properties only, so it styles nothing itself; it changes what
-   a quiet button or a field drawn *inside* it reads. Unlayered, but it declares nothing
-   any utility also declares, so there is no order to win. */
+   holds that list. A custom property only, so it styles nothing itself; it changes what a
+   field drawn *inside* it reads. Unlayered, but it declares nothing any utility also
+   declares, so there is no order to win. */
 .bg-raised {
-  --quiet-fill: var(--color-hair);
   --field-fill: var(--color-ground);
 }
 
@@ -1213,13 +1186,13 @@
    `@utility` is enough now because nothing here reaches a child or a pseudo-element, which
    is the plain-CSS block this replaces along with the plate itself.
 
-   `background: var(--color-raised)` only ever shows for a title with no artwork — TMDB's
+   `background: var(--color-sunk)` only ever shows for a title with no artwork — TMDB's
    CDN is never asked for a size the surface doesn't render, so there is no loading flash
    this covers for. */
 @utility poster {
   position: relative;
   overflow: hidden;
-  background: var(--color-raised);
+  background: var(--color-sunk);
   aspect-ratio: 2 / 3;
   /* Read through a custom property rather than set outright, because turn 9 gives the
      poster its own radius on each surface that redraws one, and a call site cannot
@@ -1294,7 +1267,7 @@
 }
 
 /* ── The sweep — issue #139, title detail's episode row ──────────────────────────────
-   A wash of the accent — the text colour, since Charcoal — across the row it marks,
+   A wash of the accent across the row it marks,
    scaling in from the left and fading out over the same run, so nothing of it is left once
    it settles — the row itself, dimmed, is what says *watched* from here. `position: absolute; inset: 0` inside the
    row's own `relative` `<li>` (`programme-note-episodes.tsx`) is what keeps it out of
@@ -1337,7 +1310,7 @@
 }
 
 /* The hold — the UI overhaul's replacement for the sweep on Up next's cards. The card
-   washes in the accent — the text colour, since Charcoal — the moment a watch is recorded
+   washes in the accent the moment a watch is recorded
    and stays washed for `HOLD_MS` (`up-next-card.tsx`), so the confirmation is a state the
    reader can see rather than a flash they have to catch. `RECORDS_A_WATCH` is the meaning:
    a watch exists because of a press here. A tint and not the filled face, so the row's
@@ -2198,7 +2171,9 @@
   /* The height is the call site's — a line of text off the type ramp, a pill, a poster's
      `2/3` well (`app/skeleton.tsx`). */
   border-radius: var(--poster-radius, var(--radius-1));
-  background: var(--color-raised);
+  /* `sunk`, on the page and inside `pending-card` alike: it clears 1.2:1 on `ground` and
+     on `raised`, so a still block (reduced motion drops the shimmer) can be seen. */
+  background: var(--color-sunk);
   /* The shimmer — the UI overhaul, replacing the opacity breathe. A faint highlight
      sweeps across the block on `transform` alone, so it is compositor work and costs no
      paint per frame on a mid-range phone. `animation-delay: inherit` lets the stagger
@@ -2219,14 +2194,12 @@
   }
 }
 
-/* A card-shaped wait (`app/skeleton.tsx`): the card's own raised ground, with the blocks
-   inside one tone further from it so they still read on it. */
+/* A card-shaped wait (`up-next/loading.tsx`): the card's own raised ground, edged by the
+   plate line like every card, since `raised` alone no longer shows on `ground`. */
 @utility pending-card {
   border-radius: var(--radius-6);
   background: var(--color-raised);
-  & .pending-bar {
-    background: color-mix(in oklab, var(--color-text) 7%, var(--color-raised));
-  }
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-text) 9%, transparent);
 }
 
 /* Staggered down the page so a region reads as one thing loading in its own order rather
@@ -2372,3 +2345,36 @@
     animation-delay: 0s !important;
   }
 }
+
+/* ═══ Spec #638: one section per later ticket ════════════════════════════════════════
+   A ticket that adds styles adds them inside its own section, between its two markers, so
+   that two branches do not meet on the same lines. Find a section by searching for
+   `#638 section`. Everything here is unlayered, after every `@utility` above. */
+
+/* ── #638 section: selection (#642) ── start ─────────────────────────────────────── */
+
+/* ── #638 section: selection (#642) ── end ───────────────────────────────────────── */
+
+/* ── #638 section: type (#644) ── start ─────────────────────────────────────── */
+
+/* ── #638 section: type (#644) ── end ───────────────────────────────────────── */
+
+/* ── #638 section: tick (#645) ── start ─────────────────────────────────────── */
+
+/* ── #638 section: tick (#645) ── end ───────────────────────────────────────── */
+
+/* ── #638 section: lift (#646) ── start ─────────────────────────────────────── */
+
+/* ── #638 section: lift (#646) ── end ───────────────────────────────────────── */
+
+/* ── #638 section: poster (#647) ── start ─────────────────────────────────────── */
+
+/* ── #638 section: poster (#647) ── end ───────────────────────────────────────── */
+
+/* ── #638 section: Tonight (#648) ── start ─────────────────────────────────────── */
+
+/* ── #638 section: Tonight (#648) ── end ───────────────────────────────────────── */
+
+/* ── #638 section: slides (#649) ── start ─────────────────────────────────────── */
+
+/* ── #638 section: slides (#649) ── end ───────────────────────────────────────── */
