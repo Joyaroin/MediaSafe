@@ -14,6 +14,8 @@
   `tests/motion-timing.test.ts`), which need no database. **It does not run the full suite, so the
   batch's own full run is the proof**, and its result goes on the batch PR. A builder runs the tests
   its ticket names or touches.
+- **TMDB.** The import tests in `tests/e2e/error-treatment.spec.ts` send a file to the server,
+  which looks each title up on TMDB. They need `TMDB_READ_ACCESS_TOKEN` in `.env`.
 - No test carries a timing or heavy-rendering tag.
 
 ## Heavy commands

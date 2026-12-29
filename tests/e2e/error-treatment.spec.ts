@@ -18,7 +18,7 @@ import { toStorageState } from "./support/storage-state";
  * `text` words; its *Try again* is solid `text`; a destructive control keeps `text` words.
  * `tests/error-treatment.test.ts` holds the surfaces that can be drawn without a browser.
  *
- * Its own fixture account, and serial: the tests share one list and one show.
+ * Its own fixture account, and serial: the tests down to #659's share one list and one show.
  */
 
 let show: SeededTitle;
@@ -404,25 +404,28 @@ async function holdAction(page: Page) {
 }
 
 /**
- * Records what the page hands to Sentry, and whether `failure` was ever on screen. The local
- * build has no DSN, so one is claimed here: without it nothing is reported at all.
+ * Records what the page hands to Sentry, and whether `failure` was ever on screen. Whether
+ * there is a DSN is set here, not left to `.env`: without one nothing is reported at all.
  */
-async function watchPage(page: Page, failure: string) {
-  await page.evaluate((failure) => {
+async function watchPage(page: Page, failure: string, { dsn = true } = {}) {
+  await page.evaluate(({ failure, dsn }) => {
     const seen = { reports: [] as string[], failure: false };
     Object.assign(window, { seen });
 
-    type Client = { getDsn: () => object; captureException: (error: unknown) => string };
+    type Client = {
+      getDsn: () => object | undefined;
+      captureException: (error: unknown) => string;
+    };
     type Carrier = { defaultCurrentScope: { getClient: () => Client } };
     const sentry = (window as unknown as { __SENTRY__: Record<string, unknown> }).__SENTRY__;
     const client = (sentry[sentry.version as string] as Carrier).defaultCurrentScope.getClient();
-    client.getDsn = () => ({});
+    client.getDsn = () => (dsn ? {} : undefined);
     client.captureException = (error) => String(seen.reports.push(String(error)));
 
     new MutationObserver(() => {
       if (document.body.textContent?.includes(failure)) seen.failure = true;
     }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
-  }, failure);
+  }, { failure, dsn });
 }
 
 const seen = (page: Page) =>
@@ -510,17 +513,44 @@ test("Welcome: an answer lost after the server saved it shows the failure, and a
   await page.goto("/welcome");
   const { empty, panel } = welcome(page);
   await expect(empty).toBeEnabled();
+  await watchPage(page, WELCOME_FAILURE, { dsn: false });
 
   await onActions(page, answerLost);
   await empty.click();
   await expectWelcomeFailure(page);
-  // No DSN in this build, so there is no reference to show.
+  // With no DSN there is no real reference, so none is shown.
   await expect(panel).not.toContainText("Reference");
+  expect((await seen(page)).reports).toHaveLength(0);
   expect(await answeredAt(userId)).not.toBeNull();
 
   await page.unroute("**/*");
   await page.reload();
   await expect(page).toHaveURL(/\/library$/);
+});
+
+test("Welcome: when the next screen does not load after a saved answer, nothing is lost", async ({
+  page,
+}) => {
+  const userId = await signIn(page, { answeredImportOffer: false });
+  await page.goto("/welcome");
+  const { empty } = welcome(page);
+  await expect(empty).toBeEnabled();
+
+  // The answer goes through; every page read after it is dropped.
+  await page.route("**/*", (route) =>
+    route.request().method() === "GET" ? route.abort("failed") : route.fallback(),
+  );
+  const dropped = page.waitForEvent("requestfailed");
+  await empty.click();
+  await dropped;
+  await expect.poll(() => answeredAt(userId)).not.toBeNull();
+
+  await page.unroute("**/*");
+  // Retried: the app's own full-page load can still be on its way.
+  await expect(async () => {
+    await page.goto("/welcome");
+    await expect(page).toHaveURL(/\/library$/);
+  }).toPass({ timeout: WIDE });
 });
 
 test("Welcome: a session the server has ended goes to sign-in, with no failure and no report", async ({
@@ -699,6 +729,10 @@ test("Import: a refused chunk says the same sentence", async ({ page }) => {
   // A watch of an episode its show does not have: the server refuses the whole chunk.
   await choose(page, importFile([{ tmdbId: show1.tmdbId, episodeId: 999_999_999 }]));
   await expectStopped(page, "0 of 1 titles · 0 watches · 0 marked dropped");
+
+  // A reload starts over from a freshly chosen file.
+  await page.reload();
+  await expect(page.getByText("Choose your file")).toBeVisible();
 });
 
 test("Import: a session the server has ended goes to sign-in, with no failure and no report", async ({
