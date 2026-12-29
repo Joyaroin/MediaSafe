@@ -19,6 +19,10 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
 - **Type:** Instrument Sans everywhere, in place of Instrument Serif titles and the italic serif
   finish line. Headings, screen titles and numerals are weight 650 at 0.8 of the sizes below, and
   the word *Tonight* over the artwork is never under 24px (#644).
+- **App icon:** the safe dial, coral on near-black, in the same fixed colours in dark and light, in
+  place of the framed bar that read `--color-accent`. `app/icon.svg` and the mark in
+  `app/press-mark.tsx` each draw it, the touch icon is that mark with square corners, and
+  `tests/manifest.test.ts` holds all three to one drawing (#643).
 - **Movement:** to be filled in by #648.
 - **Tilt:** to be filled in by #646.
 
