@@ -30,10 +30,7 @@ import { useUpNextRepress } from "./use-up-next-repress";
  *   it to move: it animated the *block*, and the block is what turn 9 removed.
  *
  * The top border drops from `2px` to `1px` — the redesign has one hairline weight — and
- * the frosting is turn 9's own recipe rather than the deleted `masthead.tsx`'s: `78%` of the ground
- * under a `22px` blur, against the `95%`/`2px` the two pieces of chrome used to share.
- * The masthead carried the same pair until it was deleted, so the two read as one family; what
- * changed is that the family is genuinely translucent rather than nearly opaque.
+ * the frosting is the `frosted` utility (`app/globals.css`).
  *
  * ── Coral for the active tab's icon ─────────────────────────────────────────────────
  *

@@ -84,7 +84,7 @@ describe("nothing animates a backdrop filter", () => {
   /**
    * **There is deliberately no assertion here that the chrome keeps its frosting.**
    *
-   * There was one, for a day, and it was wrong: it pinned `masthead.tsx` and
+   * There was one, for a day, and it was wrong: it pinned the masthead and
    * `tab-bar.tsx` to `backdrop-blur-[2px]` as a way of saying *this ticket is about
    * animated blur, not about deleting §5's blur radius*. Turn 9 then reframed both pieces
    * of chrome onto the `frosted` utility at a different value, and the assertion failed —

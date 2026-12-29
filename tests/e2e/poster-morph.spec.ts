@@ -8,18 +8,15 @@ import { seedWatchingShow, type SeededTitle } from "./support/fixture-library";
 import { toStorageState } from "./support/storage-state";
 
 /**
- * Issue #305's first property: the poster morph (#303) pairs a source and a destination
- * under one `view-transition-name` — the library grid cell or an Up next row on one side,
- * `titles/[entryId]/pending-poster.tsx` on the other — rather than being skipped, which is
- * what both entry paths did until #303 fixed them for two different reasons (the grid cell
- * minted no name at all; the pending frame replaced the poster with bars before a named
- * destination ever mounted). One test per path, so a regression on either is caught on its
- * own rather than one green test covering for the other.
+ * Issue #305's first property: the title's loading screen (`titles/[entryId]/pending-poster.tsx`)
+ * and its hero (`title-hero.tsx`) give their posters one `view-transition-name`, so the two
+ * pair rather than the transition being skipped. One test opens the title from the Library
+ * and one from an Up next row. Neither the Library's cell nor the row names its poster.
  *
  * ── Its own fixture account, not the shared one ───────────────────────────────────────
  *
  * `global-setup.ts` seeds the one account `pending-hold.spec.ts` depends on carrying **no**
- * library entries. These two tests need the opposite — a title genuinely in the library and
+ * library entries. These tests need the opposite — a title genuinely in the library and
  * genuinely on Up next — so this file mints and signs in as a second account of its own
  * (`test.use({ storageState })` below), rather than writing rows onto the account another
  * file's assertion already depends on being empty.
@@ -30,8 +27,8 @@ import { toStorageState } from "./support/storage-state";
  * incoming one share a `view-transition-name`, so the browser generates **both**
  * `::view-transition-old(name)` and `::view-transition-new(name)` pseudo-elements inside one
  * `::view-transition-group(name)`. A skipped morph produces at most one side of that pair —
- * the tile fades out on its own, or the destination fades in on its own, and nothing travels
- * between them. `document.getAnimations()` is specified to include pseudo-element animations
+ * the old poster fades out on its own, or the new one fades in on its own.
+ * `document.getAnimations()` is specified to include pseudo-element animations
  * (`web.dev`'s own view-transitions guidance queries it exactly this way), so patching
  * `document.startViewTransition` to inspect it at `ready` — the point the spec defines as
  * "the pseudo-element tree is created and the transition is about to start animating" — is a
@@ -127,9 +124,10 @@ async function morphGroupEasing(page: Page): Promise<string | null> {
  *  named pair — the morph pairing rather than being skipped. */
 /**
  * **Waits for the pair rather than sampling for it, and that is the whole of this
- * helper.** Opening a title runs *two* transitions, not one: the first carries the grid
- * or row away and records an old snapshot with no new half yet, and the second is the one
- * that pairs — `::view-transition-group`, `-old` and `-new` all under the poster's name.
+ * helper.** Opening a title runs *two* transitions, not one: the first, into the loading
+ * screen, has no old half under the poster's name, and the second, from the loading screen
+ * to the page, is the one that pairs — `::view-transition-group`, `-old` and `-new` all
+ * under the poster's name.
  *
  * The heading this spec waits on belongs to the destination, so it becomes visible while
  * that second transition is still starting. Reading the observations at that moment sees
@@ -184,7 +182,7 @@ test.beforeAll(async () => {
   const session = await seedFixtureSession();
   seeded = await seedWatchingShow(session.userId);
   // Watched after `seeded`, so it is Tonight's featured show and `seeded` is a row under
-  // it (Charcoal, issue #400) — the row is the morph's Up next end.
+  // it (Charcoal, issue #400) — the Up next test presses that row.
   await seedWatchingShow(session.userId);
 
   const authDir = path.join(__dirname, ".auth");
@@ -199,12 +197,7 @@ test.use({ storageState: path.join(__dirname, ".auth", "poster-morph-session.jso
 
 test.beforeEach(async ({ page }) => {
   /**
-   * Narrow enough to take the phone path on both entry surfaces. `selectable-entry.tsx`'s
-   * `DESKTOP_BREAKPOINT` (`1024px`) decides whether a library tap selects in place or pushes
-   * a route, and `app/(signed-in)/up-next/page.tsx` gates its phone rail behind `lg:hidden`
-   * the same way — below `1024px` both paths actually navigate to `/titles/{id}`, which is
-   * the one case the morph exists for. `500×721` is not an arbitrary phone size: it is the
-   * exact viewport the problem statement's own
+   * A phone-sized window: `500×721` is the exact viewport the problem statement's own
    * measurements were taken against.
    */
   await page.setViewportSize({ width: 500, height: 721 });
@@ -259,18 +252,9 @@ test("the poster morph pairs when opening a title from an Up next row", async ({
 });
 
 /**
- * **Issue #320's own property: the morph pairs like with like.** The three tests above
- * prove the transition *runs* — both an old and a new snapshot under the shared name — but
- * say nothing about what either snapshot looks like. Before #320 the Up next row drew the
- * episode's still at `16:9` and the title's own page always drew its poster at `2:3`, so
- * every one of those transitions above was already pairing two different shapes; it ran and
- * still looked wrong, which no observation of `document.getAnimations()` alone can catch.
- *
- * `seedWatchingShow` mints episodes with no `stillPath` at all, so this fixture already
- * exercised the bug on every run of the suite above without any test noticing: `cardPicture`
- * fell back to the poster even before #320, and the row cropped it into the `16:9` box
- * regardless. This test is the one that would have failed against that build — not on
- * whether the transition ran, but on whether the two ends agreed on a shape.
+ * **Issue #320's property: the row's picture and the title's poster are one shape.** The copy
+ * that flies between them (`app/poster-flight.ts`) is scaled from one box to the other. Before
+ * #320 the Up next row drew the episode's still at `16:9`.
  */
 test("the poster morph pairs the row's picture and the title's poster at one ratio", async ({
   page,
@@ -301,31 +285,14 @@ test("the poster morph pairs the row's picture and the title's poster at one rat
   const rowRatio = rowBox!.width / rowBox!.height;
   const destinationRatio = destinationBox!.width / destinationBox!.height;
 
-  // Both ends of the morph are the poster's own `2/3`, never the row's former `16/9` still
-  // — the property the morph repair depends on: the shared element travels as one picture
-  // at one shape rather than two mismatched ones.
+  // Both are the poster's own `2/3`, never the row's former `16/9` still.
   expect(rowRatio).toBeCloseTo(2 / 3, 1);
   expect(destinationRatio).toBeCloseTo(2 / 3, 1);
 });
 
 /**
- * **The single-commit path, which is the one that shipped broken — issue #305.**
- *
- * The two tests above open a title the router has never fetched, so React renders the
- * pending frame first and the navigation is two commits: grid → pending → content. That
- * hid a real defect for a whole ticket, because the morph's destination name lived only on
- * the pending frame, and the pending frame is exactly what a two-commit navigation
- * guarantees.
- *
- * Opening the same title a second time resolves from the router's own cache in **one**
- * commit, the pending frame never renders, and until `title-hero.tsx` carried a raw name of
- * its own there was no destination to travel to — `{hasOld: true, hasNew: false}`, the
- * morph silently skipped. It is the ordinary case in real use: open a title, go back, open
- * it again.
- *
- * CI took this path every time while a developer's machine took the other one, so the suite
- * passed locally and failed on the runner against the same commit. This test is what makes
- * that difference an assertion rather than a coincidence of timing.
+ * **The same title opened again, after going back — issue #305.** Only the second opening is
+ * observed.
  */
 test("the poster morph pairs on a second opening, from the router's own cache", async ({
   page,

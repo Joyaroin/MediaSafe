@@ -22,6 +22,9 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
 - **Changing screen:** below `lg:`, a slide along the bar's order, and to and from a list,
   Settings, import and deleting the account, in place of the one fade. A title still fades, and so
   does every change from `lg:`. A trial until Adham has seen it (#649).
+- **Opening a title:** a pressed poster grows into the title page's, from Library, You, Tonight's
+  rows and Coming up, in place of section 2's poster morph. Lists, Search and the featured card
+  only fade, and with reduced motion nothing grows. A trial until Adham has seen it (#647).
 - **Type:** Instrument Sans everywhere, in place of Instrument Serif titles and the italic serif
   finish line. Headings, screen titles and numerals are weight 650 at 0.8 of the sizes below, and
   the word *Tonight* over the artwork is never under 24px (#644).

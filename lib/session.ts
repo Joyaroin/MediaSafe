@@ -46,9 +46,8 @@ import { authOptions, getAuth } from "@/lib/auth";
  *
  * `lib/auth.ts` calls that cost "one query per request", and `cache()` on `currentSession`
  * below is what makes the sentence true. Without it the cost is one query per *caller*,
- * and the callers are not one: rendering `/up-next` asks three times — `masthead.tsx` and
- * `sidebar.tsx` each want the display name, the page itself wants the user id — so three
- * round trips answer a question whose answer cannot change between them.
+ * and the callers are not one, so several round trips would answer a question whose answer
+ * cannot change between them.
  *
  * **This is not the cookie cache under another name, and it does not weaken revocation.**
  * React's `cache()` is scoped to a single server render pass and is dropped when that pass

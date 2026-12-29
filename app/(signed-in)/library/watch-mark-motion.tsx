@@ -150,14 +150,13 @@ export const SETTLED_GLYPH = `${WATCHED_TICK} group-hover:bg-transparent group-h
  * why this is the `<button>` itself and not a wrapper around a smaller one: *"a button's
  * hit area is its own border box and nothing its parent adds reaches it."*
  *
- * `h-11 w-11` is `44px` square, `app/masthead.tsx`'s and `catalogue-result.tsx`'s own
- * number for *every tap target ≥44px*. `-my-2` is what keeps the row from growing to fit
+ * `h-11 w-11` is `44px` square, `catalogue-result.tsx`'s own number for *every tap target ≥44px*. `-my-2` is what keeps the row from growing to fit
  * it: `EPISODE_ROW`'s own `py-2` is `8px` a side, and a negative margin of the same size
  * pulls the button's margin box back to `44 − 16 = 28px` — the row's own budget, the exact
  * ceiling `min-h-11` was measured to hold (`episode-line.ts`) and the one
  * `RECORDING_CONTROL`'s old `26.2px` text pill sat comfortably under. The button's border
  * box still paints the full `44px`; the margin only stops that box from pushing the row
- * taller, the same trick `masthead.tsx`'s Settings link plays sideways instead of down.
+ * taller.
  *
  * `group`, so `RECORDING_GLYPH` below can invert on a hover over the *hit box*, not over
  * the smaller chip drawn inside it — the whole reason the two are separate elements.

@@ -103,8 +103,7 @@ export function Poster({
   children?: ReactNode;
   /**
    * An image already on screen elsewhere, drawn as this box's background until the
-   * artwork's own (usually larger) file has loaded — the title hero's, so a poster that
-   * morphs in from a list lands on a picture rather than on an empty box (UI overhaul).
+   * artwork's own (usually larger) file has loaded — the title hero's (UI overhaul).
    */
   placeholderSrc?: string | null;
 }) {

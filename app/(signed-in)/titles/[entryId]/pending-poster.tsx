@@ -7,8 +7,8 @@ import { carriedPosterFor } from "@/app/poster-handoff-memory";
 import { HeroPoster } from "@/app/(signed-in)/library/hero-poster";
 
 /**
- * The second half of issue #303's morph: the poster this route's own `loading.tsx` shows
- * while the rest of the page is still reading.
+ * The poster this route's own `loading.tsx` shows while the rest of the page is still
+ * reading (issue #303).
  *
  * ── Why this is a client component when the segment it sits in is not ────────────────
  *
@@ -33,23 +33,17 @@ import { HeroPoster } from "@/app/(signed-in)/library/hero-poster";
  *
  * ── A raw `viewTransitionName` style, not React's `<ViewTransition>` ─────────────────
  *
- * `title-hero.tsx`, `programme-note.tsx` and `up-next-episode-row.tsx` use the component
- * form, and none of them is rendered under Vitest for it (`title-hero.test.ts`'s own
- * docblock has the reason: the installed React does not export `ViewTransition`, so a
- * component that imports it cannot render here). This file is rendered here, by the same
- * suite that already renders every other `loading.tsx` — `masthead.tsx` and `tab-bar.tsx`
- * are this codebase's precedent for the plain CSS property standing in, and the browser's
- * View Transition API pairs on it exactly the same regardless of which mechanism set it.
- * `selectable-entry.tsx` makes the identical trade for the identical reason.
+ * Outside a Next build the installed React has no `ViewTransition`, and this file is
+ * rendered under Vitest. `title-hero.tsx` sets the same plain style, and the browser's View
+ * Transition API pairs the two on it.
  *
  * ── The same name, the same measure, as the loaded hero ───────────────────────────────
  *
- * `railPosterTransitionName` is the one function `title-hero.tsx` also mints its name
- * from, and the poster below is built at the hero's own width and classes — the same
- * measure on the same element of the same nesting, `HERO_POSTER_MEASURE` below — so
- * nothing visibly moves a second time when `page.tsx`'s read resolves and hands the
- * identical name to the identical poster; only the rest of the hero's card appears around
- * it.
+ * The hero's name comes from `railPosterTransitionName` too (`title-detail-view.tsx`), and
+ * the poster below is built at the hero's own width and classes — the same measure on the
+ * same element of the same nesting, `HERO_POSTER_MEASURE` — so nothing visibly moves a
+ * second time when `page.tsx`'s read resolves; only the rest of the hero's card appears
+ * around it.
  */
 
 export function PendingTitlePoster() {

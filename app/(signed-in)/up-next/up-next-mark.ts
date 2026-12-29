@@ -281,12 +281,9 @@ export function readUpNextMark(
  *
  * Until #320 this preferred the head-of-run episode's own still over the title's poster,
  * and the Up next row cropped whichever it got into a `16:9` box — a wide frame squeezed
- * into a small one, which reads as a poster that has been cut off. Retiring the still *is*
- * the poster morph's own repair: opening a title from that row pairs this picture against
- * the title's own poster, and a still paired against a poster is two different pictures at
- * two different shapes travelling as though they were one thing. So the two are one change
- * (amended in the same pull request), not a box fixed here and a source
- * fixed separately.
+ * into a small one, which reads as a poster that has been cut off. The row's picture is
+ * also what grows into the title page's poster (`app/poster-flight.ts`), so the two have to
+ * be one picture at one shape.
  *
  * The mirrored `still_path` (#246) is untouched in the data. The compact row never reads it. `"still"` is
  * `featuredPicture`'s below — issue #362's featured card is wide, so a still fits its frame
