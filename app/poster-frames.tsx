@@ -10,8 +10,7 @@
  * Poster corners are `--radius-1` (§4), and every edge is `hair-line`, the outlined
  * panel's line — the same quiet edge the no-artwork tile wears.
  *
- * The tick is a filled circle, not `RECORDS_A_WATCH`: nothing was written to earn it, so
- * it does not claim that meaning. It is drawn in `text` on `ground` because that is what
+ * The tick is a filled circle, drawn in `text` on `ground` because that is what
  * the filled treatment looks like (§5.2), and this is a picture of one.
  */
 const FRAME = "absolute top-[26px] h-[186px] w-[124px] rounded-[var(--radius-1)] hair-line";
