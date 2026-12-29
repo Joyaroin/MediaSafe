@@ -1,4 +1,6 @@
-import { FAILURE_HEADING, FAILURE_PROSE, FAILURE_SECTION } from "./failure-treatment";
+import { OUTLINED_PANEL } from "@/app/buttons";
+
+import { FAILURE_HEADING, FAILURE_PROSE } from "./failure-treatment";
 
 /**
  * What a standalone launch with no session sees instead of the button — issue #309.
@@ -8,8 +10,9 @@ import { FAILURE_HEADING, FAILURE_PROSE, FAILURE_SECTION } from "./failure-treat
  * other surface to be told anything on, so a failure that is not full-page is a failure
  * that is nowhere.* This is the same placement, for a precondition rather than a failed
  * attempt — `errors/sign-in-treatment.ts` decides which one applies — so it reuses the
- * same treatment tokens rather than inventing a fourth shape for a third case of the
- * same rule. `AGENTS.md`: *the mechanisms exist already — build the caller, not a fifth
+ * failure's heading and prose rather than inventing a fourth shape for a third case of the
+ * same rule. Nothing has gone wrong, so the panel is the plain one: no `danger` line and no
+ * warning sign. `AGENTS.md`: *the mechanisms exist already — build the caller, not a fifth
  * surface.*
  *
  * ── Why there is no button here ──────────────────────────────────────────────────────
@@ -35,7 +38,7 @@ export function StandaloneSignInInstruction() {
       // interruption of something already in progress. `SignInFailure` reasons the
       // same way about its own arrival.
       role="status"
-      className={FAILURE_SECTION}
+      className={OUTLINED_PANEL}
     >
       <h2 className={FAILURE_HEADING}>Sign in from your browser</h2>
 

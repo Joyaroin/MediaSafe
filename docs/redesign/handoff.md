@@ -8,7 +8,10 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
 - **Colour:** black and coral, with coral as an accent, in place of warm charcoal greys with no accent
   colour. The values are the spec's section 1, declared in `app/globals.css` (#639; #650 takes a
   recorded watch and the banners off the accent).
-- **Errors:** to be filled in by #641.
+- **Errors:** every error has a `danger` line, a warning sign in `danger` and words in `text`,
+  in place of the outlined panel with no alarm colour. Its own main button is solid `text`, not
+  coral. A destructive button or menu item keeps `text` words, with a `danger` line or icon.
+  No text is set in `danger` (#641).
 - **Selection:** to be filled in by #642.
 - **Type:** to be filled in by #644.
 - **Movement:** to be filled in by #648.

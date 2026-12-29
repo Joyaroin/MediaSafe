@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { LIST_NAME_MAX_LENGTH, type ListSummary } from "@/db/access";
 import { GHOST_RECOVERY, IN_FLIGHT, NOT_YET_ARMED } from "@/errors/recovery-buttons";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
+import { WarningSign } from "@/errors/warning-sign";
 
 /**
  * The name field, the duplicate-name message, and the optimistic write, shared by the two
@@ -156,10 +157,11 @@ export function ListNameForm({
           />
         </div>
 
-        {/* Under the field, in `danger` at 14/500 — never the only cue: the ring and the
-            sentence say it too. */}
+        {/* Under the field, in `text` at 14/500, with the warning sign. The field's `danger`
+            ring says it too. */}
         {duplicate ? (
-          <p id={`${fieldId}-duplicate`} role="alert" className="mt-2 text-item font-medium text-danger">
+          <p id={`${fieldId}-duplicate`} role="alert" className="mt-2 flex items-start gap-2 text-item font-medium wrap-anywhere text-text">
+            <WarningSign className="mt-0.5 h-4 w-4" />
             You already have a list called &ldquo;{trimmed}&rdquo;.
           </p>
         ) : null}

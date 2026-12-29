@@ -2,9 +2,10 @@
 
 import { useRef, useState } from "react";
 
-import { OUTLINED_PANEL } from "@/app/buttons";
+import { FAILURE_SECTION } from "@/errors/failure-treatment";
 import { ReferenceLine } from "@/errors/reference-line";
-import { GHOST_RECOVERY } from "@/errors/recovery-buttons";
+import { ERROR_RECOVERY } from "@/errors/recovery-buttons";
+import { WarningSign } from "@/errors/warning-sign";
 import type { CastAndCrew } from "@/tmdb/catalogue";
 import type { WatchProvider } from "@/tmdb/live-facts";
 import { WATCH_PROVIDER_REGION_NAME } from "@/tmdb/region";
@@ -248,12 +249,15 @@ function LiveFactSection<T>({
         {/* `live-fact-copy.ts`, not prose written here: this module's import graph is
             `server-only` and cannot be rendered under Vitest, and naming the sentence
             there is what lets `tests/live-fact-failure.test.ts` check it. */}
-        {/* A failure is the outlined panel (Charcoal §6, §9), so it never looks like the
+        {/* The failure treatment's `danger` line and sign, so it never looks like the
             section's own content, or like an empty one. */}
-        <div className={`${headingHidden ? "" : "mt-3 "}${OUTLINED_PANEL}`}>
-          <p className="max-w-[62ch] text-note text-text">{LIVE_FACT_FAILURE}</p>
+        <div className={`${headingHidden ? "" : "mt-3 "}${FAILURE_SECTION}`}>
+          <p className="flex max-w-[62ch] items-start gap-2.5 text-note text-text">
+            <WarningSign />
+            {LIVE_FACT_FAILURE}
+          </p>
           <div className="mt-3 flex flex-wrap items-center gap-4">
-            <button type="button" onClick={retry} className={GHOST_RECOVERY}>
+            <button type="button" onClick={retry} className={ERROR_RECOVERY}>
               Try again
             </button>
             {phase.reference === null ? null : <ReferenceLine reference={phase.reference} />}
