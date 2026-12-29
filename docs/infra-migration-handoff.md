@@ -306,8 +306,7 @@ Nightly `pg_dump` of Neon main to R2: Neon's 6-hour history is the only backup.
   Vercel project), so deleting the project can't touch the database. Adham: delete it, then disable the
   Google client secret Vercel used and its redirect URI; `rm -r ~/MediaSafe/.vercel`.
 - Not done, on purpose: ~20 comments in app code that explain past choices by Vercel limits
-  (still true history); `scripts/provision.sh`'s Vercel steps and `.env.example` (deny rule) —
-  both describe Vercel setup and need a pass by Adham.
+  (still true history).
 - Refresh the cluster-map artifact.
 
 ## 9. Open items and loose ends

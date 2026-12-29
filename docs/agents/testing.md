@@ -34,6 +34,22 @@
   which looks each title up on TMDB. They need `TMDB_READ_ACCESS_TOKEN` in `.env`.
 - No test carries a timing or heavy-rendering tag.
 
+## States to try a screen change in
+
+- A ticket that changes a screen names the states that apply.
+- The builder tries those before the push, and says in the PR what was seen in each. Where the
+  ticket names none, the builder picks them from the list.
+- It is a list to choose from, not a full matrix: a state the change cannot affect is left out.
+
+| State | What it caught in #638 | Already set up in `tests/e2e/` |
+|---|---|---|
+| A scrolled page, on both sides of a change | The app's back button made the screen jump (#685) | `navigation-motion.spec.ts`, *…leaves a scrolled screen where it was* |
+| A slow read, and a slow save | A blank loading screen (#685); a heading that faded in twice (#684) | Read: `holdComingUp` in `navigation-motion.spec.ts`. Save: `holdWrites` in `tonight-toss.spec.ts` |
+| Keyboard focus, not only the mouse | A moving fill hid the words of other options (#672) | `selection-and-focus.spec.ts`, *the fill passes under the words of the options between* |
+| 1024 and 1280 wide, as well as 390 and 1360 | Coming up scrolled sideways by 2px (#677) | `selection-and-focus.spec.ts`, *Coming up's films never make the page scroll sideways* |
+| A finished, a dropped and a no-artwork title | A tick and a half-transparent poster that snapped at the landing (#686) | Film: `seedFilm` in `support/fixture-film.ts`. Show: `seedShowWithSeason` in `support/fixture-library.ts`. No artwork: `poster-grow.spec.ts` sets `posterPath: null` |
+| A long name with one very long word, and a browser font set larger or smaller | A word ran out of a dialog; a smaller font broke a size floor (#664) | Long word: `type.spec.ts`. No spec changes the browser's font size |
+
 ## Heavy commands
 
 `next build`, Playwright and the whole Vitest suite go through `heavy`
