@@ -21,7 +21,7 @@ interface Freeze {
 
 /**
  * Stops the next view transition that matches, as soon as its animations exist. Every other
- * animation on the page is finished, so an entrance of the screen's own can't be taken for
+ * timed animation on the page is finished, so an entrance of the screen's own can't be taken for
  * the transition's; a loading screen's hold (`route-pending-reveal`) is left as it is, since
  * whether it is held is something a test asks.
  */
@@ -49,6 +49,9 @@ export async function freezeTransition(page: Page, { atMs, arriving = "" }: Free
           const effect = one.effect as KeyframeEffect | null;
           if (effect?.pseudoElement?.startsWith("::view-transition")) continue;
           if (one instanceof CSSAnimation && one.animationName === "route-pending-reveal") continue;
+          /* One the scroll drives (the title page's receding hero) is where the scroll has it:
+             finished, it would show the page as scrolled past. */
+          if (!(one.timeline instanceof DocumentTimeline)) continue;
           if (effect?.getComputedTiming().endTime !== Infinity) one.finish();
         }
         window.__frozenTransition = true;
