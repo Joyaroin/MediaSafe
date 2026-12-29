@@ -147,8 +147,11 @@ describe("the app's back button", () => {
 
     expect(page.back).toHaveBeenCalledTimes(1);
     expect(page.seen).toEqual(["slide-back"]);
+    // Not until the walk has drawn: the screen left and the one gone back to are named apart.
+    expect(page.dataset.appDrawn).toBeUndefined();
     page.arrive();
     expect(page.dataset.appBack).toBe("slide-back");
+    expect(page.dataset.appDrawn).toBe("");
     await page.end();
     expect(page.dataset).toEqual({});
     expect(page.skipTransition).not.toHaveBeenCalled();

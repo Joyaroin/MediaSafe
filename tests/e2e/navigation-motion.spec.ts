@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Cookie, type Locator, type Page } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
@@ -145,6 +145,24 @@ function expectSlide(
 function expectFade(seen: Awaited<ReturnType<typeof directionOf>>): void {
   expect(seen.from, "a screen slid in").toEqual([]);
   expect(seen.leaving, "a screen slid out").toEqual([]);
+}
+
+/** Watches the page's requests from here on, for `quiet`. */
+function watchNetwork(page: Page): { quiet(): Promise<void> } {
+  let running = 0;
+  let lastAt = Date.now();
+  const move = (by: number) => () => {
+    running += by;
+    lastAt = Date.now();
+  };
+  page.on("request", move(1));
+  page.on("requestfinished", move(-1));
+  page.on("requestfailed", move(-1));
+  return {
+    /** Resolves once nothing has been asked or answered for half a second. */
+    quiet: () =>
+      expect.poll(() => running === 0 && Date.now() - lastAt > 500, { timeout: 15_000 }).toBe(true),
+  };
 }
 
 /** Holds back the answer to Coming up's own read, until the returned function is called. */
@@ -341,6 +359,150 @@ test("the app's back button slides back from Settings and keeps the place it lef
   await expect(heading(page, YOU)).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(20);
 });
+
+for (const screen of [
+  { name: "on a phone", width: PHONE.width, slides: true },
+  { name: "from `lg:`", width: 1280, slides: false },
+]) {
+  test(`${screen.name} the first frame of the app's back button leaves a scrolled screen where it was`, async ({
+    page,
+  }) => {
+    // Short, so that both screens have several hundred pixels to scroll.
+    const height = 360;
+    await page.setViewportSize({ width: screen.width, height });
+    await open(page, "/you");
+    const settings = page.getByRole("link", { name: "Settings" });
+    const back = backButton(page, "You");
+    const scrollY = () => page.evaluate(() => window.scrollY);
+    const scrollTo = async (y: number): Promise<number> => {
+      await page.evaluate((to) => window.scrollTo(0, to), y);
+      return scrollY();
+    };
+
+    // Each side scrolled on its own, so neither can hide the other.
+    for (const side of [
+      { name: "the screen left", you: 0, settings: 400 },
+      { name: "the screen gone back to", you: 1000, settings: 0 },
+    ]) {
+      const youAt = await scrollTo(side.you);
+      if (side.you) expect(youAt, "You did not scroll far").toBeGreaterThan(200);
+      // Dispatched, here and below: a real click would first scroll the link into view.
+      await settings.dispatchEvent("click");
+      await expect(heading(page, "Settings")).toBeVisible();
+      await settled(page);
+      const settingsAt = await scrollTo(side.settings);
+      expect(settingsAt, "Settings did not scroll that far").toBe(side.settings);
+
+      // What is beside the sidebar and above the phone bar: the screen itself.
+      const aside = screen.slides ? null : await page.locator("aside").boundingBox();
+      const bar = screen.slides ? await page.locator("nav.phone-tab-bar").boundingBox() : null;
+      const left = aside ? aside.x + aside.width : 0;
+      const clip = { x: left, y: 0, width: screen.width - left, height: bar?.y ?? height };
+      const before = await page.screenshot({ clip });
+
+      await freezeTransition(page, { atMs: 0 });
+      await back.dispatchEvent("click");
+      await waitForFrozen(page);
+      // The setup: the walk's own change is under way, and You is where it was left.
+      if (screen.slides) expect((await slideOffsets(page)).arriving).toEqual([-100]);
+      else expect((await runningTransition(page)).join()).toContain("nav-fade");
+      await expect(heading(page, YOU)).toHaveCount(1);
+      await expect.poll(scrollY).toBe(youAt);
+      const first = await page.screenshot({ clip });
+      await releaseTransition(page);
+      await settled(page);
+
+      expect(await furthestPixel(before, first), `${side.name} scrolled`).toBeLessThan(24);
+      expect(await scrollY()).toBe(youAt);
+    }
+  });
+}
+
+for (const screen of [
+  { name: "on a phone", size: PHONE, slides: true },
+  { name: "from `lg:`", size: { width: 1280, height: 720 }, slides: false },
+]) {
+  const loads = screen.slides ? "slides in drawn" : "keeps its hold";
+
+  test(`${screen.name} a loading screen behind the app's back button ${loads}`, async ({
+    page,
+    context,
+  }) => {
+    // Its own account: this marks an episode, which the other tests' Tonight must not see.
+    const session = await seedFixtureSession();
+    await seedShowWithSeason(session.userId, { episodes: 3, watched: [1] });
+    await context.clearCookies();
+    await context.addCookies(toStorageState(session).cookies as Cookie[]);
+    await page.setViewportSize(screen.size);
+
+    let answerWrite!: () => void;
+    const written = new Promise<void>((resolve) => (answerWrite = resolve));
+    let answerRead!: () => void;
+    const read = new Promise<void>((resolve) => (answerRead = resolve));
+    let holdYou = false;
+    await page.route("**/*", async (route) => {
+      const request = route.request();
+      const headers = request.headers();
+      if (headers["next-action"]) await written;
+      else if (
+        holdYou &&
+        headers["rsc"] === "1" &&
+        !headers["next-router-prefetch"] &&
+        new URL(request.url()).pathname === "/you"
+      ) {
+        await read;
+      }
+      await route.continue();
+    });
+    const network = watchNetwork(page);
+
+    await open(page, "/up-next");
+    const hold = await duration(page, "--dur-pending-hold");
+    // A late write empties the client's cache, so that You has to be read again.
+    await page
+      .locator("main")
+      .getByRole("button", { name: /^Mark .*watched/ })
+      .first()
+      .click();
+    const bar = screen.slides ? barLink : sidebarLink;
+    await bar(page, "/you").click();
+    await expect(heading(page, YOU)).toBeVisible();
+    await settled(page);
+    await page.getByRole("link", { name: "Settings" }).click();
+    await expect(heading(page, "Settings")).toBeVisible();
+    await settled(page);
+    // The setup: the write's answer has You fetched ahead again, which only an emptied
+    // cache does, and that has landed.
+    const again = page.waitForRequest(
+      (request) =>
+        request.headers()["next-router-prefetch"] !== undefined &&
+        new URL(request.url()).pathname === "/you",
+    );
+    answerWrite();
+    await again;
+    await network.quiet();
+
+    holdYou = true;
+    await freezeTransition(page, { atMs: 0 });
+    await backButton(page, "You").click();
+    await waitForFrozen(page);
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-app-back",
+      screen.slides ? "slide-back" : "screen-fade",
+    );
+    // The loading screen, not the page: the read has not answered.
+    const loading = page.locator('main [role="status"]');
+    await expect(loading).toHaveCount(1);
+    await expect(loading).toHaveCSS("animation-delay", screen.slides ? "0s" : `${hold / 1000}s`);
+    if (screen.slides) await expect(loading).toHaveCSS("opacity", "1");
+    await releaseTransition(page);
+    await settled(page, { loading: true });
+
+    answerRead();
+    await expect(loading).toHaveCount(0);
+    await expect(heading(page, YOU)).toBeVisible();
+  });
+}
 
 test("the browser's own back never slides", async ({ page }) => {
   await page.setViewportSize(PHONE);
@@ -542,6 +704,7 @@ test("a back press whose walk never happens moves nothing and leaves the screen 
   await expect(page.locator("html")).not.toHaveAttribute("data-app-back", /.*/, {
     timeout: 15_000,
   });
+  await expect(page.locator("html")).not.toHaveAttribute("data-app-drawn", /.*/);
   await expect(heading(page, "Settings")).toBeVisible();
   await settled(page);
   const before = (await transitions(page)).length;
