@@ -437,11 +437,18 @@ test.describe("paint to mark", () => {
     await tick(page, 2).click();
     await expect(bar(page)).toContainText("Fixture Episode 2");
     expect(await watchesOf(show, 2)).toBe(1);
-    // The next answered save of episode 3 reconciles its own gap.
+    // The next answered save of episode 3 reconciles its own gap. Held, so the alert is looked
+    // at before that answer and after it, however fast the save is.
+    const last = await holdWrite(page, "episodeId");
     await tick(page, 3).click();
-    await expect(bar(page)).toContainText("Fixture Episode 3");
-    expect(await watchesOf(show, 3)).toBe(1);
+    await last.captured;
     await expect(failed(page)).toHaveCount(1);
+    // Standing: a resolved alert stays in the page while it fades.
+    await expect(failed(page)).not.toHaveAttribute("data-leaving", "true");
+    await last.release();
+    await expect(bar(page)).toContainText("Fixture Episode 3");
+    await expect(failed(page)).toHaveCount(0);
+    expect(await watchesOf(show, 3)).toBe(1);
     await matchesReload(page);
   });
 
@@ -1498,6 +1505,8 @@ test.describe("a hold takes no press from the finger that opened it", () => {
   /** The point of the first watched episode's row, scrolled to `y`, left of its tick. */
   async function rowAt(page: Page, y: number): Promise<Point> {
     const tick = watchedRow(page);
+    // A row still moving is aimed where it no longer is: "stable" is one box in two frames.
+    await (await tick.elementHandle())!.waitForElementState("stable");
     await tick.evaluate((element, y) => {
       const box = element.getBoundingClientRect();
       window.scrollBy({ top: box.top + box.height / 2 - y, behavior: "instant" });

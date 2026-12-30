@@ -8,7 +8,7 @@ import * as schema from "@/db/schema";
 
 import { signIn, withDb } from "./support/ended-session";
 import { expectFourLineNameShownWhole } from "./support/episode-name";
-import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
+import { drawFreeId, seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 
 /**
  * How far you are in every season, and what each row says (issue #715). The rules are
@@ -254,7 +254,10 @@ async function seedLongShow(userId: string): Promise<SeededTitle> {
   return withDb(async (db) => {
     const unique = randomUUID();
     const titleName = `E2E Fixture Long ${unique}`;
-    const tmdbId = Math.floor(Math.random() * 900_000);
+    const tmdbId = await drawFreeId(db, () => Math.floor(Math.random() * 900_000), {
+      kind: "show",
+      episodeIds: (id) => Array.from({ length: 1100 }, (_, index) => id * 2000 + index),
+    });
     const [title] = await db
       .insert(schema.title)
       .values({ kind: "show", tmdbId, name: titleName, releaseYear: 2000 })
