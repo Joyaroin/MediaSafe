@@ -85,15 +85,26 @@ const currentSession = cache(async () => {
 });
 
 export async function requireUserId(): Promise<UserId> {
+  const userId = await currentUserId();
+
+  if (userId === null) redirect("/sign-in");
+
+  return userId;
+}
+
+/**
+ * The user id for this request, or `null` with no session — `requireUserId` without the
+ * redirect, for a route handler the browser asks in the background, which answers an ended
+ * session with a bare 401 (`app/api/where-to-watch/[kind]/[tmdbId]/route.ts`).
+ */
+export async function currentUserId(): Promise<UserId | null> {
   const session = await currentSession();
 
-  if (!session) redirect("/sign-in");
+  if (!session) return null;
 
   /**
-   * The one honest cast in the codebase. `UserId` is branded so it cannot be confused
-   * with the entry ids, watch ids and source keys the next build steps fill the app
-   * with, and this is the single place a real one is minted — from an id Better Auth
-   * just resolved from a session, and from nothing else.
+   * `UserId` is branded so it cannot be confused with entry ids, watch ids and source
+   * keys. This one is minted from an id Better Auth just resolved from a session.
    */
   return asUserId(session.user.id);
 }
@@ -301,7 +312,7 @@ export async function clearSessionCookie(): Promise<void> {
  *
  * Exactly one caller, and there should never be a second: the sign-in route, which has
  * to take someone who is already signed in past it rather than offering them a second
- * sign-in. Every other surface wants `requireUserId()` — a boolean invites a caller to
+ * sign-in. Every other surface wants the user id — a boolean invites a caller to
  * branch on it and then fetch the id from somewhere else, which is the two-answers
  * problem this module exists to prevent.
  */
