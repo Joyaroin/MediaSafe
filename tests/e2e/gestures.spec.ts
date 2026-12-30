@@ -467,6 +467,13 @@ test.describe("paint to mark", () => {
     // Printed as the test ends, so a failure says which presses led to it.
     const presses: string[][] = [];
     page.on("close", () => console.log(presses.map((log) => log.join("; ")).join("\n")));
+    /** The list as a page loaded now shows it, in a tab of its own: this one keeps its marks. */
+    const tab = await page.context().newPage();
+    async function loaded(show: SeededTitle) {
+      await tab.goto(`/titles/${show.libraryEntryId}`);
+      return settledRows(tab);
+    }
+
     const done = { mark: 0, stroke: 0, undo: 0, undoWhileSaving: 0, bothSaving: 0 };
     for (let round = 1; round <= 3; round += 1) {
       // Its own account, because Library's read is kept and these rows are written past it.
@@ -516,19 +523,15 @@ test.describe("paint to mark", () => {
           log.push(`answer one of ${waiting.length}`);
           await answerOne();
         }
+        if (step === 9) while (waiting.length > 0) await answerOne();
+        // The page as it stands, before leaving it reads the title again.
+        if (waiting.length === 0) expect(await settledRows(page)).toEqual(await loaded(shows[at]!));
       }
-      while (waiting.length > 0) await answerOne();
 
       await expect(page.locator("html")).not.toHaveAttribute("data-duplicate-undo");
-      // Both are read before either is loaded again: a reload forgets every mark.
-      const shown: string[][] = [];
       for (const show of shows) {
         await reopen(page, show);
-        shown.push(await settledRows(page));
-      }
-      for (const [index, show] of shows.entries()) {
-        await page.goto(`/titles/${show.libraryEntryId}`);
-        expect(shown[index]).toEqual(await settledRows(page));
+        expect(await settledRows(page)).toEqual(await loaded(show));
       }
     }
     console.log(JSON.stringify(done));
