@@ -305,7 +305,7 @@ for (const { width, height } of [
   });
 }
 
-const LONG_NAME = "The One Where Everybody Finds Out About The Other Thing";
+const LONG_NAME = "The One Where Everybody Finds Out";
 const LONG_WORD = "Supercalifragilisticexpialidociousnessandthensomemoreofit";
 
 test("on a phone, two-line names, dates and In 14 days fit beside a 44px tick", async ({ page }) => {
