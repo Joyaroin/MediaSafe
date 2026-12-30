@@ -52,27 +52,39 @@ let takePresses = () => {};
 
 /**
  * `inert`, until the reader has arrived or is seen to be staying. An open modal dialog needs
- * its own: it does not take the root's.
+ * its own: it does not take the root's. One can open meanwhile, from a press that began before,
+ * and it blocks the page behind it, so it has to be freed with the rest.
  */
 function takeNoPresses(): void {
   takePresses();
   const root = globalThis.document?.documentElement;
   if (!root) return;
 
-  const focused = document.activeElement;
-  const held = [root, ...document.querySelectorAll<HTMLElement>("dialog[open]")];
-  for (const element of held) element.inert = true;
-  // A browser leaves focus where it was until it next draws, and a key would still press it.
-  if (focused instanceof HTMLElement) focused.blur();
+  const held = new Set([root]);
+  const blurred: HTMLElement[] = [];
+  const hold = () => {
+    for (const dialog of document.querySelectorAll<HTMLElement>("dialog[open]")) held.add(dialog);
+    for (const element of held) element.inert = true;
+    // A browser leaves focus where it was until it next draws, and a key would still press it.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused !== document.body) {
+      blurred.push(focused);
+      focused.blur();
+    }
+  };
+  hold();
+  const opening = new MutationObserver(hold);
+  opening.observe(root, { subtree: true, attributeFilter: ["open"] });
   const timeout = setTimeout(() => takePresses(), NO_PRESSES_MS);
 
   takePresses = () => {
     takePresses = () => {};
     clearTimeout(timeout);
+    opening.disconnect();
     for (const element of held) element.inert = false;
-    // Nothing has had focus since.
-    if (focused instanceof HTMLElement && document.activeElement === document.body) {
-      focused.focus({ preventScroll: true });
+    // Nothing has had focus since. What an open dialog blocks, or a closed one held, takes none.
+    if (document.activeElement === document.body) {
+      for (const element of blurred) element.focus({ preventScroll: true });
     }
   };
 }

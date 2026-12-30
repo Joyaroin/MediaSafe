@@ -239,18 +239,37 @@ describe("a page on its way to sign-in takes no presses", () => {
   };
   let dialog: FakeElement;
   let focused: FakeElement;
+  let openDialogs: FakeElement[];
+  /** Told when a dialog's `open` changes. */
+  let watching: Set<() => void>;
 
   beforeEach(() => {
     vi.useFakeTimers();
     dialog = new FakeElement();
+    openDialogs = [dialog];
+    watching = new Set();
     focused = new FakeElement();
     page = {
       documentElement: new FakeElement(),
       body,
       activeElement: focused,
-      querySelectorAll: (selector) => (selector === "dialog[open]" ? [dialog] : []),
+      querySelectorAll: (selector) => (selector === "dialog[open]" ? openDialogs : []),
     };
     vi.stubGlobal("document", page);
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        constructor(readonly tell: () => void) {}
+        observe(target: FakeElement, options: MutationObserverInit) {
+          expect(target).toBe(page.documentElement);
+          expect(options).toEqual({ subtree: true, attributeFilter: ["open"] });
+          watching.add(this.tell);
+        }
+        disconnect() {
+          watching.delete(this.tell);
+        }
+      },
+    );
     vi.stubGlobal("HTMLElement", FakeElement);
   });
   afterEach(() => void vi.useRealTimers());
@@ -258,6 +277,16 @@ describe("a page on its way to sign-in takes no presses", () => {
   const inert = () => [page.documentElement.inert, dialog.inert];
   const read = () => thrownBy(() => rethrowFromRead(toSignIn()));
   const write = () => thrownBy(() => rethrowFromWrite(toSignIn()));
+
+  /** A menu opens, and its first item is given focus, as `showModal()` does. */
+  function openMenu() {
+    const menu = new FakeElement();
+    const item = new FakeElement();
+    openDialogs.push(menu);
+    page.activeElement = item;
+    for (const tell of [...watching]) tell();
+    return { menu, item };
+  }
 
   it.each([
     ["a read", read],
@@ -274,19 +303,60 @@ describe("a page on its way to sign-in takes no presses", () => {
     expect(inert()).toEqual([false, false]);
   });
 
-  it.each([
+  it("holds a dialog that opens meanwhile, and drops the focus it was given", () => {
+    read();
+    const { menu, item } = openMenu();
+    expect(menu.inert).toBe(true);
+    expect(item.blur).toHaveBeenCalledOnce();
+    expect(page.activeElement).toBe(body);
+  });
+
+  const STAYS: [string, () => void][] = [
     ["restored from the back-forward cache", () => listeners.get("pageshow")!()],
     ["kept by a Back that calls the load off", () => listeners.get("popstate")!()],
     ["replaced by sign-in in the same document", () => createArrival().subscribe(() => {})()],
     ["replaced by a signed-in page in the same document", () => void takeLostChange()],
     ["kept for longer than a load takes", () => void vi.advanceTimersByTime(10_000)],
-  ])("takes them again when it is %s", (_name, stay) => {
+  ];
+
+  it.each(STAYS)("takes them again when it is %s", (_name, stay) => {
     read();
     vi.advanceTimersByTime(9_999);
     expect(inert()).toEqual([true, true]);
     stay();
     expect(inert()).toEqual([false, false]);
     expect(focused.focus).toHaveBeenCalledOnce();
+  });
+
+  it.each(STAYS)("frees a dialog that opened meanwhile when it is %s", (_name, stay) => {
+    read();
+    const { menu, item } = openMenu();
+    stay();
+    expect([...inert(), menu.inert]).toEqual([false, false, false]);
+    expect(item.focus).toHaveBeenCalledOnce();
+
+    // One opened from here on is the reader's to press.
+    const later = openMenu();
+    expect(later.menu.inert).toBe(false);
+    expect(later.item.blur).not.toHaveBeenCalled();
+  });
+
+  it("gives focus back to the page when the dialog that took it has closed", () => {
+    read();
+    openMenu();
+    openDialogs.pop();
+    for (const tell of [...watching]) tell();
+    listeners.get("popstate")!();
+    expect(focused.focus).toHaveBeenCalledOnce();
+  });
+
+  it("holds a dialog that opened meanwhile through a Back after a write, and then frees it", () => {
+    write();
+    const { menu } = openMenu();
+    listeners.get("popstate")!();
+    expect(menu.inert).toBe(true);
+    vi.advanceTimersByTime(10_000);
+    expect(menu.inert).toBe(false);
   });
 
   it("leaves focus where the reader has put it since", () => {

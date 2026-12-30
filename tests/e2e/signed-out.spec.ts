@@ -963,6 +963,13 @@ async function readWithNoCookie(page: Page) {
   };
 }
 
+/** Whether the page takes presses. */
+const PRESSABLE = "!document.documentElement.inert";
+
+const FOCUSED = `document.activeElement === document.body
+  ? "nothing"
+  : document.activeElement.textContent`;
+
 /** What every button says: a write taken changes one, sent or still waiting to be. */
 const BUTTONS = `[...document.querySelectorAll("button")]
   .map((button) => button.ariaLabel ?? button.textContent)`;
@@ -1064,10 +1071,140 @@ test("a toast already up can still be read while sign-in loads", async ({ page }
   expect(await toastStands()).toEqual([true]);
 });
 
-/* ── The reader stays after all, and the page takes presses again ───────────────────── */
+/**
+ * A finger on a watched row of a title's page, whose menu opens once it has been down for half
+ * a second, and one on the menu's *Rewatch*.
+ */
+async function holdWatchedRow(page: Page) {
+  const change = page.getByRole("button", { name: /Change this watch/ }).first();
+  const row = page.getByRole("listitem").filter({ has: change });
+  await pointOn(row);
+  const box = (await row.boundingBox())!;
+  const at = { x: box.x + 12, y: box.y + box.height / 2 };
 
-/** Whether the page takes presses. */
-const PRESSABLE = "!document.documentElement.inert";
+  // Opened by its button first, to see where everything is.
+  await change.click();
+  const menu = page.getByRole("dialog");
+  const [x, y] = await pointOn(menu.getByRole("button", { name: /^Rewatch/ }));
+  // Lifting the finger presses what is drawn under it, and must not press the menu (#731).
+  expect(
+    await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("button"), at),
+  ).toBeNull();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  expect(
+    await row.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), at),
+  ).toBe(true);
+
+  const cdp = await page.context().newCDPSession(page);
+  const down = (point: { x: number; y: number }) =>
+    cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  const up = () => cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  return {
+    down: () => down(at),
+    lift: async () => {
+      await up();
+      await settle(page);
+    },
+    tapRewatch: async () => {
+      await down({ x, y });
+      await up();
+    },
+  };
+}
+
+/** A press on the menu's *Rewatch* closes it. */
+const MENU_OPEN = `document.querySelector("dialog[open]") !== null`;
+
+test.describe("a menu that opens while sign-in loads", () => {
+  test.use({ hasTouch: true });
+
+  /** The menu, opened by a finger that was down before the page was sent to sign-in, and still is. */
+  async function openedOnTheWay(page: Page) {
+    const read = await readWithNoCookie(page);
+    const row = await holdWatchedRow(page);
+    const menuOpen = await keepWatch(page, MENU_OPEN);
+    await row.down();
+    await read.answer();
+    await page.waitForTimeout(900);
+    return { ...read, ...row, menuOpen };
+  }
+  type Opened = Awaited<ReturnType<typeof openedOnTheWay>>;
+
+  for (const [how, press] of [
+    [
+      "a tap",
+      async ({ lift, tapRewatch }: Opened) => {
+        await lift();
+        await tapRewatch();
+      },
+    ],
+    // Before the finger is lifted, which takes focus off the item the menu opened with.
+    [
+      "Enter",
+      async ({ lift }: Opened, page: Page) => {
+        await page.keyboard.press("Enter");
+        await lift();
+      },
+    ],
+  ] as const) {
+    test(`takes no presses either: ${how}`, async ({ page }) => {
+      await onTitle(page);
+      const opened = await openedOnTheWay(page);
+      const { signInPage, sent, menuOpen } = opened;
+      await press(opened, page);
+      await settle(page);
+      expect(sent).toHaveLength(1);
+
+      await signInPage.release();
+      await expectQuietSignIn(page, { lost: false });
+      // It opened, and nothing in it was pressed.
+      expect(await menuOpen()).toEqual([false, true]);
+    });
+  }
+
+  test("takes them again when the load is stopped, and a write is said", async ({ page }) => {
+    await onTitle(page);
+    const { signInPage, sent, lift, tapRewatch } = await openedOnTheWay(page);
+    await lift();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.stopLoading");
+    await settle(page);
+    await tapRewatch();
+    await settle(page);
+    expect(await page.evaluate(MENU_OPEN)).toBe(true);
+    expect(await page.evaluate(FOCUSED)).toBe("nothing");
+
+    await expect.poll(() => page.evaluate(PRESSABLE), { timeout: 12_000 }).toBe(true);
+    // Focus is back on the menu's first item, where opening it put it.
+    expect(await page.evaluate(FOCUSED)).toMatch(/^Rewatch/);
+    await signInPage.release();
+    await tapRewatch();
+    await expectQuietSignIn(page, { lost: true });
+    expect(sent).toHaveLength(2);
+  });
+
+  test("goes with its page on Back, and the one behind takes presses", async ({ page }) => {
+    const { show } = await onTitleFromLibrary(page);
+    const cookies = await page.context().cookies();
+    const { signInPage, menuOpen, lift } = await openedOnTheWay(page);
+    await lift();
+
+    const back = page.goBack().catch(() => {});
+    await expect(page).toHaveURL(/\/library$/);
+    await signInPage.release();
+    await back;
+    await page.context().addCookies(cookies);
+    await settle(page);
+    await page.mouse.click(
+      ...(await pointOn(page.getByRole("button", { name: new RegExp(show.titleName) }))),
+    );
+    await expect(page).toHaveURL(new RegExp(`/titles/${show.libraryEntryId}`));
+    expect(await menuOpen()).toEqual([false, true, false]);
+  });
+});
+
+/* ── The reader stays after all, and the page takes presses again ───────────────────── */
 
 test("Back calls the load off: the page it goes to takes presses", async ({ page }) => {
   const { show } = await onTitleFromLibrary(page);
