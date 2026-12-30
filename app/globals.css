@@ -14,8 +14,8 @@
    on `:root`, with one dark set (`--dark-*`) mapped in for the system's dark scheme and
    for a reader who chose *Dark* (the three theme states, below). `@theme` points
    Tailwind's generated colour utilities at those properties rather than at fixed values,
-   which is what makes one declared token resolve per scheme with no `.dark` class and no
-   second copy of the palette.
+   which is what makes one declared token resolve per scheme with no second copy of the
+   palette. `.dark-colours` maps the same set for one element in either theme.
 
    Neither theme is "the" theme — the phone at 11pm and the desktop in daylight are both
    real scenes, so the system decides unless the reader has said otherwise, and the
@@ -121,9 +121,9 @@
      different selectors that cannot share one declaration block, because one of them lives
      inside a media query. Writing the palette out twice would put every dark value in the
      file twice, and this file's whole argument is that a token has **one declaration
-     site**. Declared once here and mapped twice below, each colour still appears exactly
-     once; what repeats is the mapping, where a mistake is a visibly wrong colour rather
-     than a silent drift between two copies. */
+     site**. Declared once here and mapped below, each colour still appears exactly once;
+     what repeats is the mapping, where a mistake is a visibly wrong colour rather than a
+     silent drift between two copies. */
   --dark-ground: oklch(0% 0 0);
   --dark-raised: oklch(11.2% 0 0);
   --dark-sunk: oklch(24% 0 0);
@@ -187,6 +187,30 @@
    caret) stay dark around a light page on a device set to dark. */
 :root[data-theme="light"] {
   color-scheme: light;
+}
+
+/* ── Dark in either theme — issue #779 ───────────────────────────────────────────────
+   An element with this class, and everything in it, is drawn in the dark theme's colours.
+   It sets the `--color-*` names and not `--ground` and the rest: `@theme` resolves
+   `--color-*` once on `:root`, so a `--ground` set further down changes no utility. A
+   `var(--ground)` written inside it is still the page's. `color` is set because inherited
+   text would otherwise arrive in the page's own colour.
+
+   The values are the `--dark-*` set, mapped as the two theme blocks above map it.
+   `tests/contrast.test.ts` holds this list to theirs, and the one under more contrast to
+   `:root`'s. */
+.dark-colours {
+  color-scheme: dark;
+  color: var(--color-text);
+  --color-ground: var(--dark-ground);
+  --color-raised: var(--dark-raised);
+  --color-sunk: var(--dark-sunk);
+  --color-hair: var(--dark-hair);
+  --color-text: var(--dark-text);
+  --color-dim: var(--dark-dim);
+  --color-accent: var(--dark-accent);
+  --color-accent-ink: var(--dark-accent-ink);
+  --color-danger: var(--dark-danger);
 }
 
 /* ── The title page hero recedes as you scroll — issue #369 ──────────────────────────
@@ -275,6 +299,10 @@
   :root {
     --color-dim: var(--text);
     --color-hair: var(--dim);
+  }
+  .dark-colours {
+    --color-dim: var(--dark-text);
+    --color-hair: var(--dark-dim);
   }
 }
 
@@ -785,7 +813,8 @@
   }
 }
 
-:root[data-theme="dark"] .segment-rest {
+:root[data-theme="dark"] .segment-rest,
+.dark-colours .segment-rest {
   background-color: color-mix(in oklab, var(--color-text) 24%, transparent);
 }
 
@@ -1259,7 +1288,7 @@
    **One ring per element, always.** The rules below repaint the whole `box-shadow`
    rather than layering a second one, so a poster in dark carries the ring and never the
    plate line beneath it. Two selectors, and both are needed, for the identical reason the
-   palette's own dark values are mapped twice a few hundred lines up: *the system asked, or
+   palette has two dark blocks a few hundred lines up: *the system asked, or
    the reader answered* are two rules that cannot share one declaration block, because one
    of them lives inside a media query the other cannot enter. */
 @media (prefers-color-scheme: dark) {
