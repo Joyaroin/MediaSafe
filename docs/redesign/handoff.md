@@ -46,6 +46,12 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   and on You, and plain in Search, lists and Coming up: black in light and very faint in dark, as for
   a title without a colour. Nothing lifts on touch or with reduced motion (#646).
 
+## Shared Undo from #706
+
+[Section 6 of #706](https://github.com/Joyaroin/MediaSafe/issues/706) governs shared Undo on
+title pages and lists (§§8.5–8.7) and after painting (§11.3). The latest press owns one bar
+above failed saves. It clears the phone tabs and the desktop Library selection bar.
+
 Written 11 October 2026 against `main` at `efb4b59`. Design name: **Charcoal**.
 
 > **Status: built.** The redesign shipped in PRs #419 to #424 and later work. Some files this

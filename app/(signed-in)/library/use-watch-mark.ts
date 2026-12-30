@@ -144,15 +144,15 @@ export function useWatchMark({
      * since issue #220, which this must not duplicate on top of.
      */
     attempt: () => {
-      const press = inlineUndo ? null : actionToasts.begin();
+      if (inlineUndo) return watchMarks.mark(subject, naming, onRecorded);
+      const press = actionToasts.begin();
       return watchMarks.mark(subject, naming, () => {
-        press?.show({
+        press.show({
           title: titleName,
           episode: episodeName,
           undo: () => void watchMarks.undo(subject, naming),
           also: also?.(),
         });
-        onRecorded?.();
       });
     },
     unwatch: () => watchMarks.unwatch(subject, naming),

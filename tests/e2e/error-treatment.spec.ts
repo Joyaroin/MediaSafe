@@ -905,14 +905,18 @@ test("Undo keeps its room while failed saves scroll", async ({ page }) => {
       const scrollTop = () => failures.evaluate((node) => node.scrollTop);
       expect(await failures.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
       await failures.evaluate((node) => node.scrollTo(0, 0));
+      await expect.poll(scrollTop).toBe(0);
       await page.mouse.move(100, (await failures.boundingBox())!.y + 12);
       await page.mouse.wheel(0, 300);
       await expect.poll(scrollTop).toBeGreaterThan(0);
       await failures.evaluate((node) => node.scrollTo(0, 0));
       await failures.focus();
+      await expect(failures).toBeFocused();
+      await expect.poll(scrollTop).toBe(0);
       await page.keyboard.press("PageDown");
       await expect.poll(scrollTop).toBeGreaterThan(0);
       await failures.evaluate((node) => node.scrollTo(0, 0));
+      await expect.poll(scrollTop).toBe(0);
       const client = await page.context().newCDPSession(page);
       const y = Math.floor((await failures.boundingBox())!.y + 70);
       await client.send("Input.dispatchTouchEvent", {
@@ -989,7 +993,7 @@ test("Undo clears the desktop selection bar and restores keyboard focus on expir
   await expect(bar).toContainText(show.titleName);
   await primary.click();
   await page.getByRole("link", { name: /in Watching, see all/i }).click();
-  const cell = page.getByRole("button", { name: show.titleName, exact: true });
+  const cell = page.getByRole("button", { name: new RegExp(show.titleName) });
   await cell.click({ trial: true });
   await expect(cell).toBeVisible();
   const cellBox = (await cell.boundingBox())!;
@@ -1011,8 +1015,11 @@ test("Undo clears the desktop selection bar and restores keyboard focus on expir
   await page.clock.runFor(300);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
-    await page.keyboard.press("Tab");
-    await undo.focus();
+    await primary.focus();
+    for (let i = 0; i < 24; i += 1) {
+      await page.keyboard.press("Tab");
+      if (await undo.evaluate((button) => button === document.activeElement)) break;
+    }
     await expect(undo).toBeFocused();
     await expect(undo).toHaveCSS("outline-color", await token(bar, "ground"));
     await expect(undo).toHaveCSS("outline-width", "2px");

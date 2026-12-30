@@ -172,8 +172,20 @@ describe("a second action — issue #357", () => {
     actionToasts.begin().show({ title: "Severance", undo: () => {} });
     const without = renderToStaticMarkup(createElement(ActionToasts));
 
-    expect(without).toContain(">Undo<");
+    expect(without.match(/>Undo</g)).toHaveLength(1);
     expect(without).not.toContain("Also mark");
+  });
+
+  it("announces only the current offer after replacing a visible one", () => {
+    actionToasts.begin().show({ title: "Fargo", undo: UNDO_FARGO });
+    expect(renderToStaticMarkup(createElement(ActionToasts))).toContain("Fargo");
+
+    actionToasts.begin().show({ title: "Severance", undo: UNDO_SEVERANCE });
+    const markup = renderToStaticMarkup(createElement(ActionToasts));
+    expect(markup).not.toContain("Fargo");
+    expect(markup.match(/role="status"/g)).toHaveLength(1);
+    expect(markup).toMatch(/role="status"[^>]*><span>Severance\. Watched\.<\/span>/);
+    expect(markup.match(/data-undo-bar=/g)).toHaveLength(1);
   });
 });
 

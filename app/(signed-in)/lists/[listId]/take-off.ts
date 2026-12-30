@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import { actionToasts } from "@/app/(signed-in)/library/action-toast-store";
 import {
@@ -36,6 +36,12 @@ export function useTakeOff({
   ) => void;
 }): (title: ListDetailTitleRow) => void {
   const lost = useRef(new Map<string, WriteFailureHandle>());
+  const removing = useRef(new Set<string>());
+  const latestOrder = useRef(order);
+
+  useLayoutEffect(() => {
+    latestOrder.current = order;
+  }, [order]);
 
   function raiseLost(title: ListDetailTitleRow, reference: string | null, retry: () => void) {
     if (lost.current.get(title.titleId)?.standing()) return;
@@ -47,11 +53,15 @@ export function useTakeOff({
     lost.current.delete(title.titleId);
   }
 
-  async function takeOff(title: ListDetailTitleRow, press = actionToasts.begin()) {
-    const position = order.findIndex((one) => one.titleId === title.titleId) + 1;
-    setOrder((current) => renumbered(current.filter((one) => one.titleId !== title.titleId)));
+  async function takeOff(title: ListDetailTitleRow, previousPress?: ReturnType<typeof actionToasts.begin>) {
+    const { titleId } = title;
+    const position = latestOrder.current.findIndex((one) => one.titleId === titleId) + 1;
+    if (position === 0 || removing.current.has(titleId)) return;
+    const press = previousPress ?? actionToasts.begin();
 
-    const outcome = await attemptRemove(listId, title.titleId);
+    removing.current.add(titleId);
+    setOrder((current) => renumbered(current.filter((one) => one.titleId !== titleId)));
+    const outcome = await attemptRemove(listId, titleId).finally(() => removing.current.delete(titleId));
     if (!outcome.ok) {
       setOrder((current) => renumbered(inserted(current, title, position)));
       raiseLost(title, outcome.reference, () => void takeOff(title, press));

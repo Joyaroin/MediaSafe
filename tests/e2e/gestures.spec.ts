@@ -169,6 +169,8 @@ test.describe("paint to mark", () => {
   async function holdWrite(page: Page, field: "upToEpisodeId" | "episodeId") {
     let capture!: (route: Route) => void;
     const captured = new Promise<Route>((resolve) => { capture = resolve; });
+    let resume!: (outcome: "continue" | "abort") => void;
+    const decision = new Promise<"continue" | "abort">((resolve) => { resume = resolve; });
     let holding = false;
     async function hold(route: Route) {
       if (holding || !isAction(route.request()) || !route.request().postData()?.includes(`"${field}"`)) {
@@ -176,15 +178,16 @@ test.describe("paint to mark", () => {
       }
       holding = true;
       capture(route);
+      if (await decision === "abort") await route.abort("failed");
+      else await route.continue();
     }
     await page.route("**/*", hold);
     return {
       captured,
       async release(outcome: "continue" | "abort" = "continue") {
-        const route = await captured;
+        await captured;
+        resume(outcome);
         await page.unroute("**/*", hold);
-        if (outcome === "abort") await route.abort("failed");
-        else await route.continue();
       },
     };
   }
@@ -259,23 +262,35 @@ test.describe("paint to mark", () => {
     test.setTimeout(120_000);
     const session = await seedFixtureSession();
     await page.context().addCookies([{ ...session.cookie, domain: "localhost" }]);
-    const swapShows = [
-      await seedShowWithSeason(session.userId, { episodes: 8, watched: [1] }),
-      await seedShowWithSeason(session.userId, { episodes: 8, watched: [1] }),
-    ];
     const seed = Number(process.env.UNDO_TEST_SEED ?? 710);
     console.log(`Undo press seed: ${seed}`);
-    // The seed chooses the title order, the stroke extent, and the single episode.
-    const first = Math.floor(seed / 4) % 2;
-    const through = 3 + (Math.floor(seed / 2) % 2);
-    const firstSingle = 6 + (seed % 2);
+    let next = seed;
+    function draw(count: number) {
+      next = (Math.imul(next, 1664525) + 1013904223) >>> 0;
+      return Math.floor((next / 2 ** 32) * count);
+    }
 
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    for (const strokeFirst of [false, true]) {
-      const single = strokeFirst ? 13 - firstSingle : firstSingle;
-      const [earlier, later] = strokeFirst
-        ? [swapShows[1 - first], swapShows[first]]
-        : [swapShows[first], swapShows[1 - first]];
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        if (document.querySelectorAll("[data-undo-bar]").length > 1) {
+          document.documentElement.dataset.duplicateUndo = "true";
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+
+    for (const [index, strokeFirst, drops] of [
+      [1, false, false],
+      [2, true, false],
+      [3, true, true],
+    ] as const) {
+      const single = 6 + draw(3);
+      const through = 3 + draw(3);
+      const earlier = await seedShowWithSeason(session.userId, {
+        name: `Earlier show ${index}`, episodes: 8, watched: [1],
+      });
+      const later = await seedShowWithSeason(session.userId, {
+        name: `Later show ${index}`, episodes: 8, watched: [1],
+      });
       await page.goto(`/titles/${earlier.libraryEntryId}`);
       const held = await holdWrite(page, strokeFirst ? "upToEpisodeId" : "episodeId");
       if (strokeFirst) await paint(page, 2, through);
@@ -287,7 +302,7 @@ test.describe("paint to mark", () => {
       // A client navigation lets the next action run while the old one is still held.
       await page.getByRole("link", { name: "Library", exact: true }).filter({ visible: true }).click();
       await expect(page).toHaveURL(/\/library/);
-      const titleLink = page.getByRole("button", { name: new RegExp(later.titleName) }).first();
+      const titleLink = page.getByRole("button", { name: new RegExp(later.titleName) });
       await titleLink.click();
       await expect(page).toHaveURL(new RegExp(later.libraryEntryId));
       if (strokeFirst) await expect(bar(page)).toContainText(earlier.titleName);
@@ -302,9 +317,15 @@ test.describe("paint to mark", () => {
       const newerResponse = await newer;
       expect(JSON.parse(newerResponse.request().postData()!)[0].libraryEntryId).toBe(later.libraryEntryId);
 
-      const late = page.waitForResponse((response) => response.request() === lateRequest);
-      await held.release();
+      const late = drops
+        ? page.waitForEvent("requestfailed", (request) => request === lateRequest)
+        : page.waitForResponse((response) => response.request() === lateRequest);
+      await held.release(drops ? "abort" : "continue");
       await late;
+      if (drops) {
+        await expect(failed(page)).toHaveCount(1);
+        await expect(failed(page)).toContainText(earlier.titleName);
+      }
       await expect(bar(page)).toHaveCount(1);
       await expect(bar(page)).toContainText(later.titleName);
 
@@ -314,10 +335,13 @@ test.describe("paint to mark", () => {
       const target = strokeFirst ? single : through;
       await expect(bar(page)).toHaveCount(0);
       await expect(tick(page, target)).toBeEnabled();
+      await expect(page.locator("html")).not.toHaveAttribute("data-duplicate-undo");
       await page.reload();
       await expect(tick(page, target)).toBeEnabled();
       await page.goto(`/titles/${earlier.libraryEntryId}`);
-      await expect(tick(page, strokeFirst ? through : single)).toHaveCount(0);
+      const previous = tick(page, strokeFirst ? through : single);
+      if (drops) await expect(previous).toBeEnabled();
+      else await expect(previous).toHaveCount(0);
     }
   });
 
