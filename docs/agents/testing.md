@@ -56,6 +56,10 @@
   - **While a read is held** the page never finishes loading, so `goto` waits for `"commit"`. While
     the page streams, React can hold a hidden second copy of a section, so find its text inside
     `main`.
+- **The title page holds still.** `tests/e2e/title-still.spec.ts` holds, answers and fails each
+  of a title page's three reads and reads places: nothing above the synopsis may move. Run it
+  after a change to what stands there. Where it holds a save, it picks it by what the save sends
+  (`libraryEntryId`), so a read made by a server action is not held with it.
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere

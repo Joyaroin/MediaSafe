@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 import { test, type Choices, type FakeTitle } from "./support/fake-title";
 import { seedShowWithSeason } from "./support/fixture-library";
@@ -272,11 +272,20 @@ const ready = (button: Locator) =>
 const isAction = (route: Route) =>
   route.request().method() === "POST" && route.request().headers()["next-action"] !== undefined;
 
-/** The page's server actions from here on, each held until it is let through or lost. */
-async function holdActions(page: Page) {
+/**
+ * A save, by what it sends: an object naming the library entry. A read that is a server action
+ * sends no such name, so holding saves never holds one.
+ */
+const isSave = (request: Request) =>
+  request.headers()["next-action"] !== undefined &&
+  (request.postData() ?? "").includes('"libraryEntryId"');
+
+/** The page's server actions that `which` names, from here on, each held until it is let
+ *  through or lost. */
+async function holdActions(page: Page, which: (request: Request) => boolean = () => true) {
   const held: Route[] = [];
   await page.route("**/*", (route) => {
-    if (!isAction(route)) return route.fallback();
+    if (!isAction(route) || !which(route.request())) return route.fallback();
     held.push(route);
   });
   const next = async () => {
@@ -393,7 +402,7 @@ test.describe("the progress line follows every tick", () => {
 
   test("a mark and its Undo, on their way and answered", async ({ page, tmdb }) => {
     await open(page, tmdb);
-    const actions = await holdActions(page);
+    const actions = await holdActions(page, isSave);
     const marked = "2 of 5 in season 1, 5 episodes left in all";
 
     await tick(page, 2).click();
@@ -418,7 +427,7 @@ test.describe("the progress line follows every tick", () => {
     // The stroke's write and its Undo's, answered.
     let answered = 0;
     page.on("response", (one) => {
-      if (one.request().headers()["next-action"] !== undefined) answered += 1;
+      if (isSave(one.request())) answered += 1;
     });
     const start = (await tick(page, 2).boundingBox())!;
     const last = (await tick(page, 5).boundingBox())!;
@@ -446,7 +455,7 @@ test.describe("the progress line follows every tick", () => {
     tmdb,
   }) => {
     await open(page, tmdb);
-    const actions = await holdActions(page);
+    const actions = await holdActions(page, isSave);
     const marked = "2 of 5 in season 1, 5 episodes left in all";
 
     await mainButton(page, 2).click();
@@ -469,7 +478,7 @@ test.describe("the progress line follows every tick", () => {
     tmdb,
   }) => {
     await open(page, tmdb);
-    const actions = await holdActions(page);
+    const actions = await holdActions(page, isSave);
 
     await tick(page, 3).click();
     await tick(page, 4).click();
