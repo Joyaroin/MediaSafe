@@ -20,7 +20,7 @@
 # Postgres and the WebSocket proxy in front of it (`vitest.config.mts`), which is two
 # service containers here.
 #
-# Six files are the exception, and they are exceptions for the same reason: none of them
+# Seven files are the exception, and they are exceptions for the same reason: none of them
 # needs a database.
 #
 #   - `tests/route-manifest.test.ts` reads two files `next build` just wrote and compares
@@ -34,6 +34,8 @@
 #     interface relies on to its floor, in both schemes — #639.
 #   - `tests/motion-timing.test.ts` reads the stylesheet's durations and holds the movements
 #     that answer a mark inside the mark's hold — #639.
+#   - `tests/proxy.test.ts` calls the sign-in gate with requests it builds itself, and holds
+#     that one with no session cookie is never passed on — #744.
 #
 # One more runs against a service container rather than without one: `tests/cache-handler.test.ts`
 # needs a real Valkey, which unlike the database is empty, stateless and starts in a
@@ -42,12 +44,13 @@
 #
 # Each enforces a property *of a pull request*, and **a check that cannot run on a pull
 # request is a check that is not enforcing anything.** That is the whole admission rule,
-# and it is why these seven files run here and the rest of the suite does not.
+# and it is why these eight files run here and the rest of the suite does not.
 #
 # The count in this paragraph said *two* while three steps were already below it, which is
 # the drift the rule itself is about. Corrected when the fourth arrived (#255); it is a
 # count, so it goes stale the moment a file is added without reading this — #318 added the
-# fifth and #639 the sixth and seventh, each in the same change as this sentence.
+# fifth, #639 the sixth and seventh and #744 the eighth, each in the same change as this
+# sentence.
 
 name: CI
 
@@ -183,6 +186,13 @@ jobs:
       - name: Colours and timing
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npx vitest run tests/contrast.test.ts tests/motion-timing.test.ts
+
+      # The sign-in gate (#744), on the same admission rule: its test calls `proxy()` directly,
+      # and needs neither the database nor the build. *Route manifest* checks which routes the
+      # gate stands in front of; this checks what it answers there.
+      - name: Sign-in gate
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx vitest run tests/proxy.test.ts
 
       # The shared cache across two pods, against the Valkey service above.
       - name: Cache handler
