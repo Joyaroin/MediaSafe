@@ -1036,6 +1036,7 @@ test.describe("paint to mark", () => {
     page,
   }) => {
     test.setTimeout(300_000);
+    page.setDefaultTimeout(20_000);
     const seed = Number(process.env.UNDO_TEST_SEED ?? 710);
     console.log(`Random press seed: ${seed}`);
     const draw = drawFrom(seed);
@@ -1077,6 +1078,8 @@ test.describe("paint to mark", () => {
         const before = await failed(page).count();
         await route!.abort("failed");
         await expect(failed(page)).toHaveCount(before + 1);
+        await failed(page).last().getByRole("button", { name: "Dismiss" }).click();
+        await expect(failed(page)).toHaveCount(before);
         done.lost += 1;
       } else {
         const answered = page.waitForResponse((response) => response.request() === route!.request());
@@ -1166,7 +1169,7 @@ test.describe("paint to mark", () => {
           const number = free[draw(free.length)]!;
           done.mark += 1;
           log.push(`${at} mark ${number}`);
-          await tick(page, number).click();
+          await tick(page, number).press("Enter");
           countWrite(show.libraryEntryId);
         }
         await waitForWrites();
