@@ -14,7 +14,7 @@ import {
   trendingThisWeek,
   type CastAndCrew,
 } from "@/tmdb/catalogue";
-import type { WhereToWatch } from "@/tmdb/live-facts";
+import type { SynopsisAndGenres, WhereToWatch } from "@/tmdb/live-facts";
 import type { CatalogueKey, CatalogueResult, TitleKind } from "@/tmdb/mirror";
 
 /**
@@ -51,7 +51,7 @@ import type { CatalogueKey, CatalogueResult, TitleKind } from "@/tmdb/mirror";
  *
  * Three of them are never stored at all — `tmdb/live-facts.ts` owns the right-hand column
  * of the metadata caching policy, and a synopsis, a cast list and a watch-provider
- * row have always been fetched fresh on every render. The fourth is stored, in `title` and
+ * row have always been fetched fresh on every render. The genres come with the synopsis. The fourth is stored, in `title` and
  * `episode`, and is still borrowed for the purpose that matters here: the rows say what
  * TMDB last said, and MediaSafe rewrites them on TMDB's schedule rather than on a reader's.
  *
@@ -165,7 +165,7 @@ const EXPIRE_NOW = { expire: 0 } as const;
 const BORROWED_FACT_WINDOW_SECONDS = 6 * 60 * 60;
 
 /**
- * Title detail's synopsis, cast and crew, and watch providers — the three reads that used
+ * Title detail's synopsis and genres, cast and crew, and watch providers — the three reads that used
  * to reach TMDB on every single render of every title page (issue #218 moved them to the
  * server; this is where they stop being a round trip).
  *
@@ -205,13 +205,18 @@ const BORROWED_FACT_WINDOW_SECONDS = 6 * 60 * 60;
  * Canadian provider list to a reader somewhere else on that day, and the lint rule is what
  * means that day cannot arrive by accident. The cost of being early is one TMDB read per
  * account per window per title, on an application whose accounts are countable.
+ *
+ * ── The synopsis's key is not the one the bare text was kept under ──────────────────
+ *
+ * That was `titleSynopsis`. The cache outlives a release, and a bare string read as
+ * this answer has no genres to draw and no synopsis either.
  */
 export function cachedTitleSynopsis(
   userId: UserId,
   kind: TitleKind,
   tmdbId: number,
-): Promise<string | null> {
-  const read = unstable_cache(titleSynopsis, ["titleSynopsis", userId], {
+): Promise<SynopsisAndGenres> {
+  const read = unstable_cache(titleSynopsis, ["titleSynopsisAndGenres", userId], {
     tags: [borrowedTagFor(kind, tmdbId)],
     revalidate: BORROWED_FACT_WINDOW_SECONDS,
   });

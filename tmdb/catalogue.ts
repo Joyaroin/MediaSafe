@@ -3,11 +3,12 @@ import "server-only";
 import {
   castFrom,
   crewFrom,
-  synopsisFrom,
+  synopsisAndGenresFrom,
   whereToWatchFrom,
   type CastMember,
   type CrewMember,
   type TmdbCreditsPayload,
+  type SynopsisAndGenres,
   type TmdbOverviewPayload,
   type TmdbWatchProvidersPayload,
   type WhereToWatch,
@@ -431,12 +432,12 @@ function titlePath(kind: TitleKind, tmdbId: number): string {
  * failure covering all three.
  */
 
-/** `null` when TMDB has not written a synopsis, or has written the empty string. */
+/** The synopsis and the genres, out of the one response. */
 export async function titleSynopsis(
   kind: TitleKind,
   tmdbId: number,
-): Promise<string | null> {
-  return synopsisFrom(await get<TmdbOverviewPayload>(titlePath(kind, tmdbId)));
+): Promise<SynopsisAndGenres> {
+  return synopsisAndGenresFrom(await get<TmdbOverviewPayload>(titlePath(kind, tmdbId)));
 }
 
 export interface CastAndCrew {

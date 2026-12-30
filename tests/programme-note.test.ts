@@ -368,7 +368,7 @@ describe("the title page's head", () => {
         status: { label: "Watching" },
         actions: part("The actions"),
         whereToWatch: part("Where it is"),
-        progress: { watched: 3, total: 10, seasonNo: 2 },
+        progress: { watched: 3, total: 10, seasonNo: 2, leftInAll: 7 },
         synopsis: part("The synopsis"),
         ...props,
       }),
@@ -390,7 +390,7 @@ describe("the title page's head", () => {
       ">Watching<",
       "The actions",
       "Where it is",
-      "3 of 10 · Season 2",
+      "3 of 10 in season 2, 7 episodes left in all",
       "The synopsis",
     ]);
 

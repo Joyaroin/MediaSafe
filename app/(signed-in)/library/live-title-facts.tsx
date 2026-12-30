@@ -7,7 +7,8 @@ import { ReferenceLine } from "@/errors/reference-line";
 import { ERROR_RECOVERY } from "@/errors/recovery-buttons";
 import { WarningSign } from "@/errors/warning-sign";
 import type { CastAndCrew } from "@/tmdb/catalogue";
-import type { WhereToWatch } from "@/tmdb/live-facts";
+import { Block } from "@/app/skeleton";
+import type { SynopsisAndGenres, WhereToWatch } from "@/tmdb/live-facts";
 import type { TitleKind } from "@/tmdb/mirror";
 import { LIVE_FACT_FAILURE } from "./live-fact-copy";
 import { PROGRAMME_NOTE_SECTION, SYNOPSIS_PROSE } from "./programme-note-section";
@@ -58,12 +59,11 @@ export function SynopsisFactSection({
 }: {
   kind: TitleKind;
   tmdbId: number;
-  initial: Outcome<string | null>;
+  initial: Outcome<SynopsisAndGenres>;
   /**
-   * Drawn inside a card that already exists — title detail's hero, where the synopsis now
+   * Drawn inside a card that already exists — the title pages' hero, where the synopsis now
    * sits under the poster row rather than in a card of its own. `LiveFactSection`'s own
-   * docblock carries what it changes; the unowned-title page passes nothing here and keeps
-   * the card, because that screen has no hero to sit inside.
+   * docblock carries what it changes.
    */
   nested?: boolean;
 }) {
@@ -75,13 +75,47 @@ export function SynopsisFactSection({
       headingHidden
       initial={initial}
       nested={nested}
+      placeholder={<SynopsisPlaceholder />}
       refetch={() => titleSynopsisAction(kind, tmdbId)}
-      render={(overview) =>
-        overview === null ? null : (
-          <p className={SYNOPSIS_PROSE}>{overview}</p>
-        )
+      render={(about) =>
+        about.synopsis === null && about.genres.length === 0 ? null : <About {...about} />
       }
     />
+  );
+}
+
+/** The synopsis, then the genres in one line. Either stands without the other. */
+function About({ synopsis, genres }: SynopsisAndGenres) {
+  return (
+    <>
+      {synopsis === null ? null : <p className={`break-words ${SYNOPSIS_PROSE}`}>{synopsis}</p>}
+      {genres.length === 0 ? null : (
+        <p
+          className={`max-w-[68ch] break-words text-meta text-dim ${synopsis === null ? "" : "mt-2"}`}
+        >
+          {genres.join(", ")}
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * The synopsis while it loads, three lines high: grey bars in the lines `SYNOPSIS_PROSE`
+ * would set. What is under it may move once, when the answer comes.
+ */
+export function SynopsisPlaceholder() {
+  return (
+    <div role="status" className={NESTED_SECTION}>
+      <span className="sr-only">Synopsis</span>
+      <div aria-hidden="true" className="max-w-[68ch] text-note leading-[1.45]">
+        {["w-full", "w-[92%]", "w-[64%]"].map((width) => (
+          <span key={width} className="flex h-[1.45em] items-center">
+            <Block className={`h-3 ${width}`} />
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -118,24 +152,15 @@ export function CastAndCrewFactSection({
   );
 }
 
-/** The pending placeholder for one section — the synopsis's and the cast's `Suspense`
- *  fallback (`live-title-facts-streamed.tsx`), and `LiveFactSection`'s own while a retry is in
- *  flight, so the first wait and a retried one look the same.
- *
- *  `nested` for `LiveFactSection`'s reason below, and it has to be here as well as there:
- *  the synopsis inside the hero waits in the hero's own card, and a placeholder that drew
- *  a second card would make the wait a different shape from the answer. */
-export function LiveFactPlaceholder({
-  heading,
-  nested = false,
-}: {
-  heading: string;
-  nested?: boolean;
-}) {
+/** The pending placeholder for one section — the cast's `Suspense` fallback
+ *  (`live-title-facts-streamed.tsx`), and `LiveFactSection`'s own while a retry is in
+ *  flight, so the first wait and a retried one look the same. The synopsis passes its own,
+ *  `SynopsisPlaceholder`. */
+export function LiveFactPlaceholder({ heading }: { heading: string }) {
   // Quiet, per this screen's "loading" row: metadata
   // and episodes arriving is a normal moment of this page, not an event.
   return (
-    <div className={nested ? NESTED_SECTION : SECTION_CARD}>
+    <div className={SECTION_CARD}>
       <p role="status" className="code-line text-dim">
         {heading}
       </p>
@@ -203,6 +228,7 @@ function LiveFactSection<T>({
   refetch,
   render,
   nested = false,
+  placeholder,
 }: {
   heading: string;
   /** The heading once the fact is here, where what is in it decides the words. */
@@ -223,11 +249,13 @@ function LiveFactSection<T>({
    */
   refetch: () => Promise<Outcome<T>>;
   render: (value: T) => React.ReactNode;
+  /** What it waits with, where that isn't `LiveFactPlaceholder`. */
+  placeholder?: React.ReactNode;
 }) {
   const { phase, retry } = useLiveFact(initial, refetch);
 
   if (phase.kind === "loading") {
-    return <LiveFactPlaceholder heading={heading} nested={nested} />;
+    return placeholder ?? <LiveFactPlaceholder heading={heading} />;
   }
 
   if (phase.kind === "failed") {

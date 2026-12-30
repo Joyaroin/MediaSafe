@@ -75,7 +75,7 @@ export function ProgrammeNoteContent({
   const isShow = detail.kind === "show";
 
   const nextEpisode = isShow ? nextToWatch(live, today) : null;
-  const progress = isShow ? seasonWatchProgress(live, nextEpisode) : null;
+  const progress = isShow ? seasonWatchProgress(live, nextEpisode, today) : null;
 
   return (
     <div className="pb-10">

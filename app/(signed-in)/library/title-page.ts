@@ -61,7 +61,7 @@ function isAfter(one: EpisodeDetail, other: EpisodeDetail): boolean {
 }
 
 /** Aired on or before `today` — an episode with no date has not aired as far as we know. */
-function hasAired(one: EpisodeDetail, today: string): boolean {
+export function hasAired(one: EpisodeDetail, today: string): boolean {
   return one.airDate !== null && one.airDate <= today;
 }
 

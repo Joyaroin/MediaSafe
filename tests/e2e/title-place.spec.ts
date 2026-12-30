@@ -294,7 +294,7 @@ for (const { width, height } of [
       page.getByText("Watching", { exact: true }),
       page.getByRole("button").filter({ hasText: "Mark S1 E2 watched" }),
       where,
-      page.getByText("1 of 3 · Season 1"),
+      page.getByText("1 of 3 in season 1, 2 episodes left in all"),
     ];
     /* The synopsis's heading is for a screen reader alone, so its section stands for it. */
     const synopsisSection = synopsis.locator("xpath=..");
