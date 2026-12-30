@@ -81,6 +81,7 @@ function survivorMirror(episodes: readonly EpisodeMirror[]): TitleMirror {
     releaseYear: 2008,
     releaseDate: "2008-01-20",
     posterPath: null,
+    backdropPath: null,
     inProduction: false,
     runtimeMins: null,
     episodes,

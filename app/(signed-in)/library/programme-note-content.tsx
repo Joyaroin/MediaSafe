@@ -81,6 +81,7 @@ export function ProgrammeNoteContent({
       <TitleHero
         name={detail.name}
         posterPath={detail.posterPath}
+        backdropPath={detail.backdropPath}
         posterColour={detail.posterColour}
         posterTransitionName={posterTransitionName}
         libraryEntryId={detail.libraryEntryId}

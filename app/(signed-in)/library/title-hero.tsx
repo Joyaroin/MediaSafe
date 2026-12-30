@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
-import { posterSrc } from "@/app/poster";
 import { posterBandStyle, titleScrimGradient } from "@/app/poster-tint";
+import { HeroBackdrop } from "./hero-backdrop";
 import { HeroPoster } from "./hero-poster";
 import { HERO_POSTER_PLACE, HERO_WORDS_PLACE } from "./hero-poster-measure";
 import { seasonHeading } from "./season-grouping";
@@ -14,8 +14,8 @@ import { seasonHeading } from "./season-grouping";
  *
  * There used to be two detail pages: an owned title's, with a small poster beside its
  * facts, and a catalogue title's, with a full-width poster and a square *Add to My Shows*
- * button. Now both render this: the poster over a softened copy of itself that fades into
- * the page, the name, one line and the state beside it, and under them, in this order, the
+ * button. Now both render this: the poster over TMDB's wide picture that fades into the
+ * page, the name, one line and the state beside it, and under them, in this order, the
  * actions, where to watch, progress and the synopsis (issue #709). The caller decides what
  * goes in each place; the page is otherwise the same page.
  *
@@ -24,17 +24,13 @@ import { seasonHeading } from "./season-grouping";
  * The poster and the words share one grid cell (`hero-poster-measure.ts`), so a name of
  * any length leaves the poster where the loading screen drew it.
  *
- * ── The backdrop is the poster, softened ─────────────────────────────────────────────
+ * ── The band: the wide picture over the title's colour ───────────────────────────────
  *
- * The mirror stores no backdrop art — backdrops are live TMDB facts nothing fetches yet —
- * so the band behind the head is the poster itself, enlarged, blurred and faded into the
- * ground. It is decoration: `aria-hidden`, lazy, and absent when there is no poster.
- *
- * ── On a band of the poster's own colour — Charcoal, issue #398 ──────────────────────
- *
- * Under the softened poster is the band (`app/poster-tint.ts`'s `BAND`): the stored hue
- * at 52% lightness, one value for both themes. It replaced issue #361's pale wash. A
- * title with no stored colour has no band; the area shows `sunk`, nothing guessed.
+ * Behind the head is the band (`app/poster-tint.ts`'s `BAND`): the stored hue at 52%
+ * lightness, one value for both themes (Charcoal, issue #398, which replaced issue #361's
+ * pale wash). A title with no stored colour has no band; the area shows `sunk`, nothing
+ * guessed. Over it is TMDB's wide picture (`hero-backdrop.tsx`, issue #712), where the
+ * title has one. All of it is decoration: `aria-hidden`.
  *
  * Over both is a `ground` scrim, and it is **measured from the words, not the artwork or
  * the row**: it is the background of the words' own box, whose top padding
@@ -60,6 +56,7 @@ import { seasonHeading } from "./season-grouping";
 export function TitleHero({
   name,
   posterPath,
+  backdropPath,
   posterColour,
   posterTransitionName,
   libraryEntryId,
@@ -73,6 +70,8 @@ export function TitleHero({
 }: {
   name: string;
   posterPath: string | null;
+  /** `title.backdrop_path`. `undefined` is a row cached before the column was read. */
+  backdropPath: string | null | undefined;
   /** `title.poster_colour` — `null` draws the untinted band. */
   posterColour: string | null;
   /** The poster morph's name, when a surface opened this page with one. */
@@ -107,8 +106,6 @@ export function TitleHero({
     <section className="relative -mt-3 lg:mt-0">
       {back}
       <div className="relative isolate grid" style={posterBandStyle(posterColour)}>
-        <HeroBand posterPath={posterPath} />
-
         {/* Above the words' box, which lies across it. */}
         <div
           className={`hero-recede-poster relative z-[1] ${HERO_POSTER_PLACE}`}
@@ -121,6 +118,9 @@ export function TitleHero({
         >
           <HeroPoster libraryEntryId={libraryEntryId} posterPath={posterPath} name={name} />
         </div>
+
+        {/* After the poster, so the poster is asked for first. */}
+        <HeroBand backdropPath={backdropPath} />
 
         <div
           className={`pt-[var(--scrim-run)] [--scrim-run:112px] ${HERO_WORDS_PLACE}`}
@@ -164,27 +164,18 @@ export function TitleHero({
 }
 
 /**
- * The band and the softened poster — the head row's own background, behind the poster and
+ * The band and the wide picture — the head row's own background, behind the poster and
  * the words (`-z-10` inside the row's `isolate`). The band reads `--band` from the row, or
  * `sunk` when the title has none. `hero-recede-band` fades both as the page scrolls, under
  * a scrim that stays, which only ever leaves more `ground` behind the words, never less.
  */
-function HeroBand({ posterPath }: { posterPath: string | null }) {
+function HeroBand({ backdropPath }: { backdropPath: string | null | undefined }) {
   return (
     <div
       aria-hidden="true"
       className="hero-recede-band absolute inset-0 -z-10 overflow-hidden bg-[var(--band,var(--color-sunk))]"
     >
-      {posterPath === null ? null : (
-        // eslint-disable-next-line @next/next/no-img-element -- decoration behind the head, from the same TMDB CDN `poster.tsx` reads with a plain <img> for its own stated reasons
-        <img
-          src={posterSrc(posterPath, 342)}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          className="h-full w-full scale-110 object-cover opacity-45 blur-2xl"
-        />
-      )}
+      {backdropPath ? <HeroBackdrop key={backdropPath} path={backdropPath} /> : null}
     </div>
   );
 }

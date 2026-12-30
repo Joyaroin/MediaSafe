@@ -80,6 +80,7 @@ export async function UnownedTitleBody({
         <TitleHero
           name={detail.name}
           posterPath={detail.posterPath}
+          backdropPath={detail.backdropPath}
           posterColour={detail.posterColour}
           meta={titlePageMetaLine(detail)}
           // Back to wherever the reader came from — Search, Tonight, a list — rather than a
@@ -175,6 +176,7 @@ async function catalogueDetail(
     name: summary.name,
     releaseYear: summary.releaseYear,
     posterPath: summary.posterPath,
+    backdropPath: summary.backdropPath,
     // Nobody has taken this poster's colour: it is taken only for a mirrored title, and
     // looking at a title does not mirror it (see above). So no tint, never a guessed one.
     posterColour: null,

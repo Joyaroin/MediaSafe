@@ -215,6 +215,7 @@ export interface CatalogueSummary {
   readonly name: string;
   readonly releaseYear: number | null;
   readonly posterPath: string | null;
+  readonly backdropPath: string | null;
   readonly runtimeMins: number | null;
 }
 
@@ -232,6 +233,7 @@ export async function catalogueSummary(
       name: mirror.name,
       releaseYear: mirror.releaseYear,
       posterPath: mirror.posterPath,
+      backdropPath: mirror.backdropPath,
       runtimeMins: mirror.runtimeMins,
     };
   }
@@ -247,6 +249,7 @@ export async function catalogueSummary(
     name: mirror.name,
     releaseYear: mirror.releaseYear,
     posterPath: mirror.posterPath,
+    backdropPath: mirror.backdropPath,
     runtimeMins: mirror.runtimeMins,
   };
 }

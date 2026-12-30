@@ -332,6 +332,7 @@ async function mirrorTitle(
       releaseYear: mirror.releaseYear,
       releaseDate: mirror.releaseDate,
       posterPath: mirror.posterPath,
+      backdropPath: mirror.backdropPath,
       inProduction: mirror.inProduction,
       runtimeMins: mirror.runtimeMins,
       // Written on both branches rather than left to the column's `DEFAULT now()`, so
@@ -353,6 +354,7 @@ async function mirrorTitle(
         releaseYear: sql`excluded.release_year`,
         releaseDate: sql`excluded.release_date`,
         posterPath: sql`excluded.poster_path`,
+        backdropPath: sql`excluded.backdrop_path`,
         /**
          * The colour belongs to the poster it was taken from (issue #361). A new poster
          * clears it, and the next fill takes a fresh one — the same poster keeps it, so
@@ -5361,6 +5363,9 @@ export interface TitleDetailRow {
   readonly name: string;
   readonly releaseYear: number | null;
   readonly posterPath: string | null;
+  /** The wide picture's path, or `null` for none. A row cached before issue #712 has no
+   *  such field, so `app/(signed-in)/library/title-hero.tsx` takes `undefined` too. */
+  readonly backdropPath: string | null;
   /** `#rrggbb`, or `null` for no tint — issue #361; `app/poster-tint.ts` clamps it. */
   readonly posterColour: string | null;
   /** Films only; `null` for shows. */
@@ -5449,6 +5454,7 @@ export async function getTitleDetail(
       name: title.name,
       releaseYear: title.releaseYear,
       posterPath: title.posterPath,
+      backdropPath: title.backdropPath,
       posterColour: title.posterColour,
       runtimeMins: title.runtimeMins,
       state: libraryEntryState.state,
@@ -5527,6 +5533,7 @@ export async function getTitleDetail(
     name: row.name,
     releaseYear: row.releaseYear,
     posterPath: row.posterPath,
+    backdropPath: row.backdropPath,
     posterColour: row.posterColour,
     runtimeMins: row.runtimeMins,
     state: stateFrom(row.state),
@@ -5594,6 +5601,8 @@ export interface UnownedTitleDetailRow {
   readonly name: string;
   readonly releaseYear: number | null;
   readonly posterPath: string | null;
+  /** As `TitleDetailRow.backdropPath`, cached copies included. */
+  readonly backdropPath: string | null;
   /** `#rrggbb`, or `null` for no tint — issue #361; `app/poster-tint.ts` clamps it. */
   readonly posterColour: string | null;
   readonly runtimeMins: number | null;
@@ -5697,6 +5706,7 @@ export async function findUnownedTitleDetail(
       name: title.name,
       releaseYear: title.releaseYear,
       posterPath: title.posterPath,
+      backdropPath: title.backdropPath,
       posterColour: title.posterColour,
       runtimeMins: title.runtimeMins,
     })

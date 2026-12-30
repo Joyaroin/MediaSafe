@@ -362,6 +362,7 @@ describe("the title page's head", () => {
       createElement(TitleHero, {
         name: "Severance",
         posterPath: "/poster.jpg",
+        backdropPath: "/wide.jpg",
         posterColour: "#2b6f8f",
         meta: "Series · 2022",
         status: { label: "Watching" },
@@ -414,8 +415,37 @@ describe("the title page's head", () => {
     positions(markup, [">Severance</h1>", ">Film · 1994<", "The actions", "The synopsis"]);
   });
 
+  it("draws the wide picture at its two sizes, after the poster, hidden and unblurred", () => {
+    const markup = hero();
+
+    const [poster, band, large, small] = positions(markup, [
+      "/w342/poster.jpg",
+      'aria-hidden="true" class="hero-recede-band',
+      '<source media="(min-width: 64rem)" srcSet="https://image.tmdb.org/t/p/w1280/wide.jpg"/>',
+      '<source srcSet="https://image.tmdb.org/t/p/w780/wide.jpg"/>',
+    ]);
+    expect(poster).toBeLessThan(band!);
+    expect(large).toBeLessThan(small!);
+    /* The `<img>` has no file of its own, and shows nothing until it has loaded. */
+    const img = /<picture>.*?(<img[^>]*>)/.exec(markup)![1]!;
+    expect(img).not.toMatch(/ src(Set)?=/);
+    expect(img).toContain("opacity-0");
+    expect(markup).not.toMatch(/blur/);
+  });
+
+  it.each([["none", null], ["a row cached without the field", undefined], ["empty", ""]])(
+    "draws the colour alone with %s",
+    (_, backdropPath) => {
+      const markup = hero({ backdropPath });
+
+      positions(markup, ['class="hero-recede-band']);
+      expect(markup).not.toContain("<picture");
+      expect(markup).not.toContain("wide.jpg");
+    },
+  );
+
   it("keeps everything a title with no artwork shows, over a band with no picture", () => {
-    const markup = hero({ posterPath: null, posterColour: null });
+    const markup = hero({ posterPath: null, backdropPath: null, posterColour: null });
 
     expect(markup).not.toContain("<img");
     positions(markup, [">Severance</h1>", ">Watching<", "The actions", "Where it is"]);

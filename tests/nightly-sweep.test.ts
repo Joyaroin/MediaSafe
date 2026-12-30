@@ -122,6 +122,7 @@ function mirrorFor(
     releaseYear: 2020,
     releaseDate: "2020-01-01",
     posterPath: null,
+    backdropPath: null,
     inProduction: kind === "show" ? false : null,
     runtimeMins: kind === "film" ? 100 : null,
     episodes: [],

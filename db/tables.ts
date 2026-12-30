@@ -91,6 +91,11 @@ export const title = pgTable(
      */
     releaseDate: date("release_date"),
     posterPath: text("poster_path"),
+    /**
+     * TMDB's wide picture, stored as `poster_path` is: a CDN path, no address and no size,
+     * replaced by every refresh, `NULL` included (issue #712).
+     */
+    backdropPath: text("backdrop_path"),
     /** Shows only; NULL for films. `caught up` versus `finished` turns on this column. */
     inProduction: boolean("in_production"),
     /** Films only. */
