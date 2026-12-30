@@ -42,7 +42,7 @@ test.beforeAll(async () => {
 
 test.use({ storageState: path.join(__dirname, ".auth", "up-next-motion-session.json") });
 
-const featured = (page: Page) => page.locator("[data-featured]");
+const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
 const row = (page: Page, show: SeededTitle) =>
   page.locator("li", { has: page.getByRole("link", { name: new RegExp(show.titleName) }) });
 /** The face a line is set in: the first family of its stack, and whether it is slanted. */

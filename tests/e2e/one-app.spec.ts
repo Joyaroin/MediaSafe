@@ -97,7 +97,7 @@ test("Tonight is called Tonight, and Coming up is a destination of its own", asy
 
   await expect(page.getByRole("heading", { name: "Tonight", level: 1 })).toBeVisible();
   // The show watched most recently leads, over its artwork (#400, #766).
-  await expect(page.locator("[data-featured]")).toBeVisible();
+  await expect(page.locator("[data-featured]").filter({ visible: true })).toBeVisible();
   // Issue #399: the landing pager is gone, so there is no second page to page to.
   await expect(page.getByRole("tablist")).toHaveCount(0);
 

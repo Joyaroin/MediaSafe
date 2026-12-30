@@ -66,8 +66,9 @@
     a read it chose to hold, fail or never answer was never asked for. What a test chose for the
     answers to hold isn't checked: a page that never asked for them still passes.
   - **While a read is held** the page never finishes loading, so `goto` waits for `"commit"`. While
-    the page streams, React can hold a hidden second copy of a section, so find its text inside
-    `main`.
+    the page streams, React can hold a hidden second copy of a section, with a `<main>` of its
+    own. So find a part by its role, inside `getByRole("main")` or not, which leaves the hidden
+    copy out, or add `.filter({ visible: true })`. `locator("main …")` and `getByText` find both.
 - **A hold by real touch.** `tests/e2e/gestures.spec.ts`, *a hold takes no press from the
   finger that opened it*, sends touches with CDP's `Input.dispatchTouchEvent`, so Chromium makes
   the lifted finger's `mousedown` and `click` itself. It sends no `contextmenu` for a long press:

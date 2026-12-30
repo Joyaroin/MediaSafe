@@ -80,7 +80,7 @@ async function tonight(
   return seeded;
 }
 
-const featured = (page: Page) => page.locator("[data-featured]");
+const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
 const tossed = (page: Page) => page.locator("[data-tossed]");
 /** The empty screen's sentence while it fades in after a toss, and how much of the heading
  *  shows. */

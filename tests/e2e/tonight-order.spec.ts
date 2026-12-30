@@ -76,11 +76,14 @@ async function seedNextWeek(libraryEntryId: string) {
   }
 }
 
+const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
+
 /** What is where: the card's title, then each list's heading over its rows' titles. A row
  *  on its way out is lifted out of its list, and isn't in a place any more. */
 const places = (page: Page) =>
   page.evaluate(() => {
-    const main = document.querySelector("main")!;
+    /* React's hidden copy of a page still arriving has a `<main>` too. */
+    const main = [...document.querySelectorAll("main")].find((one) => one.getClientRects().length > 0)!;
     const card = main.querySelector("[data-featured] h2")?.textContent ?? null;
     const lists = [...main.querySelectorAll("section:not([data-featured])")]
       .filter((section) => section.getClientRects().length > 0)
@@ -128,7 +131,7 @@ for (const [name, size, library, headings] of [
     await signIn(context, library);
     await page.setViewportSize(size);
     await page.goto("/up-next");
-    const card = page.locator("[data-featured]");
+    const card = featured(page);
     await expect(card).toHaveCount(1);
 
     const at = await places(page);
@@ -156,8 +159,8 @@ test("the empty screen has the heading and the date", async ({ page, context }) 
   await signIn(context, {});
   await page.goto("/up-next");
 
-  await expect(page.getByText("Nothing queued for tonight")).toBeVisible();
-  await expect(page.locator("main h1 + p")).toHaveText(/^\w+day \d{1,2} \w+$/);
+  await expect(page.getByRole("heading", { name: "Nothing queued for tonight" })).toBeVisible();
+  await expect(page.locator("main h1 + p").filter({ visible: true })).toHaveText(/^\w+day \d{1,2} \w+$/);
 });
 
 test("the heading doesn't move when the page arrives over the loading screen", async ({
@@ -202,13 +205,13 @@ test("the heading doesn't move when the page arrives over the loading screen", a
     const cardBefore = await page.locator(".pending-card").boundingBox();
 
     release();
-    await expect(page.locator("[data-featured]")).toBeVisible();
+    await expect(featured(page)).toBeVisible();
     await expect(page.locator(".pending-card")).toHaveCount(0);
     await page.evaluate(() =>
       Promise.all(document.getAnimations().filter((one) => one.effect!.getTiming().iterations !== Infinity).map((one) => one.finished)),
     );
     expect(await waiting()).toEqual(before);
-    expect((await page.locator("[data-featured]").boundingBox())!.y).toBeCloseTo(cardBefore!.y, 0);
+    expect((await featured(page).boundingBox())!.y).toBeCloseTo(cardBefore!.y, 0);
     await page.unroute("**/up-next*");
   }
 });
@@ -270,7 +273,7 @@ for (const seed of SEEDS) {
 
     await page.clock.install();
     await page.goto("/up-next");
-    await expect(page.locator("[data-featured]")).toBeVisible();
+    await expect(featured(page)).toBeVisible();
     await page.waitForLoadState("networkidle");
     await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
 

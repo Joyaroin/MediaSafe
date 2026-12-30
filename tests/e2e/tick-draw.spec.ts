@@ -177,7 +177,7 @@ const changeName = (episode: number) =>
 
 /* ── Tonight ── */
 
-const featured = (page: Page) => page.locator("[data-featured]");
+const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
 const row = (page: Page, title: SeededTitle) =>
   page.locator("li", { has: page.getByRole("link", { name: new RegExp(title.titleName) }) });
 const filmRow = (page: Page) =>

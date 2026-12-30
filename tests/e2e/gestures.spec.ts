@@ -69,7 +69,9 @@ async function drag(page: Page, target: Locator, dx: number, dy: number) {
 test.describe("swipe a row to mark", () => {
   test("a swipe short of 40px records nothing, and the row does not move", async ({ page }) => {
     await page.goto("/up-next");
-    await expect(page.locator("[data-featured]")).toContainText(featuredShow.titleName);
+    await expect(page.locator("[data-featured]").filter({ visible: true })).toContainText(
+      featuredShow.titleName,
+    );
     const target = row(page, swiped);
     await expect(target).toBeVisible();
     const before = await target.boundingBox();

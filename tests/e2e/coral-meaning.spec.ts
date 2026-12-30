@@ -149,7 +149,7 @@ test("the featured title's watched segments are coral, joined too, and its finis
   page,
 }) => {
   const button = await tonightHeld(page, featuredShow);
-  const featured = page.locator("[data-featured]");
+  const featured = page.locator("[data-featured]").filter({ visible: true });
   const segments = featured.getByRole("img", { name: /episodes this season watched/ }).locator("span");
 
   // One of two watched: the first segment is coral and the one still to watch is a grey.
