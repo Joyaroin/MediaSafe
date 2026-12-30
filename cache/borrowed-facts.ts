@@ -53,7 +53,8 @@ import type { CatalogueKey, CatalogueResult, TitleKind } from "@/tmdb/mirror";
  * of the metadata caching policy, and a synopsis, a cast list and a watch-provider
  * row have always been fetched fresh on every render. The genres come with the synopsis.
  * The fourth is stored, in `title` and `episode`, and is still borrowed for the purpose that
- * matters here: the rows say what TMDB last said, and MediaSafe rewrites them on TMDB's schedule rather than on a reader's.
+ * matters here: the rows say what TMDB last said, and MediaSafe rewrites them on TMDB's
+ * schedule rather than on a reader's.
  *
  * ── Why these are their own vocabulary, and not four more `CachedRead`s ──────────────
  *
