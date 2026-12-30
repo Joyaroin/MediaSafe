@@ -7,6 +7,7 @@ import { inspect } from "node:util";
 import { neonConfig, type PoolClient } from "@neondatabase/serverless";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { DrizzleQueryError, eq, sql } from "drizzle-orm";
+import { PgPreparedQuery } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import { describe, expect, it, vi } from "vitest";
 
@@ -14,7 +15,7 @@ import * as authSchema from "@/auth-schema";
 import { getDb } from "@/db/client";
 import { createPool, withPool } from "@/db/driver";
 import { runMigrations } from "@/db/migrate";
-import { withoutValues } from "@/db/query-errors";
+import { stripFailedQueryValues, withoutValues } from "@/db/query-errors";
 import { authOptions } from "@/lib/auth";
 
 import { database, setUpTestDatabase } from "./support/database";
@@ -251,6 +252,102 @@ describe("what Postgres says", () => {
     expectNoneOf(thrown, [value]);
   });
 
+  it.each(["constraint", "column", "table", "schema", "datatype"])(
+    "loses the %s a function gives its error",
+    async (field) => {
+      const name = `made_up_refusal_with_${field}`;
+      await database().execute(
+        sql.raw(`create function ${name}(text) returns void language plpgsql
+          as $$ begin raise exception using message = 'refused', ${field} = $1; end $$`),
+      );
+      const value = madeUp();
+      const thrown = await thrownBy(() =>
+        database().execute(sql`select ${sql.identifier(name)}(${value})`),
+      );
+
+      expect(queryError(thrown).cause.code).toBe("P0001");
+      expectNoneOf(thrown, [value]);
+    },
+  );
+
+  it("loses what a function's failed ASSERT says", async () => {
+    await database().execute(
+      sql.raw(`create function made_up_assert(text) returns void language plpgsql
+        as $$ begin assert false, 'refused ' || $1; end $$`),
+    );
+    // Letters alone: a word with a number in it goes from any message of this class.
+    const value = "madeupsecret";
+    const thrown = await thrownBy(() => database().execute(sql`select made_up_assert(${value})`));
+
+    expect(queryError(thrown).cause.code).toBe("P0004");
+    expectNoneOf(thrown, [value]);
+  });
+
+  // `said` is how Postgres spells the value, where that isn't how it was sent.
+  it.each<[string, (value: string) => ReturnType<typeof sql>, string, string, string?]>([
+    ["a relation's dotted name", (v) => sql`select ${`a.b.c.${v}`}::regclass`, "42601", madeUp()],
+    ["a type's dotted name", (v) => sql`select ${`a.b.c.${v}`}::regtype`, "42601", madeUp()],
+    ["an operator", (v) => sql`select ${`${v}.+(int,int)`}::regoperator`, "42883", madeUp()],
+    [
+      "a function in SQL that is a value",
+      (v) => sql`select query_to_xml(${`select ${v}(1)`}, true, true, '')`,
+      "42883",
+      madeUp(),
+    ],
+    [
+      "a column in SQL that is a value",
+      (v) => sql`select query_to_xml(${`select t.${v} from (select 1) t`}, true, true, '')`,
+      "42703",
+      madeUp(),
+    ],
+    ["a large object's number", (v) => sql`select lo_open(${v}::oid, 131072)`, "42704", "424242"],
+    ["a seed", (v) => sql`select setseed(${v}::float8)`, "22023", "424242"],
+    ["a seed that is no number", (v) => sql`select setseed(${v}::float8)`, "22023", "NaN"],
+    ["a seed without end", (v) => sql`select setseed(${v}::float8)`, "22023", "-Infinity"],
+    ["an index", (v) => sql`select get_byte('a'::bytea, ${v}::int)`, "2202E", "424242"],
+    [
+      "a setting",
+      (v) => sql`select set_config('statement_timeout', ${v}, true)`,
+      "22023",
+      "-424242",
+    ],
+    ["a letter's bytes", (v) => sql`select convert_to(${v}, 'LATIN1')`, "22P05", "€", "xac"],
+  ])("loses %s, given bare", async (_, query, code, value, said = value) => {
+    const thrown = await thrownBy(() => database().execute(query(value)));
+
+    const { cause } = queryError(thrown);
+    expect(cause.code).toBe(code);
+    expect(cause.message).toContain("[removed]");
+    // The message by itself too: the stack's own line numbers could hold a short value.
+    expect(cause.message.toLowerCase()).not.toContain(said.toLowerCase());
+    if (said === value) expectNoneOf(thrown, [value]);
+  });
+
+  it("loses what follows a colon in what it says of a statement", () => {
+    const value = madeUp();
+    const refused = {
+      severity: "ERROR",
+      code: "42601",
+      position: "8",
+      message: `improper qualified name (too many dotted names): a.b.c.${value}`,
+    };
+
+    expectNoneOf(withoutValues(refused), [value]);
+  });
+
+  it.each([
+    ["an operator's types", sql`select ${"x"}::text = gen_random_uuid()`, "operator does not exist: text = uuid"],
+    ["a function", sql`select made_up_function(1)`, "function made_up_function(integer) does not exist"],
+    ["a place in a list", sql`select 1 order by 9`, "ORDER BY position 9 is not in select list"],
+    [
+      "a relation that is there already",
+      sql`create table "user" (id text)`,
+      'relation "user" already exists',
+    ],
+  ])("keeps %s, as the SQL wrote it", async (_, query, message) => {
+    expect((await select(query)).cause.message).toBe(message);
+  });
+
   it("loses a value a million characters long", async () => {
     const value = madeUp();
     const thrown = await thrownBy(() =>
@@ -353,6 +450,29 @@ describe("a query Postgres never answered", () => {
     expect(withoutValues(new Error("Connection terminated unexpectedly")).message).toBe(
       "Connection terminated unexpectedly",
     );
+  });
+});
+
+describe("a Drizzle that runs its queries another way", () => {
+  it("is refused each time, before any query, in a plain sentence", () => {
+    const prototype = PgPreparedQuery.prototype;
+    const installed = Symbol.for("mediasafe.query-errors");
+    const before = Object.getOwnPropertyDescriptors(prototype) as PropertyDescriptorMap;
+    Reflect.deleteProperty(prototype, "queryWithCache");
+    Reflect.deleteProperty(prototype, installed);
+
+    try {
+      for (let time = 0; time < 2; time++) {
+        expect(() => stripFailedQueryValues()).toThrow(
+          "This version of Drizzle runs its queries another way",
+        );
+        expect(() => createPool(testDatabase.connectionString())).toThrow(
+          "This version of Drizzle runs its queries another way",
+        );
+      }
+    } finally {
+      Object.defineProperties(prototype, before);
+    }
   });
 });
 
