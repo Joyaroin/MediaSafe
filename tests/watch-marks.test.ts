@@ -585,6 +585,55 @@ describe("an Undo is one watch fewer", () => {
     },
   );
 
+  it.each([
+    ["Undo saved, Try again still saving", "still saving", 2],
+    ["Undo saved, Try again saved with its answer lost", "answer lost", 2],
+    ["Undo saved, Try again never sent", "never sent", 2],
+    ["two Undos at once, both lost", null, 3],
+  ] as const)("counts a lost Rewatch pressed again once after %s", async (_, retried, watches) => {
+    const h = harness();
+    const row = h.surface(EPISODE, seen(2));
+    const server = fake.createServer();
+    const { libraryEntryId } = EPISODE;
+    const episodeId = EPISODE.episodeId!;
+    const record = (key: string) => fake.recordWatch(server, libraryEntryId, episodeId, key);
+    record("older");
+    record("newer");
+
+    const lost = h.marks.rewatch(EPISODE, NAMING);
+    if (retried === null) record(h.recorded[0]);
+    h.answerRecord[0](LOST);
+    await lost;
+
+    if (retried === null) {
+      const undoing = [h.marks.undo(EPISODE, NAMING), h.marks.undo(EPISODE, NAMING)];
+      for (const answer of h.answerRemoveOne) answer(LOST);
+      await Promise.all(undoing);
+    } else {
+      const { retry } = onlyToast(h.failures)!;
+      const undoing = h.marks.undo(EPISODE, NAMING);
+      fake.undoWatch(server, libraryEntryId, episodeId);
+      h.answerRemoveOne[0](saved(server));
+      await undoing;
+      retry!();
+      if (retried !== "never sent") record(h.recorded[1]);
+      if (retried !== "still saving") h.answerRecord[1](LOST);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    const again = h.marks.rewatch(EPISODE, NAMING);
+    if (retried === "still saving") h.answerRecord[1](saved(server));
+    record(h.recorded.at(-1)!);
+    h.answerRecord.at(-1)!(saved(server));
+    await again;
+
+    expect(new Set(h.recorded)).toEqual(new Set(["key-1"]));
+    expect(fake.countOf(server, libraryEntryId, episodeId)).toBe(watches);
+    expect(row.view()).toMatchObject({ watches, pending: false });
+    // A lost Undo's own alert stays; it has nothing to try again.
+    expect(h.failures.get().map(({ retry }) => retry)).toEqual(retried === null ? [undefined] : []);
+  });
+
   it("counts a Rewatch after two Undos as a new press when only the first was lost", async () => {
     const { marks, recorded, answerRecord, answerRemoveOne, surface } = harness();
     const row = surface(EPISODE, seen(3));

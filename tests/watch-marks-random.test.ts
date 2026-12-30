@@ -720,3 +720,157 @@ describe("the watch store, pressed at random", () => {
     expect(kinds.filter((kind) => !seen.has(kind))).toEqual([]);
   }, 60_000);
 });
+
+/**
+ * Every order of *Rewatch*, *Undo*, *Unwatch* and *Try again* on one episode, not a sample.
+ *
+ * Covered: 1, 2 and 3 watches to start with; a *Rewatch*, then more steps up to `ORDER_STEPS`,
+ * at most `ORDER_PRESSES` of them presses. A step is a press the page offers, or the answer to
+ * the oldest save, as `inTurn` sends them. An answer is saved, lost after saving, or never sent;
+ * one that comes after a later press is late. *Try again* is tried on each alert that has one.
+ * What is still out at the end is saved.
+ * With no watch on screen the *Rewatch* is the row's tick, which the store tells by the count.
+ *
+ * Not covered: strokes and bulk marks, a second episode, a double press of a tick (the seeds
+ * above and `tests/watch-marks.test.ts` have those), and longer orders.
+ *
+ * Each is compared with its presses done one at a time on a server of their own, where a press
+ * is the same watch as the last one like it that isn't known to be saved, unless an *Undo* or
+ * *Unwatch* not known to be lost was pressed between.
+ */
+const ORDER_STEPS = 7;
+const ORDER_PRESSES = 4;
+const ANSWERS = ["saved", "answer lost", "never sent"];
+
+async function playOrder(start: number, order: readonly string[]) {
+  const server = fake.createServer();
+  const oneAtATime = fake.createServer();
+  for (let count = 0; count < start; count += 1) {
+    fake.recordWatch(server, "entry", "episode", `older-${count}`);
+    fake.recordWatch(oneAtATime, "entry", "episode", `older-${count}`);
+  }
+  const on: WatchSubject = { libraryEntryId: "entry", episodeId: "episode" };
+  const names = { title: "entry", episode: "episode" };
+
+  interface Made {
+    /** The watch a press asked for, or `null` for a removal. */
+    readonly watch: { readonly name: string; readonly tick: boolean; saved: boolean } | null;
+    readonly apply: (to: fake.FakeServer) => void;
+    fate: "out" | "saved" | "lost";
+  }
+  const made: Made[] = [];
+  let out: { made: Made; write(): void; answer(outcome: TitleWriteOutcome): void }[] = [];
+  let pressed: Made;
+  const hold = (write: () => void) =>
+    new Promise<TitleWriteOutcome>((answer) => out.push({ made: pressed, write, answer }));
+  const unused = () => Promise.reject(new Error("not pressed here"));
+
+  let minted = 0;
+  const failures = createWriteFailureStore();
+  const store = createWatchMarks({
+    writer: {
+      record: (p) =>
+        hold(() => fake.recordWatch(server, "entry", "episode", p.sourceKey, p.onlyIfUnwatched)),
+      undo: () => hold(() => fake.undoWatch(server, "entry", "episode")),
+      remove: () => hold(() => fake.unwatch(server, "entry", "episode")),
+      recordUpTo: unused,
+      undoUpTo: unused,
+      setStopped: unused,
+    },
+    failures,
+    mintKey: () => `key-${(minted += 1)}`,
+  });
+  store.subscribe(on, { watched: true, watches: start, phase: "settled", pending: false }, () => {});
+  const watches = () => store.read(on)!.watches;
+  const alerts = () => failures.get().filter((one) => one.retry);
+  /** Which watch each alert is about. */
+  const lost = new Map<string, NonNullable<Made["watch"]>>();
+
+  function press(watch: Made["watch"], apply: Made["apply"], run: () => void) {
+    pressed = { watch, apply, fate: "out" };
+    made.push(pressed);
+    run();
+  }
+  function pressMark(watch: NonNullable<Made["watch"]>, run: () => void) {
+    const { name, tick } = watch;
+    press(watch, (to) => fake.recordWatch(to, "entry", "episode", name, tick), run);
+  }
+
+  async function answer(how: string) {
+    const [save, ...rest] = out;
+    out = rest;
+    if (how !== "never sent") {
+      save.write();
+      save.made.apply(oneAtATime);
+    }
+    save.made.fate = how === "saved" ? "saved" : "lost";
+    if (how === "saved" && save.made.watch) save.made.watch.saved = true;
+    const appKeys = server.rows.map((row) => row.sourceKey);
+    const before = new Set(alerts().map((one) => one.id));
+    save.answer(how === "saved"
+      ? { ok: true, state: "watching", stateReadAt: 1, episodeWatches: [{ episodeId: "episode", watches: appKeys.length, appKeys }] }
+      : { ok: false, reference: null });
+    await flush();
+    for (const { id } of alerts()) if (!before.has(id)) lost.set(id, save.made.watch!);
+    return how === "saved";
+  }
+
+  for (const step of order) {
+    if (step === "Rewatch") {
+      const tick = watches() === 0;
+      const since = made.slice(made.findLastIndex((one) => !one.watch && one.fate !== "lost") + 1);
+      const same = since.findLast(({ watch }) => watch && !watch.saved && watch.tick === tick);
+      pressMark(same?.watch ?? { name: `watch-${made.length}`, tick, saved: false }, () =>
+        void store.rewatch(on, names));
+    } else if (step === "Undo") {
+      press(null, (to) => fake.undoWatch(to, "entry", "episode"), () => void store.undo(on, names));
+    } else if (step === "Unwatch") {
+      press(null, (to) => fake.unwatch(to, "entry", "episode"), () => void store.unwatch(on, names));
+    } else if (step.startsWith("Try again")) {
+      const alert = alerts()[Number(step.at(-1)) - 1];
+      pressMark(lost.get(alert.id)!, alert.retry!);
+    } else {
+      await answer(step);
+    }
+  }
+
+  const next = [
+    "Rewatch",
+    ...(watches() > 0 ? ["Undo", "Unwatch"] : []),
+    ...alerts().map((_, index) => `Try again ${index + 1}`),
+  ].filter(() => made.length < ORDER_PRESSES);
+  if (out.length > 0) next.push(...ANSWERS);
+
+  let lastSaved = order.at(-1) === "saved";
+  while (out.length > 0) lastSaved = await answer("saved");
+  const got = { watches: server.rows.length, alerts: alerts().length };
+  const right = {
+    watches: oneAtATime.rows.length,
+    alerts: new Set(made.flatMap(({ watch }) => watch && !watch.saved ? [watch] : [])).size,
+  };
+  const wrong = got.watches !== right.watches || got.alerts !== right.alerts
+    ? `${JSON.stringify(got)}, not ${JSON.stringify(right)}`
+    // After a lost answer the page can't know what the server has.
+    : lastSaved && watches() !== got.watches ? `the screen shows ${watches()}, not ${got.watches}` : null;
+  return { next, wrong };
+}
+
+describe("the watch store, pressed in every order", () => {
+  it.each([1, 2, 3])("ends as the presses done one at a time do, from %i watches", async (start) => {
+    const failed: string[] = [];
+    let orders = [["Rewatch"]];
+    let played = 0;
+    for (let steps = 1; steps <= ORDER_STEPS; steps += 1) {
+      const longer: string[][] = [];
+      for (const order of orders) {
+        const { next, wrong } = await playOrder(start, order);
+        played += 1;
+        if (wrong) failed.push(`${order.join(", ")}: ${wrong}`);
+        if (steps < ORDER_STEPS) for (const step of next) longer.push([...order, step]);
+      }
+      orders = longer;
+    }
+    console.log(`Watch store orders from ${start}: ${played}, ${failed.length} wrong`);
+    expect(failed.slice(0, 5), `${failed.length} of ${played} orders end wrong`).toEqual([]);
+  }, 60_000);
+});
