@@ -243,6 +243,7 @@ export interface WatchMarks {
     naming: WatchNaming,
     onAttempt?: () => () => void,
   ): Promise<void>;
+  rewatch(subject: WatchSubject, naming: WatchNaming): Promise<void>;
   /** Take one watch back — issue #89. */
   unwatch(subject: WatchSubject, naming: WatchNaming): Promise<void>;
   /**
@@ -559,11 +560,12 @@ export function createWatchMarks({
     subject: WatchSubject,
     naming: WatchNaming,
     onAttempt?: () => () => void,
+    fromWatchMenu = false,
   ): Promise<void> {
     if (painting.has(subject.libraryEntryId)) return Promise.resolve();
     const one = ensure(subject, UNSEEN);
     const onlyIfUnwatched = !one.view.watched;
-    const existing = one.recording;
+    const existing = fromWatchMenu && !onlyIfUnwatched ? null : one.recording;
     if (existing && (existing.inFlight > 0 || existing.onlyIfUnwatched === onlyIfUnwatched)) {
       return attemptMark(one, existing, subject, naming, onAttempt);
     }
@@ -1018,6 +1020,7 @@ export function createWatchMarks({
     setStopped,
 
     mark,
+    rewatch: (subject, naming) => mark(subject, naming, undefined, true),
     unwatch,
     undo,
     markUpTo,

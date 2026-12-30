@@ -6,9 +6,8 @@ export interface ActionOffer {
   readonly episode?: string;
   readonly undoLabel?: string;
   /**
-   * Take back the watch this toast is about. Always the newest one — in the glossary's
-   * sense of *Undo* — and never *Unwatch*: this toast offers no way to remove every watch
-   * of the thing, only the one the press just made.
+   * For a single watch, take back the newest one, including when a tick found a watch
+   * already saved. A painted stroke takes back the rows written under its own key.
    */
   readonly undo: () => void;
   readonly canRun?: () => boolean;

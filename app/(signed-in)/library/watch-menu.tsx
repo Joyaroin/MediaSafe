@@ -27,7 +27,7 @@ import { watchMarks } from "./watch-marks";
  *
  * ── Rewatch is back, and it is the same write the check makes ────────────────────────
  *
- * `watchMarks.mark` on an already-watched episode, which mints a fresh key and writes a
+ * `watchMarks.rewatch` on an already-watched episode, which mints a fresh key and writes a
  * second `watch` row — a rewatch, in exactly the domain's sense. Nothing about the data
  * model changed to allow this; the button was deleted and the rows never stopped existing.
  *
@@ -117,12 +117,12 @@ export function WatchMenu({
   const watches = watchMarks.read(subject)?.watches ?? initialWatches;
 
   function rewatch(): void {
-    if (watchMarks.painting(libraryEntryId)) return;
+    if (!ref.current?.open || watchMarks.painting(libraryEntryId)) return;
     // Closed first, then written — `MarkUpToDialog`'s order and its reason: the row
     // behind this dialog is the feedback, and it has already changed by the time the
     // request leaves.
-    ref.current?.close();
-    void watchMarks.mark(subject, naming);
+    ref.current.close();
+    void watchMarks.rewatch(subject, naming);
   }
 
   function undo(): void {

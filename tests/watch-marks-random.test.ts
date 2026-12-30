@@ -226,6 +226,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
   const marks: typeof store = {
     ...store,
     mark: (on, ...rest) => saves(() => store.mark(on, ...rest), `record ${idOf(on)}`),
+    rewatch: (on, names) => saves(() => store.rewatch(on, names), `record ${idOf(on)}`),
     unwatch: (on, names) => saves(() => store.unwatch(on, names), `remove ${idOf(on)}`),
     undo: (on, names) => saves(() => store.undo(on, names), `undo ${idOf(on)}`),
     undoUpTo: (one, names) =>
@@ -367,7 +368,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
           add("rewatch", `rewatch ${at}`, () => {
             touch(title, episode.id);
             pressedMark = "rewatch";
-            void marks.mark(on, names);
+            void marks.rewatch(on, names);
             pressedMark = undefined;
           });
           add("unwatch", `unwatch ${at}`, () => {

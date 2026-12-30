@@ -461,6 +461,22 @@ describe("an Undo is one watch fewer", () => {
     }
   });
 
+  it("keeps the menu's deliberate Rewatch separate from an unanswered tick", async () => {
+    const { marks, recorded, answerRecord, surface } = harness();
+    const row = surface(EPISODE);
+    const tick = marks.mark(EPISODE, NAMING);
+    expect(row.view()).toMatchObject({ watches: 1, pending: true });
+    const rewatch = marks.rewatch(EPISODE, NAMING);
+    expect(recorded).toEqual(["key-1", "key-2"]);
+    expect(row.view()).toMatchObject({ watches: 2, pending: true });
+    answerRecord[0](SAVED);
+    await tick;
+    expect(row.view()).toMatchObject({ watches: 2, pending: true });
+    answerRecord[1](SAVED);
+    await rewatch;
+    expect(row.view()).toMatchObject({ watches: 2, pending: false });
+  });
+
   it("after every watch was removed, leaves the row unwatched, landed or lost", async () => {
     for (const answer of [SAVED, LOST]) {
       const { marks, answerRemove, answerRemoveOne, surface } = harness();
