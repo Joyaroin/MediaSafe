@@ -24,9 +24,37 @@
   page, under its stylesheet.
 - **TMDB's live facts in a browser.** The server asks TMDB for a title page's synopsis, cast and
   watch providers, so a browser route never sees the request. `playwright.config.ts` preloads
-  `tests/e2e/support/fake-tmdb.mjs` into the server it starts, which answers for a film whose id is
-  in its own range and passes every other request on. A server started by hand, which Playwright
-  then reuses, needs the same `NODE_OPTIONS`, or `title-credits.spec.ts` fails.
+  `tests/e2e/support/fake-tmdb.mjs` into the server it starts. It answers for a film or a show
+  whose id is 1,900,000,000 or more, and passes every other request on. A server started by hand,
+  which Playwright then reuses, needs the same `NODE_OPTIONS`, or `title-credits.spec.ts` and
+  `tmdb-stand-in.spec.ts` fail.
+  - **It answers** the details (name, year, synopsis, genres, poster and wide picture), the
+    credits, and where to watch with services, rent and buy. It has no episodes.
+  - **A test asks** with `test` from `tests/e2e/support/fake-title.ts` and its `tmdb` fixture.
+    Each call is a new title, so nothing cached for another test answers it:
+
+    ```ts
+    const show = tmdb({ genres: 5, synopsis: false, services: 0, rent: true, credits: "held" });
+    await seedShowWithSeason(userId, { episodes: 2, watched: [], tmdbId: show.tmdbId });
+    await page.goto(url, { waitUntil: "commit" });
+    await show.release("credits");
+    ```
+
+    A film takes `seedFilm`'s `tmdbId`. A title that isn't in the database needs no seeding:
+    open `/catalogue/film/<id>` or `/catalogue/show/<id>`.
+  - **What it holds:** `genres` 0 to 5, `services` 0 to 8, `synopsis`, `crew` and `backdrop`
+    (`false` for none), `rent`, `buy`. What is left out is the full answer, with no rent or buy.
+  - **What happens to a read** (`details`, `credits` or `providers`): answered, or `"held"`,
+    `"fails once"`, `"fails"`, `"never"`. `asked("credits")` counts the server's requests.
+    `"held"` waits for `release` however long that takes; `"never"` ends at the app's own 8 s
+    limit, as a failed read. For a title that isn't in the database, `details` is what the whole
+    page is made from, so to hold or fail its synopsis alone, put the title in the database.
+  - **The test fails, in words,** when it ends with a held read never let go, or when it passed and
+    a read it chose to hold, fail or never answer was never asked for. What a test chose for the
+    answers to hold isn't checked: a page that never asked for them still passes.
+  - **While a read is held** the page never finishes loading, so `goto` waits for `"commit"`. While
+    the page streams, React can hold a hidden second copy of a section, so find its text inside
+    `main`.
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere
@@ -51,12 +79,12 @@
 | State | What it caught in #638 | Already set up in `tests/e2e/` |
 |---|---|---|
 | A scrolled page, on both sides of a change | The app's back button made the screen jump (#685) | `navigation-motion.spec.ts`, *…leaves a scrolled screen where it was* |
-| A slow read, and a slow save | A blank loading screen (#685); a heading that faded in twice (#684) | Read: `holdComingUp` in `navigation-motion.spec.ts`. Save: `holdWrites` in `tonight-toss.spec.ts` |
+| A slow read, and a slow save | A blank loading screen (#685); a heading that faded in twice (#684) | Read: `holdComingUp` in `navigation-motion.spec.ts`; a title page's TMDB reads, `tmdb-stand-in.spec.ts`. Save: `holdWrites` in `tonight-toss.spec.ts` |
 | Keyboard focus, not only the mouse | A moving fill hid the words of other options (#672) | `selection-and-focus.spec.ts`, *the fill passes under the words of the options between* |
 | 1024 and 1280 wide, as well as 390 and 1360 | Coming up scrolled sideways by 2px (#677) | `selection-and-focus.spec.ts`, *Coming up's films never make the page scroll sideways* |
 | A title whose text is taller than its poster, on a phone | The loading screen drew the poster 29px above the page, and a growing poster jumped (#699) | `poster-grow.spec.ts`, *…one place, and the copy never goes back* |
 | A finished, a dropped and a no-artwork title | A tick and a half-transparent poster that snapped at the landing (#686) | Film: `seedFilm` in `support/fixture-film.ts`. Show: `seedShowWithSeason` in `support/fixture-library.ts`. No artwork: `poster-grow.spec.ts` sets `posterPath: null` |
-| A long name with one very long word, and a browser font set larger or smaller | A word ran out of a dialog; a smaller font broke a size floor (#664) | Long word: `type.spec.ts`. No spec changes the browser's font size |
+| A long name with one very long word, and a browser font set larger or smaller | A word ran out of a dialog; a smaller font broke a size floor (#664) | Long word: `type.spec.ts`. A larger font: `title-place.spec.ts`, *the poster has one place…*. No spec sets a smaller one |
 
 ## Heavy commands
 

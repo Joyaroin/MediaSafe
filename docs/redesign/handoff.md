@@ -1,5 +1,32 @@
 # MediaSafe redesign: handoff spec
 
+## Replaced by #706
+
+[Spec #706](https://github.com/Joyaroin/MediaSafe/issues/706) replaces these parts of sections 8.6
+and 8.7, the title page. Where it and they differ, the spec wins; its visual reference is
+[`design/title-page/`](../../design/title-page/). Its sub-issues build it, so read the code for how
+much of it is there.
+
+- **The top:** TMDB's wide picture over the title's colour, in place of the softened poster on a
+  260px band. The poster hangs from the top of its row and the words sit at the row's foot: the
+  name, one line, then the state, with the progress bar no longer among them. The scrim is measured
+  from the words, and the state sits on it with no backing of its own. A name takes up to three lines
+  below `lg:` and two from there.
+- **A name's size:** below `lg:`, as large as lets its longest word fit beside the poster, from
+  1.625rem up to Title size, and always 1.625rem over 26 characters. From `lg:` it stays at Title
+  size.
+- **The line under the name:** a show's also counts its seasons, "Series · 2 seasons · 2022", and a
+  film's length is in hours and minutes, "Film · 1994 · 2 h 34 min".
+- **The state:** a menu on the state itself, in place of the tag and the icon button for more.
+- **Under the main button:** where to watch on one line, then progress, then the synopsis with up to
+  three genres. From `lg:` they line up with the poster's left edge. Where to watch is no longer a
+  section after the synopsis, and its JustWatch credit moves under the cast.
+- **Seasons and episodes:** each season's button says how far you are, and each episode says when it
+  aired and how long it is. A title you haven't added shows seasons the same way, without the counts.
+- **The up next episode** has a coral line, and the words "Up next" are for screen readers only.
+- **An episode that hasn't aired** shows *Tomorrow*, or *In 5 days* for 2 to 14 days, where the tick
+  would be, and nothing there when it is further off. Its date is under its name.
+
 ## Replaced by #638
 
 [Spec #638](https://github.com/Joyaroin/MediaSafe/issues/638) replaces these decisions. Where it and
@@ -280,7 +307,7 @@ All sizes are in the reference HTML. This table says what each one is and which 
 | Not yet armed | `hair` fill, `dim` text, not-allowed cursor | `NOT_YET_ARMED` |
 | Segmented control | `raised` container, `--radius-5`, 4px padding; segments 44px high, `--radius-4`; selected is outlined. Compact form (the Icons / List control): 36px segments in a 44px container, each segment's hit area stretched to the container's height. On a card or dialog the container is `ground` with a 1px `hair` inset | `library-view.ts` callers, `list-view-control.tsx`, `theme-control.tsx` |
 | Chip | 36px pill, `raised` fill, `dim` text; selected is outlined, `text`, weight 600. Rows of chips scroll sideways | `library/chip.tsx`, `season-chips.tsx` (Library no longer has a chip row; §8.4) |
-| State tag ("Watching" on a title page) | Not a chip and not pressable: a small pill about 24px high, `ground` at 85%, Label text in `text`. It may sit over artwork | the title hero |
+| State tag ("Watching" on a title page) | Not a chip and not pressable: Label text in `text`, under the name and its line, on the scrim with no backing of its own (#709) | the title hero |
 | Tick | 26px circle. Not watched: 1.5px `dim` ring and glyph. Up next: the same in `text`. Watched: `text` fill, `ground` glyph | `watch-mark-motion.tsx`, `checkmark-icon.tsx` |
 | Row | 64px high (68 on desktop), 36 by 54 poster, Row title, Meta line, trailing control, hairline between rows | `up-next-episode-row.tsx`, `upcoming-row.tsx` |
 | Poster cell | 2:3 poster, name (14/500), state line (12, `dim`). Progress is a 3px white bar along the poster's bottom edge. Finished adds a 24px filled tick badge top left. Dropped draws the poster at 50%, the name in `dim`, and no bar. The same on phone and desktop | `library-entry-cell.tsx`, `poster-progress-bar.tsx` |
@@ -539,7 +566,7 @@ Across every hue, white on the bare band measures at least 5.1:1.
 | --- | --- | --- | --- |
 | Large (24px and up), always in `text` | a scrim in the `ground` colour, which fades upward | 60% at the top edge of the text | 4.1:1 (floor 3:1) |
 | Small, in `text` or `dim` | a scrim in the `ground` colour | 90% at the top edge of the text | 4.8:1 (floor 4.5:1) |
-| A small label that must sit higher (the state tag) | its own backing, `ground` at 85% | the tag plus scrim reach 90% | as above |
+| A small label that must sit higher (none does now: the title page's state is under the name, on the scrim alone) | its own backing, `ground` at 85% | the backing plus scrim reach 90% | as above |
 | White, large (the screen title on Tonight) | a black scrim, which fades downward | 42% at the bottom edge of the text | 3.0:1 at the limit; 3.4:1 as drawn |
 | White icon in a round button | the button's own black at 50% | | 4.0:1 |
 
@@ -549,7 +576,7 @@ Worst case means pure white or pure black artwork underneath, in both themes.
 
 - **Tonight, phone.** The `ground` scrim is 90% at the top edge of the "Up next" label, falls to nothing 60px above it, and is solid 110px below it. A separate black scrim at the top of the artwork is 50% at the top edge, 45% at the bottom of the screen title, and gone 40px below that.
 - **Tonight, desktop.** The same, scaled: at least 90% at the label, nothing about 215px above it, solid 150px below it. The black scrim is 50% at the top edge, 45% at the bottom of the screen title, and gone about 75px below that.
-- **Title pages.** The `ground` scrim is 72% from 20px above the name, 10% 75px above the state tag, and solid by the foot of the band.
+- **Title pages.** The `ground` scrim is 72% from 20px above the name, 10% 75px above it, and solid by the foot of the band.
 
 One way to make a scrim follow the text is to paint it as the background of the text block's own wrapper, extended upward with padding, instead of on the artwork element.
 

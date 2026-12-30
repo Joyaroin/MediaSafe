@@ -105,20 +105,19 @@ export function posterBandStyle(colour: string | null): CSSProperties | undefine
  * The scrim on a title page — handoff §10's *text over artwork has a floor*. Artwork can
  * be anything, so the hero's text never sits on it bare: a `ground` scrim rises behind
  * it, **measured from the top of the text block** rather than from the artwork's box, so
- * a name that wraps to three lines pushes the block down into more scrim, never less.
+ * the block and its scrim move together however long the name runs.
  *
  * `stops` are px from the text block's top (negative is above it) and the alpha of
- * `ground` there; the scrim is clear above the first and solid at the band's foot.
+ * `ground` there; the scrim rises to the first from clear at its box's top, and is solid at
+ * the band's foot.
  * `tests/poster-tint.test.ts` composites these exact numbers over pure white and pure
  * black artwork, in both themes, against the floors:
  *
  * - **Large text** (the name, 24px and up, in `text`): 3:1 at the text's weakest edge —
  *   its top, so the scrim's alpha at offset `0`.
- * - **Small text** (meta, progress, in `text` or `dim`): 4.5:1. Nothing small sits higher
- *   than `smallTextFrom` below the block's top except the state tag — the tag's own height
- *   or the name's always comes first — and `tests/e2e/title-tint.spec.ts` measures that.
- * - **The state tag**, which does sit at the top: its own `ground` backing at
- *   `stateTagBacking`, over the scrim, together reaching 90%.
+ * - **Small text** (meta, the state, in `text` or `dim`): 4.5:1. Nothing small sits higher
+ *   than `smallTextFrom` below the block's top — the name always comes first — and
+ *   `tests/e2e/title-tint.spec.ts` measures that.
  */
 export const TITLE_SCRIM = {
   stops: [
@@ -127,7 +126,6 @@ export const TITLE_SCRIM = {
     { at: 20, alpha: 0.9 },
   ],
   smallTextFrom: 20,
-  stateTagBacking: 0.85,
 } as const;
 
 /** The scrim's alpha at a px offset from the text block's top, as the gradient paints it. */

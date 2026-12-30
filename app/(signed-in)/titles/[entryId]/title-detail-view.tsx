@@ -31,7 +31,7 @@ export function TitleDetailView({
   today: string;
   /** The synopsis, already streamed on the server — it renders inside the hero's card. */
   synopsis: ReactNode;
-  /** The watch providers, streamed separately now that the two no longer sit together. */
+  /** The watch providers, streamed separately. */
   watchProviders: ReactNode;
   /** Cast, streamed separately because title detail puts it last. */
   cast: ReactNode;

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { ProgrammeNoteEpisodes } from "@/app/(signed-in)/library/programme-note-episodes";
+import { TitleHero } from "@/app/(signed-in)/library/title-hero";
 import type { EpisodeDetail } from "@/db/access";
 
 /**
@@ -346,5 +347,77 @@ describe("the season selector", () => {
     expect(markup).toContain("New Beginnings");
     expect(markup).not.toContain("Winter Is Coming");
     expect(markup).toMatch(/>Season 1</);
+  });
+});
+
+/**
+ * The head of a title's page, issue #709: the order it is read in, which is also the order a
+ * screen reader and Tab follow, and what each kind of title keeps. Where it is drawn is
+ * `tests/e2e/title-place.spec.ts`'s.
+ */
+describe("the title page's head", () => {
+  const part = (name: string) => createElement("div", null, name);
+  const hero = (props: Partial<Parameters<typeof TitleHero>[0]> = {}) =>
+    renderToStaticMarkup(
+      createElement(TitleHero, {
+        name: "Severance",
+        posterPath: "/poster.jpg",
+        posterColour: "#2b6f8f",
+        meta: "Series · 2022",
+        status: { label: "Watching" },
+        actions: part("The actions"),
+        whereToWatch: part("Where it is"),
+        progress: { watched: 3, total: 10, seasonNo: 2 },
+        synopsis: part("The synopsis"),
+        ...props,
+      }),
+    );
+
+  /** Where each of `parts` first is in `markup`, all of them there. */
+  const positions = (markup: string, parts: readonly string[]) =>
+    parts.map((text) => {
+      const at = markup.indexOf(text);
+      expect(at, text).toBeGreaterThanOrEqual(0);
+      return at;
+    });
+
+  it("reads poster, name, line, state, then actions, where to watch, progress and synopsis", () => {
+    const at = positions(hero(), [
+      'src="https://image.tmdb.org/t/p/w342/poster.jpg"',
+      ">Severance</h1>",
+      ">Series · 2022<",
+      ">Watching<",
+      "The actions",
+      "Where it is",
+      "3 of 10 · Season 2",
+      "The synopsis",
+    ]);
+
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it("keeps a dropped title's line about how it clears, under its state", () => {
+    const [state, note, actions] = positions(
+      hero({ status: { label: "Dropped", note: "Watching it again clears this." } }),
+      [">Dropped<", ">Watching it again clears this.<", "The actions"],
+    );
+
+    expect(state).toBeLessThan(note!);
+    expect(note).toBeLessThan(actions!);
+  });
+
+  it("draws no progress for a film, and no state for a title you haven't added", () => {
+    const markup = hero({ meta: "Film · 1994", status: null, progress: null });
+
+    expect(markup).not.toContain("progress-fill");
+    expect(markup).not.toContain(">Watching<");
+    positions(markup, [">Severance</h1>", ">Film · 1994<", "The actions", "The synopsis"]);
+  });
+
+  it("keeps everything a title with no artwork shows, over a band with no picture", () => {
+    const markup = hero({ posterPath: null, posterColour: null });
+
+    expect(markup).not.toContain("<img");
+    positions(markup, [">Severance</h1>", ">Watching<", "The actions", "Where it is"]);
   });
 });

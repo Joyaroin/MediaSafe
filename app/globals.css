@@ -189,7 +189,7 @@
 }
 
 /* ── The title page hero recedes as you scroll — issue #369 ──────────────────────────
-   The band (backdrop and tint) fades and draws up, and the poster shrinks toward the
+   The band (backdrop and tint) fades, and the poster shrinks toward the
    title beside it, over the first `280px` of scroll, so the episodes get the screen. The
    title and the actions keep their size: the head shrinks out of the way, it does not
    leave.
@@ -222,7 +222,6 @@
     }
     .hero-recede-band {
       animation-name: hero-band-recede;
-      transform-origin: top;
     }
     .hero-recede-poster {
       animation-name: hero-poster-recede;
@@ -232,10 +231,11 @@
   }
 }
 
+/* It only fades: the scrim over it is the words' box's and stays where it is (issue #709), so
+   a band that was squashed would show its foot through the scrim. */
 @keyframes hero-band-recede {
   to {
     opacity: 0;
-    transform: scaleY(0.6);
   }
 }
 

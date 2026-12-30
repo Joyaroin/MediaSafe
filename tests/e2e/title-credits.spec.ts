@@ -1,8 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
+import { test, type Choices } from "./support/fake-title";
 import { seedFilm } from "./support/fixture-film";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
@@ -35,11 +36,12 @@ test.beforeAll(async () => {
   writeFileSync(AUTH, JSON.stringify(toStorageState(session), null, 2));
 });
 
-/** A film whose live facts are the fake's. `fails` names the read that fails once. */
-async function film(fails: "nothing" | "credits" | "providers" = "nothing"): Promise<string> {
-  const scenario = ["nothing", "credits", "providers"].indexOf(fails);
-  const tmdbId = 1_900_000_000 + scenario * 1_000_000 + Math.floor(Math.random() * 1_000_000);
-  const seeded = await seedFilm(userId, { tmdbId });
+/** A film in the library whose live facts are the fake's, with what the test chose. */
+async function film(
+  tmdb: (choices?: Choices) => { readonly tmdbId: number },
+  choices?: Choices,
+): Promise<string> {
+  const seeded = await seedFilm(userId, { tmdbId: tmdb(choices).tmdbId });
   return `/titles/${seeded.libraryEntryId}`;
 }
 
@@ -98,10 +100,11 @@ async function endsAsInitialsAndPlainName(page: Page): Promise<void> {
 
 test("a picture that fails after the page is running ends as initials, or as a plain name", async ({
   page,
+  tmdb,
 }) => {
   const pictures = gate();
   await artwork(page, pictures.shut);
-  await page.goto(await film(), { waitUntil: "domcontentloaded" });
+  await page.goto(await film(tmdb), { waitUntil: "domcontentloaded" });
   await hydrated(page);
 
   // Held: every picture's box is already its full size, and nothing has failed yet.
@@ -133,14 +136,17 @@ test("a picture that fails after the page is running ends as initials, or as a p
   await expect(service(page, "Hoopla").locator("span")).toHaveCount(1, WAIT);
 });
 
-test("a picture that failed before the page was running ends the same way", async ({ page }) => {
+test("a picture that failed before the page was running ends the same way", async ({
+  page,
+  tmdb,
+}) => {
   await artwork(page);
   const scripts = gate();
   await page.route("**/_next/static/**/*.js", async (route) => {
     await scripts.shut;
     await route.continue();
   });
-  await page.goto(await film(), { waitUntil: "commit" });
+  await page.goto(await film(tmdb), { waitUntil: "commit" });
 
   // The failure has happened, and nothing was running to hear it.
   const broken = member(page, "Helena Missing Photo").locator("img");
@@ -155,9 +161,10 @@ test("a picture that failed before the page was running ends the same way", asyn
 
 test("more shows the rest in place and takes the focus there, by key and by press", async ({
   page,
+  tmdb,
 }) => {
   await artwork(page);
-  const url = await film();
+  const url = await film(tmdb);
   for (const how of ["key", "press"] as const) {
     await page.goto(url);
     await hydrated(page);
@@ -217,9 +224,10 @@ async function twoLinesAtMost(page: Page): Promise<void> {
 
 test("at 390, 1024, 1280 and 1360, dark and light, the page never scrolls sideways", async ({
   page,
+  tmdb,
 }) => {
   await artwork(page);
-  await page.goto(await film());
+  await page.goto(await film(tmdb));
   await hydrated(page);
   await more(page).click();
 
@@ -253,9 +261,9 @@ test("at 390, 1024, 1280 and 1360, dark and light, the page never scrolls sidewa
 
 const scrolled = (page: Page) => row(page).evaluate((ol) => ol.scrollLeft);
 
-test("the cast row scrolls by touch and by keyboard", async ({ page }) => {
+test("the cast row scrolls by touch and by keyboard", async ({ page, tmdb }) => {
   await artwork(page);
-  await page.goto(await film());
+  await page.goto(await film(tmdb));
   await hydrated(page);
   await row(page).scrollIntoViewIfNeeded();
   expect(await scrolled(page)).toBe(0);
@@ -284,9 +292,10 @@ test("the cast row scrolls by touch and by keyboard", async ({ page }) => {
 
 test("the cast row keeps the focus when the window widens past `lg:`, and is no tab stop after", async ({
   page,
+  tmdb,
 }) => {
   await artwork(page);
-  await page.goto(await film());
+  await page.goto(await film(tmdb));
   await hydrated(page);
   await row(page).focus();
 
@@ -313,9 +322,12 @@ for (const [fails, failed, other] of [
   ["credits", "Cast & crew", "Where to watch"],
   ["providers", "Where to watch", "Cast & crew"],
 ] as const) {
-  test(`${failed} failing leaves ${other} alone, and Try again fills it in`, async ({ page }) => {
+  test(`${failed} failing leaves ${other} alone, and Try again fills it in`, async ({
+    page,
+    tmdb,
+  }) => {
     await artwork(page);
-    await page.goto(await film(fails));
+    await page.goto(await film(tmdb, { [fails]: "fails once" }));
 
     const section = (heading: string) =>
       page.locator("div.mt-7").filter({ has: page.getByRole("heading", { name: heading }) });

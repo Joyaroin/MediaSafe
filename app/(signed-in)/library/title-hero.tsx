@@ -4,6 +4,7 @@ import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
 import { posterSrc } from "@/app/poster";
 import { posterBandStyle, titleScrimGradient } from "@/app/poster-tint";
 import { HeroPoster } from "./hero-poster";
+import { HERO_POSTER_PLACE, HERO_WORDS_PLACE } from "./hero-poster-measure";
 import { seasonHeading } from "./season-grouping";
 
 /**
@@ -14,8 +15,14 @@ import { seasonHeading } from "./season-grouping";
  * There used to be two detail pages: an owned title's, with a small poster beside its
  * facts, and a catalogue title's, with a full-width poster and a square *Add to My Shows*
  * button. Now both render this: the poster over a softened copy of itself that fades into
- * the page, the title and its facts beside it, and one row of actions under them. The
- * caller decides what goes in `actions` and `status`; the page is otherwise the same page.
+ * the page, the name, one line and the state beside it, and under them, in this order, the
+ * actions, where to watch, progress and the synopsis (issue #709). The caller decides what
+ * goes in each place; the page is otherwise the same page.
+ *
+ * ── The poster hangs, and the words sit at the foot — issue #709 ─────────────────────
+ *
+ * The poster and the words share one grid cell (`hero-poster-measure.ts`), so a name of
+ * any length leaves the poster where the loading screen drew it.
  *
  * ── The backdrop is the poster, softened ─────────────────────────────────────────────
  *
@@ -29,12 +36,13 @@ import { seasonHeading } from "./season-grouping";
  * at 52% lightness, one value for both themes. It replaced issue #361's pale wash. A
  * title with no stored colour has no band; the area shows `sunk`, nothing guessed.
  *
- * Over both is a `ground` scrim, and it is **measured from the text, not the artwork**:
- * the head row is the band's own box, so the band ends where the text block ends, and the
- * scrim's stops sit at fixed distances from `--hero-text-top`, the row's top padding —
- * where the text block (or the poster beside it, if that is taller) begins. A name that
- * wraps grows the block downward into more scrim. `tests/poster-tint.test.ts` composites
- * the same stops over white and black artwork against handoff §10's floors.
+ * Over both is a `ground` scrim, and it is **measured from the words, not the artwork or
+ * the row**: it is the background of the words' own box, whose top padding
+ * (`--scrim-run`) is the room above the words that the scrim rises in. The box is as wide
+ * as the row and ends at its foot, so the scrim has no side edge and is solid along the
+ * band's whole foot. `tests/poster-tint.test.ts` composites the same stops over white and
+ * black artwork against handoff §10's floors, and `tests/e2e/title-tint.spec.ts` reads them
+ * off the screen.
  *
  * ── It recedes as you scroll — issue #369 ────────────────────────────────────────────
  *
@@ -44,10 +52,10 @@ import { seasonHeading } from "./season-grouping";
  *
  * ── The poster sizes off its wrapper ─────────────────────────────────────────────────
  *
- * The wrapper carries the width and the `view-transition-name`, and the poster fills it
- * (`w-full`). A percentage or fixed width on the poster inside a shrink-to-fit wrapper sizes
- * the pair down to almost nothing — `titles/[entryId]/pending-poster.tsx` is built the same
- * way so the morph's two halves are one size.
+ * The wrapper carries the `view-transition-name` and `HeroPoster` the width, and the poster
+ * fills it (`w-full`). A percentage or fixed width on the poster inside a shrink-to-fit
+ * wrapper sizes the pair down to almost nothing — `titles/[entryId]/pending-poster.tsx` is
+ * built the same way so the morph's two halves are one size.
  */
 export function TitleHero({
   name,
@@ -55,10 +63,11 @@ export function TitleHero({
   posterColour,
   posterTransitionName,
   libraryEntryId,
-  status,
   meta,
-  progress,
+  status,
   actions,
+  whereToWatch,
+  progress,
   synopsis,
   back,
 }: {
@@ -70,26 +79,25 @@ export function TitleHero({
   posterTransitionName?: string;
   /** The entry this hero is for — what `HeroPoster` reads the carried image by. */
   libraryEntryId?: string;
-  /** Where the title stands, as a pill — owned titles only. */
+  meta: string | null;
+  /** Where the title stands — owned titles only. */
   status?: {
     readonly label: string;
-    /** A line under the pill, when the state needs one — *Dropped* says how it clears. */
+    /** A line under the label, when the state needs one — *Dropped* says how it clears. */
     readonly note?: string;
   } | null;
-  meta: string | null;
+  /** The main button, then the secondary ones. */
+  actions: ReactNode;
+  /** A streamed live fact, under the actions. */
+  whereToWatch: ReactNode;
   /** Episodes watched of one season's episodes — shows only (`seasonWatchProgress`). */
   progress?: {
     readonly watched: number;
     readonly total: number;
     readonly seasonNo: number;
   } | null;
-  /** The main button, then the secondary ones. */
-  actions: ReactNode;
-  /**
-   * The synopsis, as a **node** — a streamed live fact on the owned page, part of the
-   * catalogue's facts on the other. `null` leaves the space out entirely.
-   */
-  synopsis?: ReactNode;
+  /** The synopsis, a streamed live fact. */
+  synopsis: ReactNode;
   /** The round back button, laid over the band (`BackBar overArtwork`, Charcoal §8.6). */
   back?: ReactNode;
 }) {
@@ -98,21 +106,12 @@ export function TitleHero({
     // edge as the board draws it (Charcoal §8.6). Desktop has no such padding.
     <section className="relative -mt-3 lg:mt-0">
       {back}
-      {/* `--hero-text-top` is `124px` now (Charcoal §8.6's board): the back button sits over
-          the band instead of on a bar above it, so the head row clears it on its own. The
-          scrim still reads every stop from here, so nothing about §10's floors moves.
-
-          On a phone the row lines up at the top (issue #699): the text can be taller than
-          the poster, and at the bottom it pushed the poster below where the loading screen
-          draws it, under a growing copy. */}
-      <div
-        className="relative isolate flex items-start lg:items-end gap-4 px-gutter pt-[var(--hero-text-top)] [--hero-text-top:7.75rem] lg:gap-8 lg:px-10 lg:[--hero-text-top:13.5rem]"
-        style={posterBandStyle(posterColour)}
-      >
+      <div className="relative isolate grid" style={posterBandStyle(posterColour)}>
         <HeroBand posterPath={posterPath} />
 
+        {/* Above the words' box, which lies across it. */}
         <div
-          className="hero-recede-poster shrink-0"
+          className={`hero-recede-poster relative z-[1] ${HERO_POSTER_PLACE}`}
           data-title-poster={libraryEntryId}
           style={
             posterTransitionName === undefined
@@ -123,58 +122,41 @@ export function TitleHero({
           <HeroPoster libraryEntryId={libraryEntryId} posterPath={posterPath} name={name} />
         </div>
 
-        {/* `arrive-panel` here and on the actions, and **not** on the section: the poster
-            is the morph's landing, and an ancestor animating from `opacity: 0` and 8px
-            down took the poster with it — it faded and dropped right after it landed, the
-            jerk at the end of every morph (UI overhaul). Everything around it still
-            arrives. */}
-        <div className="arrive-panel flex min-w-0 flex-1 flex-col items-start gap-1.5 pb-0.5">
-          {status === null || status === undefined ? null : (
-            <p
-              // `ground` at 85%: the tag sits at the very top of the text block, so it brings
-              // its own backing — with the scrim under it, 90% (`TITLE_SCRIM.stateTagBacking`).
-              //
-              // The state tag (Charcoal §6): the Label register in `text`, never a colour —
-              // the word is the state, and the tag is not a chip, so nothing presses it.
-              className="label-line rounded-[var(--radius-full)] bg-ground/85 px-2.5 py-1 text-text"
-            >
-              {status.label}
-            </p>
-          )}
-          {status?.note === undefined ? null : (
-            <p className="text-meta text-dim">{status.note}</p>
-          )}
+        <div
+          className={`pt-[var(--scrim-run)] [--scrim-run:112px] ${HERO_WORDS_PLACE}`}
+          style={{ backgroundImage: titleScrimGradient("var(--scrim-run)") }}
+        >
+          {/* `arrive-panel` here and under the row, and **not** on the section: the poster
+              is the morph's landing, and an ancestor animating from `opacity: 0` and 8px
+              down took the poster with it — it faded and dropped right after it landed, the
+              jerk at the end of every morph (UI overhaul). Everything around it still
+              arrives, and the scrim is there from the first frame. */}
+          <div className="arrive-panel flex min-w-0 flex-1 flex-col items-start gap-1.5 pb-0.5">
+            <HeroName name={name} />
 
-          {/* Title size on both widths (Charcoal §5.3), two lines at most and then the
-              ellipsis (§8.6). `hyphens-auto` and `break-words` because the column beside a
-              `108px` poster is about `222px`, and one long word at Title size can be wider than that.
-              The whole name stays in the DOM, so a screen reader hears all of it. The padding
-              keeps an *Ü*'s dots and a *g*'s foot inside the box the clamp cuts to, and the
-              margins take the room back. */}
-          <h1 className="bill-title -mt-[0.1em] -mb-[0.08em] line-clamp-2 self-stretch break-words pt-[0.1em] pb-[0.08em] text-bill-xl text-text hyphens-auto">
-            {name}
-          </h1>
+            {meta === null ? null : (
+              <p className="text-meta text-dim" data-numeric>
+                {meta}
+              </p>
+            )}
 
-          {meta === null ? null : (
-            <p className="text-meta text-dim" data-numeric>
-              {meta}
-            </p>
-          )}
-
-          {progress === null || progress === undefined ? null : (
-            <WatchedBar
-              watched={progress.watched}
-              total={progress.total}
-              seasonNo={progress.seasonNo}
-            />
-          )}
+            {status === null || status === undefined ? null : <HeroState {...status} />}
+          </div>
         </div>
       </div>
 
-      <div className="arrive-panel relative mt-4 flex flex-col gap-3.5 px-gutter lg:px-10 lg:pl-[272px]">
+      <div className="arrive-panel relative mt-4 flex flex-col gap-3.5 px-gutter lg:px-10">
         {/* One row: the filled action takes what is left, the square icon buttons sit at
             its end (§8.6). `lg:max-w` so it does not stretch across a desktop column. */}
         <div className="flex items-center gap-2 lg:max-w-[480px]">{actions}</div>
+        {whereToWatch}
+        {progress === null || progress === undefined ? null : (
+          <WatchedBar
+            watched={progress.watched}
+            total={progress.total}
+            seasonNo={progress.seasonNo}
+          />
+        )}
         {synopsis}
       </div>
     </section>
@@ -182,11 +164,10 @@ export function TitleHero({
 }
 
 /**
- * The band, the softened poster, and the scrim — the head row's own background, behind
- * the poster and the text (`-z-10` inside the row's `isolate`). The band reads `--band`
- * from the row, or `sunk` when the title has none. `hero-recede-band` fades and folds
- * all three together as the page scrolls, which only ever leaves more `ground` behind
- * the text, never less.
+ * The band and the softened poster — the head row's own background, behind the poster and
+ * the words (`-z-10` inside the row's `isolate`). The band reads `--band` from the row, or
+ * `sunk` when the title has none. `hero-recede-band` fades both as the page scrolls, under
+ * a scrim that stays, which only ever leaves more `ground` behind the words, never less.
  */
 function HeroBand({ posterPath }: { posterPath: string | null }) {
   return (
@@ -204,11 +185,37 @@ function HeroBand({ posterPath }: { posterPath: string | null }) {
           className="h-full w-full scale-110 object-cover opacity-45 blur-2xl"
         />
       )}
-      <div
-        className="absolute inset-0"
-        style={{ backgroundImage: titleScrimGradient("var(--hero-text-top)") }}
-      />
     </div>
+  );
+}
+
+/**
+ * The name, at Title size on both widths (Charcoal §5.3): three lines below `lg:` and two
+ * from there, then the ellipsis. `hyphens-auto` and `break-words` because the column beside
+ * a `108px` poster is narrow, and one long word at Title size can be wider than that. The
+ * whole name stays in the DOM, so a screen reader hears all of it. The padding keeps an
+ * *Ü*'s dots and a *g*'s foot inside the box the clamp cuts to, and the margins take the
+ * room back.
+ */
+function HeroName({ name }: { name: string }) {
+  return (
+    <h1 className="bill-title -mt-[0.1em] -mb-[0.08em] line-clamp-3 self-stretch break-words pt-[0.1em] pb-[0.08em] text-bill-xl text-text hyphens-auto lg:line-clamp-2">
+      {name}
+    </h1>
+  );
+}
+
+/**
+ * The state (Charcoal §6): the Label register in `text`, never a colour — the word is the
+ * state, and nothing presses it. It sits under the name and the line, where the scrim
+ * reaches the small-text floor, so it has no backing of its own.
+ */
+function HeroState({ label, note }: { label: string; note?: string }) {
+  return (
+    <>
+      <p className="label-line py-1 text-text">{label}</p>
+      {note === undefined ? null : <p className="text-meta text-dim">{note}</p>}
+    </>
   );
 }
 

@@ -19,9 +19,10 @@ import { useOpenAtFragment } from "./use-open-at-fragment";
  *
  * ── The reading order ────────────────────────────────────────────────────────────────
  *
- * The head (poster, where the title stands, how far through you are) with the one main
- * button under it and the synopsis; then the episodes, with where-to-watch and cast beside
- * them on a desktop. *Remove from library* is in the head's ⋯ menu alone — it was also a
+ * The head (poster, name, where the title stands) with the one main button under it, then
+ * where to watch, how far through you are and the synopsis (issue #709); then the
+ * episodes, with cast after them, beside them on a desktop. *Remove from library* is in the
+ * head's ⋯ menu alone — it was also a
  * section at the very foot until the UI overhaul, two doors to one confirmation.
  *
  * ── The main button reads the live marks ─────────────────────────────────────────────
@@ -75,13 +76,6 @@ export function ProgrammeNoteContent({
   const nextEpisode = isShow ? nextToWatch(live, today) : null;
   const progress = isShow ? seasonWatchProgress(live, nextEpisode) : null;
 
-  const facts = (
-    <>
-      {watchProviders}
-      {cast}
-    </>
-  );
-
   return (
     <div className="pb-10">
       <TitleHero
@@ -96,6 +90,7 @@ export function ProgrammeNoteContent({
         }}
         meta={titlePageMetaLine(detail)}
         back={<BackBar overArtwork />}
+        whereToWatch={watchProviders}
         progress={progress}
         synopsis={synopsis}
         actions={
@@ -141,7 +136,7 @@ export function ProgrammeNoteContent({
           </section>
         ) : null}
 
-        <div className="flex min-w-0 flex-col gap-2">{facts}</div>
+        <div className="flex min-w-0 flex-col gap-2">{cast}</div>
       </div>
     </div>
   );

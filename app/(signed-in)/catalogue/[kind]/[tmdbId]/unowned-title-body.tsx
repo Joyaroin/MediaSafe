@@ -85,6 +85,9 @@ export async function UnownedTitleBody({
           // Back to wherever the reader came from — Search, Tonight, a list — rather than a
           // hard-coded *Lists* that sent a reader who came from Search somewhere else.
           back={<BackBar overArtwork />}
+          whereToWatch={
+            <WatchProvidersStreamed userId={userId} kind={detail.kind} tmdbId={detail.tmdbId} />
+          }
           synopsis={
             <SynopsisStreamed userId={userId} kind={detail.kind} tmdbId={detail.tmdbId} />
           }
@@ -122,7 +125,6 @@ export async function UnownedTitleBody({
           ) : null}
 
           <div className="flex min-w-0 flex-col gap-2">
-            <WatchProvidersStreamed userId={userId} kind={detail.kind} tmdbId={detail.tmdbId} />
             <CastStreamed userId={userId} kind={detail.kind} tmdbId={detail.tmdbId} />
           </div>
         </div>
