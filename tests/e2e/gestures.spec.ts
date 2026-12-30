@@ -378,6 +378,113 @@ test.describe("paint to mark", () => {
     await expect(tick(page, 3)).toBeEnabled();
   });
 
+  async function saveStrokeScreens(page: Page, state: string, visible: Locator) {
+    const folder = process.env.UNDO_SCREENSHOTS;
+    if (!folder) return;
+    const desktop = page.viewportSize()!;
+    await visible.scrollIntoViewIfNeeded();
+    await expect(visible).toBeInViewport();
+    await page.screenshot({ path: path.join(folder, `stroke-retry-${state}-desktop.png`) });
+    await page.setViewportSize({ width: 390, height: 760 });
+    await visible.scrollIntoViewIfNeeded();
+    await expect(visible).toBeInViewport();
+    await page.screenshot({ path: path.join(folder, `stroke-retry-${state}-phone.png`) });
+    await page.setViewportSize(desktop);
+  }
+
+  async function dropStrokeAndHoldRetry(page: Page, show: SeededTitle, captureFailure = false) {
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const stroke = await holdWrite(page, "upToEpisodeId");
+    await paint(page, 2, 3);
+    const request = (await stroke.captured).request();
+    const params = JSON.parse(request.postData()!)[0];
+    expect(params).toMatchObject({
+      libraryEntryId: show.libraryEntryId,
+      upToEpisodeId: expect.any(String),
+      sourceKey: expect.any(String),
+    });
+    await expect(bar(page)).toContainText("2 episodes marked");
+    await stroke.release("abort");
+    await expect(failed(page)).toHaveCount(1);
+    await expect(failed(page)).toContainText(show.titleName);
+    await expect(tick(page, 2)).toBeEnabled();
+    await expect(tick(page, 3)).toBeEnabled();
+    await expect(bar(page)).toHaveCount(0);
+
+    if (captureFailure) await saveStrokeScreens(page, "failed", failed(page));
+    const retry = await holdWrite(page, "upToEpisodeId");
+    await failed(page).getByRole("button", { name: "Try again" }).click();
+    const retryRequest = (await retry.captured).request();
+    expect(retryRequest).not.toBe(request);
+    expect(JSON.parse(retryRequest.postData()!)[0]).toEqual(params);
+    await expect(failed(page)).toHaveCount(1);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(tick(page, 2)).toHaveCount(0);
+    await expect(tick(page, 3)).toHaveCount(0);
+    return { retry, retryRequest, sourceKey: params.sourceKey };
+  }
+
+  test("Try again for a painted stroke offers its own Undo and matches a reload", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), {
+      name: "Painted show", episodes: 8, watched: [1],
+    });
+    const { retry, sourceKey } = await dropStrokeAndHoldRetry(page, show, true);
+    await saveStrokeScreens(page, "saving", failed(page));
+    await retry.release();
+    await expect(failed(page)).toHaveCount(0);
+    await expect(bar(page)).toContainText(show.titleName);
+    await expect(bar(page)).toContainText("2 episodes marked");
+    await expect(episodeRow(page, 4)).toContainText("Up next");
+    await saveStrokeScreens(page, "saved", bar(page));
+
+    const undone = await holdWrite(page, "sourceKey");
+    const undo = bar(page).getByRole("button", { name: "Undo marking 2 episodes watched" });
+    await undo.focus();
+    await expect(undo).toBeFocused();
+    await page.keyboard.press("Enter");
+    const undoRequest = (await undone.captured).request();
+    expect(JSON.parse(undoRequest.postData()!)[0]).toEqual({ libraryEntryId: show.libraryEntryId, sourceKey });
+    await expect(bar(page)).toHaveCount(0);
+    await expect(page.getByRole("main")).toBeFocused();
+    const answered = page.waitForResponse((response) => response.request() === undoRequest);
+    await undone.release();
+    await answered;
+    await expect(tick(page, 2)).toBeEnabled();
+    await expect(tick(page, 3)).toBeEnabled();
+    await expect(episodeRow(page, 2)).toContainText("Up next");
+    const beforeReload = await settledRows(page);
+    await saveStrokeScreens(page, "undone", tick(page, 2));
+    await page.reload();
+    expect(await settledRows(page)).toEqual(beforeReload);
+  });
+
+  test("a newer press owns Undo while a painted stroke's Try again is saving", async ({ page }) => {
+    const userId = await signIn(page);
+    const earlier = await seedShowWithSeason(userId, { name: "Earlier stroke", episodes: 8, watched: [1] });
+    const later = await seedShowWithSeason(userId, { name: "Later tick", episodes: 8, watched: [1] });
+    const { retry, retryRequest } = await dropStrokeAndHoldRetry(page, earlier);
+    await reopen(page, later);
+    const newer = page.waitForResponse((response) =>
+      isAction(response.request()) && response.request() !== retryRequest &&
+      response.request().postData()?.includes(later.libraryEntryId) === true,
+    );
+    await tick(page, 2).click();
+    expect(JSON.parse((await newer).request().postData()!)[0]).toMatchObject({
+      libraryEntryId: later.libraryEntryId, episodeId: expect.any(String),
+    });
+    await expect(bar(page)).toContainText(later.titleName);
+
+    const retried = page.waitForResponse((response) => response.request() === retryRequest);
+    await retry.release();
+    await retried;
+    await expect(failed(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(1);
+    await expect(bar(page)).toContainText(later.titleName);
+    expect(await watchesOf(earlier, 2)).toBe(1);
+    expect(await watchesOf(earlier, 3)).toBe(1);
+    await saveStrokeScreens(page, "newer", bar(page));
+  });
+
   test("seeded marks and strokes keep one Undo when writes answer out of order", async ({ page }) => {
     test.setTimeout(120_000);
     const session = await seedFixtureSession();
