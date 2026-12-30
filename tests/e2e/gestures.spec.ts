@@ -1496,6 +1496,8 @@ test.describe("a hold takes no press from the finger that opened it", () => {
   /** The point of the first watched episode's row, scrolled to `y`, left of its tick. */
   async function rowAt(page: Page, y: number): Promise<Point> {
     const tick = watchedRow(page);
+    // A row still moving is aimed where it no longer is: "stable" is one box in two frames.
+    await (await tick.elementHandle())!.waitForElementState("stable");
     await tick.evaluate((element, y) => {
       const box = element.getBoundingClientRect();
       window.scrollBy({ top: box.top + box.height / 2 - y, behavior: "instant" });
