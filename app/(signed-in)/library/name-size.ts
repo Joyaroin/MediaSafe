@@ -1,9 +1,9 @@
 /**
- * A title page's name below `lg:` — issue #719. The size is as large as lets the name's
- * longest word fit the room beside the poster, never over Title size and never under
- * 1.625rem; a name over 26 characters is always 1.625rem. It is a CSS size made from the
- * name alone, so the server writes it and the browser works it out from the screen's width:
- * no script measures the page. A word that doesn't fit at 1.625rem is split by the browser.
+ * A name's size — issue #719, for a title page's name below `lg:`. The size is as large as
+ * lets the name's longest word fit its container, between the sizes the caller gives
+ * (`NameSizes`). It is a CSS size made from the name and those sizes alone, so the server
+ * writes it and the browser works it out from the container's width: no script measures the
+ * page. A word that doesn't fit at the smallest size is split by the browser.
  *
  * ── The estimate ─────────────────────────────────────────────────────────────────────
  *
@@ -194,15 +194,38 @@ export function longestWordEm(name: string): number {
   return Math.ceil(widest * MARGIN * 1000 - 1e-6) / 1000;
 }
 
+/** The sizes a name is held between, each a CSS length. */
+export interface NameSizes {
+  readonly largest: string;
+  readonly smallest: string;
+  /** A name of this many characters or more is long. */
+  readonly longFrom: number;
+  /** The largest a long name is set at. */
+  readonly longLargest: string;
+}
+
 /**
- * The name's `font-size`. `100cqw` is the width of the container the name is in, which is the
- * room beside the poster (`title-hero.tsx`).
+ * The `font-size` of a name: as large as lets its longest word fit, between the two sizes.
+ * `100cqw` is the width of the container the name is in.
  */
-export function titleNameSize(name: string): string {
+export function nameSize(name: string, sizes: NameSizes): string {
+  const { smallest } = sizes;
   const shown = name.normalize("NFC").replace(/\s+/g, " ").trim();
-  if ([...shown].length > 26) return "1.625rem";
+  const largest = [...shown].length >= sizes.longFrom ? sizes.longLargest : sizes.largest;
+  if (largest === smallest) return smallest;
   const em = longestWordEm(shown);
-  return em === 0
-    ? "var(--text-bill-xl)"
-    : `clamp(1.625rem, calc(100cqw / ${em}), var(--text-bill-xl))`;
+  return em === 0 ? largest : `clamp(${smallest}, calc(100cqw / ${em}), ${largest})`;
+}
+
+/** A title page's sizes. A name over 26 characters is always the smallest. */
+export const TITLE_NAME_SIZES: NameSizes = {
+  largest: "var(--text-bill-xl)",
+  smallest: "1.625rem",
+  longFrom: 27,
+  longLargest: "1.625rem",
+};
+
+/** A title page's name, whose container is the room beside the poster (`title-hero.tsx`). */
+export function titleNameSize(name: string): string {
+  return nameSize(name, TITLE_NAME_SIZES);
 }
