@@ -71,12 +71,12 @@ interface Unanswered {
     readonly upToEpisodeId?: string;
     readonly onlyIfUnwatched?: boolean;
     readonly target?: fake.WatchTarget;
-    undoSettled?: boolean;
   };
   readonly title: string;
   readonly covers: (server: fake.FakeServer) => readonly string[];
   write(server: fake.FakeServer): void;
   readonly allowedIncrease?: (watches: number) => number;
+  undoSettled?: boolean;
 }
 
 interface Press {
@@ -202,7 +202,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
       },
     ),
     remove: noted("remove", turns.remove, (to, p) => fake.unwatch(to, p.libraryEntryId, p.episodeId!), (p) => [p.episodeId!]),
-    undo(params: Parameters<WatchWriter["undo"]>[0] & { target?: fake.WatchTarget }) {
+    undo(params) {
       const { libraryEntryId: title, episodeId } = params;
       const target = retryingUndo ?? fake.episodeReading(soon(), title, episodeId!).watchTargets.at(-1);
       if (params.target !== target) {
@@ -580,14 +580,14 @@ function world(draw: Draw, firstEpisodeWatched = false) {
           undoLost.get(at)!.delete(target);
           for (const pending of out) {
             if (pending.title === title && pending.params.episodeId === episode &&
-              pending.params.target === target) pending.params.undoSettled = true;
+              pending.params.target === target) pending.undoSettled = true;
           }
         }
       }
       if (save.save === "undo") {
         for (const pending of out) {
           if (pending.title === title && pending.params.episodeId === episode &&
-            pending.params.target === params.target) pending.params.undoSettled = true;
+            pending.params.target === params.target) pending.undoSettled = true;
         }
       }
       if (save.save === "remove" || (save.save === "undo" && watchTargets.length === 0)) {
@@ -617,7 +617,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
     if (save.save === "remove" || save.save === "undo") {
       const at = key(title, params.episodeId!);
       if (save.save === "remove") removalLost.add(at);
-      else if (params.target && !params.undoSettled) {
+      else if (params.target && !save.undoSettled) {
         const targets = undoLost.get(at) ?? new Set();
         targets.add(params.target);
         undoLost.set(at, targets);
@@ -1010,7 +1010,7 @@ async function playOrder(start: number, order: readonly string[], most = ORDER_P
         pressed.watch!.keys.add(p.sourceKey);
         return hold(() => fake.recordWatch(server, "entry", "episode", p.sourceKey, p.onlyIfUnwatched));
       },
-      undo: (p: Parameters<WatchWriter["undo"]>[0] & { target?: fake.WatchTarget }) => {
+      undo: (p) => {
         const modelTarget = pressed.target;
         const key = modelTarget?.slice(4);
         const mark = made.find((one) => one.watch?.name === key);
@@ -1053,6 +1053,7 @@ async function playOrder(start: number, order: readonly string[], most = ORDER_P
   let lostAfterTaken = false;
   let wrongAlerts: string | null = null;
   let wrongTarget: string | null = null;
+  let wrongView: string | null = null;
 
   function press(one: Omit<Made, "fate">, run: () => void) {
     pressed = { ...one, fate: "out" };
@@ -1078,6 +1079,10 @@ async function playOrder(start: number, order: readonly string[], most = ORDER_P
     const expected = fake.copyOf(confirmed);
     for (const { made: later } of out) later.apply(expected);
     return fake.episodeReading(expected, "entry", "episode");
+  }
+  function checkView() {
+    const expected = shown().watches;
+    if (watches() !== expected) wrongView ??= `the screen shows ${watches()}, expected ${expected}`;
   }
 
   function model(save: Made, saved: boolean) {
@@ -1162,6 +1167,7 @@ async function playOrder(start: number, order: readonly string[], most = ORDER_P
       ...(unwatchLost ? ["Unwatch"] : []),
     ].sort().join();
     if (up !== should) wrongAlerts ??= `the alerts are [${up}], not [${should}]`;
+    checkView();
     return how === "saved";
   }
 
@@ -1190,6 +1196,7 @@ async function playOrder(start: number, order: readonly string[], most = ORDER_P
     } else {
       await answer(step);
     }
+    checkView();
   }
 
   const next = [
@@ -1203,7 +1210,7 @@ async function playOrder(start: number, order: readonly string[], most = ORDER_P
   while (out.length > 0) lastSaved = await answer("saved");
   const wrong = server.rows.length !== oneAtATime.rows.length
     ? `${server.rows.length} watches, not ${oneAtATime.rows.length}`
-    : wrongTarget ?? wrongAlerts ??
+    : wrongTarget ?? wrongAlerts ?? wrongView ??
       // After a lost answer the page can't know what the server has.
       (lastSaved && watches() !== server.rows.length
         ? `the screen shows ${watches()}, not ${server.rows.length}`
@@ -1214,6 +1221,9 @@ async function playOrder(start: number, order: readonly string[], most = ORDER_P
 describe("the watch store, pressed in every order", () => {
   it.each([
     [2, ["Rewatch", "never sent", "Undo", "answer lost", "Undo", "saved"]],
+    [2, ["Undo", "answer lost", "Try again 1", "saved"]],
+    [2, ["Undo", "Undo", "saved", "saved"]],
+    [2, ["Undo", "saved", "Undo", "saved"]],
     [2, ["Rewatch", "Undo", "never sent", "saved"]],
     [0, ["Mark season", "Rewatch", "Undo", "never sent", "saved", "saved"]],
   ] as const)("keeps the other watches from %i when the presses are %j", async (start, order) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import type { EpisodeWatchReading, LibraryState, TitleStateReading, UndoWatchParams, WatchTarget } from "@/db/access";
+import type { EpisodeWatchReading, LibraryState, TitleStateReading, WatchTarget } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromRead, rethrowFromWrite } from "@/errors/signed-out";
 import {
@@ -181,7 +181,7 @@ export interface WatchWriter {
     readonly libraryEntryId: string;
     readonly episodeId: string | null;
   }): Promise<TitleWriteOutcome>;
-  undo(params: UndoWatchParams): Promise<TitleWriteOutcome>;
+  undo(params: WatchSubject & { readonly target: WatchTarget }): Promise<TitleWriteOutcome>;
   /**
    * *Watched up to here* — issue #196. One press, one key, one transaction, and the set
    * derived server-side from the episode named here: `markWatchedUpToAction`'s own
