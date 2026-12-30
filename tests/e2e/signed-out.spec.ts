@@ -20,7 +20,8 @@ import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library"
  * answered by a redirect to sign-in. Nothing is raised or reported, and sign-in says a change
  * was lost after a write and not after a read. Welcome and Import are in
  * `error-treatment.spec.ts`; the writes a store makes, one by one, in
- * `tests/signed-out.test.ts`.
+ * `tests/signed-out.test.ts`. The last tests are issue #669: the cookie is gone, so the gate
+ * answers the press.
  *
  * Every test has its own account. The search and catalogue ones look up TMDB.
  */
@@ -522,8 +523,8 @@ test("the installed app's sign-in says it too, beside its instruction", async ({
 test("a redirect that loads a whole page keeps the sentence", async ({ page }) => {
   await onSettings(page);
   await page.evaluate(() => Object.assign(window, { sameDocument: true }));
-  // What the gate will answer a signed-out action with (#669): no page to apply, so the
-  // router loads sign-in from scratch.
+  // The gate's answer to a signed-out action: no page to apply, so the router loads sign-in
+  // from scratch.
   await onActions(page, async (route) => {
     await page.context().clearCookies();
     await route.fulfill({
@@ -736,4 +737,141 @@ test("a write that lands leaves no note", async ({ page }) => {
   await page.getByRole("button", { name: "Make a calendar link" }).click();
   await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
   expect(await note(page)).toBeNull();
+});
+
+/* ── The cookie is gone ─────────────────────────────────────────────────────────────── */
+
+/** The browser drops its cookie, as a sign-out in another tab does, then presses. */
+async function pressWithNoCookie(
+  page: Page,
+  press: () => Promise<unknown>,
+  { lost = true } = {},
+) {
+  await watchPage(page, FAILURES);
+  await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+  await page.context().clearCookies();
+  const answer = answered(page);
+  await press();
+  await expectQuietSignIn(page, { lost });
+  // It was the press's action that was answered, and by a redirect to sign-in.
+  expect((await answer).headers()["x-action-redirect"]).toBe("/sign-in;push");
+  // A fresh load, so focus starts at the top of it.
+  expect(
+    await page.evaluate(() => ({
+      sameDocument: "sameDocument" in window,
+      focused: document.activeElement?.tagName,
+    })),
+  ).toEqual({ sameDocument: false, focused: "BODY" });
+}
+
+test("Give up on this show, with no cookie", async ({ page }) => {
+  const { userId } = await onTitle(page);
+  await moreActions(page);
+  await pressWithNoCookie(page, () =>
+    page.getByRole("button", { name: "Give up on this show" }).click(),
+  );
+  const entries = await withDb((db) =>
+    db.select().from(schema.libraryEntry).where(eq(schema.libraryEntry.userId, userId)),
+  );
+  expect(entries.map((entry) => entry.abandonedAt)).toEqual([null]);
+});
+
+test("a search with no cookie is a read, and says nothing", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/search");
+  await pressWithNoCookie(
+    page,
+    () => page.getByLabel("Search films and shows").fill(FILM.query),
+    { lost: false },
+  );
+});
+
+test("two quick presses with no cookie end on one sign-in page", async ({ page }) => {
+  const userId = await onSettings(page);
+  const actions = await holdActions(page);
+  const signInPage = await holdSignIn(page);
+  await watchPage(page, FAILURES);
+  await page.context().clearCookies();
+  await page.getByRole("button", { name: "Make a calendar link" }).click();
+  await page.getByRole("switch", { name: /Sharing is/ }).click();
+
+  const first = await actions.next();
+  const redirected = answered(page);
+  await first.continue();
+  expect((await redirected).headers()["x-action-redirect"]).toBe("/sign-in;push");
+
+  // Next sends the second one now, from `/sign-in`, and drops the redirect it is answered with.
+  const second = await actions.next();
+  expect(new URL(second.request().url()).pathname).toBe("/sign-in");
+  const failed = answered(page);
+  await second.continue();
+  expect((await failed).headers()["x-action-redirect"]).toBeUndefined();
+  // As in *two writes lost at once*: the page can't be asked while its next load is held.
+  await page.waitForTimeout(500);
+  await signInPage.release();
+
+  await expectQuietSignIn(page, { lost: true });
+  // Neither press ran its action: not the one posted to `/sign-in`, which the gate exempts.
+  const [account] = await withDb((db) =>
+    db.select().from(schema.user).where(eq(schema.user.id, userId)),
+  );
+  expect([account!.calendarFeedToken, account!.lastWatchedToken]).toEqual([null, null]);
+  await page.reload();
+  await expectSignIn(page);
+  await expect(sentence(page)).toHaveCount(0);
+});
+
+test("a read, then a write, with no cookie: the write is still said", async ({ page }) => {
+  await onTitle(page);
+  const again = page.getByRole("button", { name: "Try again" }).first();
+  await expect(again).toBeVisible();
+  const actions = await holdActions(page);
+  const signInPage = await holdSignIn(page);
+  await watchPage(page, FAILURES);
+  await page.context().clearCookies();
+  await again.click();
+  await page.getByRole("button", { name: /^Mark .* watched$/ }).first().click();
+
+  await (await actions.next()).continue();
+  const second = await actions.next();
+  expect(new URL(second.request().url()).pathname).toBe("/sign-in");
+  const failed = answered(page);
+  await second.continue();
+  await failed;
+  await page.waitForTimeout(500);
+  await signInPage.release();
+
+  await expectQuietSignIn(page, { lost: true });
+});
+
+test("a Try again pressed with no cookie goes to sign-in, with no second toast", async ({
+  page,
+}) => {
+  await onSettings(page);
+  await onActions(page, (route) => route.abort("failed"));
+  await page.getByRole("button", { name: "Make a calendar link" }).click();
+  const toast = page.getByRole("alert").filter({ hasText: "That did not save" });
+  await expect(toast).toBeVisible();
+  await page.unrouteAll();
+
+  await page.context().clearCookies();
+  await toast.getByRole("button", { name: "Try again" }).click();
+  await expectSignIn(page);
+  await expect(sentence(page)).toHaveCount(1);
+  await expect(toast).toHaveCount(0);
+});
+
+test("a mark with no cookie, answered after Back, is still said on sign-in", async ({ page }) => {
+  const { mark } = await onTitleFromLibrary(page);
+  const actions = await holdActions(page);
+  await watchPage(page, FAILURES);
+  await page.context().clearCookies();
+  await mark.click();
+  const answer = await actions.next();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/library$/);
+  await answer.continue();
+
+  await expectQuietSignIn(page, { lost: true });
 });
