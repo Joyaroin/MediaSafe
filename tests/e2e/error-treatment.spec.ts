@@ -616,23 +616,24 @@ test("Welcome: a session the server has ended goes to sign-in, with no failure a
   expect(await seen(page)).toEqual({ reports: [], failure: false });
 });
 
-/* With no cookie the proxy answers the action, not `requireUserId()`: there is no redirect the
- * router reads, so it fails like any other call. A reload goes to sign-in. */
-test("Welcome: a cookie that is gone shows the failure, and a reload goes to sign-in", async ({
+/* With no cookie the gate answers the action with the same redirect (#669). */
+test("Welcome: a cookie that is gone goes to sign-in, with no failure and no report", async ({
   page,
 }) => {
   const userId = await signIn(page, { answeredImportOffer: false });
   await page.goto("/welcome");
   const { bring } = welcome(page);
   await expect(bring).toBeEnabled();
+  await watchPage(page, [WELCOME_FAILURE, "That did not save"]);
 
   await page.context().clearCookies();
   await bring.click();
-  await expectWelcomeFailure(page);
-  expect(await answeredAt(userId)).toBeNull();
 
-  await page.reload();
   await expectSignIn(page);
+  await expect(page.getByText(LOST_CHANGE)).toBeVisible();
+  await expect(page.getByText("That did not save")).toHaveCount(0);
+  expect(await seen(page)).toEqual({ reports: [], failure: false });
+  expect(await answeredAt(userId)).toBeNull();
 });
 
 /* Two real shows with one watch each, and 24 ids TMDB does not have, so there are two chunks:
@@ -802,23 +803,29 @@ test("Import: a session the server has ended goes to sign-in, with no failure an
   expect((await written(userId)).entries).toHaveLength(1);
 });
 
-test("Import: a cookie that is gone stops the run, and a reload goes to sign-in", async ({ page }) => {
+test("Import: a cookie that is gone goes to sign-in, keeping the chunk already saved", async ({
+  page,
+}) => {
   test.setTimeout(3 * WIDE);
   const userId = await openImport(page);
+  await watchPage(page, [IMPORT_FAILURE, "That did not save"]);
 
+  let sent = 0;
   await onActions(page, async (route, nth) => {
+    sent = nth;
     // Gone between the first chunk and the second.
     if (nth === 2) await page.context().clearCookies();
     await route.fallback();
   });
   await choose(page, twoChunks());
 
-  await expectStopped(page, "1 of 26 titles · 1 watches · 0 marked dropped");
-  expect((await written(userId)).entries).toHaveLength(1);
-
-  await page.unroute("**/*");
-  await page.reload();
+  await expect(page).toHaveURL(/\/sign-in$/, { timeout: WIDE });
   await expectSignIn(page);
+  await expect(page.getByText(LOST_CHANGE)).toBeVisible();
+  await expect(page.getByText("That did not save")).toHaveCount(0);
+  expect(await seen(page)).toEqual({ reports: [], failure: false });
+  expect(sent).toBe(2);
+  expect((await written(userId)).entries).toHaveLength(1);
 });
 
 test("Undo keeps its room while failed saves scroll", async ({ page }) => {
