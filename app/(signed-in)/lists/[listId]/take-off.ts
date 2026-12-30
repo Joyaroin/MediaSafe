@@ -65,7 +65,8 @@ export function useTakeOff(
   ) {
     const raised = lost.current.get(title.titleId);
     if (raised?.handle.standing()) {
-      if (raised.press.number > press.number || raised.press.does === press.does) return;
+      if (raised.press.number > press.number) return;
+      if (raised.press.does === press.does) return void (raised.press = press);
       raised.handle.resolve();
     }
     lost.current.set(title.titleId, {
@@ -89,10 +90,10 @@ export function useTakeOff(
     if (position === 0 || removing.current.has(titleId)) return;
     const press = pressed("take off");
     const bar = actionToasts.begin();
-    // Taken off again before it was back, and not moved by the reader since: the place an
-    // Undo is sending it to is the one it came off.
-    const move = list.moving(titleId);
-    const goingTo = move?.back ? move.position : undefined;
+    // Taken off again before it was back, and not moved by the reader since: it came off its
+    // place on screen. The server has it at the end, and the place its Undo was given is out
+    // of date once another title has been moved or taken off.
+    const goingTo = list.moving(titleId)?.back ? position : undefined;
 
     removing.current.add(titleId);
     const answer = list.send({ kind: "take-off", titleId });

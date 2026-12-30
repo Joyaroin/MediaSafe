@@ -250,6 +250,43 @@ describe("a lost take-off's alert", () => {
     expect(held.map((one) => one.sent)).toEqual(["remove Heat"]);
   });
 
+  /** The second take-off lost, and lost again when pressed after the Undo was tried again. */
+  async function lostTwice() {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Heat");
+    await answer("land");
+    await undo();
+    page.takeOff("Heat");
+    await answer("lose"); // the add
+    await tryAgain("Heat");
+    await answer("lose"); // the second take-off
+    page.takeOff("Heat");
+    await answer("land"); // the add
+    await answer("lose"); // the newest take-off
+    expect(alerts()).toEqual(["Heat"]);
+    return page;
+  }
+
+  it("stands for the newest of two lost take-offs when the move of an Undo pressed between them lands", async () => {
+    const page = await lostTwice();
+    await answer("land"); // the Undo's move
+    expect(page.shown()).toEqual(["Heat", "Ronin", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+
+    expect(alerts()).toEqual(["Heat"]);
+    await tryAgain("Heat");
+    expect(held.map((one) => one.sent)).toEqual(["remove Heat"]);
+  });
+
+  it("still takes the title off when the move of an Undo pressed between two lost take-offs is lost", async () => {
+    await lostTwice();
+    await answer("lose"); // the Undo's move
+
+    expect(alerts()).toEqual(["Heat"]);
+    await tryAgain("Heat");
+    expect(held.map((one) => one.sent)).toEqual(["remove Heat"]);
+  });
+
   it("is not raised a second time when Try again is lost", async () => {
     const page = open("Heat", "Ronin");
     page.takeOff("Heat");
@@ -395,7 +432,23 @@ describe("once every answer is in, the order on screen is the server's", () => {
     expect(page.shown()).toEqual(wire.server);
   });
 
-  it("undoes a second take-off to the first Undo's place, though another title's move shifted it", async () => {
+  it("undoes a second take-off to where another title's take-off had left the title", async () => {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Ronin");
+    await answer("land");
+    await undo();
+    page.takeOff("Heat");
+    expect(page.shown()).toEqual(["Ronin", "Fargo"]);
+    page.takeOff("Ronin");
+    while (held.length > 0) await answer("land");
+    await undo();
+    while (held.length > 0) await answer("land");
+
+    expect(wire.server).toEqual(["Ronin", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+  });
+
+  it("undoes a second take-off to where another title's move had left the title", async () => {
     const page = open("Heat", "Ronin", "Fargo");
     page.takeOff("Heat");
     await answer("land");
@@ -407,7 +460,7 @@ describe("once every answer is in, the order on screen is the server's", () => {
     await undo();
     while (held.length > 0) await answer("land");
 
-    expect(wire.server).toEqual(["Heat", "Fargo", "Ronin"]);
+    expect(wire.server).toEqual(["Fargo", "Heat", "Ronin"]);
     expect(page.shown()).toEqual(wire.server);
   });
 
