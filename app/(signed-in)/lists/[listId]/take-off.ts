@@ -47,6 +47,8 @@ export function useTakeOff(
   );
   const lost = useRef(new Map<string, WriteFailureHandle>());
   const removing = useRef(new Set<string>());
+  /** The titles an Undo is putting back now, and the place each is going to. */
+  const returning = useRef(new Map<string, number>());
 
   function raiseLost(title: ListDetailTitleRow, reference: string | null, retry: () => void) {
     if (lost.current.get(title.titleId)?.standing()) return;
@@ -65,6 +67,8 @@ export function useTakeOff(
     const position = list.shown().findIndex((one) => one.titleId === titleId) + 1 || cameOff;
     if (position === 0 || removing.current.has(titleId)) return;
     const press = actionToasts.begin();
+    // Taken off again before it was back: the place it is going to is the one it came off.
+    const goingTo = returning.current.get(titleId);
 
     removing.current.add(titleId);
     const answer = list.send({ kind: "take-off", titleId });
@@ -80,12 +84,17 @@ export function useTakeOff(
     press.show({
       title: title.name,
       message: `Taken off ${listName}.`,
-      undo: () => void putBack(title, had),
+      undo: () => void putBack(title, goingTo ?? had),
     });
   }
 
   /** Undo: the title goes back in at the position it came off. */
   async function putBack(title: ListDetailTitleRow, position: number) {
+    returning.current.set(title.titleId, position);
+    await addBack(title, position).finally(() => returning.current.delete(title.titleId));
+  }
+
+  async function addBack(title: ListDetailTitleRow, position: number) {
     const move = { kind: "move", titleId: title.titleId, position } as const;
     const add = list.send({ kind: "add", title });
     const ahead = list.send(move);
@@ -99,13 +108,18 @@ export function useTakeOff(
       return;
     }
 
+    // The reader has moved it since Undo. Their move was sent first, and this one would
+    // override it.
+    if (list.moving(title.titleId)) return settleLost(title);
+
     // The title is back on the list — at its end, which is where an add lands. A lost move
     // leaves it there, where the server has it.
     const answer = list.send(move);
     const placed = await attemptReorder(listId, title.titleId, position);
-    answer(placed.ok);
+    const held = answer(placed.ok);
     if (!placed.ok) {
-      raiseLost(title, placed.reference, () => void moveBack(title, position));
+      // Taken off again while the add was out, it has no place to lose.
+      if (held) raiseLost(title, placed.reference, () => void moveBack(title, position));
       return;
     }
 

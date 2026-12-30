@@ -249,6 +249,41 @@ describe("once every answer is in, the order on screen is the server's", () => {
     expect(page.shown()).toEqual(wire.server);
   });
 
+  it("leaves a title where the reader moved it while its add was out", async () => {
+    const page = open("Heat", "Ronin", "Fargo", "Alien");
+    page.takeOff("Ronin");
+    await answer("land");
+    await undo();
+    page.move("Ronin", 4);
+    await answer("land"); // the add
+    // Undo's own move would put it back over the reader's, so it is not sent.
+    expect(held.map((one) => one.sent)).toEqual(["move Ronin 4"]);
+    await answer("land");
+
+    expect(wire.server).toEqual(["Heat", "Fargo", "Alien", "Ronin"]);
+    expect(page.shown()).toEqual(wire.server);
+  });
+
+  it("takes a title off again while it is being put back, with no alert, and Undo still knows its place", async () => {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Ronin");
+    await answer("land");
+    await undo();
+    page.takeOff("Ronin");
+    await answer("land"); // the add
+    await answer("land"); // the second take-off
+    await answer("land"); // the move back, refused: the title is off
+    expect(page.shown()).toEqual(["Heat", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+    expect(alerts()).toEqual([]);
+
+    await undo();
+    await answer("land");
+    await answer("land");
+    expect(wire.server).toEqual(["Heat", "Ronin", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+  });
+
   it("leaves a title at the end when its move back is lost, and its Try again moves it", async () => {
     const page = open("Heat", "Ronin", "Fargo");
     page.takeOff("Heat");

@@ -1367,6 +1367,8 @@ for (const seed of [756, 1149, 4021]) {
   test(`any moves, losses and retries with a take-off and Undo end as a reload (seed ${seed})`, async ({
     page,
   }) => {
+    // Two dozen steps, each waited for: the limit only stops a hang.
+    test.setTimeout(WIDE);
     console.log(`A list's hand order: seed ${seed}`);
     let state = seed;
     const random = (below: number) => {
@@ -1422,8 +1424,10 @@ for (const seed of [756, 1149, 4021]) {
         count.putBack += 1;
       }
       if (write.kind === "add") {
-        // The page sends the move back once it has this answer: nothing is pressed before.
-        writes.push({ ...planned!, planned: false });
+        // The page sends the move back once it has this answer, unless the reader has moved
+        // that title since: nothing is pressed before.
+        const moved = writes.some((one) => one.kind === "move" && one.title === write.title);
+        if (!moved) writes.push({ ...planned!, planned: false });
         await expect.poll(() => held.length, { timeout: WIDE }).toBe(1);
       }
     }

@@ -30,6 +30,8 @@ export interface ListOrder {
    * with the place the server had the title before this write, `0` if it did not hold it.
    */
   send(change: ListChange): (landed: boolean) => number;
+  /** Whether a move of this title is still out. */
+  moving(titleId: string): boolean;
   /** A write that was not shown while it was out, and landed. */
   landed(change: ListChange): void;
   /**
@@ -52,6 +54,8 @@ export function createListOrder(
 
   return {
     shown,
+
+    moving: (titleId) => out.some(({ change }) => change.kind === "move" && change.titleId === titleId),
 
     send(change) {
       const write = { change };
