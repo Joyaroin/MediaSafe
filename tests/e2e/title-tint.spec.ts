@@ -10,7 +10,6 @@ import { bandFor, TITLE_SCRIM, titleScrimAlpha } from "@/app/poster-tint";
 import { createPool, requireDatabaseUrl } from "@/db/driver";
 import * as schema from "@/db/schema";
 
-import { wcagContrast } from "../support/contrast";
 import {
   seedShowWithSeason,
   seedWatchingShow,
@@ -104,6 +103,18 @@ for (const theme of ["light", "dark"] as const) {
     expect(band).toBeNull();
     expect(paintsSunk).toBe(true);
   });
+}
+
+/** WCAG's contrast ratio of two sRGB colours, 0 to 255 a channel. `tests/support/contrast.ts`
+ *  has the same, and imports Vitest, which Playwright can't load. */
+function contrast(a: readonly number[], b: readonly number[]): number {
+  const luminance = (colour: readonly number[]) =>
+    colour
+      .map((value) => value / 255)
+      .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, value, at) => sum + value * [0.2126, 0.7152, 0.0722][at]!, 0);
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light! + 0.05) / (dark! + 0.05);
 }
 
 /** A long name takes three lines on a phone, and two on a computer. */
@@ -252,7 +263,7 @@ test.describe("the scrim under the words", () => {
                 const own = line.getBoundingClientRect();
                 return {
                   large: line.tagName === "H1",
-                  colour: [r! / 255, g! / 255, b! / 255] as [number, number, number],
+                  colour: [r!, g!, b!],
                   boxes: [...letters.getClientRects()]
                     .map((box) => ({
                       left: box.left,
@@ -274,11 +285,7 @@ test.describe("the scrim under the words", () => {
               for (const box of line.boxes) {
                 for (let y = Math.ceil(box.top); y < box.bottom - 1; y += 1) {
                   for (let x = Math.ceil(box.left); x < box.right - 1; x += 1) {
-                    const [r, g, b] = pixel(x, y);
-                    worst = Math.min(
-                      worst,
-                      wcagContrast(line.colour, [r / 255, g / 255, b / 255]),
-                    );
+                    worst = Math.min(worst, contrast(line.colour, pixel(x, y)));
                   }
                 }
               }
