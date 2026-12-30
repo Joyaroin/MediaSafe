@@ -11,7 +11,6 @@ import { CheckmarkIcon } from "./checkmark-icon";
 import { EpisodeRow, SeasonRows } from "./episode-row";
 import { coveredUpTo, markUpToCount } from "./mark-up-to";
 import { MarkUpToDialog } from "./mark-up-to-dialog";
-import { actionToasts } from "./action-toast-store";
 import { episodeCount, strokeSummary } from "./paint-to-mark";
 import { usePaintToMark } from "./use-paint-to-mark";
 import { PROGRAMME_NOTE_SECTION } from "./programme-note-section";
@@ -244,29 +243,10 @@ function SeasonList({
         title: titleName,
         episode: `${markUpToCount(covered)}, through ${episodeFullName(to)}`,
       };
-      const offer = actionToasts.begin();
-      const pressing = watchMarks.markUpTo(subject(to), covered.map(subject), naming);
-      offer.show({
-        title: titleName,
+      void watchMarks.markStroke(subject(to), covered.map(subject), naming, {
         message: strokeSummary(covered.length),
         undoLabel: `Undo marking ${episodeCount(covered.length)} watched`,
-        undo() {
-          // Undo waits for this stroke's write, including after leaving the title page.
-          void pressing.then((press) =>
-            press === null ? undefined : watchMarks.undoUpTo(press, naming),
-          );
-        },
       });
-
-      void pressing.then(
-        (press) => {
-          if (press === null) offer.dismiss();
-        },
-        (error: unknown) => {
-          offer.dismiss();
-          throw error;
-        },
-      );
     },
   });
 

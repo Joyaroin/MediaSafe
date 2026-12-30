@@ -7,7 +7,6 @@ import type { TitleWriteOutcome } from "@/app/(signed-in)/library/watch-action";
 import {
   createWatchMarks,
   inTurn,
-  type UpToPress,
   type WatchSubject,
   type WatchWriter,
 } from "@/app/(signed-in)/library/watch-marks";
@@ -27,7 +26,7 @@ import * as fake from "./support/fake-watch-server";
  * `WATCH_STORE_SEED=<n>` runs that seed alone. A failure prints its presses.
  */
 
-// Off: `main` fails with lost saves and with the presses the `faulty…` checks hold back; see #742.
+// Off: hold back lost saves and the bulk marks covered by #742.
 const WITH_742_FAULTS = process.env.WATCH_STORE_742 === "1";
 
 const SEEDS = 500;
@@ -68,8 +67,6 @@ interface Unanswered {
   readonly params: object;
   readonly title: string;
   write(server: fake.FakeServer): void;
-  /** For a mark, its episode, and for a *watched up to*, the one pressed: with the key. */
-  readonly mark?: Keyed;
   readonly upTo?: Keyed;
 }
 
@@ -143,7 +140,7 @@ function world(draw: Draw) {
   function noted<Params extends { readonly libraryEntryId: string }>(
     send: (params: Params) => Promise<TitleWriteOutcome>,
     write: (server: fake.FakeServer, params: Params) => void,
-    keys?: (params: Params) => Pick<Unanswered, "mark" | "upTo">,
+    keys?: (params: Params) => Pick<Unanswered, "upTo">,
   ) {
     return (params: Params) => {
       const title = params.libraryEntryId;
@@ -155,7 +152,6 @@ function world(draw: Draw) {
     record: noted(
       turns.record,
       (to, p) => fake.recordWatch(to, p.libraryEntryId, p.episodeId!, p.sourceKey),
-      (p) => ({ mark: { at: key(p.libraryEntryId, p.episodeId!), sourceKey: p.sourceKey } }),
     ),
     remove: noted(turns.remove, (to, p) => fake.unwatch(to, p.libraryEntryId, p.episodeId!)),
     undo: noted(turns.undo, (to, p) => fake.undoWatch(to, p.libraryEntryId, p.episodeId!)),
@@ -261,33 +257,6 @@ function world(draw: Draw) {
     return writes.some((row) => !covered.includes(row.episodeId)) || (shares && writes.length > 0);
   }
 
-  /**
-   * A *Rewatch* while an earlier mark of the episode is unanswered and its watch is due to be
-   * removed: it shares that mark's key, so the server writes it again and the store counts it once.
-   */
-  function faultyRewatch(title: string, episode: string): boolean {
-    const held = out.find(
-      (one) => one.mark?.at === key(title, episode) && !landed.has(one.mark.sourceKey),
-    );
-    if (!held) return false;
-    const after = soon();
-    const before = after.rows.length;
-    fake.recordWatch(after, title, episode, held.mark!.sourceKey);
-    return after.rows.length > before;
-  }
-
-  /**
-   * A stroke's *Undo* after another press added a watch to an episode it covered: the server
-   * keeps that watch, and the store puts the episode back to unwatched.
-   */
-  function faultyStrokeUndo(press: UpToPress): boolean {
-    const after = soon();
-    fake.undoMarkWatchedUpTo(after, press.libraryEntryId, press.sourceKey);
-    return press.covered.some(
-      ({ subject: one }) => fake.countOf(after, one.libraryEntryId, one.episodeId!) > 0,
-    );
-  }
-
   function markUpTo(title: string, through: string, covered: readonly string[]) {
     if (marks.saving(title)) seen.add("bulk mark while saving");
     for (const episode of covered) touch(title, episode);
@@ -314,14 +283,14 @@ function world(draw: Draw) {
     });
   }
 
-  /** A painted stroke, its bar and that bar's Undo, as `programme-note-episodes.tsx` does it. */
+  /** A painted stroke and its Undo bar. */
   function stroke(title: string, through: string, covered: readonly string[]) {
     const offer = beginBar();
-    const pressing: Promise<UpToPress | null> = markUpTo(title, through, covered);
+    const pressing = markUpTo(title, through, covered);
     offer.show({
       undo: () =>
         void pressing.then((press) => {
-          if (press === null || (!WITH_742_FAULTS && faultyStrokeUndo(press))) return undefined;
+          if (press === null) return undefined;
           seen.add("stroke undo");
           return marks.undoUpTo(press, naming(title, through));
         }),
@@ -344,12 +313,10 @@ function world(draw: Draw) {
         const names = naming(title, episode.id);
         if (!view.watched && !view.pending) add("tick", `tick ${at}`, () => tick(title, episode));
         if (view.watched) {
-          if (WITH_742_FAULTS || !faultyRewatch(title, episode.id)) {
-            add("rewatch", `rewatch ${at}`, () => {
-              touch(title, episode.id);
-              void marks.mark(on, names);
-            });
-          }
+          add("rewatch", `rewatch ${at}`, () => {
+            touch(title, episode.id);
+            void marks.mark(on, names);
+          });
           add("unwatch", `unwatch ${at}`, () => {
             touch(title, episode.id);
             void marks.unwatch(on, names);
@@ -440,8 +407,7 @@ function world(draw: Draw) {
         run() {
           const save = take();
           save.write(server);
-          const keyed = save.mark ?? save.upTo;
-          if (keyed) landed.add(keyed.sourceKey);
+          if (save.upTo) landed.add(save.upTo.sourceKey);
           request.answer({ ok: true, state: "watching", stateReadAt: (minted += 1) });
         },
       };

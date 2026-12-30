@@ -11,6 +11,8 @@ import {
 import { settleWhenDrawn } from "@/app/(signed-in)/library/watch-mark-motion";
 import { createWriteFailureStore } from "@/errors/write-failure";
 
+import * as fake from "./support/fake-watch-server";
+
 /**
  * One outstanding write per episode, however many surfaces are showing it — issue #103,
  * against `app/(signed-in)/library/watch-marks.ts`.
@@ -549,6 +551,48 @@ describe("an Undo is one watch fewer", () => {
     }
   });
 
+  it.each([
+    ["undo", fake.undoWatch],
+    ["unwatch", fake.unwatch],
+  ] as const)("counts a fresh mark after a pending %s, even when Rewatch is pressed twice", async (remove, deleteRows) => {
+    const h = harness();
+    const row = h.surface(EPISODE, WATCHED);
+    const server = fake.createServer();
+    const { libraryEntryId, episodeId } = EPISODE;
+    fake.recordWatch(server, libraryEntryId, episodeId!, "already-watched");
+
+    const first = h.marks.mark(EPISODE, NAMING);
+    const undoing = h.marks[remove](EPISODE, NAMING);
+    const again = h.marks.mark(EPISODE, NAMING);
+    const duplicate = h.marks.mark(EPISODE, NAMING);
+    const optimistic = row.view();
+    expect(h.recorded).toHaveLength(3);
+    expect(optimistic?.pending).toBe(true);
+
+    fake.recordWatch(server, libraryEntryId, episodeId!, h.recorded[0]);
+    h.answerRecord[0](SAVED);
+    await first;
+    deleteRows(server, libraryEntryId, episodeId!);
+    (remove === "undo" ? h.answerRemoveOne : h.answerRemove)[0](SAVED);
+    await undoing;
+    const duringLaterMark = row.view();
+
+    for (const index of [1, 2]) {
+      fake.recordWatch(server, libraryEntryId, episodeId!, h.recorded[index]);
+      h.answerRecord[index](SAVED);
+    }
+    await Promise.all([again, duplicate]);
+
+    const saved = fake.countOf(server, libraryEntryId, episodeId!);
+    expect(saved).toBe(remove === "undo" ? 2 : 1);
+    expect(row.view()).toMatchObject({ watched: true, watches: saved, pending: false });
+    expect(optimistic).toMatchObject({ watches: saved, pending: true });
+    expect(duringLaterMark).toMatchObject({ watches: saved, pending: true });
+    expect(h.recorded[1]).not.toBe(h.recorded[0]);
+    expect(h.recorded[2]).toBe(h.recorded[1]);
+    expect(h.failures.get()).toHaveLength(0);
+  });
+
   it("keeps the row busy, and the Rewatch on it, when an Undo is answered under one", async () => {
     for (const [answer, watches] of [[SAVED, 2], [LOST, 3]] as const) {
       const { marks, answerRecord, answerRemoveOne, surface } = harness();
@@ -990,7 +1034,7 @@ describe("taking back a press through several episodes", () => {
   it("hands back the landed press with its key, and nothing for a lost one", async () => {
     const { press } = await landedPress();
     expect(press).toMatchObject({ libraryEntryId: "entry-1", sourceKey: "key-1" });
-    expect(press?.covered.map((one) => one.subject)).toEqual(COVERED);
+    expect(press?.covered).toEqual(COVERED);
 
     const { marks, answerUpTo } = harness();
     const lost = marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
@@ -1025,6 +1069,41 @@ describe("taking back a press through several episodes", () => {
     await undoing;
 
     expect(already.view()).toEqual(WATCHED);
+  });
+
+  it.each(["saving", "saved"] as const)("keeps a %s Rewatch on screen when Undo removes the stroke", async (rewatch) => {
+    const h = await landedPress();
+    const { marks, press, rows } = h;
+    const { libraryEntryId, episodeId } = COVERED[0];
+    const server = fake.createServer();
+    const episodes = COVERED.map((subject, index) => ({
+      id: subject.episodeId!, seasonNo: 1, episodeNo: index + 1,
+    }));
+    fake.markWatchedUpTo(server, episodes, libraryEntryId, THROUGH.episodeId!, press!.sourceKey);
+    expect(rows.map((row) => row.view()?.watches)).toEqual([1, 1, 1]);
+
+    const marking = marks.mark(COVERED[0], NAMING);
+    expect(rows[0].view()).toMatchObject({ watches: 2, pending: true });
+    async function landRewatch() {
+      expect(h.recorded).toHaveLength(1);
+      fake.recordWatch(server, libraryEntryId, episodeId!, h.recorded[0]);
+      h.answerRecord[0](SAVED);
+      await marking;
+    }
+    if (rewatch === "saved") await landRewatch();
+    const undoing = marks.undoUpTo(press!, THROUGH_NAMING);
+    const optimistic = rows.map((row) => row.view()?.watches);
+    expect(h.undoneUpTo).toEqual([{ libraryEntryId, sourceKey: press!.sourceKey }]);
+    if (rewatch === "saving") await landRewatch();
+    fake.undoMarkWatchedUpTo(server, libraryEntryId, press!.sourceKey);
+    h.answerUndoUpTo[0](SAVED);
+    await undoing;
+
+    const saved = episodes.map(({ id }) => fake.countOf(server, libraryEntryId, id));
+    expect(saved).toEqual([1, 0, 0]);
+    expect(rows.map((row) => row.view()?.watches)).toEqual(saved);
+    expect(optimistic).toEqual(saved);
+    expect(rows.map((row) => row.view()?.pending)).toEqual([false, false, false]);
   });
 
   it("puts every row back to watched and raises one toast, with no Try again, if it is lost", async () => {
