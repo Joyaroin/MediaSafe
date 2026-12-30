@@ -483,6 +483,7 @@ describe("an Undo is one watch fewer", () => {
       const { marks, answerRecord, answerRemoveOne, surface } = harness();
       const row = surface(EPISODE, seen(before));
       const attempts = [marks.mark(EPISODE, NAMING), marks.mark(EPISODE, NAMING)];
+      expect(row.view()).toMatchObject({ watches: before + 1 });
       for (const [index, attempt] of attempts.entries()) {
         answerRecord[index](answers[index]);
         await attempt;
@@ -494,6 +495,103 @@ describe("an Undo is one watch fewer", () => {
       await undoing;
       expect(row.view()).toEqual(seen(before));
     }
+  });
+
+  /* The row's menu opens while a save is out, so a press can be made before the last is
+     answered. `rows` is what is saved: a landed write changes it as its answer comes. */
+  const PRESSES = [
+    ["undo", "mark"],
+    ["mark", "undo"],
+    ["undo", "mark", "undo"],
+    ["unwatch", "mark"],
+  ] as const;
+  const AFTER = {
+    mark: (rows: number) => rows + 1,
+    undo: (rows: number) => Math.max(0, rows - 1),
+    unwatch: () => 0,
+  };
+  const overlaps = PRESSES.flatMap((presses) =>
+    [1, 2, 3].flatMap((before) =>
+      Array.from({ length: 2 ** presses.length }, (_, bits) => {
+        const lands = presses.map((__, index) => (bits >> index) % 2 === 0);
+        const said = presses.map((press, index) => `${press} ${lands[index] ? "lands" : "lost"}`);
+        return { presses, before, lands, name: `${before}: ${said.join(", ")}` };
+      }),
+    ),
+  );
+
+  it.each(overlaps)("says what is saved, pressed before the last is answered, from $name", async (given) => {
+    const { presses, before, lands } = given;
+    const forwards = presses.map((_, index) => index);
+    for (const order of [forwards, forwards.toReversed()]) {
+      const { marks, answerRecord, answerRemove, answerRemoveOne, surface } = harness();
+      const answers = { mark: answerRecord, undo: answerRemoveOne, unwatch: answerRemove };
+      const row = surface(EPISODE, seen(before));
+      const out = presses.map((press) => {
+        const done = marks[press](EPISODE, NAMING);
+        return { press, done, answer: answers[press].at(-1)! };
+      });
+      let rows = before;
+      for (const index of order) {
+        const { press, done, answer } = out[index];
+        if (lands[index]) rows = AFTER[press](rows);
+        answer(lands[index] ? SAVED : LOST);
+        await done;
+      }
+      marks.settle(EPISODE);
+      expect(row.view(), `answered ${order}`).toEqual(seen(rows));
+
+      /* And the next *Undo* starts from it. */
+      const undoing = marks.undo(EPISODE, NAMING);
+      answerRemoveOne.at(-1)!(SAVED);
+      await undoing;
+      expect(row.view()).toEqual(seen(Math.max(0, rows - 1)));
+    }
+  });
+
+  it("keeps the row busy, and the Rewatch on it, when an Undo is answered under one", async () => {
+    for (const [answer, watches] of [[SAVED, 2], [LOST, 3]] as const) {
+      const { marks, answerRecord, answerRemoveOne, surface } = harness();
+      const row = surface(EPISODE, seen(2));
+      const undoing = marks.undo(EPISODE, NAMING);
+      const rewatch = marks.mark(EPISODE, NAMING);
+      answerRemoveOne[0](answer);
+      await undoing;
+      expect(row.view()).toEqual({ watched: true, watches, phase: "marking", pending: true });
+      answerRecord[0](SAVED);
+      await rewatch;
+      expect(row.view()).toMatchObject({ watches, pending: false });
+    }
+  });
+
+  it("hands the row back after a Rewatch, an Undo and that Rewatch again", async () => {
+    const { marks, answerRecord, answerRemoveOne, surface } = harness();
+    const row = surface(EPISODE, seen(1));
+    const first = marks.mark(EPISODE, NAMING);
+    const undoing = marks.undo(EPISODE, NAMING);
+    const again = marks.mark(EPISODE, NAMING);
+    answerRecord[0](SAVED);
+    await first;
+    answerRemoveOne[0](SAVED);
+    await undoing;
+    answerRecord[1](SAVED);
+    await again;
+    expect(row.view()).toMatchObject({ watched: true, pending: false });
+  });
+
+  it("counts a landed mark and then a Rewatch as two, and an Undo leaves one", async () => {
+    const { marks, answerRecord, answerRemoveOne, surface } = harness();
+    const row = surface(EPISODE, seen(0));
+    for (const watches of [1, 2]) {
+      const marking = marks.mark(EPISODE, NAMING);
+      answerRecord.at(-1)!(SAVED);
+      await marking;
+      expect(row.view()).toMatchObject({ watched: true, watches });
+    }
+    const undoing = marks.undo(EPISODE, NAMING);
+    answerRemoveOne[0](SAVED);
+    await undoing;
+    expect(row.view()).toEqual(seen(1));
   });
 });
 

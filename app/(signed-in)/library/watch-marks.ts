@@ -110,9 +110,8 @@ export type WatchMarkPhase = "unwatched" | "marking" | "settled";
  * Everything about one episode that a press changes, in one object.
  *
  * They are one piece of state and not two because every write here sets both at once and
- * a failure puts both back — and *back* has to mean the appearance the episode had at the
- * moment of that press, captured then rather than reconstructed later. Fields updated
- * separately would make the rollback two statements that can drift out of step.
+ * a failure puts both back, from one count (`Mark.answered`). Fields updated separately
+ * would make the rollback two statements that can drift out of step.
  *
  * There were three until #145. `unwatchable` said whether there was an app watch to take
  * back, because an episode whose watches were all imported offered no unwatch; unwatch
@@ -300,6 +299,12 @@ const UNSEEN: WatchMarkView = {
 
 type WatchKind = "watch" | "unwatch";
 
+/** What a press makes of the number of watches before it. */
+type Change = (watches: number) => number;
+
+/** One for every mark, so that two attempts at one save are one watch. */
+const oneMore: Change = (watches) => watches + 1;
+
 interface Mark {
   /**
    * Replaced, never mutated: `useSyncExternalStore` compares snapshots by identity, and a
@@ -311,11 +316,11 @@ interface Mark {
    * is outstanding. It names the **write**, not the press.
    */
   key: string | null;
-  /** What a failure puts back — the appearance as of the press that started the write. */
-  restore: WatchAppearance;
-  /** Whether `view.watches` already counts the outstanding watch: one write is one watch,
-   *  however many attempts carry it. */
-  counted: boolean;
+  /** The one rule for the count: the page shows the last answered one, plus what the presses
+   *  still out would change. A press that lands moves `answered`; a lost one only leaves `out`. */
+  answered: number;
+  /** What each press still out would change, in the order they were pressed. */
+  out: Change[];
   /**
    * This episode's outstanding lost writes, **one of each kind**.
    *
@@ -355,11 +360,6 @@ interface Mark {
 
 function appearanceOf(view: WatchMarkView): WatchAppearance {
   return { watched: view.watched, watches: view.watches, phase: view.phase };
-}
-
-/** An episode with this many watches and nothing being drawn. */
-function settledWith(watches: number): WatchAppearance {
-  return { watched: watches > 0, watches, phase: watches > 0 ? "settled" : "unwatched" };
 }
 
 function sameView(one: WatchMarkView, other: WatchMarkView): boolean {
@@ -494,8 +494,8 @@ export function createWatchMarks({
     const fresh: Mark = {
       view: initial,
       key: null,
-      restore: appearanceOf(initial),
-      counted: false,
+      answered: initial.watches,
+      out: [],
       raised: { watch: null, unwatch: null },
       written: false,
       inFlight: 0,
@@ -528,20 +528,26 @@ export function createWatchMarks({
     one.raised[kind] = null;
   }
 
-  /**
-   * The appearance a failure has to put back, captured on the attempt that **starts** a
-   * write and never on one that joins a write already on the wire — at that second moment
-   * the appearance is the optimistic one, and restoring it would leave an episode struck
-   * with nothing behind it.
-   */
-  function holdRestore(one: Mark): void {
-    if (one.view.pending) return;
-    one.restore = appearanceOf(one.view);
+  /** Draw the count (`Mark.answered`'s rule). A tick being drawn goes on unless `phase` says. */
+  function show(
+    one: Mark,
+    pending: boolean,
+    phase: WatchMarkPhase = one.view.phase === "marking" ? "marking" : "settled",
+  ): void {
+    const watches = one.out.reduce((count, change) => change(count), one.answered);
+    const watched = watches > 0;
+    apply(one, { watched, watches, phase: watched ? phase : "unwatched", pending });
   }
 
-  function putBack(one: Mark, pending: boolean): void {
-    one.counted = false;
-    apply(one, { ...one.restore, pending });
+  function press(one: Mark, change: Change, phase: WatchMarkPhase): void {
+    one.written = true;
+    if (!one.out.includes(change)) one.out.push(change);
+    show(one, true, phase);
+  }
+
+  function answer(one: Mark, change: Change, landed: boolean): void {
+    one.out = one.out.filter((other) => other !== change);
+    if (landed) one.answered = change(one.answered);
   }
 
   async function mark(
@@ -550,7 +556,6 @@ export function createWatchMarks({
     onAttempt?: () => () => void,
   ): Promise<void> {
     const one = ensure(subject, UNSEEN);
-    one.written = true;
     if (onAttempt) one.landed.push(onAttempt());
 
     // Minted when nothing is outstanding for this episode; reused by every other route
@@ -558,18 +563,10 @@ export function createWatchMarks({
     one.key ??= mintKey();
     const sourceKey = one.key;
 
-    holdRestore(one);
-    /* `+ 1`, which is what makes this a **rewatch** when the episode already had one:
+    /* One more, which is what makes this a **rewatch** when the episode already had one:
        the same call, the same key discipline, one more row. The row's `×N` follows from
-       here rather than waiting for a revalidation. A second attempt at the same write adds
-       nothing: `counted`. */
-    apply(one, {
-      watched: true,
-      watches: one.view.watches + (one.counted ? 0 : 1),
-      phase: "marking",
-      pending: true,
-    });
-    one.counted = true;
+       here rather than waiting for a revalidation. */
+    press(one, oneMore, "marking");
 
     one.inFlight += 1;
     const outcome = await send(subject.libraryEntryId, "record-watch", () =>
@@ -591,27 +588,23 @@ export function createWatchMarks({
     // *Try again* mints a fresh key — nothing being outstanding by then — and that is a
     // second row against an episode that already has one. The phantom rewatch, through the
     // one door left open.
-    if (one.key !== sourceKey) return;
+    if (one.key !== sourceKey) {
+      // An *Undo* answered while this was out left the row busy for it.
+      apply(one, { pending: stillPending(one) });
+      return;
+    }
 
     if (outcome.ok) {
       // The write landed — including a retry that landed after a failure, which is the
       // only thing besides the reader that ever takes this toast down.
       one.key = null;
-      // Read off the outcome, not off what the press optimistically set: a *concurrent*
-      // attempt's failure can have rolled the appearance back while this one was still on
-      // the wire, and inheriting that would leave an episode reading unwatched with a
-      // landed write behind it. The phase is the exception — it is the animation's, and
-      // only an appearance that was actually put back has a strike left to play.
-      apply(one, {
-        watched: true,
-        /* Added again only where a concurrent failure's rollback took this write's watch
-           back out. `Math.max(1, …)` for an *Undo* pressed while this was on the wire,
-           which has taken it out as well. */
-        watches: Math.max(1, one.view.watches + (one.counted ? 0 : 1)),
-        phase: one.view.phase === "unwatched" ? "marking" : one.view.phase,
-        pending: false,
-      });
-      one.counted = false;
+      // Counted off the outcome, not off what is on screen: a *concurrent* attempt's
+      // failure can have taken the watch back out while this one was still on the wire, and
+      // inheriting that would leave an episode reading unwatched with a landed write behind
+      // it. The phase is the exception — it is the animation's, and only an appearance that
+      // was actually put back has a strike left to play.
+      answer(one, oneMore, true);
+      show(one, false, one.view.phase === "unwatched" ? "marking" : one.view.phase);
       settleToast(one, "watch");
       // Every attempt that was out hears back, whichever of them this answer is to: they
       // are one write, and it has landed.
@@ -620,7 +613,8 @@ export function createWatchMarks({
     }
 
     if (one.inFlight === 0) one.landed = [];
-    putBack(one, false);
+    answer(one, oneMore, false);
+    show(one, false, "settled");
 
     // One toast per lost write, not one per attempt — and now, not one per surface.
     one.raised.watch = raiseLost(one.raised.watch, {
@@ -662,28 +656,19 @@ export function createWatchMarks({
    */
   async function unwatch(subject: WatchSubject, naming: WatchNaming): Promise<void> {
     const one = ensure(subject, UNSEEN);
-    one.written = true;
-
-    holdRestore(one);
-    apply(one, { watched: false, watches: 0, phase: "unwatched", pending: true });
+    const noneLeft: Change = () => 0;
+    press(one, noneLeft, "unwatched");
 
     one.inFlight += 1;
     const outcome = await send(subject.libraryEntryId, "unwatch", () => writer.remove(subject));
     one.inFlight -= 1;
+    answer(one, noneLeft, outcome.ok);
+    show(one, stillPending(one));
 
     if (outcome.ok) {
-      // Restated from the write that landed rather than left as the press set it: a
-      // *concurrent* attempt's failure can have rolled the appearance back to struck
-      // while this one was still on the wire, and inheriting that would leave an episode
-      // reading watched with no watch behind it — the mirror of the case `mark` above
-      // guards. `unwatched`, never `settled`: nothing was recorded, so nothing is
-      // stamped and there is no strike to play out.
-      apply(one, { watched: false, watches: 0, phase: "unwatched", pending: false });
       settleToast(one, "unwatch");
       return;
     }
-
-    putBack(one, false);
 
     one.raised.unwatch = raiseLost(one.raised.unwatch, {
       title: naming.title,
@@ -701,8 +686,8 @@ export function createWatchMarks({
    * **One watch fewer than the page shows, and watched only if any are left**: the server's
    * own rule, so a reload says the same. Undoing the one watch of an episode lands on
    * unwatched, and undoing a **rewatch** lands back on watched, because the episode still is.
-   * `watches` counts imported watches too, as the server's delete does. A lost one goes back
-   * to what the page said at the press.
+   * `watches` counts imported watches too, as the server's delete does. A lost one takes
+   * back its own change alone, so a *Rewatch* pressed since stays.
    *
    * ── No retry, and here the reason is sharper than `unwatch`'s ──────────────────────
    *
@@ -715,25 +700,19 @@ export function createWatchMarks({
    */
   async function undo(subject: WatchSubject, naming: WatchNaming): Promise<void> {
     const one = ensure(subject, UNSEEN);
-    one.written = true;
-
-    const shown = one.view.watches;
-    const left = Math.max(0, shown - 1);
-    apply(one, { ...settledWith(left), pending: true });
+    const oneFewer: Change = (watches) => Math.max(0, watches - 1);
+    press(one, oneFewer, "settled");
 
     one.inFlight += 1;
     const outcome = await send(subject.libraryEntryId, "undo", () => writer.undo(subject));
     one.inFlight -= 1;
+    answer(one, oneFewer, outcome.ok);
+    show(one, stillPending(one));
 
     if (outcome.ok) {
-      apply(one, { ...settledWith(left), pending: false });
       settleToast(one, "unwatch");
       return;
     }
-
-    /* The watch is still there, so the screen says so again. `settled` and not `marking`:
-       there is no tick to draw again for a watch that was recorded a while ago. */
-    apply(one, { ...settledWith(shown), pending: false });
 
     one.raised.unwatch = raiseLost(one.raised.unwatch, {
       title: naming.title,
@@ -800,28 +779,19 @@ export function createWatchMarks({
     write.key ??= mintKey();
     const sourceKey = write.key;
 
-    // Every covered row, optimistically watched and settled, and held so a failure can
-    // put each one back exactly as it was at the moment of this press.
+    // Every covered row, optimistically watched and settled.
     const marked = covered.map((subject) => ensure(subject, UNSEEN));
     // What an Undo of this press puts back, taken before the press changes anything.
     const before = marked.map((one) => appearanceOf(one.view));
-    for (const one of marked) {
-      one.written = true;
-      holdRestore(one);
-      /* `Math.max(1, …)` rather than `+ 1`, and this is the difference between this write
-         and `mark`: the server does **not** write a second row for an episode already
-         watched — `markWatchedUpTo` is `ON CONFLICT DO NOTHING` over derived keys, and
-         `db/access.ts` says in as many words that *anything already recorded stays as it
-         is*. So a covered row that was already watched keeps the count it had, and one
-         that was not lands on exactly one. A press through ten episodes never manufactures
-         ten rewatches. */
-      apply(one, {
-        watched: true,
-        watches: Math.max(1, one.view.watches),
-        phase: "settled",
-        pending: true,
-      });
-    }
+    /* `Math.max(1, …)` rather than `+ 1`, and this is the difference between this write
+       and `mark`: the server does **not** write a second row for an episode already
+       watched — `markWatchedUpTo` is `ON CONFLICT DO NOTHING` over derived keys, and
+       `db/access.ts` says in as many words that *anything already recorded stays as it
+       is*. So a covered row that was already watched keeps the count it had, and one
+       that was not lands on exactly one. A press through ten episodes never manufactures
+       ten rewatches. */
+    const atLeastOne: Change = (watches) => Math.max(1, watches);
+    for (const one of marked) press(one, atLeastOne, "settled");
 
     const outcome = await send(through.libraryEntryId, "mark-watched-up-to", () =>
       writer.recordUpTo({ libraryEntryId: through.libraryEntryId, upToEpisodeId, sourceKey }),
@@ -829,18 +799,15 @@ export function createWatchMarks({
 
     // The same guard `mark` states at length: an attempt only ever speaks for the write
     // it named, so an answer arriving after the key has moved on is not news.
-    if (write.key !== sourceKey) return null;
+    const news = write.key === sourceKey;
+    for (const one of marked) {
+      answer(one, atLeastOne, news && outcome.ok);
+      show(one, stillPending(one));
+    }
+    if (!news) return null;
 
     if (outcome.ok) {
       write.key = null;
-      for (const one of marked) {
-        apply(one, {
-          watched: true,
-          watches: Math.max(1, one.view.watches),
-          phase: "settled",
-          pending: stillPending(one),
-        });
-      }
       if (write.raised) {
         write.raised.resolve();
         write.raised = null;
@@ -850,10 +817,6 @@ export function createWatchMarks({
         sourceKey,
         covered: covered.map((subject, index) => ({ subject, before: before[index] })),
       };
-    }
-
-    for (const one of marked) {
-      putBack(one, stillPending(one));
     }
 
     // One toast per lost write, not one per attempt — and here, not one per episode.
@@ -877,35 +840,28 @@ export function createWatchMarks({
    * toast, without *Try again*, which is `undo`'s treatment and for its reason: retrying a
    * reversal the reader may already have moved on from is not this store's call.
    */
-  async function undoUpTo(press: UpToPress, naming: WatchNaming): Promise<void> {
-    const rows = press.covered.map(({ subject, before }) => ({
+  async function undoUpTo(stroke: UpToPress, naming: WatchNaming): Promise<void> {
+    const rows = stroke.covered.map(({ subject, before }) => ({
       one: ensure(subject, UNSEEN),
-      before,
+      asBefore: () => before.watches,
     }));
-    const after = rows.map(({ one }) => appearanceOf(one.view));
 
-    for (const { one, before } of rows) {
-      one.written = true;
+    for (const { one, asBefore } of rows) {
       one.inFlight += 1;
-      apply(one, { ...before, pending: true });
+      press(one, asBefore, "settled");
     }
 
-    const outcome = await send(press.libraryEntryId, "undo-mark-watched-up-to", () =>
-      writer.undoUpTo({ libraryEntryId: press.libraryEntryId, sourceKey: press.sourceKey }),
+    const outcome = await send(stroke.libraryEntryId, "undo-mark-watched-up-to", () =>
+      writer.undoUpTo({ libraryEntryId: stroke.libraryEntryId, sourceKey: stroke.sourceKey }),
     );
 
-    for (const { one } of rows) one.inFlight -= 1;
-
-    if (outcome.ok) {
-      for (const { one, before } of rows) {
-        apply(one, { ...before, pending: stillPending(one) });
-      }
-      return;
+    for (const { one, asBefore } of rows) {
+      one.inFlight -= 1;
+      answer(one, asBefore, outcome.ok);
+      show(one, stillPending(one));
     }
+    if (outcome.ok) return;
 
-    rows.forEach(({ one }, index) => {
-      apply(one, { ...after[index], pending: stillPending(one) });
-    });
     failures.raise({
       title: naming.title,
       episode: naming.episode,
@@ -934,10 +890,9 @@ export function createWatchMarks({
       // would catch it either way; this does not make anyone depend on that.
       one.listeners.add(onChange);
       // The newer server read wins over a mark nothing has written to — and only over
-      // that one. `restore` moves with it: what a failure puts back is what the episode
-      // looked like before the press, and that is now this.
+      // that one. `answered` moves with it: the count a press starts from is now this one.
       if (!one.written && !sameView(one.view, initial)) {
-        one.restore = appearanceOf(initial);
+        one.answered = initial.watches;
         apply(one, initial);
       }
       return () => {
