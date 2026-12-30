@@ -7,7 +7,7 @@ import { readerDay } from "@/app/(signed-in)/up-next/upcoming-grouping";
 import * as schema from "@/db/schema";
 
 import { signIn, withDb } from "./support/ended-session";
-import { expectNameShownWhole, FOUR_LINE_NAME } from "./support/episode-name";
+import { expectFourLineNameShownWhole } from "./support/episode-name";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 
 /**
@@ -376,6 +376,9 @@ test("with a large font a season's heading and its button stay on the screen", a
 
 const LONG_NAME = "The One Where Everybody Finds Out";
 const LONG_WORD = "Supercalifragilisticexpialidociousnessandthensomemoreofit";
+/** Four lines at 390 beside a tick: no two of its words fit one line together. */
+const FOUR_LINE_NAME =
+  "Electroencephalographs Counterrevolutionaries Internationalisations Uncharacteristically";
 
 test("on a phone, long names, dates and In 14 days fit beside a 44px tick", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -436,7 +439,7 @@ test("on a phone, long names, dates and In 14 days fit beside a 44px tick", asyn
   expect(fit).toEqual({ nameLines: 2, tagLines: 1, clear: true, inside: true });
 
   const long = row(page, FOUR_LINE_NAME);
-  await expectNameShownWhole(long, "6 Feb 2025 · 54 min");
+  await expectFourLineNameShownWhole(long, FOUR_LINE_NAME, "6 Feb 2025 · 54 min");
   // The tick stays beside the middle of the row, however tall the name makes it.
   const around = (await long.boundingBox())!;
   const beside = (await long.getByRole("button").boundingBox())!;

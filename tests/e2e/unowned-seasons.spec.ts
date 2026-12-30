@@ -5,7 +5,7 @@ import { readerDay } from "@/app/(signed-in)/up-next/upcoming-grouping";
 import * as schema from "@/db/schema";
 
 import { signIn, withDb } from "./support/ended-session";
-import { expectNameShownWhole, FOUR_LINE_NAME } from "./support/episode-name";
+import { expectFourLineNameShownWhole } from "./support/episode-name";
 import { test } from "./support/fake-title";
 
 /**
@@ -24,6 +24,9 @@ const rows = (page: Page) => episodes(page).getByRole("listitem");
 const heading = (page: Page) => episodes(page).getByRole("heading", { level: 3 });
 
 const LONG_WORD = "Supercalifragilisticexpialidociousnessandthensomemoreofit";
+/** Four lines at 390, where a row with no tick leaves the name more room. */
+const FOUR_LINE_NAME =
+  "The One Where Everybody Finds Out and Nobody Says Anything About It Until the Very End of the Longest Night Anyone in the Building";
 
 interface Episode {
   readonly seasonNo: number;
@@ -264,7 +267,7 @@ for (const width of [390, 1024, 1360]) {
     // Wider than a phone the same name takes fewer lines.
     if (width === 390) {
       const tall = rows(page).filter({ hasText: FOUR_LINE_NAME });
-      await expectNameShownWhole(tall, "6 Feb 2025 · 54 min");
+      await expectFourLineNameShownWhole(tall, FOUR_LINE_NAME, "6 Feb 2025 · 54 min");
       await expect(tall.getByRole("button")).toHaveCount(0);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
