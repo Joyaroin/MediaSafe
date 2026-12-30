@@ -1290,6 +1290,26 @@ test("a drag that was lost shows where Try again put it", async ({ page }) => {
   await expectAsReloaded(page, ["Ronin", "Fargo", "Heat"]);
 });
 
+test("a drag by touch moves the row, and it stays", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  const from = (await handle(page, "Heat").boundingBox())!;
+  const to = (await handle(page, "Fargo").boundingBox())!;
+  const client = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+    client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: y === undefined ? [] : [{ x: from.x + from.width / 2, y }],
+    });
+
+  await touch("touchStart", from.y + from.height / 2);
+  await touch("touchMove", (from.y + to.y) / 2);
+  await touch("touchMove", to.y + to.height);
+  await touch("touchEnd");
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo", "Heat"]);
+  await expectAsReloaded(page, ["Ronin", "Fargo", "Heat"]);
+});
+
 test("a move the server did and never answered is put right by the next that lands", async ({ page }) => {
   const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
   await onActions(page, (route, nth) => (nth === 1 ? answerLost(route) : route.fallback()));

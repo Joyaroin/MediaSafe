@@ -23,8 +23,8 @@ import { ListTitleRow } from "./list-title-row";
  * position is being renumbered mid-gesture — exactly the *administrative* feeling this
  * ticket is against. Instead the dragged row alone tracks the pointer, by `translateY`,
  * and `shiftFor` opens a gap by nudging whichever rows sit between the drag's start and
- * the pointer's current row by one row height. `order` itself changes exactly once, on
- * release — `commit` below — which is also the one moment position numbers move.
+ * the pointer's current row by one row height. The gesture changes `order` once, on
+ * release — `commit` below.
  *
  * `shiftFor`'s pixel figure is handed to `ListTitleRow` as `shift` and animated there on
  * `app/motion.ts`'s spring rather than a CSS transition — issue #337. A spring is what
