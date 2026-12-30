@@ -76,13 +76,6 @@ const NEVER_STORED = [
   "overview",
   "synopsis",
   "tagline",
-  /**
-   * `backdrop_path` and not `still_path`. Both were here until amendment 10, which moved
-   * an episode's still across the line on the ADR's own test — *what a 472-row library
-   * render needs* — because the next-episodes rail is a list render and the alternative
-   * is one catalogue request per card. A backdrop is still a detail-page image and stays.
-   */
-  "backdrop_path",
   "credits",
   "cast",
   "crew",
@@ -226,6 +219,8 @@ describe("filmMirror", () => {
       // the same payload field by the same function, and nothing reads this column yet.
       releaseDate: "1977-05-25",
       posterPath: "/6FfCtAuVAW8XJjZ7eWeLibRLWTw.jpg",
+      // Issue #712: the wide picture, TMDB's path as sent.
+      backdropPath: "/aDYSnJAK0BTVeE8osOy22Kz3SXY.jpg",
       // `/movie/{id}` carries `imdb_id` itself. A film has no TVDB id to fall back to,
       // so this branch is the only one a film can take.
       externalId: "imdb:tt0076759",
@@ -294,6 +289,16 @@ describe("seasonNumbers", () => {
   });
 });
 
+describe("a title with no wide picture", () => {
+  it.each([["absent", undefined], ["null", null], ["empty", ""]])(
+    "mirrors %s as no picture",
+    (_, backdrop_path) => {
+      expect(filmMirror({ ...moviePayload, backdrop_path }).backdropPath).toBeNull();
+      expect(showMirror({ ...showPayload, backdrop_path }, []).backdropPath).toBeNull();
+    },
+  );
+});
+
 describe("showMirror", () => {
   const show = showMirror(showPayload, seasonPayloads);
 
@@ -306,6 +311,7 @@ describe("showMirror", () => {
     // is derived from, kept whole rather than truncated on the way in.
     expect(show.releaseDate).toBe("2011-04-17");
     expect(show.posterPath).toBe("/1XS1oqL89opfnbLl8WnZY1O1uJx.jpg");
+    expect(show.backdropPath).toBe("/6LWy0jvMpmjoS9fojNgHIKoWL05.jpg");
     expect(show.inProduction).toBe(false);
     // IMDb where TMDB has one — and TMDB has one for this show alongside a TVDB id, so
     // this is also the assertion that the two are not both stored and not concatenated.

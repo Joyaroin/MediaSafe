@@ -130,11 +130,7 @@ const LONG_NAME =
 /** The artwork a title page's band can be at its worst. */
 const ARTWORK = { white: "#fff", black: "#000" } as const;
 
-/**
- * The band's artwork made one flat colour at full strength: the softened poster is drawn
- * blurred and at 45%, which is milder than any artwork drawn as it is (issue #712's wide
- * picture), so what holds here holds for both.
- */
+/** The title's wide picture made one flat colour, drawn as the page draws it. */
 async function openOverFlatArtwork(
   page: Page,
   entry: SeededTitle,
@@ -144,16 +140,12 @@ async function openOverFlatArtwork(
   await page.route("https://image.tmdb.org/**", (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
-      body: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="${ARTWORK[artwork]}"/></svg>`,
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="${ARTWORK[artwork]}"/></svg>`,
     }),
   );
   await page.goto(`/titles/${entry.libraryEntryId}`);
   await expect(main(page).locator(".hero-recede-band img")).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await page.addStyleTag({
-    content:
-      ".hero-recede-band img { filter: none !important; opacity: 1 !important; scale: 1 !important; }",
-  });
   await expect
     .poll(() =>
       main(page)
@@ -161,6 +153,8 @@ async function openOverFlatArtwork(
         .evaluate((img) => (img as HTMLImageElement).naturalWidth),
     )
     .toBeGreaterThan(0);
+  /* It fades in once it has loaded. */
+  await expect(main(page).locator(".hero-recede-band img")).toHaveCSS("opacity", "1");
   await settled(page);
   await page.evaluate(() =>
     Promise.all(
@@ -225,7 +219,10 @@ test.describe("the scrim under the words", () => {
           .select({ titleId: schema.libraryEntry.titleId })
           .from(schema.libraryEntry)
           .where(eq(schema.libraryEntry.id, seeded.libraryEntryId));
-        await db.update(schema.title).set({ name }).where(eq(schema.title.id, entry!.titleId));
+        await db
+          .update(schema.title)
+          .set({ name, backdropPath: `/e2e-wide-${seeded.libraryEntryId}.jpg` })
+          .where(eq(schema.title.id, entry!.titleId));
       }
     } finally {
       await pool.end();

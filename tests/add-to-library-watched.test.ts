@@ -91,6 +91,7 @@ function showMirror(
     releaseYear: 2011,
     releaseDate: "2011-04-17",
     posterPath: "/poster.jpg",
+    backdropPath: null,
     inProduction: true,
     runtimeMins: null,
     episodes: episodes.map((one) => ({
@@ -116,6 +117,7 @@ function filmMirror(): TitleMirror {
     releaseYear: 1977,
     releaseDate: "1977-05-25",
     posterPath: "/film.jpg",
+    backdropPath: null,
     inProduction: null,
     runtimeMins: 121,
     episodes: [],

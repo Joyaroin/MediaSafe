@@ -44,6 +44,15 @@ export function posterSrc(posterPath: string, width: number): string {
   return `https://image.tmdb.org/t/p/${bucketFor(width)}${posterPath}`;
 }
 
+/**
+ * TMDB's own CDN URL for a title's wide picture, at the two sizes the title page asks for
+ * (issue #712). Not `posterSrc`: its ladder stops at 780 and asks for the full-size
+ * `original` above that.
+ */
+export function backdropSrc(backdropPath: string, width: 780 | 1280): string {
+  return `https://image.tmdb.org/t/p/w${width}${backdropPath}`;
+}
+
 /** The size of the initials in a box `width` wide, for a poster with no artwork. */
 export function initialsSize(width: number): number {
   return Math.max(11, Math.round(width * 0.28));

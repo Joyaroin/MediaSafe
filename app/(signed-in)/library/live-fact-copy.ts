@@ -19,3 +19,7 @@
  */
 export const LIVE_FACT_FAILURE =
   "This did not load. Nothing else on this page did either — the rest of it is not affected.";
+
+/** The same, on the *Where to watch* line, which has room for a few words. It never reads as
+ *  *not streaming*: that is an answer, and there was none. */
+export const WHERE_TO_WATCH_FAILURE = "Where to watch did not load.";

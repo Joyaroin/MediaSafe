@@ -26,6 +26,11 @@ _Avoid_: Next episode, current episode
 A name TMDB gives an episode before the real one is known, of the form "Episode N". It is
 treated as no name.
 
+### Title page
+
+**Where to watch**:
+The services a title can be streamed on in Canada, never the shops that rent or sell it.
+
 ### Up next
 
 **Tonight**:

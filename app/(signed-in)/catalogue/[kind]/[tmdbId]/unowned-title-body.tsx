@@ -8,6 +8,7 @@ import {
 } from "@/app/(signed-in)/library/live-title-facts-streamed";
 import { titlePageMetaLine } from "@/app/(signed-in)/library/title-meta-line";
 import { BackBar } from "@/app/(signed-in)/back-bar";
+import { WatchCredit } from "@/app/(signed-in)/library/title-credits";
 import { TitleHero } from "@/app/(signed-in)/library/title-hero";
 import { TmdbAttribution } from "@/app/tmdb-attribution";
 import { cachedFindUnownedTitleDetail } from "@/cache/borrowed-facts";
@@ -80,6 +81,7 @@ export async function UnownedTitleBody({
         <TitleHero
           name={detail.name}
           posterPath={detail.posterPath}
+          backdropPath={detail.backdropPath}
           posterColour={detail.posterColour}
           meta={titlePageMetaLine(detail)}
           // Back to wherever the reader came from — Search, Tonight, a list — rather than a
@@ -126,6 +128,7 @@ export async function UnownedTitleBody({
 
           <div className="flex min-w-0 flex-col gap-2">
             <CastStreamed userId={userId} kind={detail.kind} tmdbId={detail.tmdbId} />
+            <WatchCredit />
           </div>
         </div>
       </div>
@@ -175,6 +178,7 @@ async function catalogueDetail(
     name: summary.name,
     releaseYear: summary.releaseYear,
     posterPath: summary.posterPath,
+    backdropPath: summary.backdropPath,
     // Nobody has taken this poster's colour: it is taken only for a mirrored title, and
     // looking at a title does not mirror it (see above). So no tint, never a guessed one.
     posterColour: null,

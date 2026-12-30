@@ -15,21 +15,22 @@ const RING_REACH = 5;
  * press are untouched.
  */
 export function RailTrack(props: ComponentProps<"ol">) {
-  function showWhole(event: FocusEvent<HTMLOListElement>) {
-    const tile = event.target;
-    if (!tile.matches(":focus-visible")) return;
-
-    const box = tile.getBoundingClientRect();
-    const track = event.currentTarget.getBoundingClientRect();
-    if (
-      box.left - RING_REACH >= Math.max(track.left, 0) &&
-      box.right + RING_REACH <= Math.min(track.right, window.innerWidth)
-    ) {
-      return;
-    }
-    // To its start, which is a snap position: a smaller scroll would be snapped back.
-    tile.scrollIntoView({ block: "nearest", inline: "start" });
-  }
-
   return <ol {...props} onFocus={showWhole} />;
+}
+
+/** A sideways track's `onFocus`: what the keyboard has reached is scrolled wholly into it. */
+export function showWhole(event: FocusEvent<HTMLElement>) {
+  const tile = event.target;
+  if (!tile.matches(":focus-visible")) return;
+
+  const box = tile.getBoundingClientRect();
+  const track = event.currentTarget.getBoundingClientRect();
+  if (
+    box.left - RING_REACH >= Math.max(track.left, 0) &&
+    box.right + RING_REACH <= Math.min(track.right, window.innerWidth)
+  ) {
+    return;
+  }
+  // To its start, which is a snap position: a smaller scroll would be snapped back.
+  tile.scrollIntoView({ block: "nearest", inline: "start" });
 }

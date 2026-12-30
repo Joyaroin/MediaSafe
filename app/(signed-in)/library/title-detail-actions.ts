@@ -2,12 +2,12 @@
 
 import { requireUserId } from "@/lib/session";
 import type { CastAndCrew } from "@/tmdb/catalogue";
-import type { WatchProvider } from "@/tmdb/live-facts";
+import type { WhereToWatch } from "@/tmdb/live-facts";
 import type { TitleKind } from "@/tmdb/mirror";
 import {
   readCastAndCrew,
   readSynopsis,
-  readWatchProviders,
+  readWhereToWatch,
   type Outcome,
 } from "./live-facts";
 
@@ -15,9 +15,9 @@ export type { Outcome } from "./live-facts";
 
 /**
  * Title detail's *Try again* — one Server Action per live-only section, behind the button
- * `live-title-facts.tsx` draws on a section that failed. The first read is not made here:
+ * on a section that failed. The first read is not made here:
  * `live-title-facts-streamed.tsx` makes it during the page render, through the same
- * `readSynopsis`/`readCastAndCrew`/`readWatchProviders`.
+ * `readSynopsis`/`readCastAndCrew`/`readWhereToWatch`.
  *
  * Each returns an `Outcome` rather than throwing, the shape `app/(signed-in)/search/
  * actions.ts` already argues for: a retry has no route boundary to throw into, and React
@@ -52,9 +52,9 @@ export async function titleCastAndCrewAction(
   return readCastAndCrew(await requireUserId(), kind, tmdbId);
 }
 
-export async function titleWatchProvidersAction(
+export async function titleWhereToWatchAction(
   kind: TitleKind,
   tmdbId: number,
-): Promise<Outcome<readonly WatchProvider[]>> {
-  return readWatchProviders(await requireUserId(), kind, tmdbId);
+): Promise<Outcome<WhereToWatch>> {
+  return readWhereToWatch(await requireUserId(), kind, tmdbId);
 }

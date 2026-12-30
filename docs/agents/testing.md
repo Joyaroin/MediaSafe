@@ -26,8 +26,8 @@
   watch providers, so a browser route never sees the request. `playwright.config.ts` preloads
   `tests/e2e/support/fake-tmdb.mjs` into the server it starts. It answers for a film or a show
   whose id is 1,900,000,000 or more, and passes every other request on. A server started by hand,
-  which Playwright then reuses, needs the same `NODE_OPTIONS`, or `title-credits.spec.ts` and
-  `tmdb-stand-in.spec.ts` fail.
+  which Playwright then reuses, needs the same `NODE_OPTIONS`, or `title-credits.spec.ts`,
+  `title-backdrop.spec.ts` and `tmdb-stand-in.spec.ts` fail.
   - **It answers** the details (name, year, synopsis, genres, poster and wide picture), the
     credits, and where to watch with services, rent and buy. It has no episodes.
   - **A test asks** with `test` from `tests/e2e/support/fake-title.ts` and its `tmdb` fixture.
@@ -42,8 +42,9 @@
 
     A film takes `seedFilm`'s `tmdbId`. A title that isn't in the database needs no seeding:
     open `/catalogue/film/<id>` or `/catalogue/show/<id>`.
-  - **What it holds:** `genres` 0 to 5, `services` 0 to 8, `synopsis`, `crew` and `backdrop`
-    (`false` for none), `rent`, `buy`. What is left out is the full answer, with no rent or buy.
+  - **What it holds:** `genres` 0 to 5, `services` 0 to 8, `synopsis`, `cast`, `crew` and
+    `backdrop` (`false` for none), `rent`, `buy`. What is left out is the full answer, with no
+    rent or buy.
   - **What happens to a read** (`details`, `credits` or `providers`): answered, or `"held"`,
     `"fails once"`, `"fails"`, `"never"`. `asked("credits")` counts the server's requests.
     `"held"` waits for `release` however long that takes; `"never"` ends at the app's own 8 s
@@ -58,7 +59,8 @@
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere
-  will do: `http://e2e@localhost:<port>/1`.
+  will do: `http://e2e@localhost:<port>/1`. A failed read on the server also needs `SENTRY_DSN`
+  when the server starts, or it has no id.
 - **CI** (`ci.yml`): typecheck, lint, build, route manifest, fixture archive, conversion mapping,
   corners, cache handler, squawk, and the colour and timing rules (`tests/contrast.test.ts`,
   `tests/motion-timing.test.ts`), which need no database. **It does not run the full suite, so the
