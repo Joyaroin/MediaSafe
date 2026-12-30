@@ -1130,7 +1130,10 @@ test.describe("paint to mark", () => {
 
         const drawn = draw(5);
         const earlierIsOffered = (await earlierOffer(page).count()) > 0;
-        const press = done.earlier === 0 && earlierIsOffered ? 3 : drawn;
+        // Late rounds steer to an Undo under a save, for a seed that has not drawn one.
+        const undoUnderSave = round > 5 && done.undoWhileSaving === 0 && waiting.length > 0 &&
+          (await bar(page).count()) > 0;
+        const press = undoUnderSave ? 0 : done.earlier === 0 && earlierIsOffered ? 3 : drawn;
         if (press === 0 && (await bar(page).count()) > 0) {
           const text = (await bar(page).innerText()).replace(/\s+/g, " ");
           const owner = shows.find((candidate) => text.includes(candidate.titleName))!;
