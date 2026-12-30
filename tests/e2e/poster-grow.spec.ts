@@ -37,7 +37,7 @@ import {
  *
  * Nothing here times a flight. It is paused the moment it is made, stepped to the points being
  * looked at, and let go when the test says, so a slow machine sees the same positions as a
- * fast one. One test lets it run while the page scrolls, and looks only at the order of
+ * fast one. The tests that let it run while its target moves look only at the order of
  * things. Beside that, every frame from the press on counts how many pictures of the pressed
  * title are showing: it is always one.
  */
@@ -49,6 +49,7 @@ declare global {
     __copies?: number;
     /** Set by a test that lets the flight run by itself. */
     __free?: boolean;
+    __flown?: Promise<{ frames: Flown[]; landed: boolean }>;
     __pressed?: Box | null;
     __shown?: number[];
   }
@@ -67,6 +68,12 @@ interface Frame {
   target: Pick<Box, "x" | "y" | "width">;
   clock: number;
   corner: number;
+}
+
+/** One frame of a flight whose target moves from the first: `target` is where the copy was last
+ *  aimed, and `inside` the time of the initials' own animation. */
+interface Flown extends Omit<Frame, "corner"> {
+  inside: number | null;
 }
 
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
@@ -195,7 +202,13 @@ test.beforeEach(async ({ page }) => {
       const animation = animate.apply(this, args);
       /* The copy's flight, and whatever moves inside it with the flight. */
       if (this.closest(".poster-grow") !== null) {
-        if (!window.__free) animation.pause();
+        if (!window.__free) {
+          /* Once the flight has been given its start time, which would set it going again. */
+          queueMicrotask(() => {
+            animation.pause();
+            animation.currentTime = 0;
+          });
+        }
         (this.classList.contains("poster-grow") ? window.__grow! : window.__inside!).push(animation);
       }
       return animation;
@@ -1071,6 +1084,101 @@ test.describe("on a phone, one movement: the copy's, to one place", () => {
     await expect(page).toHaveURL("/library", PATIENCE);
     await expect.poll(async () => (await transitions(page)).length, PATIENCE).toBeGreaterThan(before);
   });
+});
+
+test.describe("on a phone, the title's poster moving from the flight's first frame", () => {
+  test.use(PHONE);
+
+  for (const [what, titleOf] of [
+    ["the copy", () => watchedFilm],
+    ["the copy and its initials", () => bareFilm],
+  ] as const) {
+    test(`${what} set off at once, and land while it still moves`, async ({ page }) => {
+      const title = titleOf();
+      await openFetched(page, "/you", title);
+      const titles = await holdTitles(page);
+      const travel = await duration(page, "--dur-travel");
+
+      /* Begun before the press, so each frame reads what is drawn, then moves the target, and
+         only then is the copy aimed. The target goes up and down for several times the
+         flight's own length, so the copy has to land while it does. */
+      await page.evaluate((limit) => {
+        window.__free = true;
+        window.__flown = new Promise((done) => {
+          const frames: Flown[] = [];
+          const drawn = (box: DOMRect) => ({ x: box.x, y: box.y, width: box.width });
+          let began: number | null = null;
+          let at = 0;
+          let step = 2;
+          const frame = () => {
+            const target = document.querySelector<HTMLElement>("[data-title-poster]");
+            const flight = window.__grow!.at(-1);
+            if (flight !== undefined) {
+              began ??= performance.now();
+              const copy = document.querySelector("body > .poster-grow");
+              const late = performance.now() - began > limit;
+              if (copy === null || late) return done({ frames, landed: copy === null });
+              const inside = window.__inside!.at(-1);
+              frames.push({
+                copy: drawn(copy.getBoundingClientRect()),
+                target: drawn(target!.querySelector(".poster")!.getBoundingClientRect()),
+                clock: Number(flight.currentTime),
+                inside: inside === undefined ? null : Number(inside.currentTime),
+              });
+            }
+            if (target !== null) {
+              if (at >= 60) step = -2;
+              if (at <= 0) step = 2;
+              at += step;
+              target.style.translate = `0 ${at}px`;
+            }
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        });
+      }, 5 * travel);
+      /* A phone's pace. At full speed this small page is drawn within the frame, and Chromium
+         has started the animation before the target's next move could hold it back. */
+      const devtools = await page.context().newCDPSession(page);
+      await devtools.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+      await linkTo(page, title).tap();
+      await flightStarted(page);
+      const { frames, landed } = await page.evaluate(() => window.__flown!);
+
+      const steps = frames.slice(1).map((now, at) => ({ now, before: frames[at]! }));
+      expect(steps.length).toBeGreaterThan(3);
+      expect(steps.filter(({ now, before }) => now.target.y === before.target.y)).toEqual([]);
+
+      /* The clock runs from the first frame on, and never stands still. */
+      const clock = `the clock, frame by frame: ${frames.map((one) => Math.round(one.clock))}`;
+      expect(steps.filter(({ now, before }) => now.clock <= before.clock), clock).toEqual([]);
+      expect(landed, clock).toBe(true);
+
+      /* And with it the copy: each frame brings it nearer to where it was aimed. */
+      const far = (from: Flown["copy"], to: Flown["copy"]) =>
+        Math.hypot(from.x - to.x, from.y - to.y, from.width - to.width);
+      const whole = far(frames[0]!.copy, frames[0]!.target);
+      expect(whole).toBeGreaterThan(20);
+      const stuck = steps.filter(({ now, before }) => {
+        const left = far(before.copy, now.target);
+        const next = far(now.copy, now.target);
+        /* It starts and ends slowly: only between the two must it move on every frame. */
+        return next > left + 1 || (left > 0.1 * whole && left < 0.9 * whole && next >= left);
+      });
+      expect(stuck).toEqual([]);
+
+      /* The initials keep the copy's time. */
+      if (title === bareFilm) {
+        expect(
+          frames.filter((one) => one.inside === null || Math.abs(one.inside - one.clock) > 0.1),
+        ).toEqual([]);
+      }
+
+      await nothingLeft(page);
+      await expect(titlePoster(page, title)).toBeVisible();
+      await titles.answer();
+    });
+  }
 });
 
 test.describe("on a phone, the graphics chip can carry the flight", () => {

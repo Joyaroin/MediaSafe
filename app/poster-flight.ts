@@ -225,6 +225,9 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
       fill: "forwards",
     };
     flight = copy.animate([drawn, landing], timing);
+    /* Started by hand: Chromium holds a new animation at 0 while its keyframes change on
+       every frame. */
+    flight.startTime = document.timeline.currentTime;
     copy.dataset.flying = "";
 
     /* The initials end at the title page's size: set at that size now, and grown to it by a
@@ -238,7 +241,10 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
     const final = initialsSize(HERO_POSTER_WIDTH) / scaleX;
     initials.style.fontSize = `${final}px`;
     initials.style.paddingInline = `${padding / scaleX}px`;
-    initials.animate([{ transform: `scale(${size / final})` }, { transform: "scale(1)" }], timing);
+    initials.animate(
+      [{ transform: `scale(${size / final})` }, { transform: "scale(1)" }],
+      timing,
+    ).startTime = flight.startTime;
   };
 
   const tick = (): void => {
