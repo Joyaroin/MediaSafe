@@ -125,8 +125,8 @@ import type { TitleKind } from "@/tmdb/mirror";
  *
  * A *fact* rather than a *read*, because several functions can answer one fact and they
  * must not be able to disagree about it. `listUpNextRails` and `listWatchlistFilms` are
- * the phone's two rails and the desktop's three, drawn from the same entries, so they
- * share `up-next` and one bust reaches all of them. `listLists`
+ * both on Tonight, drawn from the same account's entries, so they share `up-next` and one
+ * bust reaches both. `listLists`
  * and `getListDetail` share `lists` for the same reason: adding a title to a list changes
  * that list's count on one surface and its rows on the other, and a vocabulary that let
  * those be busted separately would let them be busted separately by mistake.
@@ -466,8 +466,8 @@ export const UNCACHED_READS = {
 /**
  * ═══ The cached reads ════════════════════════════════════════════════════════════════
  *
- * Nine wrappers, one per entry in `CACHED_READS`, and everything true of one is true of
- * all nine. The properties are stated here once rather than restated in each docblock;
+ * One wrapper per entry in `CACHED_READS`, and everything true of one is true of them
+ * all. The properties are stated here once rather than restated in each docblock;
  * what each function's own note carries is only what is particular to it.
  *
  * ── There is no `try` in any of them, and that is the point ──────────────────────────
@@ -492,7 +492,7 @@ export const UNCACHED_READS = {
  * the title a reader's public last-watched link answers with. It is allowed one, and no
  * tag, deliberately and for a different reason than cost: the public link would otherwise
  * timestamp each new title to the minute it was watched, and an hour is what blurs that.
- * It is not one of these nine, and nothing here busts it.
+ * It is not one of these wrappers, and nothing here busts it.
  *
  * ── The key parts are written out at each call, and not built by a helper ────────────
  *
@@ -570,9 +570,8 @@ export function cachedRecentlyAdded(userId: UserId): Promise<readonly RecentlyAd
 }
 
 /**
- * Up next's three orderings — one read, both devices (`up-next/page.tsx`): the desktop's
- * three rails, and since #250 the phone's single next-episodes rail, which is the three of
- * them concatenated. It is also the read behind every card's mark.
+ * The shows being watched, in `UpNextRails`' two groups — one read for every screen size
+ * (`up-next/page.tsx`). It is also the read behind the mark on each show's card or row.
  *
  * **This is the read the ticket is sharpest about.** A mark from a card advances the card
  * optimistically in the browser, so the screen is right immediately; without `recordWatch`

@@ -4434,25 +4434,20 @@ async function queuesFromStarts(
 }
 
 /**
- * The three orderings, still three arrays — issue #137, and #250 did **not** collapse
- * them into one.
+ * What is being watched, in two groups kept apart: `ongoing`, then `oldFriends`, everything
+ * past its twelve.
  *
- * The phone concatenates them into a single next-episodes rail and the desktop draws them
- * as three, which is exactly why the read keeps them apart: the concatenation is a
- * rendering decision (`tonight-screen.ts` draws them as *Keep watching* and *Been a
- * while*), and a
- * read that had already flattened them would put the *ongoing, then coming back, then old
- * friends* rule somewhere no surface could see it and the desktop could not undo.
+ * Tonight draws them as *Keep watching* and *Been a while* (`tonight-screen.ts`), on every
+ * screen size, so a read that flattened them would lose where one ends and the other starts.
  *
- * All three were the same shape from #250 until #272, which widened **Ongoing alone** to
- * hold a title whose episodes have not mirrored as well. Ongoing used to be the only one
- * carrying a queue, because it was the only group with a mark; it is now the only one
- * carrying two shapes, for the reason `UpNextRailEntry` gives.
+ * Every show in both carries a queue, because every one has a mark. `ongoing` alone also
+ * holds titles whose episodes have not mirrored yet (#272), for the reason `UpNextRailEntry`
+ * gives.
  */
 export interface UpNextRails {
   /**
-   * Pending titles first, then the twelve — issue #272. This is the one rail of the three
-   * that can hold either shape, and `isPendingEntry` is how a surface tells them apart.
+   * Pending titles first, then the twelve — issue #272. Of the two groups, this is the
+   * one that can hold either shape, and `isPendingEntry` is how a surface tells them apart.
    */
   readonly ongoing: readonly (TonightShow | UpNextPendingEntry)[];
   readonly oldFriends: readonly TonightShow[];
@@ -4537,17 +4532,15 @@ export async function listUpNextRails(
    * ── It is asked of every *watching* entry now, not of the first twelve ─────────────
    *
    * #220 needed a run for the Ongoing group alone, because Ongoing was the one group with
-   * a mark. #250's next-episodes rail is ongoing, coming back and old friends
-   * concatenated, and **every card on it carries the check** — so every card needs the run
-   * that lets it advance optimistically, and a queue read bounded to the first twelve
-   * would leave every cold show's check unable to move.
+   * a mark. Since #250 **every show in both groups carries the check** — so every one needs
+   * the run that lets it advance optimistically, and a queue read bounded to the first
+   * twelve would leave every old friend's check unable to move.
    *
    * **The cost, stated.** `ONGOING_RAIL_SIZE × (UP_NEXT_QUEUE_DEPTH + 1)` becomes
    * *watching* × the same, which on the committed library is 199 entries rather than 12 —
    * one query returning at most ~1000 narrow rows instead of ~60. It is one round trip
    * either way, the window function scans the same join, and it replaces the two reads
-   * (`listWatchlist`, `listAbandoned`) this ticket deletes. It runs on a desktop load too,
-   * for the reason `page.tsx` states at length: **the server does not know the viewport.**
+   * (`listWatchlist`, `listAbandoned`) #250 deleted.
    */
   const queues = await upNextQueues(
     userId,
