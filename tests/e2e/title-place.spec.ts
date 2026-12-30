@@ -298,7 +298,7 @@ for (const { width, height } of [
     ];
     /* The synopsis's heading is for a screen reader alone, so its section stands for it. */
     const synopsisSection = synopsis.locator("xpath=..");
-    await inOrder(page, [...head, synopsisSection, page.getByRole("button", { name: "Season 1", exact: true })]);
+    await inOrder(page, [...head, synopsisSection, page.getByRole("button", { name: /^Season 1\b/ })]);
 
     const episodes = (await page.locator("#episodes").boundingBox())!;
     const castBox = (await cast.boundingBox())!;
