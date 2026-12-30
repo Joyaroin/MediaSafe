@@ -26,12 +26,12 @@ import { toStorageState } from "./support/storage-state";
  * content on both screens, which the shared account `pending-hold.spec.ts` depends on
  * staying empty is not.
  *
- * ── Why the viewport is shorter than `poster-morph.spec.ts`'s ─────────────────────────
+ * ── Why the viewport is short ─────────────────────────────────────────────────────────
  *
- * `500×721` is that spec's own measurement-driven number. This spec needs the *document*
+ * This spec needs the *document*
  * to be taller than the *viewport* — the property the scroll-to-top assertion depends on
  * existing at all — and a shorter viewport gets there with a handful of seeded shows
- * rather than a library wide enough to overflow `721px` on its own.
+ * rather than a library wide enough to overflow a tall one on its own.
  */
 
 let userId: string;

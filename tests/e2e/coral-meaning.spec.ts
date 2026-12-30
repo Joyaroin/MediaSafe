@@ -6,6 +6,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
+import { settled } from "./support/view-transition";
 
 /**
  * What coral means, as a browser paints it (spec #638, section 2; #650, #640): nothing
@@ -199,6 +200,9 @@ test("a title page's drawn tick is black and white, and its progress bar is cora
   page,
 }) => {
   await page.goto(`/titles/${restingShow.libraryEntryId}`);
+  const watching = page.getByRole("main").getByRole("button", { name: "Watching", exact: true });
+  const dot = watching.locator("span[aria-hidden]");
+  await expect(dot).toHaveCSS("background-color", await token(watching, "accent"));
   const bar = page.locator(".progress-fill");
   await expect(bar).toHaveCSS("background-color", await token(bar, "accent"));
 
@@ -262,6 +266,8 @@ test("a filled button that is not armed stays grey under a pointer", async ({ pa
   await page.goto("/lists");
   const button = page.getByRole("button", { name: "New list" });
   await expect(button).toBeDisabled();
+  // While the screen fades in over its loading screen, nothing on it is under the pointer.
+  await settled(page);
 
   await button.hover({ force: true });
   expect(await button.evaluate((element) => element.matches(":hover"))).toBe(true);

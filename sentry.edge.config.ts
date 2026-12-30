@@ -1,5 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 
+import { sentryFilter } from "./errors/sentry-filter";
+
 /**
  * Sentry on the edge runtime.
  *
@@ -13,10 +15,11 @@ import * as Sentry from "@sentry/nextjs";
  * It stays because the edge runtime is still a thing Next.js can put code on, and a
  * config that exists reports the first error from the first thing that lands there.
  *
- * Kept in step with `sentry.server.config.ts`: same DSN discipline, no tracing.
+ * Kept in step with `sentry.server.config.ts`: same DSN discipline, no tracing, same filter.
  */
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
   tracesSampleRate: 0,
   sendDefaultPii: false,
+  ...sentryFilter,
 });

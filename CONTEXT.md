@@ -26,6 +26,11 @@ _Avoid_: Next episode, current episode
 A name TMDB gives an episode before the real one is known, of the form "Episode N". It is
 treated as no name.
 
+### Title page
+
+**Where to watch**:
+The services a title can be streamed on in Canada, never the shops that rent or sell it.
+
 ### Up next
 
 **Tonight**:
@@ -50,7 +55,7 @@ A show in the reader's library with no watches that isn't Dropped.
 _Avoid_: Watchlist (for a show), New. "Watchlist" stays the database state.
 
 **Waiting for new episodes**:
-The Library section, and the state tag, for a show that is caught up: every aired episode is
+The Library section and title-page state, for a show that is caught up: every aired episode is
 watched and more are expected. The database value stays `caught_up`. A caught-up show whose
 next episode has a date is also *Coming back*; the section is the state, *Coming back* is the
 schedule.

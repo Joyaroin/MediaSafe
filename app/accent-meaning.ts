@@ -5,7 +5,7 @@
  * Coral means three things, and nothing else:
  *
  * - `THE_BUTTON_REGISTER` — **the one main action** on a surface.
- * - `HOW_FAR_YOU_ARE` — **your progress**. A progress bar drawn on a poster stays white,
+ * - `HOW_FAR_YOU_ARE` — **your progress**. The Watching dot marks a show in progress. A progress bar drawn on a poster stays white,
  *   because coral has no contrast floor over artwork.
  * - `WHERE_YOU_ARE` — **the current destination's icon**.
  *
@@ -44,7 +44,7 @@ export const THE_BUTTON_REGISTER: AccentMeaning & {
 };
 export const THE_BUTTON_REGISTER_ICON: AccentIcon = "text-accent";
 
-/** How far you are: a progress bar, its segments, the heatmap, the line round *Up next*. */
+/** How far you are: a progress bar, its segments, the heatmap, the line round *Up next*, and the Watching dot. */
 export const HOW_FAR_YOU_ARE: AccentMeaning & {
   /** A shape with no text on it or in it: a bar's fill, a segment. */
   readonly fill: "bg-accent";

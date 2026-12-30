@@ -17,25 +17,15 @@ import {
  * exists inside a component is a rule nothing here can assert.
  */
 describe("episodeCode", () => {
-  it("pads both numbers to two digits", () => {
-    expect(episodeCode(2, 5)).toBe("S02 · E05");
-  });
-
-  it("leaves numbers already two digits alone", () => {
-    expect(episodeCode(12, 24)).toBe("S12 · E24");
-  });
-
-  it("does not truncate a three-digit episode", () => {
-    expect(episodeCode(1, 104)).toBe("S01 · E104");
-  });
-
-  /**
-   * The card is not allowed to be the one surface in the build that calls season zero
-   * `S00`. `season-grouping.ts` owns that answer for the heading and for the spoken name,
-   * and this asks it rather than spelling a third one.
-   */
-  it("calls season zero Specials, unpadded", () => {
-    expect(episodeCode(0, 3)).toBe("Specials · E03");
+  it.each([
+    [0, 3, "Specials E3"],
+    [1, 1, "S1 E1"],
+    [2, 4, "S2 E4"],
+    [12, 24, "S12 E24"],
+    [1, 104, "S1 E104"],
+    [10, 100, "S10 E100"],
+  ])("writes season %i, episode %i as %s", (seasonNo, episodeNo, code) => {
+    expect(episodeCode(seasonNo, episodeNo)).toBe(code);
   });
 });
 

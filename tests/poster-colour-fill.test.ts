@@ -60,6 +60,7 @@ function filmMirror(tmdbId: number, posterPath: string | null): TitleMirror {
     releaseYear: null,
     releaseDate: null,
     posterPath,
+    backdropPath: null,
     inProduction: null,
     runtimeMins: null,
     episodes: [],

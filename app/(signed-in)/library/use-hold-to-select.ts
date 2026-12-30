@@ -18,23 +18,14 @@ import type { BulkSelection, SelectableTitle } from "./bulk-selection";
  *
  * ── What stays local to each caller ───────────────────────────────────────────────────
  *
- * What a landed tap or a swallowed click *does next* differs by surface — a bill cell
- * either selects the desktop pane or pushes a route; a group tile either opens the sheet or
- * lets a `<Link>`'s own navigation run — so `onClick` is not this hook's to own.
- * `consumeSwallowedClick()` is the seam: a caller's own `onClick` asks it first, and only
- * builds its own answer when it comes back `false`.
+ * What a tap *does* differs by surface, so `onClick` is not this hook's to own. The click a
+ * landed hold's own press makes never reaches one (`refuseThisPress`).
  */
 export interface HoldGesture {
   /** The press itself — `data-holding`'s value, mid-timer with the finger still down. */
   readonly holding: boolean;
   /** The overshoot — `data-landed`'s value, playing out after the hold lands. */
   readonly landed: boolean;
-  /**
-   * `true` once, for the one click the browser sends when a landed hold's finger lifts —
-   * and only once: calling this clears it, so a caller's own `onClick` can ask *was this
-   * click already spoken for* without either of them keeping a second flag.
-   */
-  consumeSwallowedClick(): boolean;
   /** Spread onto the element the gesture is held against — a `<button>` or a `<Link>`
    *  alike, since neither handler reaches for anything specific to either element. */
   readonly handlers: {
@@ -105,6 +96,47 @@ export const SELECTED = [
   "focus-visible:after:content-['']",
 ].join(" ");
 
+/** Ahead of everything on the page. */
+const CAPTURE = { capture: true };
+
+/**
+ * **What a press has opened takes no click from that press** — issue #731. A hold lands with
+ * the finger still down, and what it opens may be drawn under that finger: the browser then
+ * makes the lifted finger's `mousedown` and `click` on whatever is there now, which was the
+ * episode menu's *Unwatch*. So both are refused, wherever they land, the held element
+ * included.
+ *
+ * It ends with that click, or else when the next press starts: a lift the browser never
+ * reports, or one that makes no click, leaves the next tap alone. No timer, because a finger
+ * can rest as long as it likes. A second finger is not the next press (`isPrimary`).
+ *
+ * A click with no `detail` is Enter, Space or a script, not a pointer, and is taken.
+ */
+export function refuseThisPress(): void {
+  // The same function added twice is one listener, so two calls for one press are one.
+  window.addEventListener("mousedown", refuse, CAPTURE);
+  window.addEventListener("click", refuse, CAPTURE);
+  window.addEventListener("pointerdown", nextPress, CAPTURE);
+}
+
+function refuse(event: MouseEvent): void {
+  if (event.detail === 0) return;
+  // On `mousedown` this keeps the focus where the opened dialog put it.
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.type === "click") stopRefusing();
+}
+
+function nextPress(event: PointerEvent): void {
+  if (event.isPrimary) stopRefusing();
+}
+
+function stopRefusing(): void {
+  window.removeEventListener("mousedown", refuse, CAPTURE);
+  window.removeEventListener("click", refuse, CAPTURE);
+  window.removeEventListener("pointerdown", nextPress, CAPTURE);
+}
+
 /**
  * `bulk` is read once per call rather than closed over from a stable reference, because
  * every caller already re-derives it every render from `useBulkSelection()` — a `null` on
@@ -116,7 +148,7 @@ export const SELECTED = [
  * next row want a hold too, and what they want it to *do* is open a menu.
  *
  * Extracted rather than copied, which is `episode-line.ts`'s rule for exactly this shape
- * of thing: the `500ms`, the `10px` slop, the swallowed click, the unmount cleanup and the
+ * of thing: the `500ms`, the `10px` slop, the refused click, the unmount cleanup and the
  * `animationend` guard are five decisions each with a paragraph behind them, and a second
  * hold that re-derived four of them would differ from this one in the fifth without
  * anybody noticing.
@@ -130,8 +162,6 @@ export function useHoldGesture(onLand: (() => void) | null): HoldGesture {
   const [landed, setLanded] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const origin = useRef<{ x: number; y: number } | null>(null);
-  /** The hold landed and the browser's own click has not been swallowed yet. */
-  const swallowClick = useRef(false);
 
   function cancelHold(): void {
     if (timer.current !== null) {
@@ -158,13 +188,12 @@ export function useHoldGesture(onLand: (() => void) | null): HoldGesture {
     // matching, the rule underneath it applies to an element already carrying the
     // attribute, and it pops on its own with nothing touching it.
     setLanded(false);
-    swallowClick.current = false;
     origin.current = { x: event.clientX, y: event.clientY };
     setHolding(true);
     timer.current = setTimeout(() => {
       timer.current = null;
       origin.current = null;
-      swallowClick.current = true;
+      refuseThisPress();
       setHolding(false);
       setLanded(true);
       onLand();
@@ -186,11 +215,6 @@ export function useHoldGesture(onLand: (() => void) | null): HoldGesture {
   return {
     holding,
     landed,
-    consumeSwallowedClick() {
-      if (!swallowClick.current) return false;
-      swallowClick.current = false;
-      return true;
-    },
     handlers: {
       onPointerDown,
       onPointerMove,

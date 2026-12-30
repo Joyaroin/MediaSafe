@@ -1,6 +1,7 @@
 import { HERO_POSTER_WIDTH } from "./(signed-in)/library/hero-poster-measure";
 import type { DestinationHref } from "./destinations";
 import { initialsSize } from "./poster";
+import { holdScreensStill } from "./screen-change";
 
 /**
  * A row's poster travelling to the tab it now belongs to — Charcoal, issue #407 (handoff
@@ -73,11 +74,15 @@ export function flyPosterToTab(poster: Element, destination: DestinationHref): v
  *
  * A copy, as above, and not a view transition: the title's loading screen commits first, so
  * the two posters never pair (#370). The copy sits on the pressed poster until the title
- * page or its loading screen draws one (`data-title-poster`), flies there over
- * `--dur-travel`, and follows it where it moves, as it does when the page replaces the
- * loading screen. The title's poster is hidden while the copy is in the air
+ * page or its loading screen draws one (`data-title-poster`), and flies there over
+ * `--dur-travel`. If that poster moves meanwhile, the copy carries on from where it is
+ * drawn. The title's poster is hidden while the copy is in the air
  * (`html[data-poster-growing]`, `globals.css`), so there is one poster, never two. With no
  * artwork, the copy's initials change size on the way, to the title page's.
+ *
+ * On a phone the flight is the only movement (issue #699): the screens under it change with
+ * no view transition, and the copy moves by `transform` and `opacity` alone, which the
+ * graphics chip can carry. Its corner is set beside the flight, frame by frame.
  *
  * It gives way, with the page's own poster shown, to any click, to back, and to a screen
  * that draws neither the pressed poster nor the title's: a failed read, or anywhere else.
@@ -120,6 +125,7 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
 
   /* `poster-flight` too: it gives the copy its place above the page. */
   const copy = source.cloneNode(true) as HTMLElement;
+  const corner = cornerOf(source);
   copy.setAttribute("aria-hidden", "true");
   copy.classList.add("poster-flight", "poster-grow");
   for (const image of copy.querySelectorAll("img")) {
@@ -132,25 +138,23 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
     margin: "0",
     transition: "none",
     transformOrigin: "top left",
+    borderRadius: `${corner}px`,
   });
-  const startRadius = cornerOf(source);
-  /* Library draws a dropped title's poster at half opacity, the title page does not. */
-  const startOpacity = getComputedStyle(source).opacity;
   follow(copy, source);
   document.body.append(copy);
 
   const initials = copy.querySelector<HTMLElement>("[data-initials]");
-  const pressed = initials === null ? null : getComputedStyle(initials);
-  const size = Number.parseFloat(pressed?.fontSize ?? "");
-  const padding = Number.parseFloat(pressed?.paddingLeft ?? "");
 
   const shown = source.style.visibility;
   source.style.visibility = "hidden";
   root.dataset.posterGrowing = libraryEntryId;
+  /* Not `null` on a phone. */
+  const release = holdScreensStill();
 
   let flight: Animation | null = null;
-  let lettering: Animation | null = null;
   let from: DOMRect | null = null;
+  /* On a phone, sets the copy's corner for how far the flight has got. */
+  let round: (() => void) | null = null;
   let aimed = "";
   let frame = 0;
 
@@ -164,54 +168,83 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
     copy.remove();
     source.style.visibility = shown;
     delete root.dataset.posterGrowing;
+    release?.();
   };
 
   const aim = (target: HTMLElement): void => {
     const to = target.getBoundingClientRect();
-    if (from === null) from = copy.getBoundingClientRect();
     const key = [to.left, to.top, to.width, to.height].map(Math.round).join();
     if (key === aimed) return;
     aimed = key;
 
-    const scaleX = to.width / from.width;
-    const frames: Keyframe[] = [
-      {
-        transform: "translate(0px, 0px) scale(1, 1)",
-        borderRadius: `${startRadius}px`,
-        opacity: startOpacity,
-      },
-      {
-        transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${scaleX}, ${to.height / from.height})`,
-        /* The corner is scaled with the box, so it is set smaller by the same amount. */
-        borderRadius: `${cornerOf(target) / scaleX}px`,
-        opacity: getComputedStyle(target).opacity,
-      },
-    ];
-    /* The initials end at the title page's size. They are scaled with the box, so, like the
-       corner, that size is divided by the same amount. It is worked out rather than read off
-       the target, because the loading screen's tile draws no initials. The padding is divided
-       too, so letters that wrap do so as the page's do. */
-    const letters: Keyframe[] = [
-      { fontSize: `${size}px`, paddingInline: `${padding}px` },
-      {
-        fontSize: `${initialsSize(HERO_POSTER_WIDTH) / scaleX}px`,
-        paddingInline: `${padding / scaleX}px`,
-      },
-    ];
-    if (flight === null) {
-      const tokens = getComputedStyle(root);
-      const timing: KeyframeAnimationOptions = {
-        duration: milliseconds(tokens.getPropertyValue("--dur-travel")),
-        easing: tokens.getPropertyValue("--ease-in-out-soft").trim() || "ease-in-out",
-        fill: "forwards",
-      };
-      flight = copy.animate(frames, timing);
-      lettering = initials?.animate(letters, timing) ?? null;
-      copy.dataset.flying = "";
+    /* The box the copy is laid out in, which its transforms start from. */
+    const laid = (from ??= copy.getBoundingClientRect());
+    const over = (box: DOMRect): string =>
+      `translate(${box.left - laid.left}px, ${box.top - laid.top}px) scale(${box.width / laid.width}, ${box.height / laid.height})`;
+    const scaleX = to.width / laid.width;
+    const now = copy.getBoundingClientRect();
+
+    /* From where the copy is drawn now: on the pressed poster, or part of the way, if the
+       title's poster has moved. Library draws a dropped title's at half opacity. */
+    const drawn: Keyframe = {
+      transform: over(now),
+      opacity: getComputedStyle(copy).opacity,
+    };
+    const landing: Keyframe = {
+      transform: over(to),
+      opacity: getComputedStyle(target).opacity,
+    };
+    /* The corner is scaled with the box, so it is set smaller by the same amount. */
+    if (release === null) {
+      drawn.borderRadius = `${cornerOf(copy)}px`;
+      landing.borderRadius = `${cornerOf(target) / scaleX}px`;
     } else {
-      (flight.effect as KeyframeEffect).setKeyframes(frames);
-      (lettering?.effect as KeyframeEffect | undefined)?.setKeyframes(letters);
+      /* Animating it would keep the flight off the graphics chip. */
+      const stop = cornerOf(target);
+      round = () => {
+        const scale = copy.getBoundingClientRect().width / laid.width;
+        copy.style.borderRadius = `${(corner + (stop - corner) * progressOf(flight!)) / scale}px`;
+      };
     }
+
+    if (flight !== null) {
+      /* The same flight, on the same clock, with what is left of it aimed anew. A new one for
+         each move would never get past its first frame while the page scrolls. */
+      (flight.effect as KeyframeEffect).setKeyframes([
+        { ...drawn, offset: 0 },
+        { ...drawn, offset: progressOf(flight) },
+        { ...landing, offset: 1 },
+      ]);
+      return;
+    }
+
+    const tokens = getComputedStyle(root);
+    const timing: KeyframeAnimationOptions = {
+      duration: milliseconds(tokens.getPropertyValue("--dur-travel")),
+      easing: tokens.getPropertyValue("--ease-in-out-soft").trim() || "ease-in-out",
+      fill: "forwards",
+    };
+    flight = copy.animate([drawn, landing], timing);
+    /* Started by hand: Chromium holds a new animation at 0 while its keyframes change on
+       every frame. */
+    flight.startTime = document.timeline.currentTime;
+    copy.dataset.flying = "";
+
+    /* The initials end at the title page's size: set at that size now, and grown to it by a
+       scale. Like the corner it is divided by the box's scale, and so is the padding, so
+       letters that wrap do so as the page's do. It is worked out rather than read off the
+       target, because the loading screen's tile draws no initials. */
+    if (initials === null) return;
+    const style = getComputedStyle(initials);
+    const size = Number.parseFloat(style.fontSize);
+    const padding = Number.parseFloat(style.paddingLeft);
+    const final = initialsSize(HERO_POSTER_WIDTH) / scaleX;
+    initials.style.fontSize = `${final}px`;
+    initials.style.paddingInline = `${padding / scaleX}px`;
+    initials.animate(
+      [{ transform: `scale(${size / final})` }, { transform: "scale(1)" }],
+      timing,
+    ).startTime = flight.startTime;
   };
 
   const tick = (): void => {
@@ -220,6 +253,7 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
     const target = titlePoster(libraryEntryId);
     if (target !== null) {
       aim(target);
+      round?.();
       sharpen(copy, target);
       if (flight?.playState === "finished" && !screenTransitionRunning()) return end();
     } else if (flight === null && source.getClientRects().length > 0) {
@@ -289,6 +323,11 @@ function screenTransitionRunning(): boolean {
       animation.playState !== "finished"
     );
   });
+}
+
+/** How far along its way a flight is, from 0 to 1, with its easing. */
+function progressOf(flight: Animation): number {
+  return flight.effect!.getComputedTiming().progress ?? 1;
 }
 
 function cornerOf(element: Element): number {

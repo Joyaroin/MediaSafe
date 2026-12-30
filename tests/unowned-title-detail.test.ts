@@ -54,6 +54,8 @@ interface EpisodeSpec {
   seasonNo: number;
   episodeNo: number;
   name?: string | null;
+  airDate?: string | null;
+  runtimeMins?: number | null;
 }
 
 interface SeededTitle {
@@ -104,7 +106,8 @@ async function seedTitle(
         seasonNo: one.seasonNo,
         episodeNo: one.episodeNo,
         name: "name" in one ? one.name : `Episode ${one.seasonNo}-${one.episodeNo}`,
-        airDate: RELEASED,
+        airDate: "airDate" in one ? one.airDate : RELEASED,
+        runtimeMins: one.runtimeMins,
       })
       .returning({ id: episode.id });
     episodeIds[`${one.seasonNo}-${one.episodeNo}`] = inserted.id;
@@ -150,6 +153,7 @@ function mirrorOf(kind: "film" | "show", tmdbId: number): TitleMirror {
     releaseYear: 2019,
     releaseDate: "2019-04-14",
     posterPath: "/poster.jpg",
+    backdropPath: null,
     inProduction: kind === "show" ? true : null,
     runtimeMins: kind === "film" ? 100 : null,
     episodes: [],
@@ -185,6 +189,27 @@ describe("getUnownedTitleDetail", () => {
       expect(detail.episodes[1].name).toBeNull();
     }));
 
+  it("returns each episode's air date and length, null included", () =>
+    inTransaction(async (tx) => {
+      const seeded = await seedTitle(tx, {
+        episodes: [
+          { seasonNo: 1, episodeNo: 1, airDate: "2025-02-06", runtimeMins: 54 },
+          { seasonNo: 1, episodeNo: 2, airDate: null, runtimeMins: 61 },
+          { seasonNo: 1, episodeNo: 3, airDate: "2027-03-03", runtimeMins: null },
+          { seasonNo: 1, episodeNo: 4, airDate: null, runtimeMins: null },
+        ],
+      });
+
+      const detail = await getUnownedTitleDetail("show", seeded.tmdbId, tx);
+
+      expect(detail.episodes.map((one) => [one.airDate, one.runtimeMins])).toEqual([
+        ["2025-02-06", 54],
+        [null, 61],
+        ["2027-03-03", null],
+        [null, null],
+      ]);
+    }));
+
   it("returns a film's runtime, and no episodes", () =>
     inTransaction(async (tx) => {
       const seeded = await seedTitle(tx, { kind: "film", runtimeMins: 148 });
@@ -207,6 +232,8 @@ describe("getUnownedTitleDetail", () => {
       // (`libraryEntryId`, `state`, `rating`, and an episode's `watched` and `upNext`) is
       // one account's answer, and this read has no account to answer for.
       expect(Object.keys(detail).sort()).toEqual([
+        // Issue #712: the wide picture, the title's like the poster.
+        "backdropPath",
         "episodes",
         "kind",
         "name",
@@ -219,9 +246,11 @@ describe("getUnownedTitleDetail", () => {
         "tmdbId",
       ]);
       expect(Object.keys(detail.episodes[0]).sort()).toEqual([
+        "airDate",
         "episodeNo",
         "id",
         "name",
+        "runtimeMins",
         "seasonNo",
       ]);
     }));

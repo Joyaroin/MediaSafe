@@ -61,6 +61,24 @@ export function proxy(request: NextRequest): NextResponse {
   if (carriesSessionCookie(request)) return NextResponse.next();
 
   /**
+   * A Server Action is answered here, in the form Next's router reads as a redirect (issue
+   * #669). A 307 makes the browser post the action again to `/sign-in`, whose `200` is not an
+   * action's answer, so the page showed an error. With no `Location`, the browser follows
+   * nothing itself.
+   *
+   * **`x-action-redirect` is internal to Next, so an upgrade could break it.** CI runs no
+   * browser test. The ones that would show it are the *no cookie* tests in
+   * `tests/e2e/signed-out.spec.ts` and the *cookie that is gone* tests in
+   * `tests/e2e/error-treatment.spec.ts`.
+   */
+  if (request.method === "POST" && request.headers.has("next-action")) {
+    return new NextResponse(null, {
+      status: 303,
+      headers: { "x-action-redirect": "/sign-in;push" },
+    });
+  }
+
+  /**
    * To sign-in, and nowhere else. No `?next=` and no return path: nothing in the app
    * links a signed-out reader at a protected route, so the only way to be here is to have
    * typed one or to have had a session end, and neither wants a query parameter carrying

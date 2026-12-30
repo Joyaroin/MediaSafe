@@ -7,12 +7,14 @@ import {
   WatchProvidersStreamed,
 } from "@/app/(signed-in)/library/live-title-facts-streamed";
 import { titlePageMetaLine } from "@/app/(signed-in)/library/title-meta-line";
+import { readerDay } from "@/app/(signed-in)/up-next/upcoming-grouping";
 import { BackBar } from "@/app/(signed-in)/back-bar";
+import { WatchCredit } from "@/app/(signed-in)/library/title-credits";
 import { TitleHero } from "@/app/(signed-in)/library/title-hero";
 import { TmdbAttribution } from "@/app/tmdb-attribution";
 import { cachedFindUnownedTitleDetail } from "@/cache/borrowed-facts";
 import { cachedLibraryEntryIdForTitle } from "@/cache/tags";
-import { requireUserId } from "@/lib/session";
+import { requireTimezone, requireUserId } from "@/lib/session";
 import { catalogueSummary } from "@/tmdb/catalogue";
 import type { TitleKind } from "@/tmdb/mirror";
 import { AddToLibraryControl } from "./add-to-library-control";
@@ -71,7 +73,11 @@ export async function UnownedTitleBody({
   const owned = await cachedLibraryEntryIdForTitle(userId, kind, tmdbId);
   if (owned !== null) redirect(`/titles/${owned}`);
 
-  const detail = await catalogueDetail(userId, kind, tmdbId);
+  // The zone is read on every visit, beside the cached read and never inside it.
+  const [detail, zone] = await Promise.all([
+    catalogueDetail(userId, kind, tmdbId),
+    requireTimezone(),
+  ]);
 
   return (
     <>
@@ -80,11 +86,15 @@ export async function UnownedTitleBody({
         <TitleHero
           name={detail.name}
           posterPath={detail.posterPath}
+          backdropPath={detail.backdropPath}
           posterColour={detail.posterColour}
           meta={titlePageMetaLine(detail)}
           // Back to wherever the reader came from — Search, Tonight, a list — rather than a
           // hard-coded *Lists* that sent a reader who came from Search somewhere else.
           back={<BackBar overArtwork />}
+          whereToWatch={
+            <WatchProvidersStreamed userId={userId} kind={detail.kind} tmdbId={detail.tmdbId} />
+          }
           synopsis={
             <SynopsisStreamed userId={userId} kind={detail.kind} tmdbId={detail.tmdbId} />
           }
@@ -117,13 +127,19 @@ export async function UnownedTitleBody({
               <h2 id="episodes-h" className="sr-only">
                 Episodes
               </h2>
-              <UnownedEpisodes kind={detail.kind} episodes={detail.episodes} />
+              <UnownedEpisodes
+                key={`${detail.kind}:${detail.tmdbId}`}
+                kind={detail.kind}
+                episodes={detail.episodes}
+                titleKey={`${detail.kind}:${detail.tmdbId}`}
+                today={readerDay(zone, new Date())}
+              />
             </section>
           ) : null}
 
           <div className="flex min-w-0 flex-col gap-2">
-            <WatchProvidersStreamed userId={userId} kind={detail.kind} tmdbId={detail.tmdbId} />
             <CastStreamed userId={userId} kind={detail.kind} tmdbId={detail.tmdbId} />
+            <WatchCredit />
           </div>
         </div>
       </div>
@@ -173,6 +189,7 @@ async function catalogueDetail(
     name: summary.name,
     releaseYear: summary.releaseYear,
     posterPath: summary.posterPath,
+    backdropPath: summary.backdropPath,
     // Nobody has taken this poster's colour: it is taken only for a mirrored title, and
     // looking at a title does not mirror it (see above). So no tint, never a guessed one.
     posterColour: null,
@@ -180,8 +197,8 @@ async function catalogueDetail(
     /**
      * Empty because an unmirrored title genuinely has no episode list here, not because
      * anything failed. `catalogueSummary` deliberately does not spend a TMDB request per
-     * season on a glance, and `UnownedEpisodes` (issue #148) is inert anyway — what the
-     * screen loses is a list you cannot press.
+     * season on a glance — what the screen loses is a list with nothing to mark
+     * (`UnownedEpisodes`).
      */
     episodes: [],
   };

@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
 import {
   castFrom,
   crewFrom,
+  synopsisAndGenresFrom,
   synopsisFrom,
   watchProvidersFrom,
+  whereToWatchFrom,
   type TmdbCreditsPayload,
   type TmdbOverviewPayload,
   type TmdbWatchProvidersPayload,
@@ -32,6 +34,47 @@ const movieCredits = fixture<TmdbCreditsPayload>("movie-credits");
 const tvCredits = fixture<TmdbCreditsPayload>("tv-credits");
 const movieProviders = fixture<TmdbWatchProvidersPayload>("movie-watch-providers");
 const tvProviders = fixture<TmdbWatchProvidersPayload>("tv-watch-providers");
+
+/** The synopsis read's answer, issue #716: the text, and up to three genres. */
+describe("synopsisAndGenresFrom", () => {
+  const genres = (...names: (string | null | undefined)[]) =>
+    names.map((name, id) => ({ id, name }));
+
+  it("takes the text and the genres from the one response", () => {
+    expect(
+      synopsisAndGenresFrom({ overview: "A heist.", genres: genres("Drama", "Crime") }),
+    ).toEqual({ synopsis: "A heist.", genres: ["Drama", "Crime"] });
+  });
+
+  it("keeps the first three, in TMDB's order", () => {
+    expect(synopsisAndGenresFrom({ genres: genres("E", "D", "C", "B", "A") }).genres).toEqual([
+      "E",
+      "D",
+      "C",
+    ]);
+  });
+
+  it("has no genres where TMDB lists none", () => {
+    for (const payload of [{}, { genres: [] }, { genres: null }]) {
+      expect(synopsisAndGenresFrom(payload).genres).toEqual([]);
+    }
+  });
+
+  it("passes over a genre with no name, and a name said twice", () => {
+    expect(
+      synopsisAndGenresFrom({
+        genres: genres("", "  ", null, undefined, " Drama ", "Drama", "War"),
+      }).genres,
+    ).toEqual(["Drama", "War"]);
+  });
+
+  it("has no synopsis where TMDB wrote nothing, or only spaces", () => {
+    for (const overview of ["", " \n\t ", null, undefined]) {
+      expect(synopsisAndGenresFrom({ overview }).synopsis).toBeNull();
+    }
+    expect(synopsisAndGenresFrom({ overview: "  A heist.  " }).synopsis).toBe("A heist.");
+  });
+});
 
 describe("synopsisFrom", () => {
   it("passes an overview through", () => {
@@ -78,6 +121,10 @@ describe("castFrom", () => {
   it("turns an empty character into null rather than an empty credit line", () => {
     const uncredited = cast.find((member) => member.id === 5);
     expect(uncredited?.character).toBeNull();
+  });
+
+  it("drops a cast member whose name is only spaces", () => {
+    expect(castFrom({ cast: [{ id: 1, name: "  \n " }] })).toEqual([]);
   });
 
   it("keeps a real character name", () => {
@@ -143,5 +190,120 @@ describe("watchProvidersFrom", () => {
   it("drops a provider TMDB sent with no name", () => {
     const providers = watchProvidersFrom(tvProviders, "GB");
     expect(providers).toEqual([]);
+  });
+});
+
+/**
+ * TMDB lists a service's plans and its resellers as services of their own. Each service is
+ * shown once (#701).
+ */
+describe("watchProvidersFrom: each service once", () => {
+  /** The names that come out, for `names` going in, in TMDB's order. */
+  const listed = (...names: string[]) =>
+    watchProvidersFrom(
+      {
+        results: {
+          CA: { flatrate: names.map((name, i) => ({ provider_id: i + 1, provider_name: name })) },
+        },
+      },
+      "CA",
+    ).map((provider) => provider.name);
+
+  it("drops a plan when its service is listed, before or after it", () => {
+    expect(listed("Netflix", "Netflix Standard with Ads")).toEqual(["Netflix"]);
+    expect(listed("Netflix Standard with Ads", "Crave", "Netflix")).toEqual(["Crave", "Netflix"]);
+  });
+
+  it.each([
+    "Amazon Channel",
+    "Apple TV channel",
+    "Roku Premium Channel",
+    "Standard with Ads",
+    "Basic with Ads",
+    "with Ads",
+    "Premium",
+  ])("takes a name ending in ' %s' as a variant, in any case", (suffix) => {
+    expect(listed(`Crave ${suffix}`, "Crave")).toEqual(["Crave"]);
+    expect(listed(`Crave ${suffix.toUpperCase()}`, "Crave")).toEqual(["Crave"]);
+    expect(listed(`Crave ${suffix.toLowerCase()}`, "Crave")).toEqual(["Crave"]);
+  });
+
+  it("keeps a reseller alone under its own full name", () => {
+    expect(listed("Starz Amazon Channel")).toEqual(["Starz Amazon Channel"]);
+  });
+
+  it("keeps the first of two resellers of one service when neither is the service", () => {
+    expect(listed("Starz Roku Premium Channel", "Crave", "Starz Amazon Channel")).toEqual([
+      "Starz Roku Premium Channel",
+      "Crave",
+    ]);
+  });
+
+  it("reads + as Plus", () => {
+    expect(listed("Paramount+ Amazon Channel", "Paramount Plus")).toEqual(["Paramount Plus"]);
+    expect(listed("Paramount Plus Apple TV Channel", "Paramount+")).toEqual(["Paramount+"]);
+  });
+
+  it("ignores a space that differs", () => {
+    expect(listed("AcornTV Amazon Channel", "Acorn TV")).toEqual(["Acorn TV"]);
+    expect(listed("Acorn TV", "AcornTV")).toEqual(["Acorn TV"]);
+  });
+
+  it("takes a reseller of a plan as its service", () => {
+    expect(listed("Paramount Plus", "Paramount Plus Premium Apple TV channel")).toEqual([
+      "Paramount Plus",
+    ]);
+  });
+
+  it("keeps services that only look alike", () => {
+    expect(listed("Super Channel", "Super Channel Plus", "Criterion Channel", "Criterion")).toEqual([
+      "Super Channel",
+      "Super Channel Plus",
+      "Criterion Channel",
+      "Criterion",
+    ]);
+  });
+
+  it("keeps a name that is nothing but a plan's words", () => {
+    expect(listed("Premium", " with Ads")).toEqual(["Premium", " with Ads"]);
+  });
+
+  it("drops a name that is only spaces, and leaves an absurdly long one whole", () => {
+    const long = `${"a".repeat(1_000)} Amazon Channel`;
+    expect(listed("   ", "", long)).toEqual([long]);
+  });
+});
+
+/** What the *Where to watch* line is drawn from (#714). */
+describe("whereToWatchFrom", () => {
+  const listing = [{ provider_id: 2, provider_name: "Apple TV" }];
+  const netflix = { provider_id: 8, provider_name: "Netflix" };
+  const from = (region: Record<string, unknown>) =>
+    whereToWatchFrom({ results: { CA: region } }, "CA");
+
+  it.each([
+    ["rent only", { rent: listing }, true],
+    ["buy only", { buy: listing }, true],
+    ["both", { rent: listing, buy: listing }, true],
+    ["neither", {}, false],
+    ["empty lists", { rent: [], buy: [] }, false],
+  ])("says whether it can be rented or bought: %s", (_, region, rentOrBuy) => {
+    expect(from(region)).toEqual({ services: [], rentOrBuy });
+    expect(from({ ...region, flatrate: [netflix] })).toEqual({
+      services: [{ id: 8, name: "Netflix", logoPath: null }],
+      rentOrBuy,
+    });
+  });
+
+  it("names no shop", () => {
+    expect(JSON.stringify(from({ rent: listing, buy: listing }))).not.toContain("Apple");
+  });
+
+  it("reads another region's shops as neither", () => {
+    expect(whereToWatchFrom({ results: { US: { rent: listing } } }, "CA")).toEqual({
+      services: [],
+      rentOrBuy: false,
+    });
+    expect(whereToWatchFrom({}, "CA")).toEqual({ services: [], rentOrBuy: false });
   });
 });

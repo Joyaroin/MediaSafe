@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { PLAIN_BUTTON, SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
 import { IN_FLIGHT_FOCUSABLE } from "@/app/button-states";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import {
   renewLastWatchedAction,
@@ -41,8 +42,8 @@ const TOAST_TITLE: Record<Slot, string> = {
  *   was: a switch that failed to flip is still shown as it was, never as done. The toast's
  *   retry repeats the change that was lost.
  * - **Three writes, two handles.** On and off are inverses, so they share one toast
- *   (*Last watched link*) the way `title-actions.tsx`'s give up and resume do: either one
- *   landing makes the other's failure moot. A new link is not their inverse — an off does
+ *   (*Last watched link*): either one landing makes the other's failure moot, as it does for
+ *   *Stop watching* and *Pick it up again* in `watch-marks.ts`. A new link is not their inverse — an off does
  *   not replace a link — so it has its own (*New last watched link*), which only a new link
  *   landing clears and which an off neither clears nor suppresses. The same reasoning as
  *   `add-to-list-control.tsx`: writes that are not each other's undo do not share a handle.
@@ -86,7 +87,10 @@ export function LastWatchedControl({ url: initialUrl }: { readonly url: string |
                 done.ok ? ({ ok: true, url: null } as const) : done,
               )
             : renewLastWatchedAction()
-      ).catch((error: unknown) => ({ ok: false, reference: referenceFor(error) }) as const);
+      ).catch((error: unknown) => {
+        rethrowFromWrite(error);
+        return { ok: false, reference: referenceFor(error) } as const;
+      });
 
     setPending(null);
 

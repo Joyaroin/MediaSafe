@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 import { seedShowWithSeason, seedUnwatchedTitle, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
@@ -130,8 +130,26 @@ const drawings = (page: Page) =>
     () => (window as unknown as { drawings: { animation: string; offset: string }[] }).drawings,
   );
 
-const isAction = (route: Route) =>
-  route.request().method() === "POST" && route.request().headers()["next-action"] !== undefined;
+const isWrite = (request: Request) =>
+  request.method() === "POST" && request.headers()["next-action"] !== undefined;
+const isAction = (route: Route) => isWrite(route.request());
+
+/** Presses, and waits until the write it makes is on the wire. */
+async function pressAndSend(page: Page, button: Locator) {
+  const sent = page.waitForRequest(isWrite);
+  await button.click();
+  return sent;
+}
+
+/**
+ * Presses *Undo* once its mark is on the wire, and waits for the *Undo*'s own answer. It is sent
+ * only after the mark's, and a page left before then never sends it, so the next test would find
+ * the episode still marked.
+ */
+async function undoAndSave(page: Page, scope: Locator) {
+  const undo = await pressAndSend(page, scope.getByRole("button", { name: /^Undo marking/ }));
+  expect((await undo.response())!.ok()).toBe(true);
+}
 
 /** Holds every write on the wire; `lose()` then fails them all. */
 async function holdWrites(page: Page) {
@@ -199,29 +217,27 @@ for (const [name, { scope, mark }] of Object.entries(tonight)) {
     await openTonight(page);
     await holdDrawings(page);
 
-    await mark(page).click();
+    await pressAndSend(page, mark(page));
     await expectPartDrawn(scope(page).locator(".tick-draw path"));
 
-    await scope(page).getByRole("button", { name: /^Undo marking/ }).click();
+    await undoAndSave(page, scope(page));
     await expect(mark(page)).toBeVisible();
     await expect(scope(page).locator(".tick-draw")).toHaveCount(0);
-    await page.waitForLoadState("networkidle");
   });
 
   test(`Tonight's ${name} tick is whole at once under reduced motion`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openTonight(page);
 
-    await mark(page).click();
+    await pressAndSend(page, mark(page));
 
     const stroke = scope(page).locator(".tick-draw path");
     await expect(stroke).toHaveCount(1);
     expect(await offset(stroke)).toBe(0);
     expect(await stroke.evaluate((element) => element.getAnimations().length)).toBe(0);
 
-    await scope(page).getByRole("button", { name: /^Undo marking/ }).click();
+    await undoAndSave(page, scope(page));
     await expect(mark(page)).toBeVisible();
-    await page.waitForLoadState("networkidle");
   });
 }
 
@@ -433,7 +449,7 @@ test("marking several at once draws nothing; only the one pressed draws", async 
   await page.getByRole("button", { name: "Also mark 1 earlier" }).click();
   await expectSettled(page, 2);
 
-  await episodes(page).getByRole("button", { name: "Mark season watched" }).click();
+  await episodes(page).getByRole("button", { name: "Mark the rest" }).click();
   await page.getByRole("button", { name: /^Record / }).click();
   await expectSettled(page, 4);
   await expectSettled(page, 5);

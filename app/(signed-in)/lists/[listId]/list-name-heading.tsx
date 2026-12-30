@@ -6,6 +6,7 @@ import { PLAIN_BUTTON, PRIMARY_BUTTON } from "@/app/buttons";
 import { renameListAction, type RenameListActionOutcome } from "@/app/(signed-in)/lists/actions";
 import { LIST_NAME_MAX_LENGTH } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { WarningSign } from "@/errors/warning-sign";
 
@@ -130,6 +131,7 @@ async function rename(listId: string, name: string): Promise<RenameListActionOut
   try {
     return await renameListAction(listId, name);
   } catch (error) {
+    rethrowFromWrite(error);
     return { ok: false, reason: "failed", reference: referenceFor(error, { surface: "lists" }) };
   }
 }

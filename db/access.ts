@@ -332,6 +332,7 @@ async function mirrorTitle(
       releaseYear: mirror.releaseYear,
       releaseDate: mirror.releaseDate,
       posterPath: mirror.posterPath,
+      backdropPath: mirror.backdropPath,
       inProduction: mirror.inProduction,
       runtimeMins: mirror.runtimeMins,
       // Written on both branches rather than left to the column's `DEFAULT now()`, so
@@ -353,6 +354,7 @@ async function mirrorTitle(
         releaseYear: sql`excluded.release_year`,
         releaseDate: sql`excluded.release_date`,
         posterPath: sql`excluded.poster_path`,
+        backdropPath: sql`excluded.backdrop_path`,
         /**
          * The colour belongs to the poster it was taken from (issue #361). A new poster
          * clears it, and the next fill takes a fresh one — the same poster keeps it, so
@@ -1829,7 +1831,7 @@ export interface MarkWatchedUpToParams {
  * It is genuinely not knowable in advance from the browser — the reader's screen may be
  * older than the table — which is the same test `UnwatchOutcome`'s `removed` passes and
  * the reason that one exists. And like `removed`, it **stays off the wire**
- * (`watch-action.ts` returns only `ok`): a count on a surface is a
+ * (`watch-action.ts` answers with the title's state, never a count): a count on a surface is a
  * permanent exclusion, and the confirmation the reader was already shown is drawn from
  * the episodes in front of them rather than from an answer that arrives after the write.
  */
@@ -2479,9 +2481,7 @@ export async function abandonTitles(
  * connection — nested as a savepoint when `executor` is already a transaction, exactly as
  * `recordWatch` relies on.
  */
-export interface UnabandonOutcome {
-  readonly state: LibraryState;
-}
+export type UnabandonOutcome = TitleStateReading;
 
 export async function unabandonTitle(
   userId: UserId,
@@ -2501,12 +2501,7 @@ export async function unabandonTitle(
       );
     }
 
-    const [state] = await tx
-      .select({ state: libraryEntryState.state })
-      .from(libraryEntryState)
-      .where(eq(libraryEntryState.libraryEntryId, libraryEntryId));
-
-    return { state: stateFrom(state.state) };
+    return readTitleState(userId, libraryEntryId, tx);
   });
 }
 
@@ -2616,6 +2611,8 @@ export async function rateTitle(
 export interface TitleFootprint {
   /** The title's own name, so the confirmation can say which title it is about. */
   readonly name: string;
+  readonly kind: TitleKind;
+  readonly state: LibraryState;
   readonly watches: number;
   /** `null` where the title is unrated — the confirmation says nothing about a rating. */
   readonly rating: number | null;
@@ -2629,14 +2626,17 @@ export async function titleFootprint(
   const [row] = await executor
     .select({
       name: title.name,
+      kind: title.kind,
+      state: libraryEntryState.state,
       rating: libraryEntry.rating,
       watches: sql<number>`count(${watch.id})`.mapWith(Number),
     })
     .from(libraryEntry)
     .innerJoin(title, eq(title.id, libraryEntry.titleId))
+    .innerJoin(libraryEntryState, eq(libraryEntryState.libraryEntryId, libraryEntry.id))
     .leftJoin(watch, eq(watch.libraryEntryId, libraryEntry.id))
     .where(and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, libraryEntryId)))
-    .groupBy(libraryEntry.id, libraryEntry.rating, title.name);
+    .groupBy(libraryEntry.id, libraryEntry.rating, title.name, title.kind, libraryEntryState.state);
 
   if (!row) {
     throw new Error(
@@ -2644,7 +2644,7 @@ export async function titleFootprint(
     );
   }
 
-  return { name: row.name, watches: row.watches, rating: row.rating };
+  return { ...row, kind: kindFrom(row.kind), state: stateFrom(row.state) };
 }
 
 /**
@@ -3469,6 +3469,47 @@ function stateFrom(value: string): LibraryState {
     throw new Error(`library_entry_state returned an unknown state: ${value}`);
   }
   return known;
+}
+
+/** Compare view reads from the same database, including cached pages. */
+const titleStateReadAt = sql<number>`(extract(epoch from statement_timestamp()) * 1000000)::bigint`
+  .mapWith(Number);
+
+export interface TitleStateReading {
+  readonly state: LibraryState;
+  readonly stateReadAt: number;
+}
+
+export async function readTitleState(
+  userId: UserId,
+  libraryEntryId: string,
+  executor: Executor = getDb(),
+): Promise<TitleStateReading> {
+  const [row] = await executor
+    .select({ state: libraryEntryState.state, stateReadAt: titleStateReadAt })
+    .from(libraryEntryState)
+    .where(and(
+      eq(libraryEntryState.userId, userId),
+      eq(libraryEntryState.libraryEntryId, libraryEntryId),
+    ));
+
+  if (!row) throw new Error(`Library entry ${libraryEntryId} was not found in this account's library.`);
+  return { ...row, state: stateFrom(row.state) };
+}
+
+export type TitleStateMutation = (userId: UserId, executor: Executor) => Promise<unknown>;
+
+/** The state read shares the write's transaction so it cannot fail after the write commits. */
+export async function writeWithTitleState(
+  userId: UserId,
+  libraryEntryId: string,
+  write: TitleStateMutation,
+  executor: Executor = getDb(),
+): Promise<TitleStateReading> {
+  return executor.transaction(async (tx) => {
+    await write(userId, tx);
+    return readTitleState(userId, libraryEntryId, tx);
+  });
 }
 
 /**
@@ -5361,11 +5402,16 @@ export interface TitleDetailRow {
   readonly name: string;
   readonly releaseYear: number | null;
   readonly posterPath: string | null;
+  /** The wide picture's path, or `null` for none. A row cached before issue #712 has no
+   *  such field, so `app/(signed-in)/library/title-hero.tsx` takes `undefined` too. */
+  readonly backdropPath: string | null;
   /** `#rrggbb`, or `null` for no tint — issue #361; `app/poster-tint.ts` clamps it. */
   readonly posterColour: string | null;
   /** Films only; `null` for shows. */
   readonly runtimeMins: number | null;
   readonly state: LibraryState;
+  /** Older cached title details do not carry the time of their state read. */
+  readonly stateReadAt?: number;
   /**
    * Your rating, `null` until you have given one — issue #113. It is on this row and on
    * no other read in this file, which is most of what makes *nothing reads a rating in
@@ -5449,9 +5495,11 @@ export async function getTitleDetail(
       name: title.name,
       releaseYear: title.releaseYear,
       posterPath: title.posterPath,
+      backdropPath: title.backdropPath,
       posterColour: title.posterColour,
       runtimeMins: title.runtimeMins,
       state: libraryEntryState.state,
+      stateReadAt: titleStateReadAt,
       rating: libraryEntry.rating,
       episodesMirroredAt: title.episodesMirroredAt,
     })
@@ -5527,9 +5575,11 @@ export async function getTitleDetail(
     name: row.name,
     releaseYear: row.releaseYear,
     posterPath: row.posterPath,
+    backdropPath: row.backdropPath,
     posterColour: row.posterColour,
     runtimeMins: row.runtimeMins,
     state: stateFrom(row.state),
+    stateReadAt: row.stateReadAt,
     rating: row.rating,
     episodesPending: kind === "show" && row.episodesMirroredAt === null,
     episodes: episodeRows.map((one) => ({
@@ -5574,6 +5624,11 @@ export interface UnownedEpisodeDetail {
   readonly episodeNo: number;
   /** `null` where TMDB has not named it. Never falls back to a bare number. */
   readonly name: string | null;
+  /** `YYYY-MM-DD`, or `null` where TMDB has none. Absent from a copy cached before issue
+   *  #717. */
+  readonly airDate: string | null;
+  /** `null` where TMDB has none. Absent from a copy cached before issue #717. */
+  readonly runtimeMins: number | null;
 }
 
 /**
@@ -5594,6 +5649,8 @@ export interface UnownedTitleDetailRow {
   readonly name: string;
   readonly releaseYear: number | null;
   readonly posterPath: string | null;
+  /** As `TitleDetailRow.backdropPath`, cached copies included. */
+  readonly backdropPath: string | null;
   /** `#rrggbb`, or `null` for no tint — issue #361; `app/poster-tint.ts` clamps it. */
   readonly posterColour: string | null;
   readonly runtimeMins: number | null;
@@ -5697,6 +5754,7 @@ export async function findUnownedTitleDetail(
       name: title.name,
       releaseYear: title.releaseYear,
       posterPath: title.posterPath,
+      backdropPath: title.backdropPath,
       posterColour: title.posterColour,
       runtimeMins: title.runtimeMins,
     })
@@ -5711,6 +5769,8 @@ export async function findUnownedTitleDetail(
       seasonNo: episode.seasonNo,
       episodeNo: episode.episodeNo,
       name: episode.name,
+      airDate: episode.airDate,
+      runtimeMins: episode.runtimeMins,
     })
     .from(episode)
     .where(eq(episode.titleId, row.titleId))

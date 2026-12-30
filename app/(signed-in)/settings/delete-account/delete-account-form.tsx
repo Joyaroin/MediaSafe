@@ -12,6 +12,7 @@ import type { IrreversibleWriteFailure } from "@/errors/irreversible-failure";
 import { DESTRUCTIVE_BUTTON } from "@/app/buttons";
 import { IN_FLIGHT, NOT_YET_ARMED } from "@/errors/recovery-buttons";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { ReferenceLine } from "@/errors/reference-line";
 import { WarningSign } from "@/errors/warning-sign";
 import { deleteAccountAction, type DeleteAccountOutcome } from "./actions";
@@ -75,6 +76,7 @@ export function DeleteAccountForm() {
     try {
       outcome = await deleteAccountAction(typed);
     } catch (error) {
+      rethrowFromWrite(error);
       /**
        * The call itself did not come back. Reported and shown — never softened into a
        * refusal, and never into a success.

@@ -197,10 +197,10 @@ test.use({ storageState: path.join(__dirname, ".auth", "poster-morph-session.jso
 
 test.beforeEach(async ({ page }) => {
   /**
-   * A phone-sized window: `500×721` is the exact viewport the problem statement's own
-   * measurements were taken against.
+   * From `lg:`: below it a pressed poster grows with no view transition under it (#699),
+   * so there is no morph to pair.
    */
-  await page.setViewportSize({ width: 500, height: 721 });
+  await page.setViewportSize({ width: 1280, height: 721 });
 });
 
 test("the poster morph pairs when opening a title from the library grid", async ({ page }) => {
@@ -274,9 +274,8 @@ test("the poster morph pairs the row's picture and the title's poster at one rat
   await page.getByRole("link", { name: new RegExp(seeded.titleName) }).click();
   await expect(page.getByRole("heading", { name: seeded.titleName, level: 1 })).toBeVisible();
 
-  // The hero's poster, not the page's first TMDB image: the band behind the hero draws a
-  // blurred, cropped copy of the poster ahead of it in the DOM (`title-hero.tsx`), and that
-  // copy is the band's shape, not the poster's.
+  // The hero's poster, not any TMDB image of the page: the band behind the hero draws the
+  // wide picture (`title-hero.tsx`), which is not the poster's shape.
   const destinationPicture = page.locator('.hero-recede-poster img[src*="image.tmdb.org"]').first();
   await expect(destinationPicture).toBeVisible();
   const destinationBox = await destinationPicture.boundingBox();

@@ -3,8 +3,8 @@
  * shaping that title detail does to a flat, ordered list of episodes.
  *
  * Extracted for issue #148, which adds the second surface that has to do it: the page for
- * a title you do not own renders the same seasons under the same headings, minus every
- * control. Written once for the reason `programme-note-section.ts` gives its own string —
+ * a title you do not own renders the same seasons under the same headings, with nothing
+ * that records. Written once for the reason `programme-note-section.ts` gives its own string —
  * two copies of *what season 0 is called* is two places for one of them to start saying
  * `Season 0`, and a season's name is not a thing two components get to answer separately.
  *

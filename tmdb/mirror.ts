@@ -23,10 +23,10 @@
  *
  * | Mirrored in Postgres | Fetched live, never stored |
  * | --- | --- |
- * | name, kind, release year, release date, poster path | synopsis / overview |
- * | `in_production`, runtime | cast and crew |
- * | every episode's number, name, air date, still | backdrops |
- * | one external id — IMDb, else TVDB | watch providers |
+ * | name, kind, release year, release date, poster path | synopsis / overview, genres |
+ * | backdrop path, `in_production`, runtime | cast and crew |
+ * | every episode's number, name, air date, still | watch providers |
+ * | one external id — IMDb, else TVDB | |
  *
  * **The release date and the episode still are the newest entries** (amendment 10), and
  * they fit the dividing line rather than straining it: the rail of next episodes and the
@@ -35,7 +35,9 @@
  * this file is already handed. The release date **supersedes nothing**: `release_year`
  * stays, derived from the same payload field by the same function.
  *
- * A backdrop is still a detail-page image and stays on the right.
+ * **The backdrop path moved across the line in issue #712**, on the same test: spec three of
+ * #706 draws the picture in lists. It arrives in the show and film responses, so it costs no
+ * request.
  *
  * The external id is the other entry that does not fit the dividing line the
  * rest of the table follows — nothing renders it, and nothing reads it at all yet. It is
@@ -110,6 +112,8 @@ export interface TmdbMoviePayload {
   title?: string;
   release_date?: string | null;
   poster_path?: string | null;
+  /** TMDB's wide picture. */
+  backdrop_path?: string | null;
   runtime?: number | null;
   /**
    * `/movie/{id}` carries this at the top level, so a film costs no extra request. Shows
@@ -169,6 +173,7 @@ export interface TmdbShowPayload {
   name?: string;
   first_air_date?: string | null;
   poster_path?: string | null;
+  backdrop_path?: string | null;
   in_production?: boolean;
   seasons?: TmdbShowSeasonPayload[];
   /** Present only when the request carried `SHOW_EXTERNAL_IDS_APPEND`. */
@@ -358,6 +363,8 @@ export interface TitleMirror {
    */
   readonly releaseDate: string | null;
   readonly posterPath: string | null;
+  /** The wide picture, a CDN path like `posterPath` — `null` where TMDB has none. */
+  readonly backdropPath: string | null;
   /** Shows only; `null` for films. */
   readonly inProduction: boolean | null;
   /** Films only; `null` for shows. */
@@ -619,6 +626,7 @@ export function filmMirror(movie: TmdbMoviePayload): TitleMirror {
     // The year and the whole date, from one field and in one call — see `releaseFrom`.
     ...releaseFrom(movie.release_date),
     posterPath: textFrom(movie.poster_path),
+    backdropPath: textFrom(movie.backdrop_path),
     // Shows only. A film carrying it would be a film carrying a column that says nothing
     // about films, and `caught up` versus `finished` turns on that column.
     inProduction: null,
@@ -648,6 +656,7 @@ export function showMirror(
     // one field, one call, so the two columns cannot come apart.
     ...releaseFrom(show.first_air_date),
     posterPath: textFrom(show.poster_path),
+    backdropPath: textFrom(show.backdrop_path),
     inProduction: show.in_production ?? null,
     // Films only. TMDB's `episode_run_time` is a per-episode average of the show and is
     // not the same fact as a film's length, so it does not go in this column.

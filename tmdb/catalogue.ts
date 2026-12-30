@@ -3,14 +3,15 @@ import "server-only";
 import {
   castFrom,
   crewFrom,
-  synopsisFrom,
-  watchProvidersFrom,
+  synopsisAndGenresFrom,
+  whereToWatchFrom,
   type CastMember,
   type CrewMember,
   type TmdbCreditsPayload,
+  type SynopsisAndGenres,
   type TmdbOverviewPayload,
   type TmdbWatchProvidersPayload,
-  type WatchProvider,
+  type WhereToWatch,
 } from "./live-facts";
 import {
   catalogueResults,
@@ -31,6 +32,7 @@ import {
 } from "./mirror";
 import { findRequestFor, type TmdbFindPayload } from "./reconcile";
 import { WATCH_PROVIDER_REGION } from "./region";
+import { TMDB_REQUEST_TIMEOUT_MS } from "./request-limit";
 
 /**
  * The calls to TMDB. **Deliberately untested**, and this paragraph is the decision rather
@@ -114,15 +116,6 @@ function bearerToken(): string {
 }
 
 /**
- * How long any one TMDB request may take before it is a failure.
- *
- * Vercel Hobby allows a function 300 seconds, which is the wrong bound for a person
- * watching a search field. A request that has not answered in eight seconds has failed as
- * far as this screen is concerned, and the screen has a state that says so.
- */
-const REQUEST_TIMEOUT_MS = 8_000;
-
-/**
  * How many season requests are in flight at once for one show.
  *
  * TMDB permits roughly 40 requests a second and publishes no quota, and a
@@ -146,7 +139,7 @@ async function get<T>(path: string, params?: Record<string, string>): Promise<T>
     // Never Next's `fetch` cache: it carries no account and no tag. Where a call below is
     // cached it is cached in `cache/`, which carries both. Top of this file.
     cache: "no-store",
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(TMDB_REQUEST_TIMEOUT_MS),
   });
 
   if (!response.ok) {
@@ -205,9 +198,9 @@ export async function searchCatalogue(query: string): Promise<CatalogueResult[]>
  * database has never heard of — so a read that requires a mirror row cannot serve it.
  *
  * No episodes come back, and that is deliberate rather than a gap: episodes cost a request
- * per season, and `UnownedEpisodes` (issue #148) is inert anyway. What the screen loses by
- * not listing them is a list you cannot press; what it would cost to have them is a
- * fan-out of requests on a glance.
+ * per season. What the screen loses by not listing them is a list with nothing to mark
+ * (`UnownedEpisodes`); what it would cost to have them is a fan-out of requests on a
+ * glance.
  */
 export interface CatalogueSummary {
   readonly kind: TitleKind;
@@ -215,6 +208,7 @@ export interface CatalogueSummary {
   readonly name: string;
   readonly releaseYear: number | null;
   readonly posterPath: string | null;
+  readonly backdropPath: string | null;
   readonly runtimeMins: number | null;
 }
 
@@ -232,6 +226,7 @@ export async function catalogueSummary(
       name: mirror.name,
       releaseYear: mirror.releaseYear,
       posterPath: mirror.posterPath,
+      backdropPath: mirror.backdropPath,
       runtimeMins: mirror.runtimeMins,
     };
   }
@@ -247,6 +242,7 @@ export async function catalogueSummary(
     name: mirror.name,
     releaseYear: mirror.releaseYear,
     posterPath: mirror.posterPath,
+    backdropPath: mirror.backdropPath,
     runtimeMins: mirror.runtimeMins,
   };
 }
@@ -436,12 +432,12 @@ function titlePath(kind: TitleKind, tmdbId: number): string {
  * failure covering all three.
  */
 
-/** `null` when TMDB has not written a synopsis, or has written the empty string. */
+/** The synopsis and the genres, out of the one response. */
 export async function titleSynopsis(
   kind: TitleKind,
   tmdbId: number,
-): Promise<string | null> {
-  return synopsisFrom(await get<TmdbOverviewPayload>(titlePath(kind, tmdbId)));
+): Promise<SynopsisAndGenres> {
+  return synopsisAndGenresFrom(await get<TmdbOverviewPayload>(titlePath(kind, tmdbId)));
 }
 
 export interface CastAndCrew {
@@ -464,12 +460,12 @@ export async function titleCastAndCrew(
  */
 
 
-export async function titleWatchProviders(
+export async function titleWhereToWatch(
   kind: TitleKind,
   tmdbId: number,
-): Promise<readonly WatchProvider[]> {
+): Promise<WhereToWatch> {
   const payload = await get<TmdbWatchProvidersPayload>(
     `${titlePath(kind, tmdbId)}/watch/providers`,
   );
-  return watchProvidersFrom(payload, WATCH_PROVIDER_REGION);
+  return whereToWatchFrom(payload, WATCH_PROVIDER_REGION);
 }

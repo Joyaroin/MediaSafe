@@ -1,6 +1,6 @@
 import type { EpisodeDetail, LibraryState } from "@/db/access";
 import type { TitleKind } from "@/tmdb/mirror";
-import { seasonHeading } from "./season-grouping";
+import { episodeCode } from "@/app/(signed-in)/up-next/episode-card-line";
 
 /**
  * The title page's rules — issue #357 — as functions of what the page already holds.
@@ -46,19 +46,9 @@ export function titlePrimaryAction(title: {
 
   return {
     kind: "mark-episode",
-    label: `Mark ${shortEpisodeCode(title.nextEpisode.seasonNo, title.nextEpisode.episodeNo)} watched`,
+    label: `Mark ${episodeCode(title.nextEpisode.seasonNo, title.nextEpisode.episodeNo)} watched`,
     episode: title.nextEpisode,
   };
-}
-
-/**
- * *S1 E2* — the title page's button names its episode the way Charcoal §8.6 writes it,
- * unpadded and without the dot, because the button shares a `390px` row with two `48px`
- * squares and *Mark S01 · E02 watched* broke onto two lines there. The specials keep their
- * word (`seasonHeading`): *Specials E3*. Tonight's cards still read `episodeCode`.
- */
-function shortEpisodeCode(seasonNo: number, episodeNo: number): string {
-  return seasonNo === 0 ? `${seasonHeading(0)} E${episodeNo}` : `S${seasonNo} E${episodeNo}`;
 }
 
 /** Season, then episode — the order a show is watched in. */
@@ -71,7 +61,7 @@ function isAfter(one: EpisodeDetail, other: EpisodeDetail): boolean {
 }
 
 /** Aired on or before `today` — an episode with no date has not aired as far as we know. */
-function hasAired(one: EpisodeDetail, today: string): boolean {
+export function hasAired(one: EpisodeDetail, today: string): boolean {
   return one.airDate !== null && one.airDate <= today;
 }
 
@@ -102,7 +92,23 @@ export function nextToWatch(
 }
 
 /**
- * What *Mark season watched* records for `seasonNo`: every aired, unwatched regular
+ * The episodes with *Up next* where these ticks put it: the regular episode after the furthest
+ * one watched, or nowhere when nothing is watched or nothing follows. It is
+ * `library_entry_up_next`'s own rule (`db/views.ts`), so over ticks the server agrees with it
+ * says what the server's next read will.
+ */
+export function withUpNext(episodes: readonly EpisodeDetail[]): readonly EpisodeDetail[] {
+  const regular = episodes.filter((one) => one.seasonNo > 0).sort(inOrder);
+  const furthest = regular.findLastIndex((one) => one.watched);
+  const next = furthest < 0 ? undefined : regular[furthest + 1]?.id;
+
+  return episodes.map((one) =>
+    one.upNext === (one.id === next) ? one : { ...one, upNext: one.id === next },
+  );
+}
+
+/**
+ * What *Mark season* records for `seasonNo`: every aired, unwatched regular
  * episode up to and including the season's last aired one — earlier seasons' gaps
  * included, because it is the same write as marking up to that episode, and the confirm
  * step says how many it will record. `null` when there is nothing to record: the season is
@@ -126,16 +132,35 @@ export function seasonMarkTarget(
   return seasonHasWork ? { through, covered } : null;
 }
 
-/** The regular seasons whose every episode is watched — the ones whose chip carries a tick. */
-export function finishedSeasons(episodes: readonly EpisodeDetail[]): ReadonlySet<number> {
-  const unfinished = new Set<number>();
-  const seen = new Set<number>();
+/** One season's ticks, over every episode it lists, aired or not. */
+export interface SeasonCount {
+  readonly watched: number;
+  readonly total: number;
+}
+
+/** How far you are in every season, Specials (season 0) included. */
+export function seasonCounts(
+  episodes: readonly EpisodeDetail[],
+): ReadonlyMap<number, SeasonCount> {
+  const counts = new Map<number, SeasonCount>();
 
   for (const one of episodes) {
-    if (one.seasonNo <= 0) continue;
-    seen.add(one.seasonNo);
-    if (!one.watched) unfinished.add(one.seasonNo);
+    const { watched, total } = counts.get(one.seasonNo) ?? { watched: 0, total: 0 };
+    counts.set(one.seasonNo, { watched: watched + (one.watched ? 1 : 0), total: total + 1 });
   }
 
-  return new Set([...seen].filter((seasonNo) => !unfinished.has(seasonNo)));
+  return counts;
+}
+
+/**
+ * What a season's button says about its count — nothing when none is watched, *3/10* when
+ * some are, *done* when all are — and what a screen reader hears in its place.
+ */
+export function seasonCountWords({
+  watched,
+  total,
+}: SeasonCount): { readonly shown: string; readonly spoken: string } | null {
+  if (watched === 0) return null;
+  if (watched === total) return { shown: "done", spoken: "watched" };
+  return { shown: `${watched}/${total}`, spoken: `${watched} of ${total} watched` };
 }

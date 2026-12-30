@@ -2,13 +2,15 @@ import { Suspense } from "react";
 
 import type { UserId } from "@/db/access";
 import type { TitleKind } from "@/tmdb/mirror";
-import { readCastAndCrew, readSynopsis, readWatchProviders } from "./live-facts";
+import { readCastAndCrew, readSynopsis, readWhereToWatch } from "./live-facts";
 import {
   CastAndCrewFactSection,
   LiveFactPlaceholder,
   SynopsisFactSection,
+  SynopsisPlaceholder,
   WatchProvidersFactSection,
 } from "./live-title-facts";
+import { WhereToWatchLine } from "./title-credits";
 
 /**
  * The title pages' live facts — **Server Components**, issue #218's answer for the
@@ -16,8 +18,7 @@ import {
  * fuller account; this file is the half of it that streams.
  *
  * Both title pages, held and unheld, take `SynopsisStreamed`, `WatchProvidersStreamed` and
- * `CastStreamed` one at a time, because the three sections land in three different places
- * (Charcoal §8.6, §8.7: the synopsis under the actions, the other two after the episodes).
+ * `CastStreamed` one at a time, because the three sections land in three different places.
  * The unheld page drew synopsis and providers as one pair until Charcoal gave both pages
  * one layout. All three exports share the same boundary components at the foot of this
  * file.
@@ -52,8 +53,7 @@ import {
  *
  * ── Why the pair came apart ─────────────────────────────────────────────────────────
  *
- * The synopsis sits inside `TitleHero`'s card now, under the poster row, and the watch
- * providers keep a card of their own below it. One node holding both could only place
+ * The synopsis sits inside `TitleHero`. One node holding it and the providers could only place
  * them together — the identical argument `CastStreamed` was split out on, one section
  * later. The group was never a fetching unit: each read had its own `Suspense` before this
  * and has its own now, so nothing about the streaming changed, only who decides where each
@@ -75,15 +75,14 @@ export function SynopsisStreamed({
   return (
     <Suspense
       key={`synopsis:${kind}:${tmdbId}`}
-      fallback={<LiveFactPlaceholder heading="Synopsis" nested />}
+      fallback={<SynopsisPlaceholder />}
     >
       <SynopsisBoundary userId={userId} kind={kind} tmdbId={tmdbId} nested />
     </Suspense>
   );
 }
 
-/** The watch providers alone — the other half of the split above, in a card of its own
- *  below the hero. */
+/** The watch providers alone — the other half of the split above. */
 export function WatchProvidersStreamed({
   userId,
   kind,
@@ -96,7 +95,7 @@ export function WatchProvidersStreamed({
   return (
     <Suspense
       key={`providers:${kind}:${tmdbId}`}
-      fallback={<LiveFactPlaceholder heading="Where to watch" />}
+      fallback={<WhereToWatchLine phase={{ kind: "loading" }} />}
     >
       <WatchProvidersBoundary userId={userId} kind={kind} tmdbId={tmdbId} />
     </Suspense>
@@ -154,7 +153,7 @@ async function SynopsisBoundary({
 }
 
 async function WatchProvidersBoundary({ userId, kind, tmdbId }: BoundaryProps) {
-  const initial = await readWatchProviders(userId, kind, tmdbId);
+  const initial = await readWhereToWatch(userId, kind, tmdbId);
   return <WatchProvidersFactSection kind={kind} tmdbId={tmdbId} initial={initial} />;
 }
 

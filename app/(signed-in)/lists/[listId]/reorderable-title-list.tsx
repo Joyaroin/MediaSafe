@@ -3,10 +3,7 @@
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import { useRef, useState } from "react";
 
-import { reorderListAction, type ReorderListOutcome } from "@/app/(signed-in)/lists/actions";
 import type { ListDetailTitleRow } from "@/db/access";
-import { referenceFor } from "@/errors/reference";
-import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { DragHandleIcon } from "./drag-handle-icon";
 import { ListTitleRow } from "./list-title-row";
 
@@ -15,12 +12,10 @@ import { ListTitleRow } from "./list-title-row";
  * administrative, so it is a drag, and it is a drag in one dimension down a column of
  * rows."*
  *
- * ── One local order, seeded once ───────────────────────────────────────────────────────
+ * ── The order is not this component's ───────────────────────────────────────────────
  *
- * `order` is seeded from the server read `page.tsx` was rendered with and never
- * resynced from it — the same seed-only shape `use-watch-mark.ts` uses, for the same
- * reason: this component is the only thing on the page that moves a row, so nothing else
- * knows something it does not.
+ * `order` comes from `list-order.ts`, and a move is handed to `onMove` (`reorder.ts`). This
+ * component holds the gesture and the announcement alone.
  *
  * ── Following the pointer without reordering the array until it drops ─────────────────
  *
@@ -28,22 +23,13 @@ import { ListTitleRow } from "./list-title-row";
  * position is being renumbered mid-gesture — exactly the *administrative* feeling this
  * ticket is against. Instead the dragged row alone tracks the pointer, by `translateY`,
  * and `shiftFor` opens a gap by nudging whichever rows sit between the drag's start and
- * the pointer's current row by one row height. `order` itself changes exactly once, on
- * release — `commit` below — which is also the one moment position numbers move.
+ * the pointer's current row by one row height. The gesture changes `order` once, on
+ * release — `commit` below.
  *
  * `shiftFor`'s pixel figure is handed to `ListTitleRow` as `shift` and animated there on
  * `app/motion.ts`'s spring rather than a CSS transition — issue #337. A spring is what
  * makes reversing the drag mid-gesture carry the row's velocity into the new gap instead
  * of restarting it from a standstill, which a duration-and-endpoint transition cannot do.
- *
- * ── Optimistic, in the shape every write on this surface uses ─────────────────────────
- *
- * `commit` reorders `order` — and renumbers every row's `position` to match — before the
- * write has answered, and `persist` puts the previous order back on failure, raising the
- * write-failure toast named for the title that moved. One raised failure is tracked in
- * `raised`, exactly as `add-to-list-control.tsx` tracks its own: a retry that fails again
- * has nothing new to say. (`abandon-control.tsx` was the file this borrowed the shape from;
- * it has since been retired, and the shape is unchanged.)
  *
  * ── The keyboard path ──────────────────────────────────────────────────────────────────
  *
@@ -67,15 +53,14 @@ import { ListTitleRow } from "./list-title-row";
  * which reproduced the dropped gesture before this split and does not after.
  */
 export function ReorderableTitleList({
-  listId,
   order,
-  setOrder,
+  onMove,
   onTakeOff,
 }: {
-  readonly listId: string;
-  /** The list's rows, held by `list-detail-body.tsx` so both views share one order. */
+  /** The list's rows, one order for both views. */
   readonly order: readonly ListDetailTitleRow[];
-  readonly setOrder: (next: readonly ListDetailTitleRow[]) => void;
+  /** Move a title to a place counted from 1 — `reorder.ts`. */
+  readonly onMove: (title: ListDetailTitleRow, position: number) => void;
   /** Take a title off the list — `take-off.ts`. */
   readonly onTakeOff: (title: ListDetailTitleRow) => void;
 }) {
@@ -83,7 +68,6 @@ export function ReorderableTitleList({
   const dragRef = useRef<DragState | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const rowElements = useRef(new Map<string, HTMLLIElement>());
-  const raised = useRef<WriteFailureHandle | null>(null);
 
   /**
    * Which slot the dragged row is over, from where its centre actually sits rather than
@@ -117,36 +101,11 @@ export function ReorderableTitleList({
 
   function commit(titleId: string, fromIndex: number, toIndex: number) {
     if (fromIndex === toIndex) return;
-    const previous = order;
-    const moved = previous[fromIndex];
-    const next = reordered(previous, fromIndex, toIndex);
-    setOrder(next);
-    setAnnouncement(`${moved.name} moved to position ${toIndex + 1} of ${next.length}.`);
-    void persist(titleId, toIndex + 1, previous, moved.name);
-  }
-
-  async function persist(
-    titleId: string,
-    newPosition: number,
-    previous: readonly ListDetailTitleRow[],
-    titleName: string,
-  ) {
-    const outcome = await attemptReorder(listId, titleId, newPosition);
-
-    if (outcome.ok) {
-      raised.current?.resolve();
-      raised.current = null;
-      return;
-    }
-
-    setOrder(previous);
-
-    if (raised.current) return;
-    raised.current = writeFailures.raise({
-      title: titleName,
-      reference: outcome.reference,
-      retry: () => void persist(titleId, newPosition, previous, titleName),
-    });
+    // By id: the order can change during a drag, when a write is answered.
+    const moved = order.find((one) => one.titleId === titleId);
+    if (!moved) return;
+    setAnnouncement(`${moved.name} moved to position ${toIndex + 1} of ${order.length}.`);
+    onMove(moved, toIndex + 1);
   }
 
   function onHandlePointerDown(event: PointerEvent<HTMLButtonElement>, index: number, titleId: string) {
@@ -292,19 +251,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-/** The new order, with `position` renumbered `1..length` to match — the one place that
- *  arithmetic happens, so a row's printed number and what gets persisted never disagree. */
-function reordered(
-  titles: readonly ListDetailTitleRow[],
-  fromIndex: number,
-  toIndex: number,
-): ListDetailTitleRow[] {
-  const copy = titles.slice();
-  const [moved] = copy.splice(fromIndex, 1);
-  copy.splice(toIndex, 0, moved);
-  return copy.map((one, index) => ({ ...one, position: index + 1 }));
-}
-
 /** How far row `index` shifts to open a gap for the row being dragged, in pixels — zero
  *  for everything outside the range between the drag's start and where the pointer is
  *  now. */
@@ -317,16 +263,3 @@ function shiftFor(index: number, dragState: DragState | null, hoverIndex: number
 
   return index >= hoverIndex && index < dragState.startIndex ? dragState.rowHeight : 0;
 }
-
-export async function attemptReorder(
-  listId: string,
-  titleId: string,
-  newPosition: number,
-): Promise<ReorderListOutcome> {
-  try {
-    return await reorderListAction(listId, titleId, newPosition);
-  } catch (error) {
-    return { ok: false, reference: referenceFor(error, { surface: "lists" }) };
-  }
-}
-

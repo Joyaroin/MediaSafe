@@ -1,8 +1,7 @@
 import type { Metadata, Viewport } from "next";
 
-import { ActionToasts } from "@/app/(signed-in)/library/action-toast-toasts";
 import { OfflineBanner } from "@/errors/offline-banner";
-import { WriteFailureToasts } from "@/errors/write-failure-toast";
+import { MessageStack } from "./message-stack";
 import { THEME_ATTRIBUTE, THEME_STORAGE_KEY } from "@/lib/theme";
 
 import { fontVariables } from "./fonts";
@@ -73,11 +72,7 @@ export const viewport: Viewport = {
  * - **Read failures** are *not* here. They belong to the route that failed, so they live
  *   in `app/error.tsx`, which wraps the page and leaves this layout standing.
  *
- * **The action toast (issue #307) is not one of the four failure treatments** —
- * it reports a watch that landed, not one that was lost — and it is mounted here for the
- * same structural reason the write-failure toast is: `action-toast-store.ts`'s singleton
- * has to outlive whichever row raised it, and this is the one place in the tree above
- * every row.
+ * The message stack sits above the routes so Undo and failed saves survive navigation.
  */
 export default function RootLayout({
   children,
@@ -111,8 +106,7 @@ export default function RootLayout({
             write-failure toast are already mounted, and moving them inside would change
             nothing about how they animate while adding a client boundary above them. */}
         <MotionProvider>{children}</MotionProvider>
-        <WriteFailureToasts />
-        <ActionToasts />
+        <MessageStack />
       </body>
     </html>
   );

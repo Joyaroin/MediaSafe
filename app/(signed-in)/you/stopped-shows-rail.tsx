@@ -6,6 +6,7 @@ import { resumeAction } from "@/app/(signed-in)/library/give-up-action";
 import { PILL_TARGET, SECONDARY_PILL } from "@/app/buttons";
 import type { LibraryStateGroupEntry } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { startAgain, type ResumeOutcome } from "./start-again";
 import { YouRail } from "./you-rail";
@@ -63,13 +64,14 @@ export function StoppedShowsRail({ entries }: { readonly entries: readonly Libra
   );
 }
 
-/** The action, with a request that never arrived reported as the lost write it is —
- *  `title-actions.tsx`'s `resume`, for the same reason. */
+/** The action, with a request that never arrived reported as the lost write it is, as
+ *  `watch-marks.ts`'s `send` does for a title page's saves. */
 async function resume(libraryEntryId: string): Promise<ResumeOutcome> {
   try {
     const outcome = await resumeAction(libraryEntryId);
     return outcome.ok ? { ok: true } : outcome;
   } catch (error) {
+    rethrowFromWrite(error);
     return { ok: false, reference: referenceFor(error, { surface: "resume" }) };
   }
 }
