@@ -30,7 +30,8 @@ import { watchMarks } from "./watch-marks";
  * `watchMarks.rewatch` on an already-watched episode, which writes a second `watch` row —
  * a rewatch, in exactly the domain's sense. Nothing about the data model changed to allow
  * this; the button was deleted and the rows never stopped existing. An earlier *Rewatch*
- * not known to be saved has its key used again, unless a removal was pressed since.
+ * not known to be saved has its key used again, unless a removal that landed, or may still
+ * land, was pressed since.
  *
  * It *is* the mark: the row's own optimistic appearance, the same idempotency key discipline, the same lost-write toast.
  * The tick draws again, which is right — a watch was recorded.
