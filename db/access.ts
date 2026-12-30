@@ -1430,6 +1430,32 @@ export async function applyImportChunk(
  */
 const APP_WATCH_SOURCE = "app";
 
+/** Serialize title-page watch writes across tabs before testing whether a row exists. */
+async function lockWatchEntry(
+  userId: UserId,
+  libraryEntryId: string,
+  tx: Executor,
+): Promise<{ titleId: string }> {
+  const [entry] = await tx
+    .select({ titleId: libraryEntry.titleId })
+    .from(libraryEntry)
+    .where(and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, libraryEntryId)))
+    .for("no key update");
+
+  if (!entry) {
+    throw new Error(`Library entry ${libraryEntryId} was not found in this account's library.`);
+  }
+  return entry;
+}
+
+function watchSubject(userId: UserId, params: UnwatchParams) {
+  return and(
+    ownedBy(userId, watch),
+    eq(watch.libraryEntryId, params.libraryEntryId),
+    params.episodeId === null ? isNull(watch.episodeId) : eq(watch.episodeId, params.episodeId),
+  );
+}
+
 /**
  * What one click needs, and everything about it that is the caller's to decide.
  *
@@ -1450,6 +1476,8 @@ export interface RecordWatchParams {
   /** `null` for a film; a real `episode.id` for a show. */
   readonly episodeId: string | null;
   readonly sourceKey: string;
+  /** A tick fills a gap. A Rewatch and a request from an older page can add a watch. */
+  readonly onlyIfUnwatched?: boolean;
 }
 
 /** Whether the click wrote a new watch, or found a retry of one already there. */
@@ -1514,22 +1542,11 @@ export async function recordWatch(
   executor: Executor = getDb(),
 ): Promise<RecordWatchOutcome> {
   return executor.transaction(async (tx) => {
-    // Built once and reused by both statements below — the isolation predicate is the
-    // one thing this function may never spell two different ways.
-    const entryFilter = and(
-      ownedBy(userId, libraryEntry),
-      eq(libraryEntry.id, params.libraryEntryId),
-    );
-
-    const [entry] = await tx
-      .select({ titleId: libraryEntry.titleId })
-      .from(libraryEntry)
-      .where(entryFilter);
-
-    if (!entry) {
-      throw new Error(
-        `Library entry ${params.libraryEntryId} was not found in this account's library.`,
-      );
+    const entry = await lockWatchEntry(userId, params.libraryEntryId, tx);
+    if (params.onlyIfUnwatched) {
+      const [existing] = await tx.select({ id: watch.id }).from(watch)
+        .where(watchSubject(userId, params)).limit(1);
+      if (existing) return { recorded: false };
     }
 
     const written = await tx
@@ -1551,7 +1568,10 @@ export async function recordWatch(
 
     const recorded = written.length > 0;
     if (recorded) {
-      await tx.update(libraryEntry).set({ abandonedAt: null }).where(entryFilter);
+      await tx.update(libraryEntry).set({ abandonedAt: null }).where(and(
+        ownedBy(userId, libraryEntry),
+        eq(libraryEntry.id, params.libraryEntryId),
+      ));
     }
 
     return { recorded };
@@ -1635,43 +1655,17 @@ export async function undoWatch(
   executor: Executor = getDb(),
 ): Promise<UnwatchOutcome> {
   return executor.transaction(async (tx) => {
-    const [entry] = await tx
-      .select({ id: libraryEntry.id })
-      .from(libraryEntry)
-      .where(and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, params.libraryEntryId)));
-
-    if (!entry) {
-      throw new Error(
-        `Library entry ${params.libraryEntryId} was not found in this account's library.`,
-      );
-    }
-
-    // A film's watch carries no episode, so the two cases are `IS NULL` and `=` — not one
-    // comparison that would silently match nothing for every film. `unwatch`'s own note.
-    const onThisEpisode =
-      params.episodeId === null
-        ? isNull(watch.episodeId)
-        : eq(watch.episodeId, params.episodeId);
+    await lockWatchEntry(userId, params.libraryEntryId, tx);
 
     const [newest] = await tx
       .select({ id: watch.id })
       .from(watch)
-      .where(
-        and(
-          ownedBy(userId, watch),
-          eq(watch.libraryEntryId, params.libraryEntryId),
-          onThisEpisode,
-        ),
-      )
+      .where(watchSubject(userId, params))
       .orderBy(sql`${watch.watchedAt} desc nulls last`, desc(watch.id))
       .limit(1);
 
     if (newest === undefined) return { removed: false };
 
-    /* Chosen and deleted inside one transaction, so nothing inserts between the two and
-       leaves this removing a row that is no longer the newest. Two presses racing resolve
-       honestly: one takes the row, the other finds it gone and reports `removed: false`,
-       which is what that field has always meant. */
     const removed = await tx
       .delete(watch)
       .where(and(ownedBy(userId, watch), eq(watch.id, newest.id)))
@@ -1759,33 +1753,11 @@ export async function unwatch(
   executor: Executor = getDb(),
 ): Promise<UnwatchOutcome> {
   return executor.transaction(async (tx) => {
-    const [entry] = await tx
-      .select({ id: libraryEntry.id })
-      .from(libraryEntry)
-      .where(and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, params.libraryEntryId)));
-
-    if (!entry) {
-      throw new Error(
-        `Library entry ${params.libraryEntryId} was not found in this account's library.`,
-      );
-    }
-
-    // A film's watch carries no episode, so the two cases are `IS NULL` and `=` — not one
-    // comparison that would silently match nothing for every film.
-    const onThisEpisode =
-      params.episodeId === null
-        ? isNull(watch.episodeId)
-        : eq(watch.episodeId, params.episodeId);
+    await lockWatchEntry(userId, params.libraryEntryId, tx);
 
     const removed = await tx
       .delete(watch)
-      .where(
-        and(
-          ownedBy(userId, watch),
-          eq(watch.libraryEntryId, params.libraryEntryId),
-          onThisEpisode,
-        ),
-      )
+      .where(watchSubject(userId, params))
       .returning({ id: watch.id });
 
     return { removed: removed.length > 0 };
@@ -1837,6 +1809,26 @@ export interface MarkWatchedUpToParams {
  */
 export interface MarkWatchedUpToOutcome {
   readonly recorded: number;
+  readonly coveredEpisodeIds: readonly string[];
+}
+
+async function regularEpisodesThrough(
+  tx: Executor,
+  titleId: string,
+  params: Pick<MarkWatchedUpToParams, "libraryEntryId" | "upToEpisodeId">,
+): Promise<string[]> {
+  const episodes = await tx
+    .select({ id: episode.id, seasonNo: episode.seasonNo, episodeNo: episode.episodeNo })
+    .from(episode)
+    .where(eq(episode.titleId, titleId))
+    .orderBy(episode.seasonNo, episode.episodeNo);
+  const through = episodes.findIndex((one) => one.id === params.upToEpisodeId);
+  if (through === -1) {
+    throw new Error(
+      `Episode ${params.upToEpisodeId} is not an episode of library entry ${params.libraryEntryId}'s title.`,
+    );
+  }
+  return episodes.slice(0, through + 1).filter((one) => one.seasonNo > 0).map((one) => one.id);
 }
 
 /**
@@ -1929,80 +1921,40 @@ export async function markWatchedUpTo(
   executor: Executor = getDb(),
 ): Promise<MarkWatchedUpToOutcome> {
   return executor.transaction(async (tx) => {
-    const [entry] = await tx
-      .select({ titleId: libraryEntry.titleId })
-      .from(libraryEntry)
-      .where(
-        and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, params.libraryEntryId)),
-      );
+    const entry = await lockWatchEntry(userId, params.libraryEntryId, tx);
 
-    if (!entry) {
-      throw new Error(
-        `Library entry ${params.libraryEntryId} was not found in this account's library.`,
-      );
-    }
-
-    // Every episode of this title, in the show's own order — the same `orderBy`
-    // `getTitleDetail` reads, so this and the surface that drew the control agree about
-    // what "earlier" means rather than each deciding it.
-    const episodes = await tx
-      .select({
-        id: episode.id,
-        seasonNo: episode.seasonNo,
-        episodeNo: episode.episodeNo,
-      })
-      .from(episode)
-      .where(eq(episode.titleId, entry.titleId))
-      .orderBy(episode.seasonNo, episode.episodeNo);
-
-    const through = episodes.find((one) => one.id === params.upToEpisodeId);
-    if (!through) {
-      throw new Error(
-        `Episode ${params.upToEpisodeId} is not an episode of library entry ${params.libraryEntryId}'s title.`,
-      );
-    }
-
+    const coveredEpisodeIds = await regularEpisodesThrough(tx, entry.titleId, params);
     const watchedRows = await tx
       .select({ episodeId: watch.episodeId })
       .from(watch)
-      .where(eq(watch.libraryEntryId, params.libraryEntryId));
+      .where(and(ownedBy(userId, watch), eq(watch.libraryEntryId, params.libraryEntryId)));
     const alreadyWatched = new Set(
       watchedRows.map((one) => one.episodeId).filter((id) => id !== null),
     );
 
-    const covered = episodes.filter(
-      (one) =>
-        one.seasonNo > 0 &&
-        // Lexicographic over the pair, exactly as `library_entry_up_next`'s own row
-        // comparison is: at or before this episode of this season, or anywhere in an
-        // earlier one. A special is excluded by the test above rather than by ordering —
-        // season 0 sorts first, so pressing one covers nothing at all.
-        (one.seasonNo < through.seasonNo ||
-          (one.seasonNo === through.seasonNo && one.episodeNo <= through.episodeNo)) &&
-        !alreadyWatched.has(one.id),
-    );
+    const covered = coveredEpisodeIds.filter((id) => !alreadyWatched.has(id));
 
-    if (covered.length === 0) return { recorded: 0 };
+    if (covered.length === 0) return { recorded: 0, coveredEpisodeIds };
 
     const written = await tx
       .insert(watch)
       .values(
-        covered.map((one) => ({
+        covered.map((episodeId) => ({
           userId,
           libraryEntryId: params.libraryEntryId,
           titleId: entry.titleId,
-          episodeId: one.id,
+          episodeId,
           // The transaction's own instant, so the whole press is one moment in the
           // record rather than sixty-two of them microseconds apart.
           watchedAt: sql`now()`,
           source: APP_WATCH_SOURCE,
-          sourceKey: `${params.sourceKey}:${one.id}`,
+          sourceKey: `${params.sourceKey}:${episodeId}`,
         })),
       )
       .onConflictDoNothing({ target: [watch.userId, watch.source, watch.sourceKey] })
       .returning({ id: watch.id });
 
-    return { recorded: written.length };
+    return { recorded: written.length, coveredEpisodeIds };
   });
 }
 
@@ -2031,11 +1983,13 @@ export interface UndoMarkWatchedUpToParams {
   readonly libraryEntryId: string;
   /** The key the press was sent with — the stroke's, minted in the browser. */
   readonly sourceKey: string;
+  readonly upToEpisodeId?: string;
 }
 
 export interface UndoMarkWatchedUpToOutcome {
   /** How many rows the press had written and this took back. */
   readonly removed: number;
+  readonly coveredEpisodeIds: readonly string[];
 }
 
 export async function undoMarkWatchedUpTo(
@@ -2044,16 +1998,12 @@ export async function undoMarkWatchedUpTo(
   executor: Executor = getDb(),
 ): Promise<UndoMarkWatchedUpToOutcome> {
   return executor.transaction(async (tx) => {
-    const [entry] = await tx
-      .select({ id: libraryEntry.id })
-      .from(libraryEntry)
-      .where(and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, params.libraryEntryId)));
-
-    if (!entry) {
-      throw new Error(
-        `Library entry ${params.libraryEntryId} was not found in this account's library.`,
-      );
-    }
+    const entry = await lockWatchEntry(userId, params.libraryEntryId, tx);
+    const covered = params.upToEpisodeId === undefined ? null :
+      await regularEpisodesThrough(tx, entry.titleId, {
+        libraryEntryId: params.libraryEntryId,
+        upToEpisodeId: params.upToEpisodeId,
+      });
 
     const removed = await tx
       .delete(watch)
@@ -2065,10 +2015,48 @@ export async function undoMarkWatchedUpTo(
           sql`starts_with(${watch.sourceKey}, ${`${params.sourceKey}:`})`,
         ),
       )
-      .returning({ id: watch.id });
+      .returning({ episodeId: watch.episodeId });
 
-    return { removed: removed.length };
+    const removedEpisodes = removed.flatMap((row) => row.episodeId === null ? [] : [row.episodeId]);
+    return {
+      removed: removed.length,
+      coveredEpisodeIds: [...new Set([...(covered ?? []), ...removedEpisodes])],
+    };
   });
+}
+
+export interface EpisodeWatchReading {
+  readonly episodeId: string | null;
+  readonly watches: number;
+  /** Oldest first. Only app rows participate in a retry or a stroke's Undo. */
+  readonly appKeys: readonly (string | null)[];
+}
+
+/** Read the counts, including zeroes, before the write releases the title's lock. */
+export async function readEpisodeWatches(
+  userId: UserId,
+  libraryEntryId: string,
+  episodeIds: readonly (string | null)[],
+  tx: Executor,
+): Promise<EpisodeWatchReading[]> {
+  if (episodeIds.length === 0) return [];
+  const ids = episodeIds.filter((id) => id !== null);
+  const rows = await tx
+    .select({ episodeId: watch.episodeId, source: watch.source, sourceKey: watch.sourceKey })
+    .from(watch)
+    .where(and(
+      ownedBy(userId, watch),
+      eq(watch.libraryEntryId, libraryEntryId),
+      ids.length === 0 ? isNull(watch.episodeId) : inArray(watch.episodeId, ids),
+    ))
+    .orderBy(sql`${watch.watchedAt} asc nulls first`, watch.id);
+  const keys = new Map<string | null, (string | null)[]>(
+    episodeIds.map((episodeId) => [episodeId, []]),
+  );
+  for (const row of rows) {
+    keys.get(row.episodeId)?.push(row.source === APP_WATCH_SOURCE ? row.sourceKey : null);
+  }
+  return Array.from(keys, ([episodeId, appKeys]) => ({ episodeId, appKeys, watches: appKeys.length }));
 }
 
 /**

@@ -148,6 +148,7 @@ export function useWatchMark({
             episode: episodeName,
             undo: () => void watchMarks.undo(subject, naming),
             also: also?.(),
+            canRun: () => !watchMarks.painting(libraryEntryId),
           });
           // The page follows the write whether or not this press still owns the bar.
           onRecorded?.();

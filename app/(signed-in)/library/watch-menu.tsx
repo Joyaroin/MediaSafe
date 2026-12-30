@@ -117,6 +117,7 @@ export function WatchMenu({
   const watches = watchMarks.read(subject)?.watches ?? initialWatches;
 
   function rewatch(): void {
+    if (watchMarks.painting(libraryEntryId)) return;
     // Closed first, then written — `MarkUpToDialog`'s order and its reason: the row
     // behind this dialog is the feedback, and it has already changed by the time the
     // request leaves.
@@ -125,11 +126,13 @@ export function WatchMenu({
   }
 
   function undo(): void {
+    if (watchMarks.painting(libraryEntryId)) return;
     ref.current?.close();
     void watchMarks.undo(subject, naming);
   }
 
   function unwatch(): void {
+    if (watchMarks.painting(libraryEntryId)) return;
     // Still the same write it always made — issue #315 only moves the press that starts
     // it behind a confirmation. Closed first, then written, `MarkUpToDialog`'s order and
     // its reason: the row behind this dialog is the feedback, and it has already changed

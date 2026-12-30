@@ -9,7 +9,7 @@ import { IN_FLIGHT } from "@/errors/recovery-buttons";
 import type { TitleKind } from "@/tmdb/mirror";
 import { CheckmarkIcon } from "./checkmark-icon";
 import { EpisodeRow, SeasonRows } from "./episode-row";
-import { coveredUpTo, markUpToCount } from "./mark-up-to";
+import { coveredUpTo, episodesUpTo, markUpToCount } from "./mark-up-to";
 import { MarkUpToDialog } from "./mark-up-to-dialog";
 import { episodeCount, strokeSummary } from "./paint-to-mark";
 import { usePaintToMark } from "./use-paint-to-mark";
@@ -232,6 +232,7 @@ function SeasonList({
     today,
     list,
     saving: () => watchMarks.saving(libraryEntryId),
+    startPainting: () => watchMarks.startPainting(libraryEntryId),
     onStroke(_start, through) {
       const to = currentEpisodes[through];
       // The existing write, exactly: *watched up to* the last filled episode — which also
@@ -243,7 +244,7 @@ function SeasonList({
         title: titleName,
         episode: `${markUpToCount(covered)}, through ${episodeFullName(to)}`,
       };
-      void watchMarks.markStroke(subject(to), covered.map(subject), naming, {
+      void watchMarks.markStroke(subject(to), episodesUpTo(live, to).map(subject), naming, {
         message: strokeSummary(covered.length),
         undoLabel: `Undo marking ${episodeCount(covered.length)} watched`,
       });
@@ -270,7 +271,9 @@ function SeasonList({
           seasonTarget === null ? null : (
             <button
               type="button"
-              onClick={() => setConfirming(seasonTarget)}
+              onClick={() => {
+                if (!watchMarks.painting(libraryEntryId)) setConfirming(seasonTarget);
+              }}
               className={SECONDARY_BUTTON_COMPACT}
             >
               {counts.get(currentSeason)!.watched > 0 ? "Mark the rest" : "Mark season"}
@@ -290,7 +293,7 @@ function SeasonList({
               index <= paint.through
             }
             paint={index === paint.start ? paint : null}
-            covered={coveredUpTo(live, one)}
+            scope={episodesUpTo(live, one)}
             libraryEntryId={libraryEntryId}
             titleName={titleName}
             today={today}
@@ -315,6 +318,7 @@ function SeasonList({
           titleName={titleName}
           through={confirming.through}
           covered={confirming.covered}
+          scope={episodesUpTo(live, confirming.through)}
           onClosed={() => setConfirming(null)}
         />
       )}
@@ -458,7 +462,7 @@ function SeasonList({
  */
 function EpisodeLine({
   episode,
-  covered,
+  scope,
   libraryEntryId,
   titleName,
   onOpenMenu,
@@ -471,10 +475,7 @@ function EpisodeLine({
   painted?: boolean;
   /** The stroke's binding — on the Up next row only, where a stroke starts. */
   paint?: ReturnType<typeof usePaintToMark> | null;
-  /** Everything unwatched up to and including this episode when there are earlier gaps,
-   *  `null` otherwise — `mark-up-to.ts` owns that rule. Marking this episode then offers
-   *  to mark the earlier ones on its toast. */
-  covered: readonly EpisodeDetail[] | null;
+  scope: readonly EpisodeDetail[];
   libraryEntryId: string;
   titleName: string;
   /** Opens the season's one `WatchMenu` on this episode. */
@@ -483,7 +484,9 @@ function EpisodeLine({
   today: string;
 }) {
   const fullName = episodeFullName(episode);
-  const earlier = covered?.filter((one) => one.id !== episode.id) ?? [];
+  const subject = (one: EpisodeDetail): WatchSubject => ({ libraryEntryId, episodeId: one.id });
+  const earlier = scope.filter((one) => one.id !== episode.id);
+  const missing = () => earlier.filter((one) => !(watchMarks.read(subject(one))?.watched ?? one.watched));
 
   const { watched, watches, phase, pending, attempt, settle } = useWatchMark({
     initialWatched: episode.watched,
@@ -499,13 +502,23 @@ function EpisodeLine({
       earlier.length === 0
         ? undefined
         : () => ({
-            label: `Also mark ${earlier.length.toLocaleString("en-GB")} earlier`,
-            run: () =>
-              void watchMarks.markUpTo(
-                { libraryEntryId, episodeId: episode.id },
-                earlier.map((one) => ({ libraryEntryId, episodeId: one.id })),
-                { title: titleName, episode: `${markUpToCount(earlier)} before ${fullName}` },
-              ),
+            count: () => missing().length,
+            subscribe(onChange) {
+              const unsubscribes = earlier.flatMap((one) => {
+                const target = subject(one);
+                const view = watchMarks.read(target);
+                return view ? [watchMarks.subscribe(target, view, onChange)] : [];
+              });
+              return () => { for (const unsubscribe of unsubscribes) unsubscribe(); };
+            },
+            run() {
+              const covered = missing();
+              if (covered.length === 0) return;
+              void watchMarks.markUpTo(subject(episode), scope.map(subject), {
+                title: titleName,
+                episode: `${markUpToCount(covered)} before ${fullName}`,
+              });
+            },
           }),
   });
 
@@ -514,11 +527,13 @@ function EpisodeLine({
    * only: the watched mark itself is a button that opens the same menu, so none of the
    * three depends on a gesture a keyboard or a screen reader cannot make.
    */
-  const hold = useHoldGesture(watched ? () => onOpenMenu(episode) : null);
+  const hold = useHoldGesture(watched ? () => {
+    if (!watchMarks.painting(libraryEntryId)) onOpenMenu(episode);
+  } : null);
 
   function openMenu(event: React.MouseEvent): void {
     event.preventDefault();
-    if (!watched) return;
+    if (!watched || watchMarks.painting(libraryEntryId)) return;
     // A phone's own long press comes through here too, and may come before the hold's time.
     refuseThisPress();
     onOpenMenu(episode);
@@ -574,7 +589,9 @@ function EpisodeLine({
               reader — not only by holding or right-clicking the row. */}
           <button
             type="button"
-            onClick={() => onOpenMenu(episode)}
+          onClick={() => {
+            if (!watchMarks.painting(libraryEntryId)) onOpenMenu(episode);
+          }}
             disabled={pending}
             aria-label={`${fullName}, watched. Change this watch`}
             aria-haspopup="dialog"

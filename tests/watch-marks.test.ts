@@ -348,7 +348,7 @@ describe("a lost write, across surfaces", () => {
     answerRecord[0]({ ok: false, reference: "ref-1" });
     await first;
     expect(failures.get()).toHaveLength(1);
-    expect(row.view()).toEqual(UNWATCHED);
+    expect(row.view()).toMatchObject({ watched: true, watches: 1, pending: true });
 
     // And the one still on the wire settles it when it lands.
     answerRecord[1](SAVED);
@@ -530,13 +530,14 @@ describe("an Undo is one watch fewer", () => {
       const answers = { mark: answerRecord, undo: answerRemoveOne, unwatch: answerRemove };
       const row = surface(EPISODE, seen(before));
       const out = presses.map((press) => {
+        const ordinaryTick = press === "mark" && !row.view()?.watched;
         const done = marks[press](EPISODE, NAMING);
-        return { press, done, answer: answers[press].at(-1)! };
+        return { press, ordinaryTick, done, answer: answers[press].at(-1)! };
       });
       let rows = before;
       for (const index of order) {
-        const { press, done, answer } = out[index];
-        if (lands[index]) rows = AFTER[press](rows);
+        const { press, ordinaryTick, done, answer } = out[index];
+        if (lands[index]) rows = ordinaryTick ? Math.max(rows, 1) : AFTER[press](rows);
         answer(lands[index] ? SAVED : LOST);
         await done;
       }
@@ -853,6 +854,52 @@ describe("the tick's drawing", () => {
 });
 
 describe("marking watched up to an episode", () => {
+  it("takes down a lost episode mark and its retry when a bulk answer covers it", async () => {
+    const { marks, failures, surface, answerRecord, answerUpTo, recorded } = harness();
+    const row = surface(EPISODE);
+    const mark = marks.mark(EPISODE, NAMING);
+    expect(row.view()).toMatchObject({ watches: 1, pending: true });
+    answerRecord[0]({ ok: false, reference: null });
+    await mark;
+    expect(row.view()).toEqual(UNWATCHED);
+    const retry = onlyToast(failures)?.retry;
+    expect(retry).toBeTypeOf("function");
+
+    // The press's count omitted this episode. The server still covers it.
+    const bulk = marks.markUpTo(THROUGH, [THROUGH], THROUGH_NAMING);
+    expect(failures.get()).toHaveLength(1);
+    answerUpTo[0]({
+      ...SAVED,
+      episodeWatches: [{ episodeId: EPISODE.episodeId, watches: 1, appKeys: ["bulk:episode-1"] }],
+    });
+    await bulk;
+    expect(row.view()).toMatchObject({ watches: 1, pending: false });
+    expect(failures.get()).toHaveLength(0);
+    retry!();
+    expect(recorded).toHaveLength(1);
+  });
+
+  it("leaves a lost removal alert standing when a bulk save covers its episode", async () => {
+    const { marks, failures, surface, answerRemove, answerUpTo } = harness();
+    const row = surface(EPISODE, WATCHED);
+    const removal = marks.unwatch(EPISODE, NAMING);
+    expect(row.view()).toMatchObject({ watches: 0, pending: true });
+    answerRemove[0]({ ok: false, reference: null });
+    await removal;
+    const lostRemoval = onlyToast(failures);
+    expect(lostRemoval).toBeDefined();
+
+    const bulk = marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
+    expect(failures.get()).toEqual([lostRemoval]);
+    answerUpTo[0]({
+      ...SAVED,
+      episodeWatches: [{ episodeId: EPISODE.episodeId, watches: 1, appKeys: ["original"] }],
+    });
+    await bulk;
+    expect(row.view()).toEqual(WATCHED);
+    expect(failures.get()).toEqual([lostRemoval]);
+  });
+
   it("sends the episode pressed and one key, and never the set", async () => {
     const { marks, upTo, answerUpTo } = harness();
 
@@ -1234,14 +1281,14 @@ describe("whether any save of a title is unanswered", () => {
     }
   });
 
-  it("stays so while a second attempt at the same save is out, though no episode is pending", async () => {
+  it("stays so while a second attempt at the same save is out after a loss", async () => {
     const { marks, answerRecord, surface } = harness();
     const row = surface(EPISODE);
     const first = marks.mark(EPISODE, NAMING);
     const second = marks.mark(EPISODE, NAMING);
     answerRecord[0](LOST);
     await first;
-    expect(row.view()).toMatchObject({ watched: false, pending: false });
+    expect(row.view()).toMatchObject({ watched: true, pending: true });
     expect(marks.saving(libraryEntryId)).toBe(true);
 
     answerRecord[1](SAVED);

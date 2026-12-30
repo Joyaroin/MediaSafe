@@ -63,7 +63,9 @@ interface Sent {
 interface Unanswered {
   readonly params: object;
   readonly title: string;
+  readonly covers: (server: fake.FakeServer) => readonly string[];
   write(server: fake.FakeServer): void;
+  readonly allowedIncrease?: (watches: number) => number;
 }
 
 interface Press {
@@ -77,11 +79,15 @@ const key = (title: string, episode: string) => `${title}|${episode}`;
 /** Lets every promise a press or an answer set off run. */
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-function world(draw: Draw) {
+function world(draw: Draw, firstEpisodeWatched = false) {
   const server = fake.createServer();
   /** Saves not yet answered, in the order they were pressed. */
   let out: Unanswered[] = [];
   let sent: Sent[] = [];
+  const confirmed = new Map<string, readonly fake.FakeWatch[]>();
+  const lostAnswers = new Set<string>();
+  let pressedMark: "tick" | "rewatch" | undefined;
+  const markIntents = new Map<string, "tick" | "rewatch">();
   /** Episodes a press has touched: from then on the store ignores a server read of them. */
   const written = new Set<string>();
   /** Episodes a newer read changed before any press on them. */
@@ -105,6 +111,7 @@ function world(draw: Draw) {
       for (let count = [0, 0, 0, 0, 1, 2][draw(6)]; count > 0; count -= 1) importWatch(title, id);
     }
   }
+  if (firstEpisodeWatched) importWatch("entry-a", "s1e1");
 
   function hold(params: Sent["params"]): Promise<TitleWriteOutcome> {
     return new Promise((resolve, reject) => {
@@ -128,27 +135,48 @@ function world(draw: Draw) {
   function noted<Params extends { readonly libraryEntryId: string }>(
     send: (params: Params) => Promise<TitleWriteOutcome>,
     write: (server: fake.FakeServer, params: Params) => void,
+    covered: (params: Params, server: fake.FakeServer) => readonly string[],
+    allowedIncrease?: (params: Params) => (before: number) => number,
   ) {
     return (params: Params) => {
       const title = params.libraryEntryId;
-      out.push({ params, title, write: (to) => write(to, params) });
+      out.push({
+        params, title,
+        covers: (at) => covered(params, at),
+        write: (to) => write(to, params),
+        allowedIncrease: allowedIncrease?.(params),
+      });
       return send(params);
     };
   }
   const writer: WatchWriter = {
     record: noted(
       turns.record,
-      (to, p) => fake.recordWatch(to, p.libraryEntryId, p.episodeId!, p.sourceKey),
+      (to, p) => fake.recordWatch(to, p.libraryEntryId, p.episodeId!, p.sourceKey, p.onlyIfUnwatched),
+      (p) => [p.episodeId!],
+      (p) => {
+        const intent = markIntents.get(p.sourceKey) ?? pressedMark;
+        expect(intent, "a retry uses the key of a press").toBeDefined();
+        if (intent) markIntents.set(p.sourceKey, intent);
+        return (before) => intent === "rewatch" || before === 0 ? 1 : 0;
+      },
     ),
-    remove: noted(turns.remove, (to, p) => fake.unwatch(to, p.libraryEntryId, p.episodeId!)),
-    undo: noted(turns.undo, (to, p) => fake.undoWatch(to, p.libraryEntryId, p.episodeId!)),
+    remove: noted(turns.remove, (to, p) => fake.unwatch(to, p.libraryEntryId, p.episodeId!), (p) => [p.episodeId!]),
+    undo: noted(turns.undo, (to, p) => fake.undoWatch(to, p.libraryEntryId, p.episodeId!), (p) => [p.episodeId!]),
     recordUpTo: noted(
       turns.recordUpTo,
       (to, p) =>
         fake.markWatchedUpTo(to, EPISODES, p.libraryEntryId, p.upToEpisodeId, p.sourceKey),
+      (p) => fake.episodesThrough(EPISODES, p.upToEpisodeId),
+      () => (before) => before === 0 ? 1 : 0,
     ),
-    undoUpTo: noted(turns.undoUpTo, (to, p) =>
-      fake.undoMarkWatchedUpTo(to, p.libraryEntryId, p.sourceKey),
+    undoUpTo: noted(
+      turns.undoUpTo,
+      (to, p) => fake.undoMarkWatchedUpTo(to, p.libraryEntryId, p.sourceKey),
+      (p, at) => p.upToEpisodeId === undefined
+        ? at.rows.filter((row) => row.libraryEntryId === p.libraryEntryId &&
+          row.source === "app" && row.sourceKey.startsWith(`${p.sourceKey}:`)).map((row) => row.episodeId)
+        : fake.episodesThrough(EPISODES, p.upToEpisodeId),
     ),
     setStopped: turns.setStopped,
   };
@@ -162,10 +190,13 @@ function world(draw: Draw) {
     episodeId: episode,
   });
   const naming = (title: string, episode: string) => ({ title, episode });
+  const rowsFor = (title: string, episode: string, at = server) =>
+    at.rows.filter((row) => row.libraryEntryId === title && row.episodeId === episode);
 
   /** A surface showing this episode, rendered from a read of the server as it is now. */
   function read(title: string, episode: string) {
     const watches = fake.countOf(server, title, episode);
+    if (!written.has(key(title, episode))) confirmed.set(key(title, episode), rowsFor(title, episode));
     marks.subscribe(
       subject(title, episode),
       { watched: watches > 0, watches, phase: watches > 0 ? "settled" : "unwatched", pending: false },
@@ -220,23 +251,19 @@ function world(draw: Draw) {
   /** The fake's rows with every unanswered save written into them, in the order pressed. */
   function soon(): fake.FakeServer {
     const after = fake.copyOf(server);
+    after.rows = after.rows.filter((row) => !lostAnswers.has(key(row.libraryEntryId, row.episodeId)));
+    for (const at of lostAnswers) after.rows.push(...confirmed.get(at)!);
     for (const one of out) one.write(after);
     return after;
   }
 
-  function markUpTo(title: string, through: string, covered: readonly string[]) {
+  function markUpTo(title: string, through: string) {
     if (marks.saving(title)) seen.add("bulk mark while saving");
-    const throughEpisode = EPISODES.find((episode) => episode.id === through)!;
-    for (const episode of EPISODES) {
-      if (episode.seasonNo <= 0) continue;
-      const atOrBefore =
-        episode.seasonNo < throughEpisode.seasonNo ||
-        (episode.seasonNo === throughEpisode.seasonNo && episode.episodeNo <= throughEpisode.episodeNo);
-      if (atOrBefore) touch(title, episode.id);
-    }
+    const scope = fake.episodesThrough(EPISODES, through);
+    for (const episode of scope) touch(title, episode);
     return marks.markUpTo(
       subject(title, through),
-      covered.map((episode) => subject(title, episode)),
+      scope.map((episode) => subject(title, episode)),
       naming(title, through),
     );
   }
@@ -244,6 +271,7 @@ function world(draw: Draw) {
   /** `use-watch-mark.ts`'s `attempt`. *Also mark* covers what was unwatched as it was pressed. */
   function tick(title: string, episode: EpisodeDetail) {
     touch(title, episode.id);
+    pressedMark = "tick";
     void marks.mark(subject(title, episode.id), naming(title, episode.id), () => {
       const press = beginBar();
       return () =>
@@ -252,12 +280,13 @@ function world(draw: Draw) {
           also: { title, through: episode.id },
         });
     });
+    pressedMark = undefined;
   }
 
   /** A painted stroke and its Undo bar. */
-  function stroke(title: string, through: string, covered: readonly string[]) {
+  function stroke(title: string, through: string) {
     const offer = beginBar();
-    const pressing = markUpTo(title, through, covered);
+    const pressing = markUpTo(title, through);
     offer.show({
       undo: () =>
         void pressing.then((press) => {
@@ -286,7 +315,9 @@ function world(draw: Draw) {
         if (view.watched) {
           add("rewatch", `rewatch ${at}`, () => {
             touch(title, episode.id);
+            pressedMark = "rewatch";
             void marks.mark(on, names);
+            pressedMark = undefined;
           });
           add("unwatch", `unwatch ${at}`, () => {
             touch(title, episode.id);
@@ -316,9 +347,8 @@ function world(draw: Draw) {
       for (const season of SEASONS) {
         const target = seasonMarkTarget(live, season, TODAY);
         if (target !== null) {
-          const covered = target.covered.map((one) => one.id);
           add("mark season", `mark season ${season} of ${title}`, () => {
-            void markUpTo(title, target.through.id, covered);
+            void markUpTo(title, target.through.id);
           });
         }
 
@@ -327,9 +357,8 @@ function world(draw: Draw) {
         if (start < 0) continue;
         for (let to = start; to <= lastPaintable(rows, start, TODAY); to += 1) {
           const through = rows[to];
-          const covered = (coveredUpTo(live, through) ?? [through]).map((one) => one.id);
           add("stroke", `paint ${title} ${rows[start].id} to ${through.id}`, () =>
-            stroke(title, through.id, covered),
+            stroke(title, through.id),
           );
         }
       }
@@ -350,7 +379,7 @@ function world(draw: Draw) {
         if (earlier.length > 0) {
           add("also mark", "also mark earlier", () => {
             bar = null;
-            void markUpTo(also.title, also.through, earlier);
+            void markUpTo(also.title, also.through);
           });
         }
       }
@@ -366,6 +395,20 @@ function world(draw: Draw) {
   }
 
   /** Answers one title's oldest save; two titles answer in either order. */
+  function commit(save: Unanswered) {
+    const scope = save.covers(server);
+    const before = new Map(scope.map((id) => [id, fake.countOf(server, save.title, id)]));
+    save.write(server);
+    return scope.map((episodeId) => {
+      const rows = rowsFor(save.title, episodeId);
+      const prior = before.get(episodeId)!;
+      expect(rows.length).toBeLessThanOrEqual(prior + (save.allowedIncrease?.(prior) ?? 0));
+      const appKeys = rows.toSorted((one, other) => (one.watchedAt ?? -1) - (other.watchedAt ?? -1))
+        .map((row) => row.source === "app" ? row.sourceKey : null);
+      return { episodeId, watches: rows.length, appKeys };
+    });
+  }
+
   function answers(): Press[] {
     return sent.flatMap((request) => {
       const title = request.params.libraryEntryId;
@@ -380,8 +423,13 @@ function world(draw: Draw) {
         name: `answer ${title}`,
         run() {
           const save = take();
-          save.write(server);
-          request.answer({ ok: true, state: "watching", stateReadAt: (minted += 1) });
+          const episodeWatches = commit(save);
+          for (const { episodeId } of episodeWatches) {
+            const at = key(title, episodeId);
+            lostAnswers.delete(at);
+            confirmed.set(at, rowsFor(title, episodeId));
+          }
+          request.answer({ ok: true, state: "watching", stateReadAt: (minted += 1), episodeWatches });
         },
       };
       const lost: Press = {
@@ -396,7 +444,7 @@ function world(draw: Draw) {
         kind: "answer lost",
         name: `commit ${title}'s save and lose its answer`,
         run() {
-          take().write(server);
+          for (const { episodeId } of commit(take())) lostAnswers.add(key(title, episodeId));
           request.drop("answer lost");
         },
       };
@@ -426,6 +474,7 @@ function world(draw: Draw) {
     seen,
     unanswered: () => out.length,
     titlesOut: () => sent.length,
+    count: (title: string, episode: string) => fake.countOf(server, title, episode),
   };
 }
 
@@ -468,6 +517,35 @@ async function play(seed: number) {
 }
 
 describe("the watch store, pressed at random", () => {
+  it.each(["first", "second"] as const)(
+    "ticks once after two lost stroke replies when only the %s stroke committed",
+    async (committed) => {
+      const game = world(() => 0, true);
+      async function act(name: string, answer = false) {
+        const press = (answer ? game.answers() : game.presses()).find((one) => one.name === name);
+        expect(press, name).toBeDefined();
+        press!.run();
+        await flush();
+        expect(game.wrong(), name).toBeNull();
+      }
+
+      await act("paint entry-a s1e2 to s1e2");
+      await act(committed === "first" ? "commit entry-a's save and lose its answer" : "lose entry-a's save", true);
+      await act("paint entry-a s1e2 to s1e3");
+      await act(committed === "second" ? "commit entry-a's save and lose its answer" : "lose entry-a's save", true);
+      expect(game.count("entry-a", "s1e2")).toBe(1);
+      expect(game.count("entry-a", "s1e3")).toBe(committed === "first" ? 0 : 1);
+
+      await act("tick entry-a s1e2");
+      await act("answer entry-a", true);
+      expect(game.count("entry-a", "s1e2")).toBe(1);
+      await act("bar undo");
+      await act("answer entry-a", true);
+      expect(game.count("entry-a", "s1e2")).toBe(0);
+      expect(game.count("entry-a", "s1e3")).toBe(committed === "first" ? 0 : 1);
+    },
+  );
+
   it("shows what the server has, with the unanswered presses written into it", async () => {
     const only = process.env.WATCH_STORE_SEED;
     // A mistyped seed would otherwise run some other one, and pass.

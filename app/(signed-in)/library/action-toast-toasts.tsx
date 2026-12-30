@@ -1,16 +1,11 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
+
+import { focusMain } from "@/app/focus-main";
 
 import type { RaisedAction } from "./action-toast";
 import { actionToasts } from "./action-toast-store";
-
-function focusMain(): void {
-  const main = document.querySelector("main");
-  if (!main) return;
-  if (!main.hasAttribute("tabindex")) main.tabIndex = -1;
-  main.focus({ preventScroll: true });
-}
 
 function restoreFocusWhenRemoved(bar: HTMLDivElement | null) {
   if (!bar) return;
@@ -21,15 +16,27 @@ function restoreFocusWhenRemoved(bar: HTMLDivElement | null) {
 
 const BUTTON =
   "min-h-11 max-w-full shrink-0 rounded-[var(--radius-full)] px-2 text-note font-semibold hover:bg-ground/10 focus-visible:outline-ground focus-visible:outline-offset-0 sm:px-3";
+const noEarlier = () => 0;
+const noSubscription = () => () => {};
 
 function UndoBar({ offer }: { readonly offer: RaisedAction }) {
   function run(action: () => void): void {
+    if (offer.canRun?.() === false) return;
     if (!actionToasts.dismiss(offer.id)) return;
     focusMain();
     action();
   }
 
   const also = offer.also;
+  const countEarlier = also?.count ?? noEarlier;
+  const count = useSyncExternalStore(also?.subscribe ?? noSubscription, countEarlier, countEarlier);
+  const undo = useRef<HTMLButtonElement>(null);
+  const focusUndoWhenRemoved = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (document.activeElement === button) undo.current?.focus({ preventScroll: true });
+    };
+  }, []);
 
   return (
     <div
@@ -45,12 +52,18 @@ function UndoBar({ offer }: { readonly offer: RaisedAction }) {
         <p className="line-clamp-2 text-note wrap-anywhere">{offer.message ?? "Watched."}</p>
       </div>
       <div className="-mr-1 flex shrink-0 flex-wrap items-center justify-end">
-        {also ? (
-          <button type="button" onClick={() => run(also.run)} className={BUTTON}>
-            {also.label}
+        {also && count > 0 ? (
+          <button
+            ref={focusUndoWhenRemoved}
+            type="button"
+            onClick={() => { if (also.count() > 0) run(also.run); }}
+            className={BUTTON}
+          >
+            Also mark {count.toLocaleString("en-GB")} earlier
           </button>
         ) : null}
         <button
+          ref={undo}
           type="button"
           onClick={() => run(offer.undo)}
           aria-label={offer.undoLabel}

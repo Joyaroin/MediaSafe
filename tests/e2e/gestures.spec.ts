@@ -157,7 +157,7 @@ test.describe("paint to mark", () => {
   const bar = (page: Page) => page.locator("[data-undo-bar]");
   const failed = (page: Page) => page.getByRole("alert").filter({ hasText: "That did not save" });
 
-  async function paint(page: Page, from: number, through: number) {
+  async function beginPaint(page: Page, from: number, through: number) {
     await episodeRow(page, through).scrollIntoViewIfNeeded();
     const startTick = tick(page, from);
     await expect(episodeRow(page, from)).toContainText("Up next");
@@ -170,6 +170,10 @@ test.describe("paint to mark", () => {
     await expect(startTick).toHaveAttribute("data-painting", "");
     await page.mouse.move(start.x + start.width / 2, last.y + last.height / 2, { steps: 16 });
     await expect(tick(page, through).locator(".bg-text")).toBeVisible();
+  }
+
+  async function paint(page: Page, from: number, through: number) {
+    await beginPaint(page, from, through);
     await page.mouse.up();
   }
 
@@ -206,8 +210,9 @@ test.describe("paint to mark", () => {
   async function holdWrite(page: Page, field: "upToEpisodeId" | "episodeId" | "sourceKey") {
     let capture!: (route: Route) => void;
     const captured = new Promise<Route>((resolve) => { capture = resolve; });
-    let resume!: (outcome: "continue" | "abort") => void;
-    const decision = new Promise<"continue" | "abort">((resolve) => { resume = resolve; });
+    type Outcome = "continue" | "abort" | "drop answer";
+    let resume!: (outcome: Outcome) => void;
+    const decision = new Promise<Outcome>((resolve) => { resume = resolve; });
     let holding = false;
     async function hold(route: Route) {
       if (holding || !isAction(route.request()) || !route.request().postData()?.includes(`"${field}"`)) {
@@ -215,13 +220,15 @@ test.describe("paint to mark", () => {
       }
       holding = true;
       capture(route);
-      if (await decision === "abort") await route.abort("failed");
-      else await route.continue();
+      const outcome = await decision;
+      if (outcome === "continue") return route.continue();
+      if (outcome === "drop answer") expect((await route.fetch()).ok()).toBe(true);
+      return route.abort("failed");
     }
     await page.route("**/*", hold);
     return {
       captured,
-      async release(outcome: "continue" | "abort" = "continue") {
+      async release(outcome: Outcome = "continue") {
         await captured;
         resume(outcome);
       },
@@ -276,6 +283,135 @@ test.describe("paint to mark", () => {
     await expect.poll(async () => (await rowsOf(page)).filter((row) => row.includes("[busy]"))).toEqual([]);
     return rowsOf(page);
   }
+
+  const seasonMark = (page: Page) => episodes(page).getByRole("button", { name: /^Mark (season|the rest)$/ });
+  const confirmMark = (page: Page) => page.getByRole("dialog").getByRole("button", { name: /^Record / });
+
+  async function watchScreens(page: Page, state: string) {
+    const folder = process.env.WATCH_742_SCREENSHOTS;
+    if (!folder) return;
+    mkdirSync(folder, { recursive: true });
+    const viewport = page.viewportSize()!;
+    for (const [name, width, height] of [["desktop", 1360, 1024], ["phone", 390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.screenshot({ path: path.join(folder, `${state}-${name}.png`) });
+    }
+    await page.setViewportSize(viewport);
+  }
+
+  async function matchesReload(page: Page) {
+    const rows = await settledRows(page);
+    await page.reload();
+    expect(await settledRows(page)).toEqual(rows);
+  }
+
+  test("a landed season save takes the lost tick alert down and returns focus to main", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const mark = await holdWrite(page, "episodeId");
+    await tick(page, 2).click();
+    expect((await mark.captured).request().postData()).toContain('"onlyIfUnwatched":true');
+    await mark.release("abort");
+
+    const retry = failed(page).getByRole("button", { name: "Try again" });
+    await expect(retry).toBeVisible();
+    expect(await watchesOf(show, 2)).toBe(0);
+    await watchScreens(page, "lost-tick");
+    const bulk = await holdWrite(page, "upToEpisodeId");
+    await seasonMark(page).click();
+    await confirmMark(page).click();
+    expect(JSON.parse((await bulk.captured).request().postData()!)[0].upToEpisodeId).toBeTruthy();
+    await retry.focus();
+    await expect(retry).toBeFocused();
+    await watchScreens(page, "season-pending");
+    await bulk.release();
+    await expect(failed(page)).toHaveCount(0);
+    await expect(page.getByRole("main")).toBeFocused();
+    await expect(retry).toHaveCount(0);
+    expect(await watchesOf(show, 2)).toBe(1);
+    await watchScreens(page, "season-saved");
+    await matchesReload(page);
+  });
+
+  test("a season save covers a pending tick that its confirmation did not count", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const mark = await holdWrite(page, "episodeId");
+    const bulk = await holdWrite(page, "upToEpisodeId");
+    await tick(page, 2).click();
+    await mark.captured;
+    await seasonMark(page).click();
+    await expect(confirmMark(page)).toHaveText("Record 6 episodes");
+    await confirmMark(page).click();
+    await expect(tick(page, 2)).toHaveCount(0);
+    expect(await watchesOf(show, 2)).toBe(0);
+    await mark.release("abort");
+    await expect(failed(page)).toHaveCount(1);
+    await bulk.captured;
+    await expect(tick(page, 2)).toHaveCount(0);
+    expect(await watchesOf(show, 2)).toBe(0);
+    await bulk.release();
+    await expect(failed(page)).toHaveCount(0);
+    expect(await watchesOf(show, 2)).toBe(1);
+    await matchesReload(page);
+  });
+
+  test("a tick after a stroke's lost answer matches a reload without a rewatch", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const stroke = await holdWrite(page, "upToEpisodeId");
+    await paint(page, 2, 3);
+    await stroke.captured;
+    await stroke.release("drop answer");
+    await expect(failed(page)).toHaveCount(1);
+    await expect(tick(page, 2)).toBeEnabled();
+    expect(await watchesOf(show, 2)).toBe(1);
+    await watchScreens(page, "stroke-answer-lost");
+    await tick(page, 2).click();
+    await expect(bar(page)).toContainText("Fixture Episode 2");
+    expect(await watchesOf(show, 2)).toBe(1);
+    // The next answered save of episode 3 reconciles its own gap.
+    await tick(page, 3).click();
+    await expect(bar(page)).toContainText("Fixture Episode 3");
+    expect(await watchesOf(show, 3)).toBe(1);
+    await expect(failed(page)).toHaveCount(1);
+    await matchesReload(page);
+  });
+
+  test("the active stroke refuses the title's main tick, list ticks and watch menu", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const mainTick = page.getByRole("button", { name: "Mark Season 1, Episode 2 — Fixture Episode 2 watched", exact: true }).first();
+    await expect(mainTick).toBeEnabled();
+    await expect(mainTick).toHaveText(/Mark S1 E2 watched/i);
+    const saves: Request[] = [];
+    page.on("request", (request) => { if (isAction(request)) saves.push(request); });
+
+    await beginPaint(page, 2, 3);
+    await mainTick.press("Enter");
+    const other = (await tick(page, 4).boundingBox())!;
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: other.x + other.width / 2, y: other.y + other.height / 2 }],
+    });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await episodeRow(page, 1).getByRole("button", { name: /Change this watch/ }).press("Enter");
+    await seasonMark(page).press("Enter");
+    await expect(page.getByRole("dialog", { includeHidden: false })).toHaveCount(0);
+    await expect(tick(page, 2)).toHaveAttribute("data-painting", "");
+    expect(await watchesOf(show, 2)).toBe(0);
+    expect(await watchesOf(show, 4)).toBe(0);
+    expect(saves).toHaveLength(0);
+    const saved = page.waitForResponse((response) => isAction(response.request()));
+    await page.mouse.up();
+    expect((await saved).request().postData()).toContain('"upToEpisodeId"');
+    await expect(bar(page)).toContainText("2 episodes marked");
+    expect(saves).toHaveLength(1);
+    expect(await watchesOf(show, 2)).toBe(1);
+    expect(await watchesOf(show, 4)).toBe(0);
+    await matchesReload(page);
+  });
 
   test("a hold that drifts before the ring closes is a scroll, and records nothing", async ({
     page,

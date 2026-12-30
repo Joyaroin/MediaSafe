@@ -73,14 +73,17 @@ export function coveredUpTo(
   episodes: readonly EpisodeDetail[],
   through: EpisodeDetail,
 ): readonly EpisodeDetail[] | null {
-  if (through.seasonNo <= 0) return null;
-
-  const covered = episodes.filter(
-    (one) => one.seasonNo > 0 && atOrBefore(one, through) && !one.watched,
-  );
+  const covered = episodesUpTo(episodes, through).filter((one) => !one.watched);
 
   const hasEarlier = covered.some((one) => one.id !== through.id);
   return hasEarlier ? covered : null;
+}
+
+export function episodesUpTo(
+  episodes: readonly EpisodeDetail[],
+  through: EpisodeDetail,
+): readonly EpisodeDetail[] {
+  return episodes.filter((one) => one.seasonNo > 0 && atOrBefore(one, through));
 }
 
 /**

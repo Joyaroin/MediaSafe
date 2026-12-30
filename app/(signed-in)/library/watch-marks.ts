@@ -1,6 +1,6 @@
 "use client";
 
-import type { LibraryState, TitleStateReading } from "@/db/access";
+import type { EpisodeWatchReading, LibraryState, TitleStateReading } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromRead, rethrowFromWrite } from "@/errors/signed-out";
 import {
@@ -170,6 +170,7 @@ export interface WatchWriter {
     readonly libraryEntryId: string;
     readonly episodeId: string | null;
     readonly sourceKey: string;
+    readonly onlyIfUnwatched?: boolean;
   }): Promise<TitleWriteOutcome>;
   remove(params: {
     readonly libraryEntryId: string;
@@ -196,6 +197,7 @@ export interface WatchWriter {
   undoUpTo(params: {
     readonly libraryEntryId: string;
     readonly sourceKey: string;
+    readonly upToEpisodeId?: string;
   }): Promise<TitleWriteOutcome>;
   setStopped(params: {
     readonly libraryEntryId: string;
@@ -217,11 +219,11 @@ export interface WatchMarks {
   /** This episode's shared view, or `null` if no surface has ever shown it. */
   read(subject: WatchSubject): WatchMarkView | null;
   /**
-   * Whether any save of this title is still unanswered, one waiting its turn included. Not the
-   * same as an episode being `pending`: the first answer clears that while a second attempt at
-   * the same save is still out.
+   * Whether any save of this title is still unanswered, one waiting its turn included.
    */
   saving(libraryEntryId: string): boolean;
+  painting(libraryEntryId: string): boolean;
+  startPainting(libraryEntryId: string): (() => void) | null;
   subscribeTitle(libraryEntryId: string, onChange: () => void): () => void;
   readTitleState(
     libraryEntryId: string,
@@ -251,12 +253,8 @@ export interface WatchMarks {
   /**
    * Record everything up to and including one episode — issue #196.
    *
-   * `covered` is what the row that pressed worked out is about to be written
-   * (`mark-up-to.ts`), and is what this marks on screen; `through` is the only thing
-   * that travels, and the server derives the set again from it. The two can disagree if
-   * the reader's page is older than the table, and the disagreement is harmless in the
-   * one direction it can go: every covered episode carries a watch once this lands,
-   * whichever press was the one to write it.
+   * `covered` is the page's regular episodes up to that point. Only `through` travels.
+   * The server derives the range and returns its counts, including episodes already watched.
    */
   markUpTo(
     through: WatchSubject,
@@ -287,6 +285,7 @@ export interface WatchMarks {
 export interface UpToPress {
   readonly libraryEntryId: string;
   readonly sourceKey: string;
+  readonly upToEpisodeId?: string;
   readonly covered: readonly WatchSubject[];
 }
 
@@ -300,8 +299,7 @@ const UNSEEN: WatchMarkView = {
 
 interface EpisodeWatches {
   readonly watches: number;
-  /** A bulk save only fills an unwatched episode, so its row is the oldest until removed. */
-  readonly strokeKey?: string;
+  readonly appKeys?: readonly (string | null)[];
 }
 
 const NO_WATCHES: EpisodeWatches = { watches: 0 };
@@ -310,11 +308,17 @@ type Change = (before: EpisodeWatches) => EpisodeWatches;
 
 interface WatchWrite {
   readonly sourceKey: string;
-  readonly change: Change;
+  readonly onlyIfUnwatched: boolean;
   inFlight: number;
   saved: boolean;
   raised: WriteFailureHandle | null;
   readonly landed: (() => void)[];
+}
+
+function appendWatch(before: EpisodeWatches, sourceKey: string): EpisodeWatches {
+  if (before.appKeys?.includes(sourceKey)) return before;
+  const appKeys = before.appKeys ?? Array<null>(before.watches).fill(null);
+  return { watches: before.watches + 1, appKeys: [...appKeys, sourceKey] };
 }
 
 interface Mark {
@@ -328,8 +332,9 @@ interface Mark {
   /** The one rule for the count: the page shows the last answered one, plus what the presses
    *  still out would change. A press that lands moves `answered`; a lost one only leaves `out`. */
   answered: EpisodeWatches;
-  /** What each press still out would change, in the order they were pressed. */
+  /** What each unanswered attempt would change, in the order it was pressed. */
   out: Change[];
+  lostMarks: Set<WatchWrite>;
   /** A watch landing cannot settle a lost removal. */
   lostRemoval: WriteFailureHandle | null;
   /**
@@ -397,6 +402,7 @@ export function createWatchMarks({
   >();
   /** How many of each title's saves are unanswered. A title with none has no entry. */
   const unanswered = new Map<string, number>();
+  const painting = new Set<string>();
 
   const titleStates = new Map<string, TitleStateReading>();
   const titleListeners = new Map<string, Set<() => void>>();
@@ -487,6 +493,7 @@ export function createWatchMarks({
       recording: null,
       answered: { watches: initial.watches },
       out: [],
+      lostMarks: new Set(),
       lostRemoval: null,
       written: false,
       inFlight: 0,
@@ -523,15 +530,29 @@ export function createWatchMarks({
     apply(one, { watched, watches, phase: watched ? phase : "unwatched", pending });
   }
 
-  function press(one: Mark, change: Change, phase: WatchMarkPhase): void {
+  function press(one: Mark, change: Change, phase: WatchMarkPhase, pending = true): void {
     one.written = true;
-    if (!one.out.includes(change)) one.out.push(change);
-    show(one, true, phase);
+    one.out.push(change);
+    show(one, pending, phase);
   }
 
-  function answer(one: Mark, change: Change, landed: boolean): void {
+  function answer(
+    one: Mark,
+    change: Change,
+    landed: boolean,
+    reading?: EpisodeWatchReading,
+  ): void {
     one.out = one.out.filter((other) => other !== change);
-    if (landed) one.answered = change(one.answered);
+    if (reading) one.answered = reading;
+    else if (landed) one.answered = change(one.answered);
+  }
+
+  function resolveMark(one: Mark, write: WatchWrite): void {
+    write.saved = true;
+    if (one.recording === write) one.recording = null;
+    one.lostMarks.delete(write);
+    write.raised?.resolve();
+    write.raised = null;
   }
 
   function mark(
@@ -539,10 +560,16 @@ export function createWatchMarks({
     naming: WatchNaming,
     onAttempt?: () => () => void,
   ): Promise<void> {
+    if (painting.has(subject.libraryEntryId)) return Promise.resolve();
     const one = ensure(subject, UNSEEN);
-    const write = (one.recording ??= {
+    const onlyIfUnwatched = !one.view.watched;
+    const existing = one.recording;
+    if (existing && (existing.inFlight > 0 || existing.onlyIfUnwatched === onlyIfUnwatched)) {
+      return attemptMark(one, existing, subject, naming, onAttempt);
+    }
+    const write = (one.recording = {
       sourceKey: mintKey(),
-      change: (before) => ({ ...before, watches: before.watches + 1 }),
+      onlyIfUnwatched,
       inFlight: 0,
       saved: false,
       raised: null,
@@ -558,36 +585,41 @@ export function createWatchMarks({
     naming: WatchNaming,
     onAttempt?: () => () => void,
   ): Promise<void> {
-    if (write.saved) return;
+    if (write.saved || painting.has(subject.libraryEntryId)) return;
     if (onAttempt) write.landed.push(onAttempt());
 
     write.inFlight += 1;
     one.inFlight += 1;
-    press(one, write.change, "marking");
+    const change: Change = (before) =>
+      write.onlyIfUnwatched && before.watches > 0 ? before : appendWatch(before, write.sourceKey);
+    press(one, change, "marking");
     const outcome = await send(subject.libraryEntryId, "record-watch", () =>
-      writer.record({ ...subject, sourceKey: write.sourceKey }),
+      writer.record({ ...subject, sourceKey: write.sourceKey, onlyIfUnwatched: write.onlyIfUnwatched }),
     );
     write.inFlight -= 1;
     one.inFlight -= 1;
 
     if (write.saved) {
-      apply(one, { pending: stillPending(one) });
+      const reading = outcome.ok ? outcome.episodeWatches?.[0] : undefined;
+      answer(one, change, outcome.ok, reading);
+      show(one, stillPending(one));
       return;
     }
 
-    answer(one, write.change, outcome.ok);
     if (outcome.ok) {
-      write.saved = true;
-      if (one.recording === write) one.recording = null;
-      show(one, one.out.length > 0, one.view.phase === "unwatched" ? "marking" : one.view.phase);
-      write.raised?.resolve();
-      write.raised = null;
+      answer(one, change, true, outcome.episodeWatches?.[0]);
+      show(one, stillPending(one), one.view.phase === "unwatched" ? "marking" : one.view.phase);
+      resolveMark(one, write);
       for (const landed of write.landed.splice(0)) landed();
       return;
     }
 
-    if (write.inFlight === 0) write.landed.length = 0;
-    show(one, one.out.length > 0, "settled");
+    if (write.inFlight === 0) {
+      write.landed.length = 0;
+    }
+    answer(one, change, false);
+    show(one, stillPending(one), "settled");
+    one.lostMarks.add(write);
     write.raised = raiseLost(write.raised, {
       title: naming.title,
       episode: naming.episode,
@@ -625,6 +657,7 @@ export function createWatchMarks({
    * see.
    */
   async function unwatch(subject: WatchSubject, naming: WatchNaming): Promise<void> {
+    if (painting.has(subject.libraryEntryId)) return;
     const one = ensure(subject, UNSEEN);
     if (one.recording?.inFlight) one.recording = null;
     const noneLeft: Change = () => NO_WATCHES;
@@ -633,7 +666,7 @@ export function createWatchMarks({
     one.inFlight += 1;
     const outcome = await send(subject.libraryEntryId, "unwatch", () => writer.remove(subject));
     one.inFlight -= 1;
-    answer(one, noneLeft, outcome.ok);
+    answer(one, noneLeft, outcome.ok, outcome.ok ? outcome.episodeWatches?.[0] : undefined);
     show(one, stillPending(one));
 
     if (outcome.ok) {
@@ -671,16 +704,20 @@ export function createWatchMarks({
    * bug reintroduced through the recovery path, so there is none.
    */
   async function undo(subject: WatchSubject, naming: WatchNaming): Promise<void> {
+    if (painting.has(subject.libraryEntryId)) return;
     const one = ensure(subject, UNSEEN);
     if (one.recording?.inFlight) one.recording = null;
     const oneFewer: Change = (before) =>
-      before.watches <= 1 ? NO_WATCHES : { ...before, watches: before.watches - 1 };
+      before.watches <= 1 ? NO_WATCHES : {
+        watches: before.watches - 1,
+        appKeys: before.appKeys?.slice(0, -1),
+      };
     press(one, oneFewer, "settled");
 
     one.inFlight += 1;
     const outcome = await send(subject.libraryEntryId, "undo", () => writer.undo(subject));
     one.inFlight -= 1;
-    answer(one, oneFewer, outcome.ok);
+    answer(one, oneFewer, outcome.ok, outcome.ok ? outcome.episodeWatches?.[0] : undefined);
     show(one, stillPending(one));
 
     if (outcome.ok) {
@@ -737,6 +774,7 @@ export function createWatchMarks({
     naming: WatchNaming,
     onRetry?: () => (press: UpToPress) => void,
   ): Promise<UpToPress | null> {
+    if (painting.has(through.libraryEntryId)) return null;
     // Before anything is marked, not after. A film has no episode list and so no control
     // (`programme-note-episodes.tsx`), which makes this a caller bug rather than a lost
     // write — but a throw raised *after* the optimistic marks were applied would leave a
@@ -757,21 +795,45 @@ export function createWatchMarks({
     const attemptedRetry = write.retryLanded;
 
     // Every covered row, optimistically watched and settled.
-    const marked = covered.map((subject) => ensure(subject, UNSEEN));
-    const atLeastOne: Change = (before) =>
-      before.watches > 0 ? before : { watches: 1, strokeKey: sourceKey };
-    for (const one of marked) press(one, atLeastOne, "settled");
+    const marked = covered.map((subject) => {
+      const one = ensure(subject, UNSEEN);
+      const atLeastOne: Change = (before) =>
+        before.watches > 0 ? before : appendWatch(before, `${sourceKey}:${subject.episodeId}`);
+      press(one, atLeastOne, one.view.watched ? one.view.phase : "settled", one.view.pending || !one.view.watched);
+      return { one, atLeastOne };
+    });
 
     const outcome = await send(through.libraryEntryId, "mark-watched-up-to", () =>
       writer.recordUpTo({ libraryEntryId: through.libraryEntryId, upToEpisodeId, sourceKey }),
     );
 
-    // A duplicate answer cannot count the same write again.
+    // A shared key can fill a new gap on its second attempt.
     const news = write.key === sourceKey;
-    for (const one of marked) {
-      answer(one, atLeastOne, news && outcome.ok);
-      show(one, stillPending(one));
+    const readings = new Map<Mark, EpisodeWatchReading>();
+    if (outcome.ok) {
+      for (const reading of outcome.episodeWatches ?? []) {
+        const one = ensure({ libraryEntryId: through.libraryEntryId, episodeId: reading.episodeId }, UNSEEN);
+        readings.set(one, reading);
+        one.written = true;
+      }
     }
+    for (const [one, reading] of readings) {
+      one.answered = reading;
+      for (const lost of one.lostMarks) {
+        if (lost.inFlight === 0) resolveMark(one, lost);
+      }
+    }
+    for (const { one, atLeastOne } of marked) {
+      answer(one, atLeastOne, news && outcome.ok, readings.get(one));
+      if (news && outcome.ok && !outcome.episodeWatches) {
+        for (const lost of one.lostMarks) {
+          if (lost.inFlight === 0) resolveMark(one, lost);
+        }
+      }
+      show(one, stillPending(one));
+      readings.delete(one);
+    }
+    for (const one of readings.keys()) show(one, stillPending(one));
     if (!news) return null;
 
     if (outcome.ok) {
@@ -783,7 +845,10 @@ export function createWatchMarks({
       const press = {
         libraryEntryId: through.libraryEntryId,
         sourceKey,
-        covered,
+        ...(outcome.episodeWatches ? { upToEpisodeId } : {}),
+        covered: outcome.episodeWatches?.map(({ episodeId }) => ({
+          libraryEntryId: through.libraryEntryId, episodeId,
+        })) ?? covered,
       };
       const retryLanded = write.retryLanded;
       delete write.retryLanded;
@@ -798,7 +863,7 @@ export function createWatchMarks({
       episode: naming.episode,
       reference: outcome.reference,
       retry() {
-        if (write.key !== sourceKey) return;
+        if (write.key !== sourceKey || painting.has(through.libraryEntryId)) return;
         write.retryLanded = onRetry?.();
         void markUpTo(through, covered, naming, onRetry);
       },
@@ -812,8 +877,9 @@ export function createWatchMarks({
     naming: WatchNaming,
     offer: Pick<ActionOffer, "message" | "undoLabel">,
   ): Promise<void> {
+    if (painting.has(through.libraryEntryId)) return;
     function show(bar: ReturnType<typeof actionToasts.begin>, undo: ActionOffer["undo"]) {
-      bar.show({ ...offer, title: naming.title, undo });
+      bar.show({ ...offer, title: naming.title, undo, canRun: () => !painting.has(through.libraryEntryId) });
     }
 
     const bar = actionToasts.begin();
@@ -842,23 +908,42 @@ export function createWatchMarks({
    * deletion to the optimistic count so a later Rewatch survives.
    */
   async function undoUpTo(stroke: UpToPress, naming: WatchNaming): Promise<void> {
-    const rows = stroke.covered.map((subject) => ensure(subject, UNSEEN));
-    const withoutStroke: Change = (before) =>
-      before.strokeKey === stroke.sourceKey ? { watches: before.watches - 1 } : before;
+    if (painting.has(stroke.libraryEntryId)) return;
+    const rows = stroke.covered.map((subject) => ({
+      one: ensure(subject, UNSEEN),
+      episodeId: subject.episodeId,
+    }));
+    const withoutStroke: Change = (before) => {
+      if (before.appKeys === undefined) return before;
+      const appKeys = before.appKeys.filter((key) => !key?.startsWith(`${stroke.sourceKey}:`));
+      return { appKeys, watches: appKeys.length };
+    };
 
-    for (const one of rows) {
+    for (const { one } of rows) {
       if (one.recording?.inFlight) one.recording = null;
       one.inFlight += 1;
       press(one, withoutStroke, "settled");
     }
 
     const outcome = await send(stroke.libraryEntryId, "undo-mark-watched-up-to", () =>
-      writer.undoUpTo({ libraryEntryId: stroke.libraryEntryId, sourceKey: stroke.sourceKey }),
+      writer.undoUpTo({
+        libraryEntryId: stroke.libraryEntryId,
+        sourceKey: stroke.sourceKey,
+        ...(stroke.upToEpisodeId === undefined ? {} : { upToEpisodeId: stroke.upToEpisodeId }),
+      }),
     );
 
-    for (const one of rows) {
+    const byEpisode = new Map(outcome.ok ? outcome.episodeWatches?.map((one) => [one.episodeId, one]) : []);
+    for (const { one, episodeId } of rows) {
       one.inFlight -= 1;
-      answer(one, withoutStroke, outcome.ok);
+      answer(one, withoutStroke, outcome.ok, byEpisode.get(episodeId));
+      show(one, stillPending(one));
+      byEpisode.delete(episodeId);
+    }
+    for (const [episodeId, reading] of byEpisode) {
+      const one = ensure({ libraryEntryId: stroke.libraryEntryId, episodeId }, UNSEEN);
+      one.written = true;
+      one.answered = reading;
       show(one, stillPending(one));
     }
     if (outcome.ok) return;
@@ -879,7 +964,7 @@ export function createWatchMarks({
    * that can be pressed twice. A key survives a failed attempt, so check `inFlight`.
    */
   function stillPending(one: Mark): boolean {
-    return one.inFlight > 0;
+    return one.inFlight > 0 || one.out.length > 0;
   }
 
   return {
@@ -905,6 +990,12 @@ export function createWatchMarks({
     },
 
     saving: (libraryEntryId) => unanswered.has(libraryEntryId),
+    painting: (libraryEntryId) => painting.has(libraryEntryId),
+    startPainting(libraryEntryId) {
+      if (unanswered.has(libraryEntryId) || painting.has(libraryEntryId)) return null;
+      painting.add(libraryEntryId);
+      return () => { painting.delete(libraryEntryId); };
+    },
 
     subscribeTitle(id, onChange) {
       const listeners = titleListeners.get(id) ?? new Set();
