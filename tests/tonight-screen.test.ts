@@ -308,6 +308,29 @@ describe("what is where", () => {
     expect(heldMarks(app.data, app.marks, app.screen)).toBe(1);
   });
 
+  it("is not frozen by a mark on a title nothing draws, which nothing could end", async () => {
+    const app = page(
+      library([
+        ["done", 2, 1, 40],
+        ["a", 3, 0, 4],
+        ["b", 3, 0, 3],
+        ["c", 3, 0, 2],
+        ["d", 3, 0, 1],
+      ]),
+    );
+    // The fourth show not started has no row.
+    expect(app.screen.notStartedRows).toHaveLength(3);
+    const undrawn = ["a", "b", "c", "d"].find((id) => !app.screen.notStartedRows.includes(id))!;
+
+    void app.marks.mark({ libraryEntryId: undrawn, episodeId: `${undrawn}-e1` }, { title: undrawn });
+    app.draw();
+
+    /* The screen took the mark in, and now draws a row that can end the hold. */
+    expect(markingOn(app.marks, app.data)).toEqual([undrawn]);
+    expect(app.screen.pick?.libraryEntryId).toBe(undrawn);
+    expect(heldMarks(app.data, app.marks, app.screen)).toBe(1);
+  });
+
   it("draws the show it mounts in the middle of a hold on, so the hold can end", async () => {
     const app = page(library(SHAPE));
     await app.mark("done");

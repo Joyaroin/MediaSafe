@@ -405,9 +405,10 @@ test("a finished card stays while a row's mark is held, and is tossed when that 
 }) => {
   const [done, other] = await tonight(page, context, [LAST_ONE, MORE]);
 
-  await written(page, () => mark(featured(page), done).click());
+  await written(page, () => pressByKeyboard(mark(featured(page), done)));
   await page.clock.runFor(600);
-  await written(page, () => mark(row(page, other), other).click());
+  /* A press that takes no focus, so the keyboard stays on the card. */
+  await written(page, () => mark(row(page, other), other).dispatchEvent("click"));
   // The card's own hold is up; the row's has 600 ms left.
   await page.clock.runFor(600);
 
@@ -416,11 +417,14 @@ test("a finished card stays while a row's mark is held, and is tossed when that 
   await expect(undo(featured(page))).toHaveCount(0);
   await expect(mark(featured(page), done)).toHaveCount(0);
   expect(await timesTossed(page)).toBe(0);
+  // With no button on the card, the keyboard is on its name.
+  await expectKeyboardFocus(featured(page).locator("h2 a"));
 
   await page.clock.runFor(600);
   await expect(tossed(page)).toContainText(done.titleName);
   await expect(featured(page)).toContainText(other.titleName);
   expect(await timesTossed(page)).toBe(1);
+  await expectKeyboardFocus(mark(featured(page), other, 3));
 });
 
 test("the same show moving on an episode is not tossed: its line rolls", async ({
