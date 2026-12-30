@@ -347,7 +347,8 @@ for (const seed of [713, 714, 715, 716, 717]) {
         if (lose) {
           await route.abort();
           await expect(failure(tab)).toBeVisible();
-          await failure(tab).getByRole("button", { name: "Dismiss" }).click();
+          await failure(tab).getByRole("button", { name: "Dismiss" }).press("Enter");
+          await expect(failure(tab)).toBeHidden();
         } else {
           await allow(tab, route);
         }

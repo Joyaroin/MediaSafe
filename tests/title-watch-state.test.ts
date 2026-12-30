@@ -167,15 +167,32 @@ describe("reading a title after an answer", () => {
     expect(calls[0].name).toBe("stop");
     calls[0].reject(new Error("Reply lost"));
     expect(await requested.promise).toBe(entry);
-    expect(read()).toBe("abandoned");
-    expect(marks.saving(entry)).toBe(true);
+    expect(marks.saving(entry)).toBe(false);
+    await stop;
+    expect(failures.get()).toHaveLength(1);
+    expect(read()).toBe("watchlist");
 
     if (ending === "read") reread.resolve(reading("abandoned", 2));
     else reread.reject(new Error("Offline"));
-    await stop;
-    expect(failures.get()).toHaveLength(1);
-    expect(marks.saving(entry)).toBe(false);
+    await reread.promise.catch(() => {});
     expect(read()).toBe(ending === "read" ? "abandoned" : "watchlist");
     expect(read(reading("abandoned", 3))).toBe("abandoned");
+  });
+
+  it("keeps a newer saved state when an earlier recovery read arrives late", async () => {
+    const reread = deferred<TitleStateReading>();
+    const { calls, marks, read } = harness({ recoverState: () => reread.promise });
+    const stop = marks.setStopped(entry, naming, true);
+    calls[0].reject(new Error("Reply lost"));
+    await stop;
+    expect(read()).toBe("watchlist");
+
+    const mark = marks.mark(episode, naming);
+    expect(calls.map(({ name }) => name)).toEqual(["stop", "mark"]);
+    calls[1].resolve(saved("caught_up", 3));
+    await mark;
+    reread.resolve(reading("abandoned", 2));
+    await reread.promise;
+    expect(read()).toBe("caught_up");
   });
 });

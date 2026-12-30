@@ -412,6 +412,17 @@ export function createWatchMarks({
     titleStates.set(id, { state: reading.state, stateReadAt: reading.stateReadAt });
   }
 
+  async function recoverTitleReading(id: string) {
+    if (!recoverState) return;
+    try {
+      applyTitleReading(id, await recoverState(id));
+      notifyTitle(id);
+    } catch (error) {
+      rethrowFromRead(error);
+      // Keep the last confirmed state when the connection cannot answer the read either.
+    }
+  }
+
   /** This is the only place a save's answer can change the title state. */
   async function send(
     id: string,
@@ -427,14 +438,8 @@ export function createWatchMarks({
     } catch (error) {
       rethrowFromWrite(error);
       const reference = referenceFor(error, { surface });
-      if (recoverState) {
-        try {
-          applyTitleReading(id, await recoverState(id));
-        } catch (readError) {
-          rethrowFromRead(readError);
-          // Keep the last confirmed state when the connection cannot answer the read either.
-        }
-      }
+      // The recovery read can still be pending after the lost write has been reported.
+      void recoverTitleReading(id);
       return { ok: false, reference };
     } finally {
       const left = unanswered.get(id)! - 1;
