@@ -445,6 +445,45 @@ describe("a message that reads as a stack frame", () => {
     expect(event.exception!.values[0].stacktrace).toBeUndefined();
   });
 
+  /** `error` with its message replaced, its stack still holding the old one when it was `read`. */
+  const saying = (message: unknown, error = new Error()) => Object.assign(error, { message });
+  const read = (text: string) => {
+    const error = new Error(text);
+    void error.stack;
+    return error;
+  };
+
+  it.each([
+    ["a number", () => saying(500)],
+    ["an object", () => saying({ said: SECRETS.listName, params: [SECRETS.nested] })],
+    ["an array", () => saying([SECRETS.listName])],
+    ["an object whose getter throws", () => saying({
+      get said(): string {
+        throw new Error(SECRETS.nested);
+      },
+    })],
+    ["a number, and no stack", () => Object.assign(saying(500), { stack: undefined })],
+    ["null, over text", () => saying(null, read(`got at ${SECRETS.listName}:1:1`))],
+    ["emptied, over text", () => saying("", read(`got at ${SECRETS.listName}:1:1`))],
+  ])("sends an error once, without its frames, when its message is %s", async (_name, make) => {
+    const wrapped = new Error("The page failed.", { cause: make() });
+    const ids = [Sentry.captureException(make()), Sentry.captureException(wrapped)];
+    await Sentry.flush(2000);
+
+    const all = sentItems("event");
+    expect(all.map((event) => event.event_id)).toEqual(ids);
+    const [alone, chain] = all.map((event) => event.exception!.values);
+    expect(alone).toEqual([expect.objectContaining({ type: "Error", value: "[Filtered]" })]);
+    expect(alone[0].stacktrace).toBeUndefined();
+    expect(chain[0].stacktrace).toBeUndefined();
+    // The error round it is an ordinary one, and keeps its own.
+    expect(chain[1].value).toBe("The page failed.");
+    expect(files(chain[1]).at(-1)).toContain(OWN_FRAME);
+    for (const name of ["listName", "nested"] as const) {
+      expect(wire(), name).not.toContain(SECRETS[name]);
+    }
+  });
+
   it.each([
     ["no message", () => new Error()],
     ["the host the SDK adds to a dropped request", () => {
@@ -503,6 +542,8 @@ describe("a message that reads as a stack frame", () => {
     ["with none, as the browser SDK says it", "Error\n    at a.js:1:2", "No error message", ["a.js:1:2"]],
     ["the SDK's own, for what is no error", "Error: Sentry syntheticException\n    at a.js:1:2", "Object captured as exception", ["a.js:1:2"]],
     ["with more in it than the message", "Error: got\n    at x:1:1 y\nz\n    at a.js:1:2", "z", []],
+    ["with the message cut short since", "Error: got\nmore\n    at x:1:1\n    at a.js:1:2", "got", []],
+    ["with the message only further down", "Error: old\nkey: z\n    at x:1:1\n    at a.js:1:2", "z", []],
     ["with a message said to be empty", "Error: got\n    at x:1:1\n    at a.js:1:2", "", []],
   ])("a stack %s", (_name, stack, message, kept) => {
     expect(framesKept(stack, message)).toEqual(kept);
@@ -633,6 +674,33 @@ describe("a filter that throws", () => {
 
     expect(planted).toBe(1);
     expect(sentItems("event")).toEqual([]);
+    expect(wire()).not.toContain(SECRETS.email);
+    expect(console_.mock.calls).toEqual([[LINE]]);
+  });
+
+  it("does the same when it can't read an error's frames again, and the caller hears nothing", async () => {
+    const console_ = vi.spyOn(console, "error").mockImplementation(() => {});
+    // `captureEvent`, as the browser SDK reports an uncaught error: a throw in the hook that
+    // reads the frames comes back out of it.
+    const id = Sentry.captureEvent({
+      message: SECRETS.email,
+      exception: {
+        values: [
+          {
+            stacktrace: {
+              get frames(): never {
+                throw new Error(SECRETS.cookie);
+              },
+            },
+          },
+        ],
+      },
+    });
+    const next = Sentry.captureException(new Error("the next report"));
+    await Sentry.flush(2000);
+
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    expect(sentItems("event").map((event) => event.event_id)).toEqual([next]);
     expect(wire()).not.toContain(SECRETS.email);
     expect(console_.mock.calls).toEqual([[LINE]]);
   });

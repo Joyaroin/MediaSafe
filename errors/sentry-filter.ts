@@ -234,6 +234,9 @@ function stacksHoldMessages(): boolean {
   return new Error(probe).stack?.includes(probe) ?? false;
 }
 
+/** The hints of reports whose frames could not be read again, which are not to be sent. */
+const failed = new WeakSet<object>();
+
 /**
  * The SDK reads an error's frames from the whole of `error.stack`, whose first lines are
  * its message. Its parser takes the text after any `at ` there for a file, so a reader's
@@ -257,16 +260,38 @@ const dropFramesFromMessages: Integration = {
       return frames;
     };
 
-    client.on("preprocessEvent", (event) => {
-      for (const exception of event.exception?.values ?? []) {
-        const from = parsed.get(exception.stacktrace?.frames ?? []);
-        if (!from) continue;
-        const frames = parse(belowMessage(from.stack, exception.value ?? ""), 0, from.framesToPop);
-        if (frames.length > 0) exception.stacktrace = { frames };
-        else delete exception.stacktrace;
-      }
+    client.on("preprocessEvent", (event, hint) => {
+      const done = orDrop(() => {
+        for (const exception of event.exception?.values ?? []) {
+          // An error's `message` can be anything, and the SDK passes it on as it is. One that
+          // isn't text can't be looked for in the stack, and fails the SDK's next steps.
+          const message: unknown = exception.value ?? "";
+          if (typeof message !== "string") {
+            delete exception.stacktrace;
+            exception.value = MASK;
+            continue;
+          }
+          const from = parsed.get(exception.stacktrace?.frames ?? []);
+          if (!from) continue;
+          const frames = parse(belowMessage(from.stack, message), 0, from.framesToPop);
+          if (frames.length > 0) {
+            exception.stacktrace = { frames };
+          } else {
+            delete exception.stacktrace;
+            // The SDK drops an error with no frames and no message as useless.
+            exception.value ||= MASK;
+          }
+        }
+        return true;
+      });
+      if (done) return;
+      // A throw here would drop the report, but reach whoever called `captureEvent`.
+      delete event.exception;
+      failed.add(hint!);
     });
   },
+  // The first step after the hook that can drop an event. The hint is the same object in both.
+  processEvent: (event, hint) => (failed.has(hint) ? null : event),
 };
 
 /** Run `filter`; if it throws, drop what it was filtering and say so. */
