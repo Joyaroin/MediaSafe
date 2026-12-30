@@ -2,7 +2,7 @@
 
 import { requireUserId } from "@/lib/session";
 import type { CastAndCrew } from "@/tmdb/catalogue";
-import type { WhereToWatch } from "@/tmdb/live-facts";
+import type { SynopsisAndGenres, WhereToWatch } from "@/tmdb/live-facts";
 import type { TitleKind } from "@/tmdb/mirror";
 import {
   readCastAndCrew,
@@ -41,7 +41,7 @@ export type { Outcome } from "./live-facts";
 export async function titleSynopsisAction(
   kind: TitleKind,
   tmdbId: number,
-): Promise<Outcome<string | null>> {
+): Promise<Outcome<SynopsisAndGenres>> {
   return readSynopsis(await requireUserId(), kind, tmdbId);
 }
 

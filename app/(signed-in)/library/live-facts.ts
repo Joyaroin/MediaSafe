@@ -8,7 +8,7 @@ import {
 import type { UserId } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
 import type { CastAndCrew } from "@/tmdb/catalogue";
-import type { WhereToWatch } from "@/tmdb/live-facts";
+import type { SynopsisAndGenres, WhereToWatch } from "@/tmdb/live-facts";
 import type { TitleKind } from "@/tmdb/mirror";
 
 /**
@@ -56,7 +56,7 @@ export function readSynopsis(
   userId: UserId,
   kind: TitleKind,
   tmdbId: number,
-): Promise<Outcome<string | null>> {
+): Promise<Outcome<SynopsisAndGenres>> {
   return outcomeOf(() => cachedTitleSynopsis(userId, kind, tmdbId), "title-synopsis");
 }
 

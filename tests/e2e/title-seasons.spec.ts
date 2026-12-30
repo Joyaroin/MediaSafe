@@ -42,7 +42,8 @@ async function expectWatched(page: Page, watched: number) {
   );
   if (watched === 0) await expect(chip.locator("[data-numeric]")).toHaveCount(0);
   else await expect(chip.locator("[data-numeric]")).toHaveText(watched === 8 ? "done" : `${watched}/8`);
-  await expect(main(page).getByText(`${watched} of 8 · Season 1`, { exact: true })).toBeVisible();
+  const left = watched === 8 ? "" : `, ${8 - watched} episode${watched === 7 ? "" : "s"} left in all`;
+  await expect(main(page).getByText(`${watched} of 8 in season 1${left}`, { exact: true })).toBeVisible();
 
   const label = watched === 8 ? null : watched === 0 ? "Mark season" : "Mark the rest";
   const markSeason = episodes(page).getByRole("button", { name: /^Mark (season|the rest)$/ });

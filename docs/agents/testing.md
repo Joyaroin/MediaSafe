@@ -18,6 +18,10 @@
   fades in from its loading screen, so a press made through `page.mouse` after `goto` waits the
   same way. Below `lg:` a press that grows a poster into its title page runs no view
   transition, so a test of the poster morph sets a window from `lg:`.
+- **The title page holds still.** `tests/e2e/title-still.spec.ts` holds, answers and fails each
+  of a title page's three reads and reads places: nothing above the synopsis may move. Run it
+  after a change to what stands there. Where it holds a save, it picks it by what the save sends
+  (`libraryEntryId`), so a read made by a server action is not held with it.
 - **Many copies of one component on a page.** A browser spec can't render React itself, because
   Playwright's JSX isn't React's. `tests/e2e/support/season-rows.tsx` renders the season bar's
   server markup under `tsx`, and `up-next-season-progress.spec.ts` puts it into the running app's
@@ -46,9 +50,9 @@
     `backdrop` (`false` for none), `rent`, `buy`. What is left out is the full answer, with no
     rent or buy.
   - **What happens to a read** (`details`, `credits` or `providers`): answered, or `"held"`,
-    `"fails once"`, `"fails"`, `"never"`. `asked("credits")` counts the server's requests.
-    `"held"` waits for `release` however long that takes; `"never"` ends at the app's own 8 s
-    limit, as a failed read. For a title that isn't in the database, `details` is what the whole
+    `"held then fails"`, `"fails once"`, `"fails"`, `"never"`. `asked("credits")` counts the
+    server's requests. `"held"` and `"held then fails"` wait for `release` however long that
+    takes, then answer or fail; `"never"` ends at the app's own 8 s limit, as a failed read. For a title that isn't in the database, `details` is what the whole
     page is made from, so to hold or fail its synopsis alone, put the title in the database.
   - **The test fails, in words,** when it ends with a held read never let go, or when it passed and
     a read it chose to hold, fail or never answer was never asked for. What a test chose for the

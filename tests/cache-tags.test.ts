@@ -1233,7 +1233,7 @@ describe("a borrowed fact is keyed by account and tagged by title", () => {
 
     expect(cacheState.constructed).toEqual([
       {
-        keyParts: ["titleSynopsis", mine],
+        keyParts: ["titleSynopsisAndGenres", mine],
         tags: ["borrowed-facts:film:1972"],
         revalidate: WINDOW_SECONDS,
       },
@@ -1276,6 +1276,22 @@ describe("a borrowed fact is keyed by account and tagged by title", () => {
    * source text — which is a coincidence of the implementation rather than a property
    * anybody chose. The prefix is the property anybody chose.
    */
+  /**
+   * The cache outlives a release, and until issue #716 the synopsis was kept as a bare
+   * string under `titleSynopsis`. Read as the new answer it has no `genres` to draw, so it
+   * is never read: the key is a new one.
+   */
+  it("never reads a synopsis cached as bare text as the answer with its genres", async () => {
+    tmdb.titleSynopsis.mockResolvedValueOnce("Cached before the release.");
+    const userId = mine;
+    await unstable_cache(tmdb.titleSynopsis, ["titleSynopsis", userId])("film", 1972);
+
+    const answer = { synopsis: "Read since.", genres: ["Drama"] };
+    tmdb.titleSynopsis.mockResolvedValueOnce(answer);
+
+    expect(await cachedTitleSynopsis(mine, "film", 1972)).toEqual(answer);
+  });
+
   it("gives each of the four its own entry rather than one shared one", async () => {
     await readEveryBorrowedFact(mine, SOLARIS);
 

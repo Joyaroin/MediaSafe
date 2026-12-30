@@ -6,7 +6,7 @@ import { HeroBackdrop } from "./hero-backdrop";
 import { HeroPoster } from "./hero-poster";
 import { HERO_POSTER_PLACE, HERO_WORDS_PLACE } from "./hero-poster-measure";
 import { titleNameSize } from "./name-size";
-import { seasonHeading } from "./season-grouping";
+import { progressWords, type SeasonProgress } from "./progress-remaining";
 
 /**
  * The head of a title's page — issue #357 — shared by a title you own and one you do not.
@@ -86,12 +86,8 @@ export function TitleHero({
   actions: ReactNode;
   /** A streamed live fact, under the actions. */
   whereToWatch: ReactNode;
-  /** Episodes watched of one season's episodes — shows only (`seasonWatchProgress`). */
-  progress?: {
-    readonly watched: number;
-    readonly total: number;
-    readonly seasonNo: number;
-  } | null;
+  /** How far you are, in one season and in all — shows only (`seasonWatchProgress`). */
+  progress?: SeasonProgress | null;
   /** The synopsis, a streamed live fact. */
   synopsis: ReactNode;
   /** The round back button, laid over the band (`BackBar overArtwork`, Charcoal §8.6). */
@@ -147,13 +143,7 @@ export function TitleHero({
             its end (§8.6). `lg:max-w` so it does not stretch across a desktop column. */}
         <div className="flex items-center gap-2 lg:max-w-[480px]">{actions}</div>
         {whereToWatch}
-        {progress === null || progress === undefined ? null : (
-          <WatchedBar
-            watched={progress.watched}
-            total={progress.total}
-            seasonNo={progress.seasonNo}
-          />
-        )}
+        {progress === null || progress === undefined ? null : <WatchedBar progress={progress} />}
         {synopsis}
       </div>
     </section>
@@ -209,20 +199,13 @@ function HeroName({ name }: { name: string }) {
 }
 
 /**
- * How far through **this season** you are (Charcoal §8.6): one `4px` bar, then *1 of 8 ·
- * Season 1*. The fill is coral, `HOW_FAR_YOU_ARE`; the track is `text` at 20%, one
+ * How far through **this season** you are (Charcoal §8.6): one `4px` bar, then
+ * `progressWords`. The fill is coral, `HOW_FAR_YOU_ARE`; the track is `text` at 20%, one
  * value that reads as §6's *24% white* in dark and *16% ink* in light closely enough to
  * need no theme branch.
  */
-function WatchedBar({
-  watched,
-  total,
-  seasonNo,
-}: {
-  watched: number;
-  total: number;
-  seasonNo: number;
-}) {
+function WatchedBar({ progress }: { progress: SeasonProgress }) {
+  const { watched, total } = progress;
   const filled = total === 0 ? 0 : Math.round((watched / total) * 100);
 
   return (
@@ -239,7 +222,7 @@ function WatchedBar({
       </div>
 
       <p className="mt-1.5 text-meta text-dim" data-numeric>
-        {watched} of {total} · {seasonHeading(seasonNo)}
+        {progressWords(progress)}
       </p>
     </div>
   );

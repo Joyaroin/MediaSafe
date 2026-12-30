@@ -1,12 +1,12 @@
 import { integerFrom, textFrom } from "./mirror";
 
 /**
- * TMDB's responses → the three things title detail shows and never stores.
+ * TMDB's responses → what title detail shows and never stores.
  *
  * The metadata caching policy draws a line down the middle of TMDB's fields, and
  * `tmdb/mirror.ts` owns the left-hand column — name, kind, release year, poster path,
  * `in_production`, runtime, every episode's number, name and air date. **This file owns
- * the right-hand column**: synopsis, cast and crew, and watch providers. Nothing here is
+ * the right-hand column**: synopsis and genres, cast and crew, and watch providers. Nothing here is
  * written to Postgres, which is also why nothing here is keyed by `tmdb_id` the way a
  * mirror row is — a caller asks fresh, every time, and gets a plain value back.
  *
@@ -22,6 +22,7 @@ import { integerFrom, textFrom } from "./mirror";
 
 export interface TmdbOverviewPayload {
   overview?: string | null;
+  genres?: { id?: number; name?: string | null }[] | null;
 }
 
 export interface TmdbCastMemberPayload {
@@ -63,9 +64,24 @@ export interface TmdbWatchProvidersPayload {
   results?: Record<string, TmdbWatchProviderRegionPayload>;
 }
 
-/** `null` when TMDB has not written one, or has written the empty string. */
+/** `null` when TMDB has not written one, or has written only white space. */
 export function synopsisFrom(payload: TmdbOverviewPayload): string | null {
-  return textFrom(payload.overview);
+  return textFrom(payload.overview?.trim());
+}
+
+/** How many genres the title page names. */
+const MAX_GENRES = 3;
+
+/** What the title page draws under progress: the synopsis, then the genres. */
+export interface SynopsisAndGenres {
+  readonly synopsis: string | null;
+  readonly genres: readonly string[];
+}
+
+/** Both come in one response. The genres are TMDB's first few, in its order, each once. */
+export function synopsisAndGenresFrom(payload: TmdbOverviewPayload): SynopsisAndGenres {
+  const names = (payload.genres ?? []).flatMap((genre) => textFrom(genre.name?.trim()) ?? []);
+  return { synopsis: synopsisFrom(payload), genres: [...new Set(names)].slice(0, MAX_GENRES) };
 }
 
 export interface CastMember {
