@@ -86,37 +86,38 @@ test("when the featured show leaves, the next show is featured", async ({ page }
 });
 
 /**
- * The scrims are measured from the text — `tests/poster-tint.test.ts` composites them on
- * that assumption, and only a browser can check the layout keeps it: the text block's own
- * top padding is the `ground` scrim's fade, at each layout's measure, and that scrim never
- * reaches up under the white *Tonight*, where in the light theme its pale `ground` would put
- * white on white. By the time these run the older show is featured, which is all they
- * need; at a phone width and at the `xl:` card.
+ * The scrim is measured from the text — `tests/poster-tint.test.ts` composites it on that
+ * assumption, and only a browser can check the layout keeps it: the text block's own top
+ * padding is the scrim's fade, at each layout's measure. Since #766 the heading and the date
+ * are above the card, over no picture. By the time these run the older show is featured,
+ * which is all they need; at a phone width and at the `xl:` card.
  */
 for (const [layout, size] of [
   ["phone", { width: 390, height: 844 }],
   ["desktop", { width: 1440, height: 900 }],
 ] as const) {
-  test(`the ${layout} scrims are measured from the text and stay clear of the white title`, async ({
+  test(`on a ${layout} the heading and date are above the card, and the scrim is measured from the text`, async ({
     page,
   }) => {
     await page.setViewportSize(size);
-    await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/up-next");
     await expect(featured(page)).toHaveCount(1);
+    await expect(featured(page).locator("h1")).toHaveCount(0);
 
     const measured = await featured(page).evaluate((section) => {
       const text = section.querySelector<HTMLElement>("[data-tonight-text]")!;
-      const title = section.querySelector("h1")!;
+      const date = document.querySelector("main h1 + p")!;
       return {
         fade: parseFloat(getComputedStyle(text).paddingTop),
-        textTop: text.getBoundingClientRect().top,
-        titleBottom: title.getBoundingClientRect().bottom,
+        date: date.textContent,
+        dateBottom: date.getBoundingClientRect().bottom,
+        cardTop: section.getBoundingClientRect().top,
       };
     });
 
     expect(measured.fade).toBe(TONIGHT_SCRIM.ground[layout].fadeAbove);
-    expect(measured.textTop).toBeGreaterThanOrEqual(measured.titleBottom);
+    expect(measured.date).toMatch(/^[A-Z][a-z]+day \d{1,2} [A-Z][a-z]+$/);
+    expect(measured.cardTop).toBeGreaterThan(measured.dateBottom);
   });
 }
 

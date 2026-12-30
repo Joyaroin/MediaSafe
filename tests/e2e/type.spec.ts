@@ -29,7 +29,7 @@ let featured: SeededTitle;
 
 test.beforeAll(async () => {
   const session = await seedFixtureSession();
-  // The second is older, so it is listed under *Also ready* and gives Tonight a section heading.
+  // The second is older, so it is listed under *Keep watching* and gives Tonight a section heading.
   await seedShowWithSeason(session.userId, {
     episodes: 3,
     watched: [1],
@@ -282,7 +282,7 @@ for (const [device, size] of SIZES) {
     });
   }
 
-  test(`no serif is declared, and Tonight over the artwork is large text, ${device}`, async ({
+  test(`no serif is declared, and the word Tonight is large text, ${device}`, async ({
     page,
   }) => {
     await page.setViewportSize(size);
@@ -295,7 +295,7 @@ for (const [device, size] of SIZES) {
     expect(families).toEqual(expect.arrayContaining([expect.stringContaining("Instrument Sans")]));
     expect(families.filter((family) => /serif/i.test(family))).toEqual([]);
 
-    // Large text, which the 3:1 its black scrim is held to depends on.
+    // Large text.
     const px = await title.evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
     expect(px).toBeGreaterThanOrEqual(24);
   });
