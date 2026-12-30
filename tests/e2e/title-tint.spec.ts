@@ -142,7 +142,9 @@ async function openOverFlatArtwork(
     }),
   );
   await page.goto(`/titles/${entry.libraryEntryId}`);
-  await expect(page.locator("main h1")).toBeVisible();
+  /* While the page streams in, a hidden copy of it is in the document too. */
+  await expect(page.locator(".hero-recede-band img")).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.addStyleTag({
     content:
       ".hero-recede-band img { filter: none !important; opacity: 1 !important; scale: 1 !important; }",
@@ -182,7 +184,7 @@ async function screen(page: Page) {
 
 /** The words' own column, the row it sits at the foot of, and the poster. */
 async function places(page: Page) {
-  const column = page.locator("main h1").locator("xpath=..");
+  const column = page.getByRole("heading", { level: 1 }).locator("xpath=..");
   const row = column.locator("xpath=../..");
   return {
     column,
@@ -338,11 +340,17 @@ test.describe("the scrim under the words", () => {
             }
             expect(step, `${title.titleName}, at ${where}`).toBeLessThanOrEqual(4);
 
-            /* Solid at the foot: the last row of the band is the page's own ground. */
+            /* Solid at the foot, all along it: the band's last row is the page's ground, to
+               the step or two a gradient is dithered by. */
             const foot = Math.floor(band.y + band.height) - 1;
-            for (const x of [left + 2, Math.round(poster.x + poster.width / 2), right - 2]) {
-              expect(pixel(x, foot), `the foot at ${x}`).toEqual(pixel(x, bottom));
+            const ground = pixel(left, bottom);
+            let showing = 0;
+            for (let x = left; x < right; x += 1) {
+              for (let channel = 0; channel < 3; channel += 1) {
+                showing = Math.max(showing, Math.abs(pixel(x, foot)[channel]! - ground[channel]!));
+              }
             }
+            expect(showing, `${title.titleName}, the foot`).toBeLessThanOrEqual(2);
           }
         });
       }
@@ -368,13 +376,14 @@ test.describe("the scrim under the words", () => {
           tops.push(words.y);
           const pixel = await screen(page);
           const x = Math.floor(band.x + band.width) - 6;
-          const art = pixel(x, 4)[0];
+          /* The top of the page is above the words' box, so it is the artwork alone. */
+          const art = pixel(x, 1)[0];
           const ground = pixel(x, Math.ceil(band.y + band.height) + 6)[0];
           expect(Math.abs(art - ground)).toBeGreaterThan(200);
           const cover = (offset: number) => (art - pixel(x, words.y + offset)[0]) / (art - ground);
 
-          /* Clear above the run-up, then the stops, each at its own depth. */
-          expect(cover(-118), title.titleName).toBeLessThanOrEqual(0.01);
+          /* Clear where the words' box starts, then the stops, each at its own depth. */
+          expect(cover(-111), title.titleName).toBeLessThanOrEqual(0.01);
           for (const offset of [-75, -47, -20, 0, 20]) {
             expect(
               Math.abs(cover(offset) - titleScrimAlpha(offset)),

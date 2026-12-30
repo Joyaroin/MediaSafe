@@ -170,7 +170,7 @@ for (const { width, height, font } of [
     const probe = await seedList([{ name: "Probe", lines: 1, owned: false }]);
     await page.goto(probe.titles[0]!.href);
     const heading = page.locator("main h1");
-    await expect(heading).toBeVisible(PATIENCE);
+    await expect(heading).toHaveCount(1, PATIENCE);
     expect(
       await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)),
     ).toBe(font);
@@ -259,15 +259,11 @@ async function tabRegions(page: Page): Promise<string[]> {
       const at = document.activeElement;
       if (at === null || at.closest("main") === null) return null;
       if (at.closest("#episodes, [aria-labelledby=episodes-h]")) return "episodes";
-      const section = at.closest("section");
-      const heading = at.closest("main h2, main div:has(> h2)")?.textContent ?? "";
-      if (section?.querySelector("h1") === null) return "other";
-      for (const [text, name] of [
-        ["Where to watch", "where"],
-        ["Synopsis", "synopsis"],
-      ] as const) {
-        if (heading.startsWith(text)) return name;
-      }
+      /* What is outside the head section: the cast. */
+      if (!at.closest("main section")?.querySelector("h1")) return "other";
+      const heading = at.closest("main div:has(> h2)")?.querySelector("h2")?.textContent;
+      if (heading === "Where to watch") return "where";
+      if (heading === "Synopsis") return "synopsis";
       return "buttons";
     });
     if (region === null) break;
@@ -284,7 +280,8 @@ for (const { width, height } of [
     await page.setViewportSize({ width, height });
     const show: SeededTitle = await seedShowWithSeason(userId, { episodes: 3, watched: [1] });
     await page.goto(`/titles/${show.libraryEntryId}`);
-    await expect(page.locator("main h1")).toBeVisible(PATIENCE);
+    /* While the page streams in, a hidden copy of it is in the document too. */
+    await expect(page.locator("main h1")).toHaveCount(1, PATIENCE);
     await settled(page);
 
     const synopsis = page.getByRole("heading", { name: "Synopsis" });
@@ -295,13 +292,13 @@ for (const { width, height } of [
       page.locator("main h1"),
       page.getByText(/^Series · /),
       page.getByText("Watching", { exact: true }),
-      page.getByRole("button", { name: /^Mark Season 1, Episode 2/ }),
+      page.getByRole("button").filter({ hasText: "Mark S1 E2 watched" }),
       where,
       page.getByText("1 of 3 · Season 1"),
     ];
     /* The synopsis's heading is for a screen reader alone, so its section stands for it. */
     const synopsisSection = synopsis.locator("xpath=..");
-    await inOrder(page, [...head, synopsisSection, page.getByRole("button", { name: "Season 1" })]);
+    await inOrder(page, [...head, synopsisSection, page.getByRole("button", { name: "Season 1", exact: true })]);
 
     const episodes = (await page.locator("#episodes").boundingBox())!;
     const castBox = (await cast.boundingBox())!;
@@ -330,7 +327,7 @@ for (const { width, height } of [
     await page.setViewportSize({ width, height });
     const { titles } = await seedList([{ name: "Not yet added", lines: 1, owned: false }]);
     await page.goto(titles[0]!.href);
-    await expect(page.locator("main h1")).toBeVisible(PATIENCE);
+    await expect(page.locator("main h1")).toHaveCount(1, PATIENCE);
     await settled(page);
 
     const where = page.getByRole("heading", { name: "Where to watch" });
