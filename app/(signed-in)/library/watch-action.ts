@@ -21,6 +21,7 @@ import {
 } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
 import { requireUserId } from "@/lib/session";
+import { sourceKeyFrom } from "@/lib/source-key";
 
 export type TitleWriteOutcome =
   | ({ readonly ok: true; readonly episodeWatches?: readonly EpisodeWatchReading[] } & TitleStateReading)
@@ -54,6 +55,7 @@ export async function recordWatchAction(params: RecordWatchParams): Promise<Titl
     if (params.onlyIfUnwatched !== undefined && typeof params.onlyIfUnwatched !== "boolean") {
       throw new Error("Invalid onlyIfUnwatched value.");
     }
+    sourceKeyFrom(params.sourceKey);
     await recordWatch(userId, params, tx);
     return [params.episodeId];
   });
@@ -76,17 +78,19 @@ export async function undoWatchAction(params: UnwatchParams): Promise<TitleWrite
 export async function markWatchedUpToAction(
   params: MarkWatchedUpToParams,
 ): Promise<TitleWriteOutcome> {
-  return save(params.libraryEntryId, "markWatchedUpTo", "mark-watched-up-to", async (userId, tx) =>
-    (await markWatchedUpTo(userId, params, tx)).coveredEpisodeIds,
-  );
+  return save(params.libraryEntryId, "markWatchedUpTo", "mark-watched-up-to", async (userId, tx) => {
+    sourceKeyFrom(params.sourceKey);
+    return (await markWatchedUpTo(userId, params, tx)).coveredEpisodeIds;
+  });
 }
 
 export async function undoMarkWatchedUpToAction(
   params: UndoMarkWatchedUpToParams,
 ): Promise<TitleWriteOutcome> {
-  return save(params.libraryEntryId, "undoMarkWatchedUpTo", "undo-mark-watched-up-to", async (userId, tx) =>
-    (await undoMarkWatchedUpTo(userId, params, tx)).coveredEpisodeIds,
-  );
+  return save(params.libraryEntryId, "undoMarkWatchedUpTo", "undo-mark-watched-up-to", async (userId, tx) => {
+    sourceKeyFrom(params.sourceKey);
+    return (await undoMarkWatchedUpTo(userId, params, tx)).coveredEpisodeIds;
+  });
 }
 
 /** A transport error can lose the answer after the transaction has committed. */

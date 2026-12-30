@@ -5,8 +5,10 @@ import {
   asUserId,
   markWatchedUpTo,
   ownedBy,
+  readEpisodeWatches,
   recordWatch,
   undoMarkWatchedUpTo,
+  undoWatch,
   unwatch,
   type UserId,
 } from "@/db/access";
@@ -19,6 +21,7 @@ import {
   user,
   watch,
 } from "@/db/schema";
+import { SOURCE_KEY_MAX } from "@/lib/source-key";
 import { inTransaction, setUpTestDatabase } from "./support/database";
 
 /**
@@ -686,4 +689,49 @@ describe("undoMarkWatchedUpTo", () => {
         undoMarkWatchedUpTo(adham, { libraryEntryId: theirs.entryId, sourceKey }, tx),
       ).rejects.toThrow(/not found in this account's library/);
     }));
+});
+
+describe("readEpisodeWatches", () => {
+  it("hands back a bulk mark's own row keys, under the longest key a browser can send", () =>
+    inTransaction(async (tx) => {
+      const userId = await seedUser(tx, "adham");
+      const { entryId, episodeIds } = await seedShow(tx, userId, TWO_SEASONS);
+      const sourceKey = "k".repeat(SOURCE_KEY_MAX);
+      const upToEpisodeId = episodeIds["1-2"];
+      await markWatchedUpTo(userId, { libraryEntryId: entryId, upToEpisodeId, sourceKey }, tx);
+
+      const ids = [episodeIds["1-1"], upToEpisodeId];
+      expect(await readEpisodeWatches(userId, entryId, ids, tx)).toEqual(
+        ids.map((id) => ({ episodeId: id, watches: 1, appKeys: [`${sourceKey}:${id}`] })),
+      );
+    }));
+
+  /* An import's keys are its own and can be any length, and its file names its own source. */
+  it.each(["app", "tvtracker"])(
+    "counts an import's watch with a longer key (source %s), and it ticks, undoes and unwatches",
+    (source) =>
+      inTransaction(async (tx) => {
+        const userId = await seedUser(tx, "adham");
+        const { entryId, titleId, episodeIds } = await seedShow(tx, userId, TWO_SEASONS);
+        const subject = { libraryEntryId: entryId, episodeId: episodeIds["1-1"] };
+        const readKeys = async () =>
+          (await readEpisodeWatches(userId, entryId, [subject.episodeId], tx))[0];
+        await tx.insert(watch).values({
+          userId, titleId, ...subject, watchedAt: new Date("2020-01-01"), source,
+          sourceKey: `import-${"k".repeat(200)}`,
+        });
+        expect(await readKeys()).toMatchObject({ watches: 1, appKeys: [null] });
+
+        const tick = { ...subject, sourceKey: nextKey(), onlyIfUnwatched: true };
+        expect(await recordWatch(userId, tick, tx)).toEqual({ recorded: false });
+        const again = nextKey();
+        await recordWatch(userId, { ...subject, sourceKey: again }, tx);
+        expect(await readKeys()).toMatchObject({ watches: 2, appKeys: [null, again] });
+
+        await undoWatch(userId, subject, tx);
+        expect(await readKeys()).toMatchObject({ watches: 1, appKeys: [null] });
+        await unwatch(userId, subject, tx);
+        expect(await readKeys()).toMatchObject({ watches: 0, appKeys: [] });
+      }),
+  );
 });

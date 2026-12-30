@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useRef, useState, type RefObject } from "react";
 
 import { pulse } from "@/app/haptics";
 import {
@@ -29,6 +29,9 @@ import { useHoldGesture, type HoldGesture } from "./use-hold-to-select";
  * - **Moving** fills or empties ticks by `paintedThrough`, one short vibration per move
  *   that fills.
  * - **Letting go** hands the stroke to `onStroke`; a cancelled pointer records nothing.
+ * - **A hold or a stroke lasts only while its tick is on the page and the page is shown**
+ *   (`tick`). Another season chosen, *Up next* on another row, the list or the page gone: the
+ *   tick never hears the finger lift, so it all ends there, recording nothing.
  * - **While a save of the title is unanswered** a press starts no hold: no ring, the page
  *   scrolls and a tap marks one episode. It is asked as the finger lands and again as the hold
  *   does, never as the list is drawn, so an answer that arrives under a held finger starts nothing.
@@ -58,6 +61,8 @@ export function usePaintToMark({
   /** How far the stroke in progress reaches, or `null` while there is none. */
   readonly through: number | null;
   readonly hold: HoldGesture;
+  /** The `ref` of the tick a stroke starts from, wherever `handlers` go. */
+  readonly tick: (element: HTMLElement | null) => (() => void) | undefined;
   readonly handlers: Omit<HoldGesture["handlers"], "onPointerUp" | "onPointerCancel"> & {
     onPointerUp(event: React.PointerEvent): void;
     onPointerCancel(event: React.PointerEvent): void;
@@ -117,22 +122,36 @@ export function usePaintToMark({
     return { start: ended.start, through: ended.through };
   }
 
-  // A list re-rendered away under a stroke — a route left mid-gesture — takes the
-  // listener with it.
-  useEffect(
-    () => () => {
-      const live = stroke.current;
-      live?.endPainting();
-      live?.element.removeEventListener("touchmove", refuseScroll);
-      stroke.current = null;
-    },
-    [],
-  );
+  function letGo(): void {
+    const held = pointer.current;
+    pointer.current = null;
+    hold.handlers.onPointerCancel();
+    end();
+    // Or a mouse let go unseen would press this tick again with its next click, anywhere.
+    if (held?.element.hasPointerCapture(held.id)) held.element.releasePointerCapture(held.id);
+  }
+
+  const tick = useCallback((element: HTMLElement | null) => {
+    if (element === null) return;
+    const page = element.ownerDocument;
+    const onVisibility = () => {
+      if (page.visibilityState === "hidden") letGo();
+    };
+    page.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      page.removeEventListener("visibilitychange", onVisibility);
+      letGo();
+    };
+    // The same function for as long as the list is up, or every render would end the stroke.
+    // `letGo` reads only refs and setters, so the first render's is as good as the last's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return {
     start,
     through,
     hold,
+    tick,
     handlers: {
       ...hold.handlers,
       onPointerDown(event) {

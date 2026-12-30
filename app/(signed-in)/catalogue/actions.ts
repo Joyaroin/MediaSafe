@@ -11,6 +11,7 @@ import {
 } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
 import { requireUserId } from "@/lib/session";
+import { sourceKeyFrom } from "@/lib/source-key";
 import { titleMirror } from "@/tmdb/catalogue";
 import { catalogueKeyFrom, type CatalogueKey, type TitleKind } from "@/tmdb/mirror";
 
@@ -167,7 +168,8 @@ export async function addUnownedTitleToLibraryAction(
  * `crypto.randomUUID()` from the control that pressed, held across retries so a lost write
  * retried is the same write. Idempotency is `UNIQUE (user_id, source, source_key)`, which
  * is scoped to the account, so a caller sending somebody else's key can only make its own
- * write a no-op; nothing here trusts the value for anything but that.
+ * write a no-op; nothing here trusts the value for anything but that. Its shape and length
+ * are checked (`sourceKeyFrom`).
  */
 export async function addUnownedTitleWatchedToLibraryAction(
   kind: TitleKind,
@@ -183,6 +185,7 @@ export async function addUnownedTitleWatchedToLibraryAction(
 
   try {
     key = catalogueKeyFrom(kind, tmdbId);
+    sourceKeyFrom(sourceKey);
 
     titleId = (
       await addTitleToLibraryWatched(

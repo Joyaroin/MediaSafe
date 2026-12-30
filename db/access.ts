@@ -65,6 +65,7 @@ import {
  * it here brings neither.
  */
 import type { NativeImportWatch } from "@/import/native-format";
+import { STORED_SOURCE_KEY_MAX } from "@/lib/source-key";
 
 /**
  * The data-access choke point: the only module that reads or writes owned rows.
@@ -2026,7 +2027,8 @@ export async function undoMarkWatchedUpTo(
 export interface EpisodeWatchReading {
   readonly episodeId: string | null;
   readonly watches: number;
-  /** Oldest first. Only app rows participate in a retry or a stroke's Undo. */
+  /** Oldest first. `null` for an import's row, and for a key longer than any the app stores:
+   *  neither takes part in a retry or a stroke's Undo. */
   readonly appKeys: readonly (string | null)[];
 }
 
@@ -2040,7 +2042,11 @@ export async function readEpisodeWatches(
   if (episodeIds.length === 0) return [];
   const ids = episodeIds.filter((id) => id !== null);
   const rows = await tx
-    .select({ episodeId: watch.episodeId, source: watch.source, sourceKey: watch.sourceKey })
+    .select({
+      episodeId: watch.episodeId,
+      appKey: sql<string | null>`case when ${watch.source} = ${APP_WATCH_SOURCE}
+        and length(${watch.sourceKey}) <= ${STORED_SOURCE_KEY_MAX} then ${watch.sourceKey} end`,
+    })
     .from(watch)
     .where(and(
       ownedBy(userId, watch),
@@ -2055,7 +2061,7 @@ export async function readEpisodeWatches(
     episodeIds.map((episodeId) => [episodeId, []]),
   );
   for (const row of rows) {
-    keys.get(row.episodeId)?.push(row.source === APP_WATCH_SOURCE ? row.sourceKey : null);
+    keys.get(row.episodeId)?.push(row.appKey);
   }
   return Array.from(keys, ([episodeId, appKeys]) => ({ episodeId, appKeys, watches: appKeys.length }));
 }

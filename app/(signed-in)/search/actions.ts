@@ -21,6 +21,7 @@ import {
   type TitleKind,
 } from "@/tmdb/mirror";
 import { requireUserId } from "@/lib/session";
+import { sourceKeyFrom } from "@/lib/source-key";
 
 import { addTitleAnswering, finishMirrorIfPending } from "./add-title";
 import type { BothKinds, KindOutcome } from "./search-groups";
@@ -287,6 +288,7 @@ export async function markSeenAllAction(
   let mirroredTitleId: string | null;
 
   try {
+    sourceKeyFrom(sourceKey);
     ({ mirroredTitleId } = await finishMirrorIfPending(
       userId,
       libraryEntryId,
@@ -350,6 +352,7 @@ export async function undoSeenAllAction(
   const userId = await requireUserId();
 
   try {
+    sourceKeyFrom(sourceKey);
     await undoMarkWatchedUpTo(userId, { libraryEntryId, sourceKey });
   } catch (error) {
     return {
