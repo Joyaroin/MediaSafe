@@ -217,8 +217,8 @@ export function WhereToWatchLine({
               {phase.reference === null ? null : <ReferenceLine reference={phase.reference} />}
             </div>
           ) : (
-            // `arrive` on the answer only, for `LiveFactSection`'s reason.
-            <div className="arrive flex items-center gap-4">
+            // No `arrive`: it rises from 8px below, which a 44px line would clip.
+            <div className="flex items-center gap-4">
               <Watch {...phase.value} />
             </div>
           )}
