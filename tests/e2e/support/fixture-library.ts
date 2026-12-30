@@ -165,12 +165,15 @@ export async function seedShowWithSeason(
     episodes,
     watched,
     abandoned = false,
+    tmdbId: standInId,
     watchedAt = new Date(),
     inProduction = true,
     nextSeason = 0,
   }: {
     readonly episodes: number;
     readonly watched: readonly number[];
+    /** A made-up title of the TMDB stand-in's (`fake-title.ts`). */
+    readonly tmdbId?: number;
     /** The reader dropped it (`library_entry.abandoned_at`) — issue #551's exclusion. */
     readonly abandoned?: boolean;
     /** When the watches are dated; a later date ranks the show first on Tonight. */
@@ -196,7 +199,7 @@ export async function seedShowWithSeason(
       .insert(schema.title)
       .values({
         kind: "show",
-        tmdbId,
+        tmdbId: standInId ?? tmdbId,
         name: titleName,
         releaseYear: 2024,
         posterPath,
