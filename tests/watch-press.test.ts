@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { actionToasts } from "@/app/(signed-in)/library/action-toast-store";
 import { useWatchMark } from "@/app/(signed-in)/library/use-watch-mark";
+import { writeFailures } from "@/errors/write-failure";
 
 /**
  * One press of a tick, from the hook every tick goes through to the two things it answers to:
@@ -40,8 +41,11 @@ function tick(props: Partial<Parameters<typeof useWatchMark>[0]> = {}) {
 
 const bar = () => actionToasts.get().offer?.title ?? null;
 
+const tryAgain = () => writeFailures.get()[0].retry!();
+
 beforeEach(() => {
   record.length = 0;
+  for (const failure of writeFailures.get()) writeFailures.dismiss(failure.id);
   actionToasts.begin();
 });
 
@@ -77,6 +81,105 @@ describe("the page hears that its mark landed", () => {
     await settle();
 
     expect(onRecorded).not.toHaveBeenCalled();
+    expect(bar()).toBeNull();
+  });
+});
+
+/** A retry is a new press: `action-toast-store.ts`'s `begin`. */
+describe("Try again", () => {
+  /** *Heat* is pressed and lost; its answer is `record[0]`. */
+  async function loseHeat(props: Parameters<typeof tick>[0] = {}) {
+    void tick(props).attempt();
+    record[0](LOST);
+    await settle();
+    expect(bar()).toBeNull();
+    expect(writeFailures.get()).toHaveLength(1);
+  }
+
+  it("offers Undo for what it saved, over the bar of a press made since the failure", async () => {
+    const onRecorded = vi.fn();
+    await loseHeat({ onRecorded });
+    void tick({ titleName: "Ronin" }).attempt();
+    record[1]({ ok: true });
+    await settle();
+    expect(bar()).toBe("Ronin");
+
+    tryAgain();
+    expect(bar()).toBeNull();
+    record[2]({ ok: true });
+    await settle();
+    expect(bar()).toBe("Heat");
+    expect(onRecorded).toHaveBeenCalledOnce();
+    expect(writeFailures.get()).toHaveLength(0);
+  });
+
+  it("offers Undo after a bar raised since the failure has left", async () => {
+    await loseHeat();
+    void tick({ titleName: "Ronin" }).attempt();
+    record[1]({ ok: true });
+    await settle();
+    actionToasts.dismiss(actionToasts.get().offer!.id);
+
+    tryAgain();
+    record[2]({ ok: true });
+    await settle();
+    expect(bar()).toBe("Heat");
+  });
+
+  it("leaves the bar to a press made while it was saving", async () => {
+    await loseHeat();
+    tryAgain();
+    void tick({ titleName: "Ronin" }).attempt();
+    record[2]({ ok: true });
+    record[1]({ ok: true });
+    await settle();
+    expect(bar()).toBe("Ronin");
+  });
+
+  it("keeps one failed save, and no bar, when it is lost again", async () => {
+    await loseHeat();
+    tryAgain();
+    record[1](LOST);
+    await settle();
+    expect(writeFailures.get()).toHaveLength(1);
+    expect(bar()).toBeNull();
+  });
+
+  it.each([
+    ["first", 1, 2],
+    ["second", 2, 1],
+  ])("pressed twice, offers one Undo when the %s press answers first", async (_, early, late) => {
+    const onRecorded = vi.fn();
+    await loseHeat({ onRecorded });
+    tryAgain();
+    tryAgain();
+    record[early]({ ok: true });
+    await settle();
+    expect(bar()).toBe("Heat");
+    expect(onRecorded).toHaveBeenCalled();
+    const offer = actionToasts.get().offer;
+    record[late]({ ok: true });
+    await settle();
+    expect(actionToasts.get().offer).toBe(offer);
+  });
+
+  it("pressed twice, offers Undo when one is lost and the other then lands", async () => {
+    await loseHeat();
+    tryAgain();
+    tryAgain();
+    record[2](LOST);
+    await settle();
+    record[1]({ ok: true });
+    await settle();
+    expect(bar()).toBe("Heat");
+    expect(writeFailures.get()).toHaveLength(0);
+  });
+
+  it("raises no bar where the surface that pressed draws its own Undo", async () => {
+    await loseHeat({ inlineUndo: true });
+    tryAgain();
+    record[1]({ ok: true });
+    await settle();
     expect(bar()).toBeNull();
   });
 });

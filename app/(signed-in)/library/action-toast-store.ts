@@ -16,7 +16,13 @@ interface ActionPress {
 }
 
 export interface ActionToastStore {
-  /** Claim the slot as the reader presses, before waiting for the write. */
+  /**
+   * Claim the slot as the reader presses, before waiting for the write.
+   *
+   * **Once for every attempt at the write, never once for the write**: *Try again* is a
+   * press too, and the newest press wins. A press kept from the attempt that failed has
+   * lost the slot to whatever was pressed since, and could offer no Undo when it lands.
+   */
   begin(): ActionPress;
   dismiss(id: string): boolean;
   subscribe(onChange: () => void): () => void;

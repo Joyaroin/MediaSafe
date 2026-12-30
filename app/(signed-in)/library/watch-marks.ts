@@ -213,11 +213,17 @@ export interface WatchMarks {
   ): () => void;
   /** This episode's shared view, or `null` if no surface has ever shown it. */
   read(subject: WatchSubject): WatchMarkView | null;
-  /** Record a watch — or join the one already outstanding for this episode. */
+  /**
+   * Record a watch — or join the one already outstanding for this episode.
+   *
+   * `onAttempt` is called as each attempt starts, the toast's *Try again* included, and
+   * answers what to call if the write lands. A retry is a new press
+   * (`action-toast-store.ts`'s `begin`), so it has to be asked again and not remembered.
+   */
   mark(
     subject: WatchSubject,
     naming: WatchNaming,
-    onRecorded?: () => void,
+    onAttempt?: () => () => void,
   ): Promise<void>;
   /** Take one watch back — issue #89. */
   unwatch(subject: WatchSubject, naming: WatchNaming): Promise<void>;
@@ -320,6 +326,8 @@ interface Mark {
    * while the second is still out.
    */
   inFlight: number;
+  /** What the attempts now on the wire asked to be told when the watch lands, oldest first. */
+  landed: (() => void)[];
   listeners: Set<() => void>;
 }
 
@@ -380,6 +388,7 @@ export function createWatchMarks({
       raised: null,
       written: false,
       inFlight: 0,
+      landed: [],
       listeners: new Set(),
     };
     marks.set(id, fresh);
@@ -412,10 +421,11 @@ export function createWatchMarks({
   async function mark(
     subject: WatchSubject,
     naming: WatchNaming,
-    onRecorded?: () => void,
+    onAttempt?: () => () => void,
   ): Promise<void> {
     const one = ensure(subject, UNSEEN);
     one.written = true;
+    if (onAttempt) one.landed.push(onAttempt());
 
     // Minted when nothing is outstanding for this episode; reused by every other route
     // back to the same write, whichever surface that route is drawn on.
@@ -473,13 +483,13 @@ export function createWatchMarks({
         pending: false,
       });
       settleToast(one, "watch");
-      // The surface that pressed is the one that hears back. Nothing else on screen has a
-      // use for it: `FilmRow` patches its title's state, and it is the only caller that
-      // passes this at all.
-      onRecorded?.();
+      // Every attempt that was out hears back, whichever of them this answer is to: they
+      // are one write, and it has landed.
+      for (const landed of one.landed.splice(0)) landed();
       return;
     }
 
+    if (one.inFlight === 0) one.landed = [];
     apply(one, { ...one.restore, pending: false });
 
     // One toast per lost write, not one per attempt — and now, not one per surface.
@@ -492,7 +502,7 @@ export function createWatchMarks({
         episode: naming.episode,
         reference: outcome.reference,
         // The same key, through a third route back to the same write.
-        retry: () => void mark(subject, naming, onRecorded),
+        retry: () => void mark(subject, naming, onAttempt),
       }),
     };
   }

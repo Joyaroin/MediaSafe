@@ -134,8 +134,8 @@ export function useWatchMark({
   return {
     ...view,
     /**
-     * The checkmark. `watchMarks.mark`'s own `onRecorded` fires once, for the surface that
-     * pressed — this is the one hook every checkmark goes through, so raising the action
+     * The checkmark. `watchMarks.mark` asks for a press as each attempt starts, *Try again*
+     * included — this is the one hook every checkmark goes through, so raising the action
      * toast here (issue #307) reaches every fresh mark without a fourth caller having to
      * remember to. Two callers are deliberately not reached the same way: `watch-menu.tsx`'s
      * *Rewatch* calls `watchMarks.mark` directly rather than through this hook, because it
@@ -143,20 +143,20 @@ export function useWatchMark({
      * and `up-next-mark.ts`'s rail cards have carried their own six-second inline *Undo*
      * since issue #220, which this must not duplicate on top of.
      */
-    attempt: () => {
-      if (inlineUndo) return watchMarks.mark(subject, naming, onRecorded);
-      const press = actionToasts.begin();
-      return watchMarks.mark(subject, naming, () => {
-        press.show({
-          title: titleName,
-          episode: episodeName,
-          undo: () => void watchMarks.undo(subject, naming),
-          also: also?.(),
-        });
-        // The page follows the write whether or not this press still owns the bar.
-        onRecorded?.();
-      });
-    },
+    attempt: () =>
+      watchMarks.mark(subject, naming, () => {
+        const press = inlineUndo ? null : actionToasts.begin();
+        return () => {
+          press?.show({
+            title: titleName,
+            episode: episodeName,
+            undo: () => void watchMarks.undo(subject, naming),
+            also: also?.(),
+          });
+          // The page follows the write whether or not this press still owns the bar.
+          onRecorded?.();
+        };
+      }),
     unwatch: () => watchMarks.unwatch(subject, naming),
     /** Takes back the newest watch only, and restores the appearance the row had before
      *  the mark being undone — `watch-marks.ts`'s `undo`. Offered to every caller; drawn

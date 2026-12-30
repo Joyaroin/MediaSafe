@@ -54,18 +54,20 @@ export function useTakeOff({
     lost.current.delete(title.titleId);
   }
 
-  async function takeOff(title: ListDetailTitleRow, previousPress?: ReturnType<typeof actionToasts.begin>) {
+  /** `cameOff` is a retry's: where the attempt that was lost took the title from. The order
+   *  held here stops being kept once the reader leaves the list, and may not have it back. */
+  async function takeOff(title: ListDetailTitleRow, cameOff = 0) {
     const { titleId } = title;
-    const position = latestOrder.current.findIndex((one) => one.titleId === titleId) + 1;
+    const position = latestOrder.current.findIndex((one) => one.titleId === titleId) + 1 || cameOff;
     if (position === 0 || removing.current.has(titleId)) return;
-    const press = previousPress ?? actionToasts.begin();
+    const press = actionToasts.begin();
 
     removing.current.add(titleId);
     setOrder((current) => renumbered(current.filter((one) => one.titleId !== titleId)));
     const outcome = await attemptRemove(listId, titleId).finally(() => removing.current.delete(titleId));
     if (!outcome.ok) {
       setOrder((current) => renumbered(inserted(current, title, position)));
-      raiseLost(title, outcome.reference, () => void takeOff(title, press));
+      raiseLost(title, outcome.reference, () => void takeOff(title, position));
       return;
     }
 
