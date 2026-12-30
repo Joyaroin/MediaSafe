@@ -111,9 +111,8 @@ const INSTALLED = Symbol.for("mediasafe.query-errors");
  * Makes every Drizzle Postgres query that fails throw an error with none of its values.
  *
  * Drizzle makes the error in `queryWithCache`, above the driver, so that is what is wrapped:
- * on the prototype, because a transaction makes a session of its own, and Better Auth
- * queries through its own adapter. The method is internal to Drizzle;
- * `tests/query-errors.test.ts` fails if an upgrade goes round it.
+ * on the prototype, because a transaction makes a session of its own. The method is internal
+ * to Drizzle; `tests/query-errors.test.ts` fails if an upgrade goes round it.
  */
 export function stripFailedQueryValues(): void {
   const prototype = PgPreparedQuery.prototype as unknown as {

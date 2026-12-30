@@ -307,8 +307,8 @@ describe("a query Postgres never answered", () => {
     expectNoneOf(thrown, [value]);
   });
 
-  // Not by way of a query: a value the driver can't serialise leaves its shared buffer half
-  // written, and the next query on any connection fails for it.
+  // Not by way of a query: after a value the driver can't serialise, the next query fails
+  // too, on another pool.
   it("that failed in the driver loses the driver's words, unless they are its own", () => {
     const value = madeUp();
 
