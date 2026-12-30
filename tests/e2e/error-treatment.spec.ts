@@ -1066,18 +1066,32 @@ test("Also mark 2 earlier from Undo marks both gaps and survives a reload", asyn
   await page.goto(`/titles/${title.libraryEntryId}`);
   const mark = (n: number) => page.getByRole("region", { name: "Episodes" })
     .getByRole("button", { name: new RegExp(`^Mark Season 1, Episode ${n} —`) });
+  const watched = (n: number) => page.getByRole("region", { name: "Episodes" })
+    .getByRole("button", { name: new RegExp(`^Season 1, Episode ${n} —.*Change this watch`) });
   await expect(mark(2)).toBeEnabled();
   await expect(mark(3)).toBeEnabled();
   await mark(4).click();
   const bar = page.locator("[data-undo-bar]");
-  const saved = page.waitForResponse((response) => response.request().method() === "POST");
-  await bar.getByRole("button", { name: "Also mark 2 earlier" }).click();
+  const also = bar.getByRole("button", { name: "Also mark 2 earlier" });
+  await expect(also).toBeVisible();
+
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST" || !request.headers()["next-action"] ||
+      !request.postData()?.includes('"upToEpisodeId"')) return route.fallback();
+    await pending;
+    await route.continue();
+  });
+  await also.click();
   await expect(bar).toHaveCount(0);
-  await expect(mark(2)).toHaveCount(0);
-  await expect(mark(3)).toHaveCount(0);
-  await saved;
+  await expect(watched(2)).toBeDisabled();
+  await expect(watched(3)).toBeDisabled();
+  release();
+  await expect(watched(2)).toBeEnabled();
+  await expect(watched(3)).toBeEnabled();
   await page.reload();
-  await expect(mark(2)).toHaveCount(0);
-  await expect(mark(3)).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Episodes" }).getByText("Fixture Episode 3")).toBeVisible();
+  await expect(watched(2)).toBeEnabled();
+  await expect(watched(3)).toBeEnabled();
 });
