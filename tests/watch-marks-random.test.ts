@@ -189,7 +189,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
      asks for nothing yet: a stroke's *Undo* while the stroke is unanswered. It reaches the store,
      and this check, once that answer hands it what to take back, which is checked too. */
   let dropped: string | null = null;
-  let asked: { save: string; sourceKey: string; outcome: Promise<TitleWriteOutcome> }[] = [];
+  let asked: { save: string; outcome: Promise<TitleWriteOutcome> }[] = [];
   const heard = Object.fromEntries(
     Object.entries(writer).map(([save, send]) => [
       save,
@@ -200,7 +200,6 @@ function world(draw: Draw, firstEpisodeWatched = false) {
         const outcome = send(params as never);
         asked.push({
           save: `${save} ${key(params.libraryEntryId, of)}`,
-          sourceKey: params.sourceKey,
           outcome,
         });
         return outcome;
@@ -223,8 +222,6 @@ function world(draw: Draw, firstEpisodeWatched = false) {
     return answer;
   }
 
-  /** Keys whose answer handed back an Undo: a second press with one is the same save, and has none. */
-  const handed = new Set<string>();
   const idOf = (one: WatchSubject) => key(one.libraryEntryId, one.episodeId!);
   const marks: typeof store = {
     ...store,
@@ -233,16 +230,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
     undo: (on, names) => saves(() => store.undo(on, names), `undo ${idOf(on)}`),
     undoUpTo: (one, names) =>
       saves(() => store.undoUpTo(one, names), `undoUpTo ${key(one.libraryEntryId, one.sourceKey)}`),
-    async markUpTo(on, ...rest) {
-      const pressing = saves(() => store.markUpTo(on, ...rest), `recordUpTo ${idOf(on)}`);
-      const [save] = asked;
-      if (!save) return pressing;
-      const landed = save.outcome.then(({ ok }) => ok, () => false);
-      const press = await pressing;
-      if (press) handed.add(save.sourceKey);
-      else if ((await landed) && !handed.has(save.sourceKey)) dropped ??= `no Undo for ${idOf(on)}`;
-      return press;
-    },
+    markUpTo: (on, ...rest) => saves(() => store.markUpTo(on, ...rest), `recordUpTo ${idOf(on)}`),
   };
 
   const subject = (title: string, episode: string): WatchSubject => ({
@@ -347,6 +335,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
   function stroke(title: string, through: string) {
     const offer = beginBar();
     const pressing = markUpTo(title, through);
+    const landed = asked[0]?.outcome.then(({ ok }) => ok, () => false);
     offer.show({
       undo: () =>
         void pressing.then((press) => {
@@ -355,8 +344,10 @@ function world(draw: Draw, firstEpisodeWatched = false) {
           return marks.undoUpTo(press, naming(title, through));
         }),
     });
-    void pressing.then((press) => {
-      if (press === null) offer.dismiss();
+    void pressing.then(async (press) => {
+      if (press !== null) return;
+      offer.dismiss();
+      if (await landed) dropped ??= `no Undo for ${key(title, through)}`;
     });
   }
 
