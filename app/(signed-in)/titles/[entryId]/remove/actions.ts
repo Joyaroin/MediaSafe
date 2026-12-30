@@ -38,7 +38,7 @@ import { requireUserId } from "@/lib/session";
  * the reader is in the act of leaving, while the route it was protecting was `/library`.
  *
  * #179 replaced it with `revalidatePath("/library")`, and said plainly what that cost:
- * `04-functions/revalidatePath.md` documents the call as *currently also causing all
+ * `functions/revalidatePath.md` documents the call as *currently also causing all
  * previously visited pages to refresh*, so **it was the broadest invalidation in the app,
  * not the narrowest** — held on the argument that the breadth was Next.js's and
  * documented as temporary.
@@ -60,7 +60,7 @@ import { requireUserId } from "@/lib/session";
  *
  * 1. A Server Function that invalidates has Next.js re-render the **current** route and
  *    return its RSC payload with the action's own response
- *    (`02-guides/server-actions.md`). So this page still renders once more on the way out.
+ *    (`guides/server-actions.md`). So this page still renders once more on the way out.
  * 2. The **client's** prefetch cache is still evicted whole, not per tag —
  *    `server-action-reducer.js` carries the upstream `TODO: Evict only segments with
  *    matching tags and/or paths`. That is the same breadth as before and it is still

@@ -16,7 +16,7 @@ import { carriesSessionCookie } from "@/lib/session-cookie";
  * ── `proxy.ts`, not `middleware.ts` ──────────────────────────────────────────────────
  *
  * Next 16 renamed the file convention and the exported function; `middleware.ts` is
- * deprecated (`node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/proxy.md`).
+ * deprecated (`node_modules/next/dist/docs/app/api-reference/file-conventions/proxy.md`).
  * Everything else about it is unchanged, which is why issue #43 and
  * `eslint.config.mjs` both still say *middleware matcher* — the name in the ticket and the
  * name on disk are one Next.js release apart.
