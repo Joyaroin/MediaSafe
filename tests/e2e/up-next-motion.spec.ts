@@ -63,24 +63,24 @@ test("the featured button narrows into the tick, rings while Undo is offered, th
   await featured(page).getByRole("button", { name: markEpisode(featuredShow, 2) }).click();
 
   // The circle is the button's own shape, mid-narrowing: Motion's layout animation, a
-  // transform over a box already `56px` wide — never a `width` changing.
+  // transform over a box already `48px` wide — never a `width` changing.
   const tick = featured(page).locator("[data-held-tick]");
   const midway = await tick.evaluate((element) => ({
     width: element.getBoundingClientRect().width,
     transform: getComputedStyle(element).transform,
     layoutWidth: (element as HTMLElement).offsetWidth,
   }));
-  expect(midway.layoutWidth).toBe(56);
+  expect(midway.layoutWidth).toBe(48);
   expect(midway.transform).not.toBe("none");
-  expect(midway.width).toBeGreaterThan(56);
+  expect(midway.width).toBeGreaterThan(48);
 
   await expect(featured(page).getByText("Watched", { exact: true })).toBeVisible();
   await expect(featured(page).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
 
-  // Landed: a 56px circle, still.
+  // Landed: a 48px circle, still.
   await expect
     .poll(() => tick.evaluate((element) => Math.round(element.getBoundingClientRect().width)))
-    .toBe(56);
+    .toBe(48);
 
   // The ring drains for the hold itself — exactly as long as Undo is on screen.
   const ring = featured(page).locator(".undo-ring circle");

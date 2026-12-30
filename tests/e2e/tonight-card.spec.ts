@@ -1,0 +1,624 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+import {
+  devices,
+  expect,
+  test,
+  webkit,
+  type BrowserContextOptions,
+  type Page,
+  type Route,
+} from "@playwright/test";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/neon-serverless";
+
+import { nameSize, PICK_NAME_SIZES } from "@/app/(signed-in)/library/name-size";
+import { bandFor } from "@/app/poster-tint";
+import { createPool, requireDatabaseUrl } from "@/db/driver";
+import * as schema from "@/db/schema";
+
+import { PICK_REACH } from "../support/pick-card";
+import { seedFilm } from "./support/fixture-film";
+import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
+import { seedFixtureSession } from "./support/fixture-session";
+import { toStorageState } from "./support/storage-state";
+
+/**
+ * The pick's card (#768, spec #722 §3): its height, its names, its line, its colours, its
+ * picture, and that nothing on it moves. An account holds one title, so that title is the
+ * pick: one for each kind of pick with a name of one line, and one with a name of two.
+ */
+
+const ONE_LINE = "Severance";
+const TWO_LINES = "The Unfortunate Mindhunter Investigation";
+
+type Kind = "show" | "not started" | "film";
+const LABELS: Record<Kind, string> = {
+  show: "Up next",
+  "not started": "Ready to start",
+  film: "Ready to watch",
+};
+
+interface Account extends SeededTitle {
+  readonly kind: Kind;
+  readonly lines: 1 | 2;
+  readonly name: string;
+  readonly state: Extract<BrowserContextOptions["storageState"], object>;
+}
+
+const accounts: Account[] = [];
+/** A show of one short title, for what changes its picture and its episodes. */
+const account = (kind: Kind, lines: 1 | 2) =>
+  accounts.find((one) => one.kind === kind && one.lines === lines)!;
+
+const WIDE = "/e2e-wide-picture.jpg";
+const COLOUR = "#2a6fdb";
+
+async function database<T>(run: (db: ReturnType<typeof drizzle<typeof schema>>) => Promise<T>) {
+  const pool = createPool(requireDatabaseUrl());
+  try {
+    return await run(drizzle(pool, { schema }));
+  } finally {
+    await pool.end();
+  }
+}
+
+/** The title behind a library entry, changed before any page has read it. */
+const change = (
+  libraryEntryId: string,
+  title: Partial<typeof schema.title.$inferInsert>,
+  episodeMins: number | null = null,
+) =>
+  database(async (db) => {
+    const [entry] = await db
+      .select({ titleId: schema.libraryEntry.titleId })
+      .from(schema.libraryEntry)
+      .where(eq(schema.libraryEntry.id, libraryEntryId));
+    await db.update(schema.title).set(title).where(eq(schema.title.id, entry!.titleId));
+    if (episodeMins !== null) {
+      await db
+        .update(schema.episode)
+        .set({ runtimeMins: sql`${episodeMins}` })
+        .where(eq(schema.episode.titleId, entry!.titleId));
+    }
+  });
+
+const upTo = (n: number) => Array.from({ length: n }, (_, index) => index + 1);
+
+test.beforeAll(async () => {
+  for (const kind of ["show", "not started", "film"] as const) {
+    for (const lines of [1, 2] as const) {
+      const session = await seedFixtureSession();
+      const name = lines === 1 ? ONE_LINE : TWO_LINES;
+      let seeded: SeededTitle;
+      if (kind === "film") {
+        seeded = await seedFilm(session.userId);
+        await change(seeded.libraryEntryId, { name, runtimeMins: 139 });
+      } else {
+        /* The one-line show is 3 of 10 at 54 min, the other 13 of 24 at 1 h 12 min. */
+        const [episodes, watched, mins] = lines === 1 ? [10, 3, 54] : [24, 13, 72];
+        seeded = await seedShowWithSeason(session.userId, {
+          name,
+          episodes,
+          watched: kind === "show" ? upTo(watched) : [],
+        });
+        await change(seeded.libraryEntryId, {}, mins);
+      }
+      const state = toStorageState(session) as Account["state"];
+      accounts.push({ ...seeded, kind, lines, name, state });
+    }
+  }
+
+  const authDir = path.join(__dirname, ".auth");
+  mkdirSync(authDir, { recursive: true });
+  writeFileSync(path.join(authDir, "tonight-card-session.json"), JSON.stringify(accounts[0]!.state));
+});
+
+test.use({ storageState: path.join(__dirname, ".auth", "tonight-card-session.json") });
+
+/* Nothing here needs TMDB's pictures, and a test of them routes its own. */
+test.beforeEach(async ({ page }) => {
+  await page.route("https://image.tmdb.org/**", (route) => route.abort());
+});
+
+const card = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
+
+/** Tonight as this account reads it, with its card drawn and its fonts in. */
+async function open(page: Page, who: Account) {
+  await page.context().clearCookies();
+  await page.context().addCookies(who.state.cookies);
+  await page.goto("/up-next");
+  await expect(card(page)).toContainText(who.name);
+  await expect(card(page)).toContainText(LABELS[who.kind]);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
+/* ── *Mark watched* above the tabs ───────────────────────────────────────────────────── */
+
+/** Where the card's top will be once the time choices are above it (#771, then #772 runs
+ *  this again on the screen itself). */
+const CARD_TOP = 192;
+
+const WIDTHS = [360, 390, 430];
+const HEIGHTS = [664, 740, 844];
+
+async function buttonAboveTabs(page: Page, width: number, height: number, who: Account) {
+  await page.setViewportSize({ width, height });
+  const at = await card(page).evaluate((section, top) => {
+    window.scrollTo(0, 0);
+    const element = section as HTMLElement;
+    element.style.marginTop = "";
+    const now = element.getBoundingClientRect().top;
+    element.style.marginTop = `${top - now}px`;
+    const box = element.getBoundingClientRect();
+    const name = element.querySelector("h2")!;
+    const button = element.querySelector<HTMLElement>("[data-card-action]")!;
+    const tabs = document.querySelector("nav[aria-label='Primary']")!.getBoundingClientRect();
+    return {
+      scrolled: window.scrollY,
+      top: box.top,
+      height: box.height,
+      /* The name's box holds its padding, so lines are counted from its link's boxes. */
+      lines: Math.round(
+        name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).fontSize),
+      ),
+      button: button.getBoundingClientRect(),
+      tabsTop: tabs.top,
+      tabsShown: tabs.height > 0,
+    };
+  }, CARD_TOP);
+
+  const where = `${who.kind}, ${who.lines} line(s), ${width} × ${height}`;
+  /* The setup: the screen at the top, the card where it will be, the tabs there, and the
+     name taking the lines it is swept for. */
+  expect(at.scrolled, where).toBe(0);
+  expect(at.top, where).toBeCloseTo(CARD_TOP, 0);
+  expect(at.tabsShown, where).toBe(true);
+  expect(at.lines, where).toBe(who.lines);
+  expect(at.button.height, where).toBe(48);
+  expect(at.button.bottom, `${where}: Mark watched under the tabs`).toBeLessThanOrEqual(at.tabsTop);
+  /* The words fit, so the card is as high as the rule makes it. */
+  expect(at.height, where).toBeCloseTo(Math.min(500, Math.max(340, height - 262)), 0);
+}
+
+test("the whole of Mark watched is above the tabs, from 360 × 664 up", async ({ page }) => {
+  for (const who of accounts) {
+    await open(page, who);
+    for (const width of WIDTHS) {
+      for (const height of HEIGHTS) await buttonAboveTabs(page, width, height, who);
+    }
+  }
+});
+
+test("the whole of Mark watched is above the tabs in WebKit", async ({ baseURL }) => {
+  test.skip(
+    !existsSync(webkit.executablePath()),
+    "WebKit isn't installed here: `npx playwright install webkit` installs it.",
+  );
+  const browser = await webkit.launch();
+  try {
+    for (const who of accounts) {
+      const context = await browser.newContext({
+        ...devices["iPhone 13"],
+        baseURL,
+        storageState: who.state,
+      });
+      const page = await context.newPage();
+      await page.route("https://image.tmdb.org/**", (route) => route.abort());
+      await open(page, who);
+      await buttonAboveTabs(page, 360, 664, who);
+      await buttonAboveTabs(page, 430, 844, who);
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+/* ── Names ───────────────────────────────────────────────────────────────────────────── */
+
+const NAMES = [
+  "Severance",
+  "Westworld",
+  "Mindhunter",
+  "Wednesday",
+  "Homecoming",
+  /* 22 characters and 23, where a name turns long. */
+  "Mindhunter: Homecoming",
+  "Mindhunter: Homecomings",
+  /* One word too long for any size. */
+  "Donaudampfschifffahrtsgesellschaftskapitänswitwe",
+];
+
+/** The name as drawn: its size, and the words the lines split. */
+async function drawnName(page: Page) {
+  return card(page)
+    .locator("h2")
+    .evaluate(async (h2) => {
+      const style = getComputedStyle(h2);
+      await document.fonts.load(`650 16px ${style.fontFamily}`, h2.textContent!);
+      const size = parseFloat(style.fontSize);
+      const wide = matchMedia("(min-width: 64rem)").matches;
+      const node = h2.querySelector("a")!.firstChild as Text;
+      const context = document.createElement("canvas").getContext("2d")!;
+      const widthAt = (text: string, px: number) => {
+        context.font = `650 ${px}px ${style.fontFamily}`;
+        context.letterSpacing = `${-0.01 * px}px`;
+        return context.measureText(text).width;
+      };
+      const range = document.createRange();
+      const lineOf = (index: number) => {
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        return Math.round(range.getClientRects()[0]!.top);
+      };
+      const words = [...node.data.matchAll(/[^\s-]+-?/g)].map((found) => ({
+        word: found[0],
+        from: found.index,
+        to: found.index + found[0].length,
+      }));
+      const split = words.filter(({ from, to }) => {
+        for (let index = from + 1; index < to; index += 1) {
+          if (Math.abs(lineOf(index) - lineOf(from)) > 2) return true;
+        }
+        return false;
+      });
+      const room = h2.clientWidth;
+      const smallest = (wide ? 2.25 : 1.625) * 16;
+      return {
+        size,
+        wide,
+        smallest,
+        split: split.map(({ word }) => word),
+        splitThoughItFits: split
+          .filter(({ word }) => widthAt(word, smallest) <= room)
+          .map(({ word }) => word),
+        over: h2.scrollWidth - h2.clientWidth,
+        clamp: style.getPropertyValue("-webkit-line-clamp"),
+        pageOver: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+}
+
+test("a name is as large as its longest word fits, and no word is split that would fit", async ({
+  page,
+}) => {
+  const who = account("show", 1);
+  await open(page, who);
+  /* The setup: what the server wrote is the name's own size, at both widths. */
+  const written = () =>
+    card(page)
+      .locator("h2")
+      .evaluate((h2) => [
+        (h2 as HTMLElement).style.getPropertyValue("--name-size"),
+        (h2 as HTMLElement).style.getPropertyValue("--name-size-wide"),
+      ]);
+  expect(await written()).toEqual([
+    nameSize(who.name, PICK_NAME_SIZES.below),
+    nameSize(who.name, PICK_NAME_SIZES.wide),
+  ]);
+
+  let splits = 0;
+  for (const width of [360, 390, 1024, 1280, 1360]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const name of NAMES) {
+      await card(page)
+        .locator("h2")
+        .evaluate(
+          (h2, [text, below, wide]) => {
+            h2.querySelector("a")!.textContent = text!;
+            (h2 as HTMLElement).style.setProperty("--name-size", below!);
+            (h2 as HTMLElement).style.setProperty("--name-size-wide", wide!);
+          },
+          [name, nameSize(name, PICK_NAME_SIZES.below), nameSize(name, PICK_NAME_SIZES.wide)],
+        );
+      const at = await drawnName(page);
+      const where = `${name} at ${width}`;
+      const long = [...name].length > 22;
+      const [largest, longLargest] = at.wide ? [64, 44] : [44, 29.6];
+
+      expect(at.wide, where).toBe(width >= 1024);
+      expect(at.clamp, where).toBe("2");
+      expect(at.splitThoughItFits, where).toEqual([]);
+      expect(at.size, where).toBeGreaterThanOrEqual(at.smallest - 0.05);
+      expect(at.size, where).toBeLessThanOrEqual((long ? longLargest! : largest!) + 0.05);
+      expect(at.over, where).toBeLessThanOrEqual(0);
+      expect(at.pageOver, where).toBeLessThanOrEqual(0);
+      splits += at.split.length;
+    }
+  }
+  /* The setup: the word too long for any size was split somewhere. */
+  expect(splits).toBeGreaterThan(0);
+});
+
+/* ── The line ────────────────────────────────────────────────────────────────────────── */
+
+async function drawnLine(page: Page) {
+  return card(page).evaluate((section) => {
+    const words = section.querySelector<HTMLElement>("[data-tonight-text]")!;
+    const style = getComputedStyle(words);
+    const line = section.querySelector<HTMLElement>("[data-pick-line]")!;
+    const facts = line.querySelector<HTMLElement>(".col-start-1:not(.roll-out) p")!;
+    const season = facts.querySelector("span")!;
+    return {
+      room: words.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      lineHeight: line.getBoundingClientRect().height,
+      factsHeight: facts.getBoundingClientRect().height,
+      cut:
+        facts.scrollWidth - facts.clientWidth > 0 ||
+        facts.getBoundingClientRect().right > line.getBoundingClientRect().right + 0.5,
+      words: facts.innerText,
+      thisSeason: getComputedStyle(season).display !== "none",
+    };
+  });
+}
+
+test("the length and the count are whole, and this season follows from 350px", async ({ page }) => {
+  const seen = new Set<boolean>();
+  for (const [lines, facts] of [
+    [1, "54 min · 3 of 10"],
+    [2, "1 h 12 min · 13 of 24"],
+  ] as const) {
+    await open(page, account("show", lines));
+    for (const width of [360, 390, 1280, 1360]) {
+      await page.setViewportSize({ width, height: 844 });
+      /* What #773 puts here may be long. Only that is cut. */
+      await card(page)
+        .locator("[data-pick-service]")
+        .evaluate((place) => {
+          place.textContent = "Services did not load, and a great deal more than fits ".repeat(3);
+        });
+      const at = await drawnLine(page);
+      const where = `${facts} at ${width}`;
+
+      expect(at.thisSeason, where).toBe(at.room >= 350);
+      expect(at.words, where).toBe(at.thisSeason ? `${facts} this season` : facts);
+      expect(at.cut, where).toBe(false);
+      expect(at.factsHeight, `${where}: more than one line`).toBeLessThan(24);
+      expect(at.lineHeight, where).toBe(32);
+      seen.add(at.thisSeason);
+    }
+  }
+  /* The setup: the sweep reached both sides of 350px. */
+  expect([...seen].sort()).toEqual([false, true]);
+});
+
+/* ── Dark in either theme, and the words inside the shade ────────────────────────────── */
+
+test("in the light theme the card is dark, with more contrast too, and the page is not", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "light", contrast: "more" });
+  await open(page, account("show", 1));
+
+  const colours = await card(page).evaluate((section) => {
+    const probe = document.createElement("span");
+    const painted = (value: string, under: Element) => {
+      probe.style.color = value;
+      under.append(probe);
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return colour;
+    };
+    return {
+      more: matchMedia("(prefers-contrast: more)").matches,
+      scheme: getComputedStyle(section).colorScheme,
+      name: getComputedStyle(section.querySelector("h2")!).color,
+      facts: getComputedStyle(section.querySelector("[data-pick-facts], [data-numeric]")!).color,
+      darkText: painted("var(--dark-text)", section),
+      lightText: painted("var(--text)", section),
+      heading: getComputedStyle(document.querySelector("main h1")!).color,
+      pageScheme: getComputedStyle(document.documentElement).colorScheme,
+    };
+  });
+
+  expect(colours.more).toBe(true);
+  expect(colours.darkText).not.toBe(colours.lightText);
+  expect(colours.scheme).toBe("dark");
+  expect(colours.name).toBe(colours.darkText);
+  /* With more contrast the dim words take the text's colour: the dark one. */
+  expect(colours.facts).toBe(colours.darkText);
+  expect(colours.heading).toBe(colours.lightText);
+  expect(colours.pageScheme).not.toBe("dark");
+});
+
+test("from lg: the words keep to the left 60% and stand where the shade was computed", async ({
+  page,
+}) => {
+  for (const lines of [1, 2] as const) {
+    await open(page, account("show", lines));
+    for (const width of [1024, 1280, 1360]) {
+      await page.setViewportSize({ width, height: 900 });
+      const at = await card(page).evaluate((section) => {
+        const box = section.getBoundingClientRect();
+        const up = (selector: string) =>
+          box.bottom - section.querySelector(selector)!.getBoundingClientRect().top;
+        const label = section.querySelector("[data-tonight-text] > p")!;
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return {
+          width: box.width,
+          wordsShare: section.querySelector("[data-tonight-text]")!.getBoundingClientRect().width / box.width,
+          shade: getComputedStyle(section.querySelector("[data-pick-shade]")!).backgroundImage,
+          wordsShade: getComputedStyle(section.querySelector("[data-tonight-text]")!).backgroundImage,
+          label: up("[data-tonight-text] > p"),
+          labelRight: range.getBoundingClientRect().right - box.left,
+          name: up("h2"),
+          episode: up("h2 + div"),
+          facts: up("[data-pick-line]"),
+        };
+      });
+      const where = `${lines} line(s) at ${width}`;
+      expect(at.width, where).toBeGreaterThanOrEqual(540);
+      expect(at.wordsShare, where).toBeCloseTo(0.6, 2);
+      expect(at.shade.match(/linear-gradient/g), where).toHaveLength(2);
+      expect(at.wordsShade, where).toBe("none");
+      expect(at.label, where).toBeLessThanOrEqual(PICK_REACH.label[lines]);
+      expect(at.labelRight, where).toBeLessThanOrEqual(PICK_REACH.labelRight);
+      /* The name's box has a tenth of its size above its letters as padding. */
+      expect(at.name, where).toBeLessThanOrEqual(PICK_REACH.name[lines] + 8);
+      expect(at.episode, where).toBeLessThanOrEqual(PICK_REACH.episode[lines]);
+      expect(at.facts, where).toBeLessThanOrEqual(PICK_REACH.facts[lines]);
+    }
+  }
+});
+
+/* ── The picture ─────────────────────────────────────────────────────────────────────── */
+
+/** A 1×1 PNG. */
+const PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+  "base64",
+);
+
+test("one picture file is asked for, never two, and a failed one leaves the title's colour", async ({
+  page,
+}) => {
+  const who = account("show", 1);
+  await change(who.libraryEntryId, { backdropPath: WIDE, posterColour: COLOUR });
+  const asked: string[] = [];
+  let fails = false;
+  await page.unroute("https://image.tmdb.org/**");
+  await page.route("https://image.tmdb.org/**", (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    return fails ? route.abort() : route.fulfill({ contentType: "image/png", body: PIXEL });
+  });
+  const picture = card(page).locator("img");
+
+  /* A new account's read, so the change above is what it sees. */
+  for (const [width, file] of [
+    [390, `/t/p/w780${WIDE}`],
+    [1360, `/t/p/w1280${WIDE}`],
+  ] as const) {
+    asked.length = 0;
+    await page.setViewportSize({ width, height: 844 });
+    await open(page, who);
+    await expect(picture).toHaveCSS("opacity", "1");
+    await page.waitForLoadState("networkidle");
+    expect(asked).toEqual([file]);
+    await expect(picture).not.toHaveAttribute("loading", /./);
+  }
+
+  fails = true;
+  asked.length = 0;
+  await page.reload();
+  await expect.poll(() => asked.length).toBe(1);
+  await page.waitForLoadState("networkidle");
+  expect(asked).toEqual([`/t/p/w1280${WIDE}`]);
+  await expect(picture).toHaveCSS("opacity", "0");
+  const band = await picture.evaluate((image) => {
+    const behind = image.closest("div")!;
+    const probe = document.createElement("div");
+    probe.style.background = behind.parentElement!.style.getPropertyValue("--band");
+    document.body.append(probe);
+    const wanted = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return { drawn: getComputedStyle(behind).backgroundColor, wanted };
+  });
+  expect(bandFor(COLOUR)).toContain("oklch");
+  expect(band.drawn).toBe(band.wanted);
+
+  /* With no picture and no colour: `sunk`, the card's own, and nothing is asked for. */
+  asked.length = 0;
+  await open(page, account("show", 2));
+  await page.waitForLoadState("networkidle");
+  await expect(card(page).locator("img")).toHaveCount(0);
+  expect(asked).toEqual([]);
+  const sunk = await card(page).evaluate((section) => {
+    const probe = document.createElement("div");
+    probe.style.background = "var(--dark-sunk)";
+    section.append(probe);
+    const wanted = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const behind = section.querySelector("[aria-hidden]")!;
+    return { drawn: getComputedStyle(behind).backgroundColor, wanted };
+  });
+  expect(sunk.drawn).toBe(sunk.wanted);
+});
+
+/* ── Nothing moves ───────────────────────────────────────────────────────────────────── */
+
+/** Every part of the card, in page coordinates, once nothing is still animating. */
+async function boxes(page: Page) {
+  return card(page).evaluate(async (section) => {
+    await Promise.all(
+      section
+        .getAnimations({ subtree: true })
+        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+        .map((animation) => animation.finished.catch(() => undefined)),
+    );
+    const own = section.getBoundingClientRect();
+    const of = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      return [box.left - own.left, box.top - own.top, box.width, box.height].map(Math.round);
+    };
+    const find = (selector: string) => of(section.querySelector(selector)!);
+    return {
+      card: [own.left, own.top + window.scrollY, own.width, own.height].map(Math.round),
+      label: find("[data-tonight-text] > p"),
+      name: find("h2"),
+      episode: find("h2 + div"),
+      line: find("[data-pick-line]"),
+      bar: find("[role='img']"),
+      row: find("[data-pick-actions]"),
+    };
+  });
+}
+
+const isAction = (route: Route) =>
+  route.request().method() === "POST" && route.request().headers()["next-action"] !== undefined;
+
+for (const [width, height] of [
+  [390, 740],
+  [1360, 900],
+] as const) {
+  test(`nothing on the card moves when a mark is held, ends or is lost, ${width}`, async ({
+    page,
+  }) => {
+    const who = account("show", 1);
+    const held: Route[] = [];
+    await page.route("**/*", (route) => {
+      if (!isAction(route)) return route.fallback();
+      held.push(route);
+    });
+    await page.setViewportSize({ width, height });
+    await page.clock.install();
+    await open(page, who);
+    await page.waitForLoadState("networkidle");
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+    await page.clock.runFor(2_000);
+
+    const before = await boxes(page);
+    expect(before.row[3]).toBe(48);
+    const mark = card(page).getByRole("button", { name: /^Mark / });
+    const tick = card(page).locator("[data-held-tick]");
+
+    /* Held, with its save still on the way. */
+    await mark.click();
+    await expect(tick).toHaveCount(1);
+    await expect(card(page)).toContainText("54 min · 4 of 10");
+    await expect.poll(() => held.length).toBe(1);
+    expect(await boxes(page)).toEqual(before);
+
+    /* The save is lost: the card goes back to the episode it was on. */
+    await held.shift()!.abort();
+    await expect(tick).toHaveCount(0);
+    await expect(card(page)).toContainText("54 min · 3 of 10");
+    await expect(page.getByRole("alert").filter({ hasText: who.name })).toBeVisible();
+    await page.clock.runFor(2_000);
+    await expect(mark).toBeEnabled();
+    expect(await boxes(page)).toEqual(before);
+
+    /* And the hold ending, with the save answered by nobody yet: the next episode. */
+    await mark.click();
+    await expect(tick).toHaveCount(1);
+    await expect.poll(() => held.length).toBe(1);
+    await page.clock.runFor(2_000);
+    await expect(tick).toHaveCount(0);
+    await expect(card(page)).toContainText("S1 E5");
+    expect(await boxes(page)).toEqual(before);
+    /* Never answered to the server: the account keeps its three watches for the next test. */
+    await held.shift()!.abort();
+  });
+}

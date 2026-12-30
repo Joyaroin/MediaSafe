@@ -150,7 +150,9 @@ describe("Up next — a region boundary, not a whole surface", () => {
     for (const drawn of ["<LoadingChoice />", "<LoadingCard />", "<LoadingRows />", "<LoadingDates />"]) {
       expect(source).toContain(drawn);
     }
-    expect(part("card")).toContain("min-h-[344px]");
+    /* The card's place and size are one string, which the loading card and the card both
+       wear (#768); `tests/e2e/tonight-card.spec.ts` measures what it makes. */
+    expect(part("card")).toContain("${PICK_CARD_SHAPE}");
     expect(part("rows")).toContain("ROW_LIST");
     expect(part("rows")).toContain("className={ROW}");
   });

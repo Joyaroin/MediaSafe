@@ -413,7 +413,7 @@ test("turning the phone redraws by the rule, at rest and in the hold, and moves 
   await open(page);
   const around = async () => {
     const bar = (await row(page).boundingBox())!;
-    const count = (await featured(page).getByText(/^\d+ of \d+$/).last().boundingBox())!;
+    const count = (await featured(page).locator("[data-pick-line]").boundingBox())!;
     const action = (await featured(page)
       .locator("[data-card-action], [data-held-tick]")
       .first()
