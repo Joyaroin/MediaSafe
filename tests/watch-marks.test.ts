@@ -1272,6 +1272,32 @@ describe("one title's saves go out in the order they were pressed", () => {
 
 /** What stops a painted stroke from starting: `paint-to-mark.ts`'s `paintStartsOn`. */
 describe("whether any save of a title is unanswered", () => {
+  it("refuses another title's visible alert or Undo during an active stroke", async () => {
+    const { marks, failures, recorded, surface, answerRecord, answerRemoveOne } = harness();
+    const row = surface(EPISODE);
+    const pending = marks.mark(EPISODE, NAMING);
+    answerRecord[0]({ ok: false, reference: null });
+    await pending;
+    const alert = onlyToast(failures);
+    expect(alert?.retry).toBeTypeOf("function");
+    const endStroke = marks.startPainting("other-entry");
+    expect(endStroke).toBeTypeOf("function");
+    alert?.retry?.();
+    void marks.undo(EPISODE, NAMING);
+    expect(recorded).toHaveLength(1);
+    expect(answerRemoveOne).toHaveLength(0);
+    expect(row.view()).toEqual(UNWATCHED);
+    expect(onlyToast(failures)).toBe(alert);
+
+    endStroke!();
+    alert?.retry?.();
+    expect(recorded).toEqual(["key-1", "key-1"]);
+    answerRecord[1](SAVED);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(row.view()).toMatchObject({ watches: 1, pending: false });
+    expect(failures.get()).toHaveLength(0);
+  });
+
   const { libraryEntryId } = EPISODE;
   const LOST = { ok: false, reference: "ref-1" } as const;
 

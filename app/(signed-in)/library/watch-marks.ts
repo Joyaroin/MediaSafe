@@ -222,7 +222,7 @@ export interface WatchMarks {
    * Whether any save of this title is still unanswered, one waiting its turn included.
    */
   saving(libraryEntryId: string): boolean;
-  painting(libraryEntryId: string): boolean;
+  painting(): boolean;
   startPainting(libraryEntryId: string): (() => void) | null;
   subscribeTitle(libraryEntryId: string, onChange: () => void): () => void;
   readTitleState(
@@ -403,7 +403,7 @@ export function createWatchMarks({
   >();
   /** How many of each title's saves are unanswered. A title with none has no entry. */
   const unanswered = new Map<string, number>();
-  const painting = new Set<string>();
+  let painting = false;
 
   const titleStates = new Map<string, TitleStateReading>();
   const titleListeners = new Map<string, Set<() => void>>();
@@ -562,7 +562,7 @@ export function createWatchMarks({
     onAttempt?: () => () => void,
     fromWatchMenu = false,
   ): Promise<void> {
-    if (painting.has(subject.libraryEntryId)) return Promise.resolve();
+    if (painting) return Promise.resolve();
     const one = ensure(subject, UNSEEN);
     const onlyIfUnwatched = !one.view.watched;
     const existing = fromWatchMenu && !onlyIfUnwatched ? null : one.recording;
@@ -587,7 +587,7 @@ export function createWatchMarks({
     naming: WatchNaming,
     onAttempt?: () => () => void,
   ): Promise<void> {
-    if (write.saved || painting.has(subject.libraryEntryId)) return;
+    if (write.saved || painting) return;
     if (onAttempt) write.landed.push(onAttempt());
 
     write.inFlight += 1;
@@ -659,7 +659,7 @@ export function createWatchMarks({
    * see.
    */
   async function unwatch(subject: WatchSubject, naming: WatchNaming): Promise<void> {
-    if (painting.has(subject.libraryEntryId)) return;
+    if (painting) return;
     const one = ensure(subject, UNSEEN);
     if (one.recording?.inFlight) one.recording = null;
     const noneLeft: Change = () => NO_WATCHES;
@@ -706,7 +706,7 @@ export function createWatchMarks({
    * bug reintroduced through the recovery path, so there is none.
    */
   async function undo(subject: WatchSubject, naming: WatchNaming): Promise<void> {
-    if (painting.has(subject.libraryEntryId)) return;
+    if (painting) return;
     const one = ensure(subject, UNSEEN);
     if (one.recording?.inFlight) one.recording = null;
     const oneFewer: Change = (before) =>
@@ -776,7 +776,7 @@ export function createWatchMarks({
     naming: WatchNaming,
     onRetry?: () => (press: UpToPress) => void,
   ): Promise<UpToPress | null> {
-    if (painting.has(through.libraryEntryId)) return null;
+    if (painting) return null;
     // Before anything is marked, not after. A film has no episode list and so no control
     // (`programme-note-episodes.tsx`), which makes this a caller bug rather than a lost
     // write — but a throw raised *after* the optimistic marks were applied would leave a
@@ -865,7 +865,7 @@ export function createWatchMarks({
       episode: naming.episode,
       reference: outcome.reference,
       retry() {
-        if (write.key !== sourceKey || painting.has(through.libraryEntryId)) return;
+        if (write.key !== sourceKey || painting) return;
         write.retryLanded = onRetry?.();
         void markUpTo(through, covered, naming, onRetry);
       },
@@ -879,9 +879,9 @@ export function createWatchMarks({
     naming: WatchNaming,
     offer: Pick<ActionOffer, "message" | "undoLabel">,
   ): Promise<void> {
-    if (painting.has(through.libraryEntryId)) return;
+    if (painting) return;
     function show(bar: ReturnType<typeof actionToasts.begin>, undo: ActionOffer["undo"]) {
-      bar.show({ ...offer, title: naming.title, undo, canRun: () => !painting.has(through.libraryEntryId) });
+      bar.show({ ...offer, title: naming.title, undo, canRun: () => !painting });
     }
 
     const bar = actionToasts.begin();
@@ -910,7 +910,7 @@ export function createWatchMarks({
    * deletion to the optimistic count so a later Rewatch survives.
    */
   async function undoUpTo(stroke: UpToPress, naming: WatchNaming): Promise<void> {
-    if (painting.has(stroke.libraryEntryId)) return;
+    if (painting) return;
     const rows = stroke.covered.map((subject) => ({
       one: ensure(subject, UNSEEN),
       episodeId: subject.episodeId,
@@ -992,11 +992,11 @@ export function createWatchMarks({
     },
 
     saving: (libraryEntryId) => unanswered.has(libraryEntryId),
-    painting: (libraryEntryId) => painting.has(libraryEntryId),
+    painting: () => painting,
     startPainting(libraryEntryId) {
-      if (unanswered.has(libraryEntryId) || painting.has(libraryEntryId)) return null;
-      painting.add(libraryEntryId);
-      return () => { painting.delete(libraryEntryId); };
+      if (unanswered.has(libraryEntryId) || painting) return null;
+      painting = true;
+      return () => { painting = false; };
     },
 
     subscribeTitle(id, onChange) {

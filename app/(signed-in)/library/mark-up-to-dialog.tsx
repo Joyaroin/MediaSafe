@@ -81,7 +81,7 @@ export function MarkUpToDialog({
   const count = markUpToCount(covered);
 
   function confirm(): void {
-    if (watchMarks.painting(libraryEntryId)) return;
+    if (watchMarks.painting()) return;
     // Closed first, then written: the strike behind this dialog is the feedback, and it
     // is already happening by the time the request leaves.
     ref.current?.close();

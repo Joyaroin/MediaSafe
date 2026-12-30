@@ -1078,7 +1078,7 @@ test.describe("paint to mark", () => {
         const before = await failed(page).count();
         await route!.abort("failed");
         await expect(failed(page)).toHaveCount(before + 1);
-        await failed(page).last().getByRole("button", { name: "Dismiss" }).click();
+        await failed(page).last().getByRole("button", { name: "Dismiss" }).press("Enter");
         await expect(failed(page)).toHaveCount(before);
         done.lost += 1;
       } else {
@@ -1126,7 +1126,9 @@ test.describe("paint to mark", () => {
         const free = rows.flatMap((row, index) => (/\[ticked]|\[busy]/.test(row) ? [] : [index + 1]));
         const start = free.find((number) => rows[number - 1]!.includes("Up next"));
 
-        const press = draw(5);
+        const drawn = draw(5);
+        const earlierIsOffered = (await earlierOffer(page).count()) > 0;
+        const press = done.earlier === 0 && earlierIsOffered ? 3 : drawn;
         if (press === 0 && (await bar(page).count()) > 0) {
           const text = (await bar(page).innerText()).replace(/\s+/g, " ");
           const owner = shows.find((candidate) => text.includes(candidate.titleName))!;
@@ -1157,7 +1159,7 @@ test.describe("paint to mark", () => {
           await seasonMark(page).click();
           await confirmMark(page).click();
           countWrite(show.libraryEntryId);
-        } else if (press === 3 && (await bar(page).getByRole("button", { name: /^Also mark/ }).count()) > 0) {
+        } else if (press === 3 && earlierIsOffered) {
           const text = await bar(page).innerText();
           const owner = shows.find((candidate) => text.includes(candidate.titleName))!;
           expect(owner, text).toBeDefined();

@@ -272,7 +272,7 @@ function SeasonList({
             <button
               type="button"
               onClick={() => {
-                if (!watchMarks.painting(libraryEntryId)) setConfirming(seasonTarget);
+                if (!watchMarks.painting()) setConfirming(seasonTarget);
               }}
               className={SECONDARY_BUTTON_COMPACT}
             >
@@ -528,12 +528,12 @@ function EpisodeLine({
    * three depends on a gesture a keyboard or a screen reader cannot make.
    */
   const hold = useHoldGesture(watched ? () => {
-    if (!watchMarks.painting(libraryEntryId)) onOpenMenu(episode);
+    if (!watchMarks.painting()) onOpenMenu(episode);
   } : null);
 
   function openMenu(event: React.MouseEvent): void {
     event.preventDefault();
-    if (!watched || watchMarks.painting(libraryEntryId)) return;
+    if (!watched || watchMarks.painting()) return;
     // A phone's own long press comes through here too, and may come before the hold's time.
     refuseThisPress();
     onOpenMenu(episode);
@@ -590,7 +590,7 @@ function EpisodeLine({
           <button
             type="button"
           onClick={() => {
-            if (!watchMarks.painting(libraryEntryId)) onOpenMenu(episode);
+            if (!watchMarks.painting()) onOpenMenu(episode);
           }}
             disabled={pending}
             aria-label={`${fullName}, watched. Change this watch`}
