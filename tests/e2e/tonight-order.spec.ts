@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
 import { createPool, requireDatabaseUrl } from "@/db/driver";
@@ -76,7 +77,25 @@ async function seedNextWeek(libraryEntryId: string) {
   }
 }
 
+/** Whether TMDB's episodes of this show have come in, as the title's row says it. */
+async function arrived(libraryEntryId: string, yes: boolean) {
+  const pool = createPool(requireDatabaseUrl());
+  const db = drizzle(pool, { schema });
+  try {
+    const entry = await db.query.libraryEntry.findFirst({
+      where: (row, { eq }) => eq(row.id, libraryEntryId),
+    });
+    await db
+      .update(schema.title)
+      .set({ episodesMirroredAt: yes ? new Date() : null })
+      .where(eq(schema.title.id, entry!.titleId));
+  } finally {
+    await pool.end();
+  }
+}
+
 const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
+const keepWatching = (page: Page) => page.getByRole("region", { name: "Keep watching" });
 
 /** What is where: the card's title, then each list's heading over its rows' titles. A row
  *  on its way out is lifted out of its list, and isn't in a place any more. */
@@ -154,6 +173,45 @@ for (const [name, size, library, headings] of [
     }
   });
 }
+
+test("Keep watching goes with its one row, a show still arriving that becomes the pick", async ({
+  page,
+  context,
+}) => {
+  const [show] = await signIn(context, { watching: [3], films: 2 });
+  await arrived(show.libraryEntryId, false);
+  await page.goto("/up-next");
+  // The setup: a film is the pick, and the arriving show is all there is to keep watching.
+  await expect(keepWatching(page).locator("li")).toHaveCount(1);
+  await expect(keepWatching(page)).toContainText(show.titleName);
+
+  await arrived(show.libraryEntryId, true);
+  await featured(page).getByRole("button", { name: /^Mark / }).click();
+
+  await expect(featured(page)).toContainText(show.titleName);
+  await expect(keepWatching(page)).toHaveCount(0);
+});
+
+test("Keep watching stays while its last row closes and its poster flies", async ({
+  page,
+  context,
+}) => {
+  const [, last] = await signIn(context, { watching: [4, 2] });
+  await page.clock.install();
+  await page.goto("/up-next");
+  await expect(keepWatching(page).locator("li")).toHaveCount(1);
+  await page.waitForLoadState("networkidle");
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+
+  await keepWatching(page).getByRole("button", { name: /^Mark / }).click();
+  await expect(keepWatching(page).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
+  await page.clock.runFor(HOLD_MS);
+  await expect(page.locator(".poster-flight")).toHaveCount(1);
+  await expect(keepWatching(page).locator("li")).toContainText(last.titleName);
+
+  await page.clock.runFor(HOLD_MS);
+  await expect(keepWatching(page)).toHaveCount(0);
+});
 
 test("the empty screen has the heading and the date", async ({ page, context }) => {
   await signIn(context, {});
