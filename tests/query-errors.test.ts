@@ -236,17 +236,18 @@ describe("what Postgres says", () => {
     expectNoneOf(thrown, ["1114199"]);
   });
 
-  it("loses what a function raises", async () => {
+  it.each(["P0001", "23505"])("loses what a function raises as %s", async (code) => {
+    const name = `made_up_refusal_${code.toLowerCase()}`;
     await database().execute(
-      sql`create function made_up_refusal(text) returns void language plpgsql
-          as $$ begin raise exception 'refused %', $1; end $$`,
+      sql.raw(`create function ${name}(text) returns void language plpgsql
+        as $$ begin raise exception using errcode = '${code}', message = 'refused ' || $1; end $$`),
     );
     const value = madeUp();
     const thrown = await thrownBy(() =>
-      database().execute(sql`select made_up_refusal(${value})`),
+      database().execute(sql`select ${sql.identifier(name)}(${value})`),
     );
 
-    expect(queryError(thrown).cause.code).toBe("P0001");
+    expect(queryError(thrown).cause.code).toBe(code);
     expectNoneOf(thrown, [value]);
   });
 

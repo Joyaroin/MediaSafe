@@ -59,11 +59,11 @@ function maskQuoted(message: string, sql: string): string {
   return `${message.slice(0, first)}"${REMOVED}"${last > first ? message.slice(last + 1) : ""}`;
 }
 
-function safeMessage(message: string, code: string, sql: string): string {
+function safeMessage(message: string, code: string, routine: unknown, sql: string): string {
+  // `RAISE`, whatever code it was given: the words are whoever wrote the function's.
+  if (routine === "exec_stmt_raise") return REMOVED;
   // A broken constraint: Postgres names objects here, and puts the row in `detail`.
   if (code.startsWith("23")) return message;
-  // `RAISE`: the words are whoever wrote the function's.
-  if (code === "P0001") return REMOVED;
   const masked = maskQuoted(message, sql);
   // Class 42 is about the statement. Elsewhere what follows a colon can be the value, bare:
   // `date field value out of range: 2024-13-45`.
@@ -86,7 +86,7 @@ export function withoutValues(cause: unknown, sql = ""): Error {
         typeof from[field] === "string" ? [[field, from[field]]] : [],
       ),
     );
-    const message = safeMessage(String(from.message), String(from.code), sql);
+    const message = safeMessage(String(from.message), String(from.code), from.routine, sql);
     return Object.assign(new Error(message), kept);
   }
 
