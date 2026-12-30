@@ -183,7 +183,8 @@ async function screen(page: Page) {
 
 /** The words' own column, the row it sits at the foot of, and the poster. */
 async function places(page: Page) {
-  const column = page.getByRole("heading", { level: 1 }).locator("xpath=..");
+  /* The name is inside a wrapper of its own. */
+  const column = page.getByRole("heading", { level: 1 }).locator("xpath=../..");
   const row = column.locator("xpath=../..");
   return {
     column,
@@ -255,6 +256,15 @@ test.describe("the scrim under the words", () => {
           for (const title of [short, long]) {
             await openOverFlatArtwork(page, title, { artwork, theme });
             const { column } = await places(page);
+            /* On a phone the long name is at its smallest, on three lines (#719). */
+            if (title === long && size.width < 1024) {
+              expect(
+                await column.locator("h1").evaluate((h1) => {
+                  const style = getComputedStyle(h1);
+                  return [style.fontSize, Math.round(h1.clientHeight / parseFloat(style.lineHeight))];
+                }),
+              ).toEqual(["26px", 3]);
+            }
             const lines = await column.evaluate((column) => {
               const context = document.createElement("canvas").getContext("2d")!;
               return [...column.querySelectorAll("h1, p")].map((line) => {
@@ -417,10 +427,11 @@ for (const { label, width, height } of [
     await expect(heading).toBeVisible();
 
     const offsets = await heading.evaluate((h1) => {
-      const column = h1.parentElement!;
+      const name = h1.parentElement!;
+      const column = name.parentElement!;
       const textTop = column.getBoundingClientRect().top;
       return [...column.children]
-        .filter((child) => child !== h1)
+        .filter((child) => child !== name)
         .map((child) => child.getBoundingClientRect().top - textTop);
     });
 
