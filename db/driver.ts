@@ -1,6 +1,8 @@
 import { neonConfig, Pool } from "@neondatabase/serverless";
 import ws from "ws";
 
+import { stripFailedQueryValues, withoutValues } from "./query-errors";
+
 /**
  * The one driver, wired once.
  *
@@ -64,12 +66,14 @@ export function requireDatabaseUrl(): string {
 
 export function createPool(connectionString: string): Pool {
   configureDriver();
+  // Here, so that no client can be made without it: the app's, the migrator's and the tests'.
+  stripFailedQueryValues();
   const pool = new Pool({ connectionString });
   // A pool that emits `error` with no listener takes the process down. Reads and
   // writes still surface their own failures at the call site; this only stops an
   // idle-client reconnect from being fatal.
   pool.on("error", (error: unknown) => {
-    console.error("[db] pool error", error);
+    console.error("[db] pool error", withoutValues(error));
   });
   return pool;
 }
