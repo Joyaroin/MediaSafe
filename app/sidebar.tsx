@@ -16,8 +16,8 @@ import { Wordmark } from "./press-mark";
  * a placeholder
  * width, on the grounds that the desktop Up next page it lands on was *"wide, until the rails
  * land"*; the rails landed in #137 and the measure held, so it is the mock's number and not
- * a placeholder any more. What it leaves room for is a rails column and a `420px` programme
- * note beside it (`up-next/page.tsx`).
+ * a placeholder any more. What it leaves room for, from `xl:`, is Tonight's card and lists with a
+ * `380px` *Coming up* column beside them (`up-next/tonight-surface.tsx`).
  *
  * ── `lg:sticky lg:top-0 lg:h-screen` ──────────────────────────────────────────────────
  *

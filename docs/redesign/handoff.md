@@ -14,8 +14,10 @@ of it is there.
 - **The lists:** *Keep watching* shows every one of its titles, and *Been a while* has a heading of
   its own. *Also ready* and its *See all N* are gone.
 - **Desktop:** from `xl:` the right column holds *Coming up* alone, and the lists are under the card.
+- **Coming up:** one list of episodes and films by date.
 - **Still to come from the spec:** the time choice, the card's new look, the rows' new look, the
-  shelf, *Not tonight*, Undo's place, where to watch, the next dates and the Coming up screen.
+  shelf, *Not tonight*, Undo's place, where to watch, the next dates, and on Coming up the next 7
+  days and the calendar buttons.
 
 ## Replaced by #706
 

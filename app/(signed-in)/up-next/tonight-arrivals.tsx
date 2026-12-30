@@ -29,8 +29,8 @@ export function TonightNoPick() {
   return <span ref={here} />;
 }
 
-/** The empty screen's sentence, which fades in after a tossed card has gone, and simply
- *  shows otherwise, as it does once that fade has started without it. */
+/** The empty screen's sentence. It fades in when a card was tossed before it came, however long
+ *  before (`fadeStarted`), and simply shows otherwise. */
 export function TonightEmptied({ children }: { children: ReactNode }) {
   const [fades, setFades] = useState(fadesInAfterToss);
 
