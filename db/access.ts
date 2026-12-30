@@ -6078,13 +6078,26 @@ export interface AddToListOutcome {
  * below is for. `coalesce(max(position), 0) + 1` is deterministic for an empty list (the
  * first title lands at `1`) and never touches a row already there, which is the acceptance
  * criterion this exists to meet: *existing positions do not shuffle*.
+ *
+ * ── A place, which only a take-off's Undo sends — issue #782 ──────────────────────────
+ *
+ * With `place`, the title goes in there and the rows from that place on move down one, in
+ * the same transaction, so the list is never held with the title somewhere else. It is made
+ * the way `reorderListMembership` moves a row earlier. A place past the end means the end:
+ * the list may be shorter than it was when the title came off. A title already on the list
+ * stays where it is.
  */
 export async function addTitleToList(
   userId: UserId,
   listId: string,
   titleId: string,
   executor: Executor = getDb(),
+  place?: number,
 ): Promise<AddToListOutcome> {
+  if (place !== undefined && !(Number.isInteger(place) && place >= 1)) {
+    throw new Error(`A list place is a whole number from 1; got ${place}.`);
+  }
+
   return executor.transaction(async (tx) => {
     const [{ next }] = await tx
       .select({
@@ -6099,7 +6112,27 @@ export async function addTitleToList(
       .onConflictDoNothing({ target: [listMembership.listId, listMembership.titleId] })
       .returning({ position: listMembership.position });
 
-    return { added: created.length > 0 };
+    if (created.length === 0) return { added: false };
+
+    if (place !== undefined && place < next) {
+      await tx
+        .update(listMembership)
+        .set({ position: sql`${listMembership.position} + 1` })
+        .where(
+          and(
+            ownedBy(userId, listMembership),
+            eq(listMembership.listId, listId),
+            gte(listMembership.position, place),
+            lt(listMembership.position, next),
+          ),
+        );
+      await tx
+        .update(listMembership)
+        .set({ position: place })
+        .where(and(eq(listMembership.listId, listId), eq(listMembership.titleId, titleId)));
+    }
+
+    return { added: true };
   });
 }
 

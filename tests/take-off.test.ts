@@ -17,9 +17,8 @@ const remove = wire.remove as Answer[];
 
 vi.mock("@/app/(signed-in)/lists/actions", () => ({
   removeTitleFromListAction: () => new Promise((resolve) => wire.remove.push(resolve)),
-  addTitleToListAction: async () => ({ ok: true }),
-  reorderListAction: async (_list: string, _title: string, position: number) => {
-    wire.placed.push(position);
+  addTitleToListAction: async (_list: string, _title: string, place: number) => {
+    wire.placed.push(place);
     return { ok: true };
   },
 }));

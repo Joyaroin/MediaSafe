@@ -17,18 +17,11 @@ import type { ListDetailTitleRow } from "@/db/access";
  * taking a title off and putting it back (`take-off.ts`).
  */
 
-export interface ListMove {
-  readonly kind: "move";
-  readonly titleId: string;
-  readonly position: number;
-  /** An Undo's, sending the title back to where it came off: the reader did not choose it. */
-  readonly back?: true;
-}
-
 export type ListChange =
-  | ListMove
+  | { readonly kind: "move"; readonly titleId: string; readonly position: number }
   | { readonly kind: "take-off"; readonly titleId: string }
-  | { readonly kind: "add"; readonly title: ListDetailTitleRow };
+  /** An Undo's: the title goes back in at `position`. */
+  | { readonly kind: "add"; readonly title: ListDetailTitleRow; readonly position: number };
 
 export interface ListOrder {
   /** What is on screen. */
@@ -38,10 +31,6 @@ export interface ListOrder {
    * with the place the server had the title before this write, `0` if it did not hold it.
    */
   send(change: ListChange): (landed: boolean) => number;
-  /** The newest move of this title still out, if one is. */
-  moving(titleId: string): ListMove | undefined;
-  /** A write that was not shown while it was out, and landed. */
-  landed(change: ListChange): void;
   /**
    * The page was read again: this is what the server holds. A landed write's answer brings
    * such a read, which also covers what no answer here can say: a write whose answer was
@@ -63,12 +52,6 @@ export function createListOrder(
   return {
     shown,
 
-    moving: (titleId) =>
-      out
-        .map(({ change }) => change)
-        .filter((change) => change.kind === "move")
-        .findLast((change) => change.titleId === titleId),
-
     send(change) {
       const write = { change };
       out.push(write);
@@ -82,11 +65,6 @@ export function createListOrder(
         show(shown());
         return had;
       };
-    },
-
-    landed(change) {
-      server = changed(server, change);
-      show(shown());
     },
 
     read(titles) {
@@ -115,8 +93,9 @@ export function useListOrder(read: readonly ListDetailTitleRow[]): {
  * What the server does with a write, in `db/access.ts`: `reorderListMembership` refuses a
  * title the list does not hold and a place outside `1..count`; `removeTitleFromList` closes
  * the gap, and finds nothing to do for a title already off; `addTitleToList` puts a title at
- * the end, and leaves one already there where it is. Positions are renumbered `1..length`,
- * so a row's printed number and what is persisted never disagree.
+ * the place it is given, or at the end of a shorter list, and leaves one already there where
+ * it is. Positions are renumbered `1..length`, so a row's printed number and what is
+ * persisted never disagree.
  */
 function changed(
   titles: readonly ListDetailTitleRow[],
@@ -126,7 +105,7 @@ function changed(
 
   if (change.kind === "add") {
     if (copy.some((one) => one.titleId === change.title.titleId)) return titles;
-    copy.push(change.title);
+    copy.splice(change.position - 1, 0, change.title);
   } else {
     const from = copy.findIndex((one) => one.titleId === change.titleId);
     if (from === -1) return titles;

@@ -21,6 +21,8 @@ interface Request {
   /** Does it to the server's list, and says what the action would answer. */
   readonly apply: () => Answer;
   readonly answer: (outcome: Answer) => void;
+  /** The action throws rather than answering. */
+  readonly crash: (error: Error) => void;
 }
 
 const wire = vi.hoisted(() => ({ held: [] as unknown[], server: [] as string[] }));
@@ -28,7 +30,7 @@ const held = wire.held as Request[];
 
 vi.mock("@/app/(signed-in)/lists/actions", () => {
   const send = (sent: string, apply: () => unknown) =>
-    new Promise((answer) => wire.held.push({ sent, apply, answer }));
+    new Promise((answer, crash) => wire.held.push({ sent, apply, answer, crash }));
   const refused = { ok: false, reference: null };
   return {
     // `reorderListMembership`: the title must be on the list, and the place within 1..count.
@@ -47,10 +49,11 @@ vi.mock("@/app/(signed-in)/lists/actions", () => {
         if (from !== -1) wire.server.splice(from, 1);
         return { ok: true, removed: from !== -1 };
       }),
-    // `addTitleToList`: at the end, and a title already there stays where it is.
-    addTitleToListAction: (_list: string, titleId: string) =>
-      send(`add ${titleId}`, () => {
-        if (!wire.server.includes(titleId)) wire.server.push(titleId);
+    // `addTitleToList`: at the place, or at the end of a shorter list, and the rows from
+    // there on move down. A title already there stays where it is.
+    addTitleToListAction: (_list: string, titleId: string, place: number) =>
+      send(`add ${titleId} ${place}`, () => {
+        if (!wire.server.includes(titleId)) wire.server.splice(place - 1, 0, titleId);
         return { ok: true };
       }),
   };
@@ -204,15 +207,13 @@ describe("a lost take-off's alert", () => {
     await answer("land");
     await undo();
     page.takeOff("Heat");
-    await answer("land"); // the add
     return page;
   }
 
-  it("stands when the move of an Undo pressed before it lands, and its Try again takes the title off", async () => {
+  it("takes the title off from Try again, when a take-off pressed during an Undo is lost", async () => {
     const page = await takenOffTwice();
+    await answer("land"); // the add
     await answer("lose"); // the second take-off
-    expect(alerts()).toEqual(["Heat"]);
-    await answer("land"); // the Undo's move
     expect(alerts()).toEqual(["Heat"]);
     expect(page.shown()).toEqual(["Heat", "Ronin", "Fargo"]);
 
@@ -223,26 +224,11 @@ describe("a lost take-off's alert", () => {
     expect(page.shown()).toEqual(["Ronin", "Fargo"]);
   });
 
-  it("stands when that move is lost too, and still takes the title off", async () => {
-    await takenOffTwice();
-    await answer("lose");
-    await answer("lose");
-
-    expect(alerts()).toEqual(["Heat"]);
-    await tryAgain("Heat");
-    expect(held.map((one) => one.sent)).toEqual(["remove Heat"]);
-  });
-
   it("replaces the alert of an Undo lost before it", async () => {
-    const page = open("Heat", "Ronin", "Fargo");
-    page.takeOff("Heat");
-    await answer("land");
-    await undo();
-    await answer("land"); // the add
-    await answer("lose"); // the move back
+    await takenOffTwice();
+    await answer("lose"); // the add
     const [older] = writeFailures.get();
-    page.takeOff("Heat");
-    await answer("lose");
+    await answer("lose"); // the second take-off
 
     expect(alerts()).toEqual(["Heat"]);
     expect(writeFailures.get()[0].id).not.toBe(older.id);
@@ -250,39 +236,19 @@ describe("a lost take-off's alert", () => {
     expect(held.map((one) => one.sent)).toEqual(["remove Heat"]);
   });
 
-  /** The second take-off lost, and lost again when pressed after the Undo was tried again. */
-  async function lostTwice() {
-    const page = open("Heat", "Ronin", "Fargo");
-    page.takeOff("Heat");
-    await answer("land");
-    await undo();
-    page.takeOff("Heat");
+  it("says the newest of two lost take-offs, with an Undo tried again between them", async () => {
+    const page = await takenOffTwice();
     await answer("lose"); // the add
-    await tryAgain("Heat");
+    await tryAgain("Heat"); // the Undo's, sent behind the second take-off
     await answer("lose"); // the second take-off
     page.takeOff("Heat");
     await answer("land"); // the add
+    expect(alerts()).toEqual([]);
     await answer("lose"); // the newest take-off
-    expect(alerts()).toEqual(["Heat"]);
-    return page;
-  }
 
-  it("stands for the newest of two lost take-offs when the move of an Undo pressed between them lands", async () => {
-    const page = await lostTwice();
-    await answer("land"); // the Undo's move
+    expect(alerts()).toEqual(["Heat"]);
     expect(page.shown()).toEqual(["Heat", "Ronin", "Fargo"]);
     expect(page.shown()).toEqual(wire.server);
-
-    expect(alerts()).toEqual(["Heat"]);
-    await tryAgain("Heat");
-    expect(held.map((one) => one.sent)).toEqual(["remove Heat"]);
-  });
-
-  it("still takes the title off when the move of an Undo pressed between two lost take-offs is lost", async () => {
-    await lostTwice();
-    await answer("lose"); // the Undo's move
-
-    expect(alerts()).toEqual(["Heat"]);
     await tryAgain("Heat");
     expect(held.map((one) => one.sent)).toEqual(["remove Heat"]);
   });
@@ -296,6 +262,125 @@ describe("a lost take-off's alert", () => {
     await answer("lose");
 
     expect(writeFailures.get().map((one) => one.id)).toEqual([first.id]);
+  });
+});
+
+describe("Undo, which is one write — issue #782", () => {
+  /** Heat taken off, landed, and Undo pressed: its write is out. */
+  async function undoing() {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Heat");
+    await answer("land");
+    await undo();
+    return page;
+  }
+
+  it("puts the title back at its place with one write, on screen while it is out", async () => {
+    const page = await undoing();
+    expect(held.map((one) => one.sent)).toEqual(["add Heat 1"]);
+    expect(page.shown()).toEqual(["Heat", "Ronin", "Fargo"]);
+
+    await answer("land");
+    expect(held).toEqual([]);
+    expect(wire.server).toEqual(["Heat", "Ronin", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+    expect(alerts()).toEqual([]);
+  });
+
+  it("is said when it is refused, and Try again sends the same write, one alert", async () => {
+    const page = await undoing();
+    await answer("lose");
+    expect(alerts()).toEqual(["Heat"]);
+    expect(page.shown()).toEqual(["Ronin", "Fargo"]);
+    page.readAgain();
+    expect(page.shown()).toEqual(wire.server);
+    const [first] = writeFailures.get();
+
+    await tryAgain("Heat");
+    expect(held.map((one) => one.sent)).toEqual(["add Heat 1"]);
+    expect(page.shown()).toEqual(["Heat", "Ronin", "Fargo"]);
+    await answer("lose");
+    expect(writeFailures.get().map((one) => one.id)).toEqual([first.id]);
+
+    await tryAgain("Heat");
+    await answer("land");
+    expect(wire.server).toEqual(["Heat", "Ronin", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+    expect(alerts()).toEqual([]);
+  });
+
+  it("is said when its action throws", async () => {
+    const page = await undoing();
+    held.shift()!.crash(new Error("Failed to fetch"));
+    await settle();
+
+    expect(alerts()).toEqual(["Heat"]);
+    expect(page.shown()).toEqual(wire.server);
+    await tryAgain("Heat");
+    expect(held.map((one) => one.sent)).toEqual(["add Heat 1"]);
+  });
+
+  it("is said when the server did it and the answer never came, and Try again changes nothing", async () => {
+    const page = await undoing();
+    await answer("unheard");
+    expect(alerts()).toEqual(["Heat"]);
+    page.readAgain();
+    expect(page.shown()).toEqual(["Heat", "Ronin", "Fargo"]);
+
+    await tryAgain("Heat");
+    await answer("land");
+    expect(wire.server).toEqual(["Heat", "Ronin", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+    expect(alerts()).toEqual([]);
+  });
+
+  it("goes back where it was while another title's Undo is still out", async () => {
+    const page = await undoing();
+    page.takeOff("Ronin");
+    while (held.length > 0) await answer("land");
+    await undo();
+    while (held.length > 0) await answer("land");
+
+    expect(wire.server).toEqual(["Heat", "Ronin", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+  });
+
+  it("leaves the title at its place when the reader's move made during it is lost", async () => {
+    const page = await undoing();
+    page.move("Heat", 2);
+    await answer("land"); // the add
+    await answer("lose"); // the move
+
+    expect(wire.server).toEqual(["Heat", "Ronin", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+    expect(alerts()).toEqual(["Heat"]);
+    await tryAgain("Heat");
+    expect(held.map((one) => one.sent)).toEqual(["move Heat 2"]);
+  });
+
+  it("keeps its place when another title is taken off before it is answered", async () => {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Ronin");
+    await answer("land");
+    await undo();
+    page.takeOff("Heat");
+    while (held.length > 0) await answer("land");
+
+    expect(wire.server).toEqual(["Ronin", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+  });
+
+  it("of a list's last title leaves no alert when another is taken off before it is answered", async () => {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Fargo");
+    await answer("land");
+    await undo();
+    page.takeOff("Heat");
+    while (held.length > 0) await answer("land");
+
+    expect(wire.server).toEqual(["Ronin", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+    expect(alerts()).toEqual([]);
   });
 });
 
@@ -338,26 +423,23 @@ describe("once every answer is in, the order on screen is the server's", () => {
     await answer("land"); // the take-off
     await undo();
     await answer("land"); // the add
-    await answer("land"); // the move back
 
     expect(wire.server).toEqual(["Heat", "Ronin", "Fargo", "Alien"]);
     expect(page.shown()).toEqual(wire.server);
     expect(alerts()).toEqual(["Heat"]);
   });
 
-  it("puts a title back after a move made while its add was out", async () => {
+  it("keeps a move made while an Undo is out, on top of the title put back", async () => {
     const page = open("Heat", "Ronin", "Fargo", "Alien");
     page.takeOff("Ronin");
     await answer("land");
     await undo();
     page.move("Alien", 1);
     expect(page.shown()).toEqual(["Alien", "Heat", "Ronin", "Fargo"]);
+    expect(held.map((one) => one.sent)).toEqual(["add Ronin 2", "move Alien 1"]);
     await answer("land"); // the add
-    // The move back is sent now, behind the reader's move, and the screen says so.
-    expect(page.shown()).toEqual(["Alien", "Ronin", "Heat", "Fargo"]);
-    expect(held.map((one) => one.sent)).toEqual(["move Alien 1", "move Ronin 2"]);
+    expect(page.shown()).toEqual(["Alien", "Heat", "Ronin", "Fargo"]);
     await answer("lose"); // the reader's move
-    await answer("land"); // the move back
 
     expect(wire.server).toEqual(["Heat", "Ronin", "Fargo", "Alien"]);
     expect(page.shown()).toEqual(wire.server);
@@ -370,10 +452,9 @@ describe("once every answer is in, the order on screen is the server's", () => {
     await undo();
     page.move("Ronin", 4);
     await answer("land"); // the add
-    // Undo's own move would put it back over the reader's, so it is not sent.
-    expect(held.map((one) => one.sent)).toEqual(["move Ronin 4"]);
-    await answer("land");
+    await answer("land"); // the move
 
+    expect(held).toEqual([]);
     expect(wire.server).toEqual(["Heat", "Fargo", "Alien", "Ronin"]);
     expect(page.shown()).toEqual(wire.server);
   });
@@ -386,13 +467,11 @@ describe("once every answer is in, the order on screen is the server's", () => {
     page.takeOff("Ronin");
     await answer("land"); // the add
     await answer("land"); // the second take-off
-    await answer("land"); // the move back, refused: the title is off
     expect(page.shown()).toEqual(["Heat", "Fargo"]);
     expect(page.shown()).toEqual(wire.server);
     expect(alerts()).toEqual([]);
 
     await undo();
-    await answer("land");
     await answer("land");
     expect(wire.server).toEqual(["Heat", "Ronin", "Fargo"]);
     expect(page.shown()).toEqual(wire.server);
@@ -413,7 +492,7 @@ describe("once every answer is in, the order on screen is the server's", () => {
     expect(page.shown()).toEqual(wire.server);
   });
 
-  it("undoes a third take-off to the title's place, after the first Undo's move was answered", async () => {
+  it("undoes a third take-off to the title's place", async () => {
     const page = open("Heat", "Ronin", "Fargo");
     page.takeOff("Heat");
     await answer("land");
@@ -422,7 +501,6 @@ describe("once every answer is in, the order on screen is the server's", () => {
     await answer("land"); // the add
     await answer("land"); // the second take-off
     await undo();
-    await answer("land"); // the first Undo's move, refused: the title is off
     page.takeOff("Heat");
     while (held.length > 0) await answer("land");
     await undo();
@@ -464,23 +542,6 @@ describe("once every answer is in, the order on screen is the server's", () => {
     expect(page.shown()).toEqual(wire.server);
   });
 
-  it("leaves a title at the end when its move back is lost, and its Try again moves it", async () => {
-    const page = open("Heat", "Ronin", "Fargo");
-    page.takeOff("Heat");
-    await answer("land");
-    await undo();
-    await answer("land"); // the add
-    await answer("lose"); // the move back
-    expect(page.shown()).toEqual(["Ronin", "Fargo", "Heat"]);
-    expect(page.shown()).toEqual(wire.server);
-
-    await tryAgain("Heat");
-    await answer("land");
-    expect(page.shown()).toEqual(["Heat", "Ronin", "Fargo"]);
-    expect(page.shown()).toEqual(wire.server);
-    expect(alerts()).toEqual([]);
-  });
-
   it("undoes a take-off to where the server had the title, not where a lost move showed it", async () => {
     const page = open("Heat", "Ronin", "Fargo");
     page.move("Heat", 3);
@@ -488,7 +549,6 @@ describe("once every answer is in, the order on screen is the server's", () => {
     await answer("lose");
     await answer("land");
     await undo();
-    await answer("land");
     await answer("land");
 
     expect(wire.server).toEqual(["Heat", "Ronin", "Fargo"]);
@@ -549,19 +609,16 @@ describe("once every answer is in, the order on screen is the server's", () => {
   });
 
   it("puts every title where the presses say, in any order of take-off, move and Undo", async () => {
-    const reached = { again: 0, undone: 0, moved: 0 };
-    for (let seed = 1; seed <= 500; seed += 1) {
+    const reached = { again: 0, undone: 0, moved: 0, othersOut: 0 };
+    for (let seed = 1; seed <= 1000; seed += 1) {
       const random = startOver(seed);
       const page = open("Heat", "Ronin", "Fargo", "Alien");
       // Each press done at once and whole, to a list of its own.
       const said = ["Heat", "Ronin", "Fargo", "Alien"];
       const cameOff = new Map<string, number>();
-      let busy = "";
 
       for (let step = 0; step < 30; step += 1) {
-        // One title at a time: an Undo's move is sent behind another title's, and says so.
-        if (held.length === 0) busy = "";
-        const name = busy || said[random(said.length)];
+        const name = said[random(said.length)];
         const at = said.indexOf(name);
         const roll = random(6);
         if (roll <= 1 && at !== -1) {
@@ -569,20 +626,17 @@ describe("once every answer is in, the order on screen is the server's", () => {
           page.takeOff(name);
           cameOff.set(name, at);
           said.splice(at, 1);
-          busy = name;
         } else if (roll === 2 && at !== -1) {
           const to = random(said.length);
           page.move(name, to + 1);
           said.splice(at, 1);
           said.splice(to, 0, name);
-          busy = name;
           reached.moved += 1;
-        } else if (roll === 3 && actionToasts.get().offer && (!busy || at === -1)) {
+        } else if (roll === 3 && actionToasts.get().offer) {
           const off = actionToasts.get().offer!.title!;
-          if (busy && off !== busy) continue;
+          if (held.some((one) => !one.sent.includes(off))) reached.othersOut += 1;
           await undo();
           said.splice(cameOff.get(off)!, 0, off);
-          busy = off;
           reached.undone += 1;
         } else if (held.length > 0) {
           await answer("land");
@@ -639,11 +693,8 @@ describe("once every answer is in, the order on screen is the server's", () => {
           const request = held[0];
           const title = titleOf(request);
           const of = pressOf.get(request)!;
-          const out = held.length;
           const lose = random(2) === 0;
           await answer(lose ? "lose" : "land");
-          // The Undo's move goes out as its add is answered, and is the same press.
-          if (held.length === out) pressOf.set(held.at(-1)!, of);
           const moot = request.sent.startsWith("move") && !wire.server.includes(title);
           if (lose && !moot) {
             lost += 1;

@@ -1,5 +1,5 @@
-import { asc, eq } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { asc, eq, sql } from "drizzle-orm";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   addTitleToList,
@@ -19,7 +19,7 @@ import {
 } from "@/db/access";
 import type { Transaction } from "@/db/client";
 import { episode, libraryEntry, list, listMembership, title, user, watch } from "@/db/schema";
-import { inTransaction, setUpTestDatabase } from "./support/database";
+import { database, inTransaction, setUpTestDatabase } from "./support/database";
 
 /**
  * The Lists destination's lifecycle, against real Postgres — issue #146.
@@ -1072,6 +1072,140 @@ function unwrap<T extends { ok: boolean }>(outcome: T): Extract<T, { ok: true }>
   if (!outcome.ok) throw new Error("Expected createList to succeed.");
   return outcome as Extract<T, { ok: true }>;
 }
+
+describe("adding a title to a list at a place — issue #782", () => {
+  /** A list of `count` titles, and one more that is not on it yet. */
+  async function seed(tx: Transaction, count: number) {
+    const reader = await seedUser(tx, "reader");
+    const { list: target } = unwrap(await createList(reader, "Undone", tx));
+    const titleIds: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const show = await seedShow(tx);
+      await addTitleToList(reader, target.id, show, tx);
+      titleIds.push(show);
+    }
+    return { reader, listId: target.id, titleIds, newcomer: await seedShow(tx) };
+  }
+
+  /** The list in order, each title at the place it is stored at. */
+  async function membersOf(tx: Transaction, listId: string) {
+    return tx
+      .select({ titleId: listMembership.titleId, position: listMembership.position })
+      .from(listMembership)
+      .where(eq(listMembership.listId, listId))
+      .orderBy(asc(listMembership.position));
+  }
+  const numbered = (titleIds: readonly string[]) =>
+    titleIds.map((titleId, index) => ({ titleId, position: index + 1 }));
+
+  it.each([
+    ["first", 1, 0],
+    ["in the middle", 2, 1],
+    ["before the last", 3, 2],
+    ["just past the end", 4, 3],
+    ["far past the end", 40, 3],
+    ["absurdly far past the end", 1e300, 3],
+  ])("puts it %s, and makes room for it", async (_where, place, index) => {
+    await inTransaction(async (tx) => {
+      const { reader, listId, titleIds, newcomer } = await seed(tx, 3);
+
+      const outcome = await addTitleToList(reader, listId, newcomer, tx, place);
+
+      expect(outcome).toEqual({ added: true });
+      expect(await membersOf(tx, listId)).toEqual(numbered(titleIds.toSpliced(index, 0, newcomer)));
+      // What a commit would check, checked now: no two titles at one place.
+      await tx.execute(sql`set constraints all immediate`);
+    });
+  });
+
+  it("puts it first in a list that holds nothing, whatever place is asked for", async () => {
+    await inTransaction(async (tx) => {
+      const { reader, listId, newcomer } = await seed(tx, 0);
+
+      await addTitleToList(reader, listId, newcomer, tx, 5);
+
+      expect(await membersOf(tx, listId)).toEqual(numbered([newcomer]));
+    });
+  });
+
+  it("leaves a title already on the list where it is, and makes no room", async () => {
+    await inTransaction(async (tx) => {
+      const { reader, listId, titleIds } = await seed(tx, 3);
+
+      const outcome = await addTitleToList(reader, listId, titleIds[2], tx, 1);
+
+      expect(outcome).toEqual({ added: false });
+      expect(await membersOf(tx, listId)).toEqual(numbered(titleIds));
+    });
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, "2", null])(
+    "refuses a place of %s, writing nothing",
+    async (place) => {
+      await inTransaction(async (tx) => {
+        const { reader, listId, titleIds, newcomer } = await seed(tx, 2);
+
+        await expect(
+          addTitleToList(reader, listId, newcomer, tx, place as number),
+        ).rejects.toThrow(/place/);
+
+        expect(await membersOf(tx, listId)).toEqual(numbered(titleIds));
+      });
+    },
+  );
+
+  it("refuses another account's list, moving nothing on it", async () => {
+    await inTransaction(async (tx) => {
+      const { listId, titleIds, newcomer } = await seed(tx, 2);
+      const stranger = await seedUser(tx, "stranger");
+
+      await expect(addTitleToList(stranger, listId, newcomer, tx, 1)).rejects.toThrow();
+
+      expect(await membersOf(tx, listId)).toEqual(numbered(titleIds));
+    });
+  });
+
+  it("commits one of two adds that overlap at one place, and refuses the other", async () => {
+    // Committed rather than rolled back: the unique place is checked at commit, and two
+    // transactions have to be open at once.
+    const db = database();
+    const { reader, listId, titleIds, newcomer, second } = await db.transaction(async (tx) => ({
+      ...(await seed(tx, 2)),
+      second: await seedShow(tx),
+    }));
+
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    let written!: () => void;
+    const firstWritten = new Promise<void>((resolve) => (written = resolve));
+
+    const first = db.transaction(async (tx) => {
+      await addTitleToList(reader, listId, newcomer, tx, 1);
+      written();
+      await hold;
+    });
+    await firstWritten;
+    const other = addTitleToList(reader, listId, second, db, 1);
+    const refused = expect(other).rejects.toThrow();
+    // The second is in its write and waiting on the first's rows before the first commits.
+    await vi.waitFor(
+      async () => {
+        const waiting = await db.execute(
+          sql`select 1 from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+        expect(waiting.rows).toHaveLength(1);
+      },
+      { timeout: 20_000 },
+    );
+    release();
+    await first;
+    await refused;
+
+    const rows = await db.transaction((tx) => membersOf(tx, listId));
+    expect(rows).toEqual(numbered([newcomer, ...titleIds]));
+  }, 30_000);
+});
 
 describe("taking a title off a list — issue #357", () => {
   async function seedList(
