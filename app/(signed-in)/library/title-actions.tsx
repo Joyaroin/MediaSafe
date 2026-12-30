@@ -145,7 +145,7 @@ function MarkFilmButton({
 
 const MENU_EDGE = 12;
 const MENU_GAP = 8;
-const STATE_ITEM = `${MENU_ITEM} h-auto min-h-11 py-2 text-text aria-disabled:opacity-50`;
+const STATE_ITEM = `${MENU_ITEM} h-auto min-h-[44px] py-2 text-text aria-disabled:opacity-50`;
 
 function placeStateMenu(trigger: HTMLButtonElement, panel: HTMLDivElement) {
   const anchor = trigger.getBoundingClientRect();
@@ -260,7 +260,7 @@ export function HeroState({
           event.preventDefault();
           show(event.key === "ArrowUp");
         }}
-        className={`flex min-h-11 max-w-full -ml-2 items-center gap-2 rounded-[var(--radius-4)] px-2 text-left text-item font-semibold text-text hover:quiet-fill ${open ? "quiet-fill" : ""}`}
+        className={`flex min-h-[44px] max-w-full -ml-2 items-center gap-2 rounded-[var(--radius-4)] px-2 text-left text-item font-semibold text-text hover:quiet-fill ${open ? "quiet-fill" : ""}`}
       >
         <span
           aria-hidden="true"

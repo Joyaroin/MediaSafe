@@ -21,19 +21,38 @@ const action = (request: Request) =>
 async function holdNextAction(page: Page) {
   let receive!: (route: Route) => void;
   const requested = new Promise<Route>((resolve) => { receive = resolve; });
-  const hold = (route: Route) => {
-    if (!action(route.request())) return route.fallback();
-    // Pass through any request after this one, including the recovery read.
-    void page.unroute("**/*", hold).then(() => receive(route));
-  };
+  let release!: () => void;
+  const answered = new Promise<void>((resolve) => { release = resolve; });
+  let captured = false;
+  async function hold(route: Route) {
+    if (captured || !action(route.request())) return route.fallback();
+    captured = true;
+    receive(route);
+    await answered;
+  }
   await page.route("**/*", hold);
-  return (request: Request) => {
-    return requested.then((route) => {
-      expect(route.request()).toBe(request);
-      return route;
-    });
+
+  return async (request: Request) => {
+    const route = await requested;
+    expect(route.request()).toBe(request);
+    async function finish(answer: () => Promise<void>) {
+      try {
+        await answer();
+      } finally {
+        release();
+        await page.unroute("**/*", hold);
+      }
+    }
+    return {
+      request,
+      continue: () => finish(() => route.continue()),
+      abort: () => finish(() => route.abort("failed")),
+      fetch: () => route.fetch(),
+    };
   };
 }
+
+type HeldAction = Awaited<ReturnType<typeof pressHeld>>;
 
 async function pressHeld(page: Page, target: Locator, title: SeededTitle) {
   const held = await holdNextAction(page);
@@ -45,8 +64,8 @@ async function pressHeld(page: Page, target: Locator, title: SeededTitle) {
   return held(request);
 }
 
-async function allow(page: Page, route: Route) {
-  const response = page.waitForResponse((one) => one.request() === route.request());
+async function allow(page: Page, route: HeldAction) {
+  const response = page.waitForResponse((one) => one.request() === route.request);
   await route.continue();
   expect((await response).ok()).toBe(true);
 }
@@ -146,6 +165,13 @@ test("keyboard, outside press and larger type keep the menu usable", async ({ pa
   await outside.click();
   await expect(menu(page)).toBeHidden();
   await expect(outside).toBeFocused();
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.addStyleTag({ content: ":root { font-size: 75% }" });
+  await stateButton(page).click();
+  await hitArea(stateButton(page));
+  await hitArea(stop);
+  await hitArea(remove);
 });
 
 test("Stop waits for its answer while a new tick is pressed, then the menu uses the landed state", async ({ page, tmdb }) => {
@@ -169,7 +195,7 @@ test("Stop waits for its answer while a new tick is pressed, then the menu uses 
   const sent = page.waitForRequest((request) => action(request) && request.postData()!.includes('"episodeId"'));
   await mark.click();
   await expect(mark).toBeHidden();
-  await stop.abort("failed");
+  await stop.abort();
   expect((await sent).postData()).toContain(show.libraryEntryId);
   await expect(failure(page)).toBeVisible();
   await expect(stateButton(page)).toHaveText("Waiting for new episodes");
@@ -211,9 +237,15 @@ test("a film reopened during a save cannot record the same press twice", async (
   await expect(page).toHaveURL(/\/library/);
   await open.click();
   await expect(mark).toBeDisabled();
+  await stateButton(page).click();
+  await expect(menu(page).getByRole("menuitem")).toHaveCount(1);
   await allow(page, pending);
   await expect(stateButton(page)).toHaveText("Watched");
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toBeHidden();
   await stateButton(page).click();
+  await expect(menu(page).getByRole("menuitem", { name: "Mark as not watched" })).toBeEnabled();
   await menu(page).getByRole("menuitem", { name: /Remove/ }).click();
   await expect(page).toHaveURL(`${titlePath(film)}/remove`);
   const watches = content(page).getByRole("term").filter({ hasText: "Watches" });
@@ -228,7 +260,7 @@ test("a lost Stop response reconciles the committed state and keeps the failure 
   const pending = await pressHeld(page, menu(page).getByRole("menuitem", { name: "Stop watching" }), show);
   await expect(stateButton(page)).toHaveText("Dropped");
   expect((await pending.fetch()).ok()).toBe(true);
-  await pending.abort("failed");
+  await pending.abort();
   await expect(failure(page)).toBeVisible();
   await expect(stateButton(page)).toHaveText("Dropped");
   await page.reload();
@@ -310,7 +342,7 @@ for (const seed of [713, 714, 715, 716, 717]) {
       for (const { tab, title, route, press, lose } of [requests[first], requests[1 - first]]) {
         console.log(`${title.titleName}: ${press}${lose ? " (lost)" : ""}`);
         if (lose) {
-          await route.abort("failed");
+          await route.abort();
           await expect(failure(tab)).toBeVisible();
           await failure(tab).getByRole("button", { name: "Dismiss" }).click();
         } else {
