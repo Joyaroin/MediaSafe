@@ -15,7 +15,8 @@
  * letter adds nothing.
  *
  * Instrument Sans has no Cyrillic or Greek, so those letters' widths are the widest of that
- * Arial and the device's own font.
+ * Arial and the device's own font. A Greek capital's accent stands beside it and widens it, so
+ * those six are listed.
  *
  * A letter or a script the table doesn't have counts as `UNKNOWN`, 1.1em, wider than the
  * Chinese, Japanese, Korean and emoji measured for it. Too wide only makes a name smaller;
@@ -78,6 +79,7 @@ const WIDTHS: ReadonlyMap<string, number> = new Map(
       [45, "г"],
       [46, "ґғ"],
       [48, "ζξ"],
+      [49, "Ί"],
       [51, "т"],
       [52, "з"],
       [53, "τ"],
@@ -106,12 +108,14 @@ const WIDTHS: ReadonlyMap<string, number> = new Map(
       [80, "ОӨΘΟ"],
       [82, "ж"],
       [83, "Ω"],
+      [85, "Ό"],
       [86, "шΜΦΨ"],
-      [87, "Мщω"],
-      [88, "Фыю"],
+      [87, "МщωΏ"],
+      [88, "ФыюΈ"],
       [90, "ЪфЋ"],
       [91, "Ђ"],
-      [94, "њ"],
+      [94, "њΉ"],
+      [96, "Ύ"],
       [100, "љ"],
       [101, "ЖЫ"],
       [104, "Ш"],

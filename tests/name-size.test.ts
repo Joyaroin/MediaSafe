@@ -142,4 +142,21 @@ describe("a title's name size", () => {
     expect(longestWordEm("Преступление")).toBeGreaterThan(7.06);
     expect(longestWordEm("Κυνόδοντας")).toBeGreaterThan(5.83);
   });
+
+  /* Ten of each as WebKit draws them, in em. */
+  it.each([
+    ["Έ", 8.764],
+    ["Ή", 9.306],
+    ["Ί", 4.866],
+    ["Ό", 8.473],
+    ["Ύ", 9.527],
+    ["Ώ", 8.609],
+  ])("leaves room for the accent beside %s", (letter, drawn) => {
+    expect(longestWordEm(letter.repeat(10)) / 1.05).toBeGreaterThanOrEqual(drawn);
+  });
+
+  it("keeps a Greek name that starts with one on one line at 320", () => {
+    /* As WebKit draws it, 3.805em, in the 152px beside the poster. */
+    expect(sizeAt("Ύψωμα", 320, 16) * 3.805).toBeLessThanOrEqual(152);
+  });
 });
