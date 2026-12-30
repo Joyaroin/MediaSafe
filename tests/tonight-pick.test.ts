@@ -591,42 +591,42 @@ describe("the length on offer", () => {
 });
 
 /**
- * A show not started, marked before the server's render has moved it into *Keep watching*.
+ * A show not started, marked before the server's render has moved it into *Keep watching*:
+ * it is the most recently watched one, so it is already where that render will put it.
  */
 describe("a show not started, once marked", () => {
   const notStarted = (started: boolean) => [
-    newShow("first", { addedAt: day(9), started, offer: lasting(started ? 50 : 30) }),
-    newShow("second", { addedAt: day(1) }),
+    newShow("newer", { addedAt: day(9) }),
+    newShow("marked", { addedAt: day(1), started, offer: lasting(started ? 50 : 30) }),
   ];
 
-  it("stays the pick when it was the pick, ahead of anything else", () => {
-    const last = ask({ notStarted: notStarted(false) });
-    expect(last.pick).toEqual({ libraryEntryId: "first", kind: "show-not-started" });
+  it("leads Keep watching, behind only what is arriving", () => {
+    const before = ask({ notStarted: notStarted(false), keepWatching: [show("k")] });
+    expect(shown(before)).toEqual(["k", "newer", "marked"]);
 
     const after = ask(
-      { notStarted: notStarted(true), keepWatching: [show("k")] },
-      last,
+      { notStarted: notStarted(true), keepWatching: [show("new", "arriving"), show("k")] },
+      before,
     );
-    expect(after.pick).toEqual({ libraryEntryId: "first", kind: "show" });
-    expect(after.keepWatching).toEqual(["k"]);
-    expect(after.startSomethingNew).toEqual(["second"]);
-    /* And still, on the next ask. */
-    expect(ask({ notStarted: notStarted(true) }, after).pick).toEqual(after.pick);
+    expect(after.pick).toEqual({ libraryEntryId: "marked", kind: "show" });
+    expect(after.keepWatching).toEqual(["new", "k"]);
+    expect(after.startSomethingNew).toEqual(["newer"]);
   });
 
-  it("gives way when its next episode does not fit, or it is put away", () => {
-    const last = ask({ notStarted: notStarted(false), time: "half-hour" });
-    expect(last.pick?.libraryEntryId).toBe("first");
-    expect(ask({ notStarted: notStarted(true), time: "half-hour" }, last).pick?.libraryEntryId).toBe(
-      "second",
-    );
-    expect(
-      ask({ notStarted: notStarted(true), putAway: new Set(["first"]) }, last).pick?.libraryEntryId,
-    ).toBe("second");
+  /* Coming back to the screen while the save is still on its way: no last answer. */
+  it("is still on the screen with no last answer", () => {
+    expect(ask({ notStarted: [notStarted(true)[1]] }).pick).toEqual({
+      libraryEntryId: "marked",
+      kind: "show",
+    });
   });
 
-  it("is nowhere until the render places it, when it was not the pick", () => {
-    const answer = ask({ notStarted: notStarted(true), keepWatching: [show("k")] });
-    expect(shown(answer)).toEqual(["k", "second"]);
+  it("is held to the time choice and to what is put away, as any show watching is", () => {
+    expect(ask({ notStarted: notStarted(true), time: "half-hour" }).pick?.libraryEntryId).toBe(
+      "newer",
+    );
+    const put = ask({ notStarted: notStarted(true), putAway: new Set(["marked"]) });
+    expect(shown(put)).toEqual(["newer"]);
+    expect(put.putAwayCount).toBe(1);
   });
 });

@@ -155,8 +155,9 @@ function messageFor(
  * same object, and the first call with `held` false applies the rule to everything at once.
  *
  * The pick is the first of *Keep watching* that can be watched, else of *Been a while*, else
- * of *Start something new*. One thing comes before them: a show not started that was the pick
- * and has been marked stays it, until the server's render has it in *Keep watching*.
+ * of *Start something new*. A show not started that has been marked is the most recently
+ * watched one, so it is at the front of *Keep watching*, behind what is arriving, before the
+ * server's render puts it there.
  */
 export function pickTonight(input: PickInput, last: TonightAnswer | null): TonightAnswer {
   if (input.held && last !== null) return last;
@@ -185,23 +186,23 @@ export function pickTonight(input: PickInput, last: TonightAnswer | null): Tonig
   ).length;
 
   const here = (entry: { readonly libraryEntryId: string }) => !putAway.has(entry.libraryEntryId);
-  const keepWatching = keep.filter((show) => here(show) && showFits(show, time));
-  const beenAWhile = old.filter((show) => here(show) && showFits(show, time));
-  const freshHere = fresh.filter((show) => here(show) && showFits(show, time));
+  const listable = (show: PickShow) => here(show) && showFits(show, time);
+  const keepWatching: PickShow[] = [
+    ...keep.filter((show) => show.offer === "arriving"),
+    ...fresh.filter((show) => show.started),
+    ...keep.filter((show) => show.offer !== "arriving"),
+  ].filter(listable);
+  const beenAWhile = old.filter(listable);
   const shelf = [
-    ...freshHere.filter((show) => !show.started),
+    ...fresh.filter((show) => !show.started && listable(show)),
     ...(time === "any" || time === "film" ? films.filter(here) : []),
   ].sort(shelfOrder);
 
-  const asShow = ({ libraryEntryId }: PickShow): TonightPick => ({ libraryEntryId, kind: "show" });
-  const carried = freshHere.find(
-    (show) => show.started && show.libraryEntryId === last?.pick?.libraryEntryId,
-  );
-  const watching = carried ?? keepWatching.find((show) => show.offer !== "arriving") ?? beenAWhile[0];
+  const watching = keepWatching.find((show) => show.offer !== "arriving") ?? beenAWhile[0];
   const first = shelf[0];
   const pick: TonightPick | null =
     watching !== undefined
-      ? asShow(watching)
+      ? { libraryEntryId: watching.libraryEntryId, kind: "show" }
       : first === undefined
         ? null
         : {
