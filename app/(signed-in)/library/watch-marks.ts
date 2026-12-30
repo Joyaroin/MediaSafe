@@ -934,6 +934,42 @@ export function createWatchMarks({
 }
 
 /**
+ * One title's saves, sent in the order they were pressed: each waits for the one before it to
+ * be answered, saved or not. Two titles never wait for each other.
+ *
+ * On one page Next already sends them that way. Leaving the page is what breaks it, and the
+ * order matters: *watched up to here* writes whatever the server finds unwatched, so sent past
+ * an earlier save it takes that save's episodes too, and its Undo then removes them.
+ */
+export function inTurn(writer: WatchWriter): WatchWriter {
+  const last = new Map<string, Promise<unknown>>();
+
+  function queued<Params extends { readonly libraryEntryId: string }, Outcome>(
+    send: (params: Params) => Promise<Outcome>,
+  ): (params: Params) => Promise<Outcome> {
+    return (params) => {
+      const id = params.libraryEntryId;
+      const go = () => send(params);
+      const sent = last.get(id)?.then(go, go) ?? go();
+      const forget = () => {
+        if (last.get(id) === sent) last.delete(id);
+      };
+      last.set(id, sent);
+      sent.then(forget, forget);
+      return sent;
+    };
+  }
+
+  return {
+    record: queued(writer.record),
+    remove: queued(writer.remove),
+    undo: queued(writer.undo),
+    recordUpTo: queued(writer.recordUpTo),
+    undoUpTo: queued(writer.undoUpTo),
+  };
+}
+
+/**
  * The app's one store, over the two Server Actions. A module-level instance rather than a
  * React context for a reason the toast store's own docblock only half covers: nothing
  * guarantees the surfaces that end up sharing a mark sit in the same branch of the tree —
@@ -943,11 +979,11 @@ export function createWatchMarks({
  * caller by a component with no other reason to know any of them exists.
  */
 export const watchMarks = createWatchMarks({
-  writer: {
+  writer: inTurn({
     record: (params) => recordWatchAction(params),
     remove: (params) => unwatchAction(params),
     undo: (params) => undoWatchAction(params),
     recordUpTo: (params) => markWatchedUpToAction(params),
     undoUpTo: (params) => undoMarkWatchedUpToAction(params),
-  },
+  }),
 });

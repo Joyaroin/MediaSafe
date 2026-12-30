@@ -6,7 +6,6 @@ import {
   paintedThrough,
   paintStartsOn,
   strokeSummary,
-  upNextAfterStroke,
   type PaintEpisode,
   type PaintRow,
 } from "@/app/(signed-in)/library/paint-to-mark";
@@ -97,19 +96,5 @@ describe("the foot bar's sentence", () => {
     expect(strokeSummary(1)).toBe("1 episode marked");
     expect(strokeSummary(4)).toBe("4 episodes marked");
     expect(strokeSummary(1200)).toBe("1,200 episodes marked");
-  });
-});
-
-describe("where Up next goes once the stroke is recorded", () => {
-  const ids = ["s1e1", "s1e2", "s1e3", "s2e1"];
-
-  it("moves to the episode after the stroke, across a season", () => {
-    expect(upNextAfterStroke(ids, "s1e2")).toBe("s1e3");
-    expect(upNextAfterStroke(ids, "s1e3")).toBe("s2e1");
-  });
-
-  it("is nothing once the stroke reached the last episode", () => {
-    expect(upNextAfterStroke(ids, "s2e1")).toBeNull();
-    expect(upNextAfterStroke(ids, "missing")).toBeNull();
   });
 });

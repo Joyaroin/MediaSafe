@@ -7,8 +7,10 @@ import type {
 } from "@/app/(signed-in)/library/watch-action";
 import {
   createWatchMarks,
+  inTurn,
   type WatchMarkView,
   type WatchSubject,
+  type WatchWriter,
 } from "@/app/(signed-in)/library/watch-marks";
 import { settleWhenDrawn } from "@/app/(signed-in)/library/watch-mark-motion";
 import { createWriteFailureStore } from "@/errors/write-failure";
@@ -792,5 +794,56 @@ describe("taking back a press through several episodes", () => {
     expect(failures.get()).toHaveLength(1);
     expect(onlyToast(failures)).toMatchObject({ title: "Better Call Saul" });
     expect(onlyToast(failures)?.retry).toBeUndefined();
+  });
+});
+
+describe("one title's saves go out in the order they were pressed", () => {
+  function held() {
+    const sent: string[] = [];
+    const answers: { resolve(): void; reject(): void }[] = [];
+    const hold = (kind: string) => (params: { libraryEntryId: string }) => {
+      sent.push(`${kind} ${params.libraryEntryId}`);
+      return new Promise<{ ok: true }>((resolve, reject) =>
+        answers.push({ resolve: () => resolve({ ok: true }), reject: () => reject(new Error("lost")) }),
+      );
+    };
+    const writer = inTurn({
+      record: hold("mark"),
+      remove: hold("unwatch"),
+      undo: hold("undo"),
+      recordUpTo: hold("stroke"),
+      undoUpTo: hold("undo stroke"),
+    } as WatchWriter);
+    return { writer, sent, answers };
+  }
+  const mark = (libraryEntryId: string) => ({ libraryEntryId, episodeId: "e", sourceKey: "k" });
+  const stroke = (libraryEntryId: string) => ({ libraryEntryId, upToEpisodeId: "e", sourceKey: "k" });
+  const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+  it("holds a stroke until the mark before it is answered, and another title for nothing", async () => {
+    const { writer, sent, answers } = held();
+    void writer.record(mark("A"));
+    void writer.recordUpTo(stroke("A"));
+    void writer.undoUpTo({ libraryEntryId: "A", sourceKey: "k" });
+    void writer.record(mark("B"));
+    await settle();
+    expect(sent).toEqual(["mark A", "mark B"]);
+
+    answers[0].resolve();
+    await settle();
+    expect(sent).toEqual(["mark A", "mark B", "stroke A"]);
+    answers[2].resolve();
+    await settle();
+    expect(sent.at(-1)).toBe("undo stroke A");
+  });
+
+  it("goes on after a save that never arrived, and hands its error to whoever pressed", async () => {
+    const { writer, sent, answers } = held();
+    const lost = writer.record(mark("A"));
+    void writer.recordUpTo(stroke("A"));
+    answers[0].reject();
+    await expect(lost).rejects.toThrow("lost");
+    await settle();
+    expect(sent).toEqual(["mark A", "stroke A"]);
   });
 });

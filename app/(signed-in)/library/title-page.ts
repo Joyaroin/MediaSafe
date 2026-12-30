@@ -92,6 +92,22 @@ export function nextToWatch(
 }
 
 /**
+ * The episodes with *Up next* where these ticks put it: the regular episode after the furthest
+ * one watched, or nowhere when nothing is watched or nothing follows. It is
+ * `library_entry_up_next`'s own rule (`db/views.ts`), so over ticks the server agrees with it
+ * says what the server's next read will.
+ */
+export function withUpNext(episodes: readonly EpisodeDetail[]): readonly EpisodeDetail[] {
+  const regular = episodes.filter((one) => one.seasonNo > 0).sort(inOrder);
+  const furthest = regular.findLastIndex((one) => one.watched);
+  const next = furthest < 0 ? undefined : regular[furthest + 1]?.id;
+
+  return episodes.map((one) =>
+    one.upNext === (one.id === next) ? one : { ...one, upNext: one.id === next },
+  );
+}
+
+/**
  * What *Mark season watched* records for `seasonNo`: every aired, unwatched regular
  * episode up to and including the season's last aired one — earlier seasons' gaps
  * included, because it is the same write as marking up to that episode, and the confirm

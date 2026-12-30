@@ -20,7 +20,7 @@ import { airDateShort } from "./episode-facts";
 import { coveredUpTo, markUpToCount } from "./mark-up-to";
 import { MarkUpToDialog } from "./mark-up-to-dialog";
 import { actionToasts } from "./action-toast-store";
-import { episodeCount, strokeSummary, upNextAfterStroke } from "./paint-to-mark";
+import { episodeCount, strokeSummary } from "./paint-to-mark";
 import { usePaintToMark } from "./use-paint-to-mark";
 import { PROGRAMME_NOTE_SECTION } from "./programme-note-section";
 import { HOLD_MS, HOLDABLE, useHoldGesture } from "./use-hold-to-select";
@@ -28,7 +28,7 @@ import { WatchMenu } from "./watch-menu";
 import { SeasonChips } from "./season-chips";
 import { defaultSeason, episodeFullName, groupBySeason } from "./season-grouping";
 import { useLiveEpisodes } from "./use-live-episodes";
-import { finishedSeasons, seasonMarkTarget } from "./title-page";
+import { finishedSeasons, seasonMarkTarget, withUpNext } from "./title-page";
 import { useWatchMark } from "./use-watch-mark";
 import { watchMarks, type WatchSubject } from "./watch-marks";
 import {
@@ -225,22 +225,11 @@ function SeasonList({
 
   const [selectedSeason, setSelectedSeason] = useState(() => defaultSeason(episodes));
 
-  const live = useLiveEpisodes(libraryEntryId, episodes);
+  /* *Up next* is read off the ticks on screen, so it moves with every mark, stroke and
+     Undo, wherever they were pressed from: the bar's Undo outlives this page. */
+  const live = withUpNext(useLiveEpisodes(libraryEntryId, episodes));
 
-  /* Paint to mark (issue #408): where a recorded stroke moved *Up next* to, until the next
-     server read says the same — for these `episodes` only, so a newer read always wins. */
-  const [moved, setMoved] = useState<{
-    readonly for: readonly EpisodeDetail[];
-    readonly upNext: string | null;
-  } | null>(null);
-  const shown =
-    moved !== null && moved.for === episodes
-      ? live.map((one) =>
-          one.upNext === (one.id === moved.upNext) ? one : { ...one, upNext: one.id === moved.upNext },
-        )
-      : live;
-
-  const seasons = groupBySeason(shown);
+  const seasons = groupBySeason(live);
 
   const [currentSeason, currentEpisodes] =
     seasons.find(([seasonNo]) => seasonNo === selectedSeason) ?? seasons[0];
@@ -250,8 +239,7 @@ function SeasonList({
     episodes: currentEpisodes,
     today,
     list,
-    onStroke(start, through) {
-      const from = currentEpisodes[start];
+    onStroke(_start, through) {
       const to = currentEpisodes[through];
       // The existing write, exactly: *watched up to* the last filled episode — which also
       // takes any unwatched gap before Up next, as that write always has, and the count
@@ -264,17 +252,11 @@ function SeasonList({
       };
       const offer = actionToasts.begin();
       const pressing = watchMarks.markUpTo(subject(to), covered.map(subject), naming);
-      const after = { for: episodes, upNext: upNextAfterStroke(live.map((one) => one.id), to.id) };
-      const restoreUpNext = () =>
-        setMoved((now) => (now === after ? { for: episodes, upNext: from.id } : now));
-
-      setMoved(after);
       offer.show({
         title: titleName,
         message: strokeSummary(covered.length),
         undoLabel: `Undo marking ${episodeCount(covered.length)} watched`,
         undo() {
-          restoreUpNext();
           // Undo waits for this stroke's write, including after leaving the title page.
           void pressing.then((press) =>
             press === null ? undefined : watchMarks.undoUpTo(press, naming),
@@ -284,13 +266,10 @@ function SeasonList({
 
       void pressing.then(
         (press) => {
-          if (press !== null) return;
-          offer.dismiss();
-          restoreUpNext();
+          if (press === null) offer.dismiss();
         },
         (error: unknown) => {
           offer.dismiss();
-          restoreUpNext();
           throw error;
         },
       );

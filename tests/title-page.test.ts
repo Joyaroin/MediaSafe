@@ -5,6 +5,7 @@ import {
   nextToWatch,
   seasonMarkTarget,
   titlePrimaryAction,
+  withUpNext,
 } from "@/app/(signed-in)/library/title-page";
 import type { EpisodeDetail } from "@/db/access";
 
@@ -190,5 +191,37 @@ describe("a season's tick", () => {
 
   it("never ticks specials", () => {
     expect(finishedSeasons([episode({ seasonNo: 0, watched: true, watches: 1 })]).size).toBe(0);
+  });
+});
+
+describe("where Up next is", () => {
+  const upNext = (episodes: readonly EpisodeDetail[]) =>
+    withUpNext(episodes)
+      .filter((one) => one.upNext)
+      .map((one) => `S${one.seasonNo} E${one.episodeNo}`);
+
+  it("follows the furthest episode watched, over a gap and across a season", () => {
+    expect(upNext(season(1, 4, 2))).toEqual(["S1 E3"]);
+    expect(upNext([...season(1, 2, 2), ...season(2, 2)])).toEqual(["S2 E1"]);
+    const gap = season(1, 5, 1).map((one) => (one.episodeNo === 4 ? { ...one, watched: true } : one));
+    expect(upNext(gap)).toEqual(["S1 E5"]);
+  });
+
+  it("moves off the episode the server named once the ticks have moved, and back again", () => {
+    const read = season(1, 5, 4).map((one) => ({ ...one, upNext: one.episodeNo === 5 }));
+    expect(upNext(read)).toEqual(["S1 E5"]);
+    const undone = read.map((one) => ({ ...one, watched: one.episodeNo === 1 }));
+    expect(upNext(undone)).toEqual(["S1 E2"]);
+  });
+
+  it("is nowhere when nothing is watched, or nothing follows, or only a special is watched", () => {
+    expect(upNext(season(1, 3))).toEqual([]);
+    expect(upNext(season(1, 3, 3))).toEqual([]);
+    expect(upNext([episode({ seasonNo: 0, watched: true }), ...season(1, 2)])).toEqual([]);
+  });
+
+  it("names an episode that has not aired, as the server does", () => {
+    const next = episode({ episodeNo: 2, airDate: "2027-01-01" });
+    expect(upNext([episode({ watched: true }), next])).toEqual(["S1 E2"]);
   });
 });

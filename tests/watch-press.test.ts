@@ -145,33 +145,24 @@ describe("Try again", () => {
     expect(bar()).toBeNull();
   });
 
+  /* The second waits its turn: one title's saves go out in order (`watch-marks.ts`). */
   it.each([
-    ["first", 1, 2],
-    ["second", 2, 1],
-  ])("pressed twice, offers one Undo when the %s press answers first", async (_, early, late) => {
+    ["the first lands", { ok: true }],
+    ["the first is lost and the second lands", LOST],
+  ] as const)("pressed twice, offers one Undo when %s", async (_, first) => {
     const onRecorded = vi.fn();
     await loseHeat({ onRecorded });
     tryAgain();
     tryAgain();
-    record[early]({ ok: true });
+    record[1](first);
     await settle();
-    expect(bar()).toBe("Heat");
-    expect(onRecorded).toHaveBeenCalled();
+    expect(bar()).toBe(first.ok ? "Heat" : null);
     const offer = actionToasts.get().offer;
-    record[late]({ ok: true });
-    await settle();
-    expect(actionToasts.get().offer).toBe(offer);
-  });
-
-  it("pressed twice, offers Undo when one is lost and the other then lands", async () => {
-    await loseHeat();
-    tryAgain();
-    tryAgain();
-    record[2](LOST);
-    await settle();
-    record[1]({ ok: true });
+    record[2]({ ok: true });
     await settle();
     expect(bar()).toBe("Heat");
+    if (first.ok) expect(actionToasts.get().offer).toBe(offer);
+    expect(onRecorded).toHaveBeenCalled();
     expect(writeFailures.get()).toHaveLength(0);
   });
 

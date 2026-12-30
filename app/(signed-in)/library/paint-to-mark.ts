@@ -91,15 +91,3 @@ export function episodeCount(count: number): string {
 export function strokeSummary(count: number): string {
   return `${episodeCount(count)} marked`;
 }
-
-/**
- * Where *Up next* goes once a stroke through `throughId` is recorded: the episode after it in
- * the show's order (`ids`, every episode in the order the list reads them), or `null` when
- * the stroke reached the last one. The handoff moves the label and the raised row there at
- * once, before the server's next read says the same.
- */
-export function upNextAfterStroke(ids: readonly string[], throughId: string): string | null {
-  const at = ids.indexOf(throughId);
-  if (at < 0) return null;
-  return ids[at + 1] ?? null;
-}
