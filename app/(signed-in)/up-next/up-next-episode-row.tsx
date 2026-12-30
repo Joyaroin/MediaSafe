@@ -390,17 +390,24 @@ export function SwipeWash({ wash }: { readonly wash: SwipeBinding["wash"] }) {
 
 /**
  * Sends the row's poster to `leavesFor` the moment the row starts to leave the list —
- * `AnimatePresence` has let it go and is playing its exit. Once: an exit does not come
- * back. A row that leaves for no tab (`null`) — it became the pick — sends
- * nothing.
+ * `AnimatePresence` has let it go and is playing its exit. **Decided at that moment alone:**
+ * a row that leaves for no tab (`null`) — it became the pick — sends nothing later either,
+ * though its mark store can change while it is still closing, when the card is pressed.
  */
 export function useFlightOnLeave(
   within: React.RefObject<HTMLElement | null>,
   leavesFor: DestinationHref | null,
 ): void {
   const present = useIsPresent();
+  const left = useRef(false);
   useEffect(() => {
-    if (present || leavesFor === null) return;
+    if (present) {
+      left.current = false;
+      return;
+    }
+    if (left.current) return;
+    left.current = true;
+    if (leavesFor === null) return;
     const poster = within.current?.querySelector(".poster");
     if (poster) flyPosterToTab(poster, leavesFor);
   }, [present, leavesFor, within]);

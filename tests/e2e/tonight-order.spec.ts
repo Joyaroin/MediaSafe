@@ -358,7 +358,7 @@ for (const seed of SEEDS) {
     const settled = await places(page);
 
     await page.reload();
-    await expect(page.locator("main h1")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Tonight" })).toBeVisible();
     await page.waitForLoadState("networkidle");
 
     await expect.poll(() => places(page), `seed ${seed}: ${log.join(", ")}`).toEqual(settled);

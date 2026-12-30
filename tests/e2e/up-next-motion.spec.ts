@@ -104,7 +104,13 @@ test("finishing the season sets the line sans and upright and joins the segments
 }) => {
   await page.goto("/up-next");
   const segments = featured(page).getByRole("img", { name: /episodes this season watched/ });
-  const segmentsAt = () => segments.evaluate((element) => element.getBoundingClientRect().top);
+  /* Within the card: a press may scroll the page to bring the button into view. */
+  const segmentsAt = () =>
+    segments.evaluate(
+      (element) =>
+        element.getBoundingClientRect().top -
+        element.closest("[data-featured]")!.getBoundingClientRect().top,
+    );
   const before = await segmentsAt();
 
   await featured(page).getByRole("button", { name: markEpisode(featuredShow, 3) }).click();

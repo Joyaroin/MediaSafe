@@ -363,13 +363,14 @@ test("a film rises as the next pick, is marked from its card, and is tossed", as
   const filmMark = featured(page).getByRole("button", { name: FILM_MARK });
   await expectKeyboardFocus(filmMark);
   await finish(featured(page));
+  /* The clock is stopped, so the film's row is still closing when its card is marked: that
+     row must send no poster to Library, which would end the toss. */
 
   await written(page, () => pressByKeyboard(filmMark));
   await page.clock.runFor(HOLD_MS - 100);
   await expect(undo(featured(page))).toBeVisible();
   expect(await timesTossed(page)).toBe(1);
   await page.clock.runFor(100);
-
   await expect(tossed(page).last()).toContainText("E2E Fixture Unwatched film");
   expect(await timesTossed(page)).toBe(2);
   await expect(featured(page)).toHaveCount(0);
@@ -539,49 +540,34 @@ test("a write lost after the hold brings the card back without a toss", async ({
   expect(await timesTossed(page)).toBe(1);
 });
 
-test("with a row's poster flying to its tab, the card changes without a toss", async ({
-  page,
-  context,
-}) => {
-  // A third row stays behind: the list's last row goes with the list, and flies nowhere.
-  const [done, leaving, next] = await tonight(page, context, [LAST_ONE, LAST_ONE, MORE, MORE]);
+for (const first of ["the row", "the card"] as const) {
+  test(`with ${first} pressed first, both wait for the last hold, and the flight wins over the toss`, async ({
+    page,
+    context,
+  }) => {
+    // A third row stays behind: the list's last row goes with the list.
+    const [done, leaving, next] = await tonight(page, context, [LAST_ONE, LAST_ONE, MORE, MORE]);
+    const card = () => written(page, () => mark(featured(page), done).click());
+    const onRow = () => written(page, () => mark(row(page, leaving), leaving).click());
 
-  await written(page, () => mark(row(page, leaving), leaving).click());
-  await page.clock.runFor(300);
-  await written(page, () => mark(featured(page), done).click());
-  // The row's hold ends first, and its poster is in the air when the card's does.
-  await page.clock.runFor(HOLD_MS - 300);
-  await expect(page.locator(".poster-flight")).toHaveCount(1);
-  await expect(undo(featured(page))).toBeVisible();
-  await page.clock.runFor(300);
+    await (first === "the row" ? onRow() : card());
+    await page.clock.runFor(300);
+    await (first === "the row" ? card() : onRow());
+    // The first hold is up and the second isn't: nothing has left.
+    await page.clock.runFor(HOLD_MS - 300);
+    await expect(featured(page)).toContainText(done.titleName);
+    await expect(row(page, leaving)).toHaveCount(1);
+    await expect(page.locator(".poster-flight")).toHaveCount(0);
+    expect(await timesTossed(page)).toBe(0);
+    await page.clock.runFor(300);
 
-  await expect(featured(page)).toContainText(next.titleName);
-  await expect(page.locator(".poster-flight")).toHaveCount(1);
-  expect(await timesTossed(page)).toBe(0);
-  expect(await movements(featured(page))).toEqual([]);
-});
-
-test("a row's poster that sets off mid-toss ends the toss, and flies", async ({
-  page,
-  context,
-}) => {
-  // `leaving` is third, so that it is still a row when `next` has taken the card, and a
-  // fourth stays behind it.
-  const [done, next, leaving] = await tonight(page, context, [LAST_ONE, MORE, LAST_ONE, MORE]);
-
-  await written(page, () => mark(featured(page), done).click());
-  await page.clock.runFor(300);
-  await written(page, () => mark(row(page, leaving), leaving).click());
-  await page.clock.runFor(HOLD_MS - 300);
-  await expect(tossed(page)).toHaveCount(1);
-  await expect(page.locator(".poster-flight")).toHaveCount(0);
-  await page.clock.runFor(300);
-
-  await expect(page.locator(".poster-flight")).toHaveCount(1);
-  await expect(tossed(page)).toHaveCount(0);
-  await expect(featured(page)).toContainText(next.titleName);
-  expect(await drawn(featured(page))).toMatchObject({ scale: 1, down: 0 });
-});
+    // One thing travels at a time: the poster flies, and the card just changes.
+    await expect(featured(page)).toContainText(next.titleName);
+    await expect(page.locator(".poster-flight")).toHaveCount(1);
+    await expect(tossed(page)).toHaveCount(0);
+    expect(await drawn(featured(page))).toMatchObject({ scale: 1, down: 0 });
+  });
+}
 
 test("a row's title pressed mid-toss: its poster flies, and no copy of either kind is left", async ({
   page,
