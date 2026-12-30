@@ -308,6 +308,9 @@ const SWEPT = [
   "Mindhunter: Homecoming Four",
   "Spider-Man: Homecoming",
   "WOMAN MAMMOTH",
+  /* Words Chromium's own hyphenation splits at this size though they fit on a line. */
+  "The Unfortunate Mindhunter Investigation",
+  "the international representation committee",
   "Преступление и наказание",
   "오징어 게임",
   "千と千尋の神隠し",
