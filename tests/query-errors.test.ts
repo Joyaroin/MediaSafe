@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { inspect } from "node:util";
 
-import { neonConfig } from "@neondatabase/serverless";
+import { neonConfig, type PoolClient } from "@neondatabase/serverless";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { DrizzleQueryError, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
@@ -328,7 +328,7 @@ describe("a query Postgres never answered", () => {
     // Drizzle leaves a transaction's client with no listener, so its `error` would be
     // uncaught: that is the other thing a reader of the log gets.
     const raised = new Promise((resolve) =>
-      pool.on("connect", (client) => client.on("error", resolve)),
+      pool.on("connect", (client: PoolClient) => client.on("error", resolve)),
     );
 
     const thrown = await thrownBy(() =>
