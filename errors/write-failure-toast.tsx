@@ -3,6 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 
 import { PLAIN_BUTTON } from "@/app/buttons";
+import { focusMain } from "@/app/focus-main";
 import { ERROR_RECOVERY_COMPACT } from "./recovery-buttons";
 import { ReferenceLine } from "./reference-line";
 import { WarningSign } from "./warning-sign";
@@ -117,6 +118,13 @@ export function WriteFailureToasts() {
   );
 }
 
+function restoreFailureFocus(toast: HTMLDivElement | null) {
+  if (!toast) return;
+  return () => {
+    if (toast.contains(document.activeElement)) focusMain();
+  };
+}
+
 function WriteFailureToast({
   failure,
   leaving,
@@ -129,6 +137,7 @@ function WriteFailureToast({
 }) {
   return (
     <div
+      ref={leaving ? undefined : restoreFailureFocus}
       // Assertive, unlike the offline banner: this is the result of something the reader
       // just did, and it says that the thing did not happen.
       role="alert"

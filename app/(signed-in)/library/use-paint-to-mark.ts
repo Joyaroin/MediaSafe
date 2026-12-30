@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useRef, useState, type RefObject } from "react";
 
 import { pulse } from "@/app/haptics";
 import {
@@ -29,6 +29,9 @@ import { useHoldGesture, type HoldGesture } from "./use-hold-to-select";
  * - **Moving** fills or empties ticks by `paintedThrough`, one short vibration per move
  *   that fills.
  * - **Letting go** hands the stroke to `onStroke`; a cancelled pointer records nothing.
+ * - **A hold or a stroke lasts only while its tick is on the page and the page is shown**
+ *   (`tick`). Another season chosen, *Up next* on another row, the list or the page gone: the
+ *   tick never hears the finger lift, so it all ends there, recording nothing.
  * - **While a save of the title is unanswered** a press starts no hold: no ring, the page
  *   scrolls and a tap marks one episode. It is asked as the finger lands and again as the hold
  *   does, never as the list is drawn, so an answer that arrives under a held finger starts nothing.
@@ -41,6 +44,7 @@ export function usePaintToMark({
   today,
   list,
   saving,
+  startPainting,
   onStroke,
 }: {
   readonly episodes: readonly PaintEpisode[];
@@ -49,6 +53,7 @@ export function usePaintToMark({
   readonly list: RefObject<HTMLElement | null>;
   /** Whether a save of this title is unanswered at the moment of asking. */
   readonly saving: () => boolean;
+  readonly startPainting: () => (() => void) | null;
   /** The stroke ended on purpose: `start` through `through`, both indices into `episodes`. */
   readonly onStroke: (start: number, through: number) => void;
 }): {
@@ -56,7 +61,13 @@ export function usePaintToMark({
   /** How far the stroke in progress reaches, or `null` while there is none. */
   readonly through: number | null;
   readonly hold: HoldGesture;
-  readonly handlers: HoldGesture["handlers"];
+  /** The `ref` of the tick a stroke starts from, wherever `handlers` go. */
+  readonly tick: (element: HTMLElement | null) => (() => void) | undefined;
+  readonly handlers: Omit<HoldGesture["handlers"], "onPointerUp" | "onPointerCancel"> & {
+    onPointerUp(event: React.PointerEvent): void;
+    onPointerCancel(event: React.PointerEvent): void;
+    onLostPointerCapture(event: React.PointerEvent): void;
+  };
 } {
   const found = episodes.findIndex((one) => paintStartsOn(one, false));
   const start = found < 0 ? null : found;
@@ -69,6 +80,7 @@ export function usePaintToMark({
     readonly last: number;
     readonly rows: readonly PaintRow[];
     readonly element: HTMLElement;
+    readonly endPainting: () => void;
     through: number;
   } | null>(null);
 
@@ -81,6 +93,8 @@ export function usePaintToMark({
           if (held === null || rows === null || !startsNow()) return;
 
           held.element.setPointerCapture(held.id);
+          const endPainting = startPainting();
+          if (endPainting === null) return;
           held.element.addEventListener("touchmove", refuseScroll, { passive: false });
           stroke.current = {
             start,
@@ -90,6 +104,7 @@ export function usePaintToMark({
               return { top: box.top, bottom: box.bottom };
             }),
             element: held.element,
+            endPainting,
             through: start,
           };
           setThrough(start);
@@ -101,28 +116,46 @@ export function usePaintToMark({
     const ended = stroke.current;
     if (ended === null) return null;
     stroke.current = null;
+    ended.endPainting();
     ended.element.removeEventListener("touchmove", refuseScroll);
     setThrough(null);
     return { start: ended.start, through: ended.through };
   }
 
-  // A list re-rendered away under a stroke — a route left mid-gesture — takes the
-  // listener with it.
-  useEffect(
-    () => () => {
-      stroke.current?.element.removeEventListener("touchmove", refuseScroll);
-    },
-    [],
-  );
+  function letGo(): void {
+    const held = pointer.current;
+    pointer.current = null;
+    hold.handlers.onPointerCancel();
+    end();
+    // Or a mouse let go unseen would press this tick again with its next click, anywhere.
+    if (held?.element.hasPointerCapture(held.id)) held.element.releasePointerCapture(held.id);
+  }
+
+  const tick = useCallback((element: HTMLElement | null) => {
+    if (element === null) return;
+    const page = element.ownerDocument;
+    const onVisibility = () => {
+      if (page.visibilityState === "hidden") letGo();
+    };
+    page.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      page.removeEventListener("visibilitychange", onVisibility);
+      letGo();
+    };
+    // The same function for as long as the list is up, or every render would end the stroke.
+    // `letGo` reads only refs and setters, so the first render's is as good as the last's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return {
     start,
     through,
     hold,
+    tick,
     handlers: {
       ...hold.handlers,
       onPointerDown(event) {
-        if (!startsNow()) return;
+        if (stroke.current || !startsNow()) return;
         pointer.current = { id: event.pointerId, element: event.currentTarget as HTMLElement };
         hold.handlers.onPointerDown(event);
       },
@@ -139,18 +172,28 @@ export function usePaintToMark({
         live.through = next;
         setThrough(next);
       },
-      onPointerUp() {
+      onPointerUp(event) {
+        if (event.pointerId !== pointer.current?.id) return;
         hold.handlers.onPointerUp();
+        pointer.current = null;
         const ended = end();
         if (ended !== null) onStroke(ended.start, ended.through);
       },
-      onPointerCancel() {
+      onPointerCancel(event) {
+        if (event.pointerId !== pointer.current?.id) return;
         hold.handlers.onPointerCancel();
+        pointer.current = null;
         end();
       },
       onPointerLeave() {
         // A captured stroke leaves the tick on its first row down; that is the gesture.
         if (stroke.current === null) hold.handlers.onPointerLeave();
+      },
+      onLostPointerCapture(event) {
+        if (event.pointerId === pointer.current?.id) {
+          pointer.current = null;
+          end();
+        }
       },
     },
   };

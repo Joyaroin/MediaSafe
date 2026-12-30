@@ -6,6 +6,13 @@
 | Whole Vitest suite | `npx vitest run`, through `heavy` | Once per batch, on the batch branch before it merges. Needs the local Docker Postgres and `.env` |
 | Browser | `npx playwright test tests/e2e/<file>.spec.ts`, 1 worker | Builder, only the specs touched. Needs Postgres and `.env`. Not in CI |
 
+- **Scratch databases.** A database test makes its own, `msrun_<random>_<the name its file
+  gives>` (`tests/support/scratch-database.ts`), so runs from several worktrees on one Postgres
+  don't share one. The files of a run still go one after another. A killed run leaves its
+  databases behind, and the next run to make one drops them. One that somebody is still connected
+  to, say from `psql`, is left, and each database made meanwhile waits about five seconds for
+  Postgres to refuse. `tests/fixtures/scratch-database/` holds the runs
+  `tests/scratch-database.test.ts` starts: ones that stay until killed, and one made to fail.
 - **Playwright's port.** `playwright.config.ts` uses `TEST_PORT` when it is set and 3100 when it
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
   ports, or one tests the other's build. For a browser run against shared local Valkey, set
@@ -68,8 +75,16 @@
   no browser.
 - **The watch store at random.** `tests/watch-marks-random.test.ts` presses the real store and
   compares it with a fake server that keeps rows (`tests/support/fake-watch-server.ts`). It needs no
-  database or browser. `WATCH_STORE_SEED=<n>` runs one seed; `WATCH_STORE_742=1` adds lost saves
-  and the presses `main` gets wrong (#742, #757), and fails until they are fixed.
+  database or browser. `WATCH_STORE_SEED=<n>` runs one seed. The test draws bulk marks, requests
+  that never reach the server, and saves that commit before their answers are lost.
+- **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
+  `tests/e2e/gestures.spec.ts` saves the failure, pending retry, returned Undo, result after Undo,
+  and a newer press's bar at phone and desktop widths.
+- **Watch saves that lose their answer.** The random store test compares the last confirmed
+  rows for an episode until a later save answers for it. It checks the persisted watch count
+  even during that gap. The Postgres races in `tests/watch-idempotency.test.ts` hold one write
+  open while the other runs on another connection. In `tests/e2e/gestures.spec.ts`,
+  `WATCH_742_SCREENSHOTS` saves the focused cases at phone and desktop widths.
 - **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
   and runs five seeded write sequences, comparing each answered press with a fresh tab.
   With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open
