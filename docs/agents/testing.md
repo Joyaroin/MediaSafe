@@ -83,6 +83,9 @@
 - **TMDB.** The import tests in `tests/e2e/error-treatment.spec.ts` send a file to the server,
   which looks each title up on TMDB, and the search and unowned-title tests in
   `tests/e2e/signed-out.spec.ts` read from it. They need `TMDB_READ_ACCESS_TOKEN` in `.env`.
+  Specs that use the stand-in above (`tests/e2e/support/fake-title.ts`) need it set too, to any
+  value but an empty one: the server throws without it before it asks (`bearerToken` in
+  `tmdb/catalogue.ts`).
 - No test carries a timing or heavy-rendering tag.
 
 ## States to try a screen change in
