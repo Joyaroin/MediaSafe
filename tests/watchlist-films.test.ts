@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -220,8 +220,19 @@ describe("listWatchlistFilms", () => {
         posterPath: "/arrival.jpg",
         runtimeMins: 116,
       });
+      await tx
+        .update(title)
+        .set({ tmdbId: 329865, backdropPath: "/arrival-wide.jpg" })
+        .where(eq(title.id, entry.titleId));
+      await tx
+        .update(libraryEntry)
+        .set({ addedAt: new Date("2026-03-01T09:30:15.250Z") })
+        .where(eq(libraryEntry.id, entry.entryId));
 
-      const [row] = await listWatchlistFilms(reader, tx);
+      const read = await listWatchlistFilms(reader, tx);
+      const [row] = read;
+      /* The cache stores JSON: what comes back from it is what went in. */
+      expect(JSON.parse(JSON.stringify(read))).toStrictEqual(read);
 
       expect(row).toEqual({
         libraryEntryId: entry.entryId,
@@ -232,6 +243,11 @@ describe("listWatchlistFilms", () => {
         // The lifted poster's shadow colour, NULL until the fill has taken one.
         posterColour: null,
         runtimeMins: 116,
+        // Issue #765: Tonight's own fields, the day it was added as text.
+        kind: "film",
+        tmdbId: 329865,
+        backdropPath: "/arrival-wide.jpg",
+        addedAt: "2026-03-01T09:30:15.250Z",
       });
     });
   });
@@ -249,6 +265,7 @@ describe("listWatchlistFilms", () => {
 
       expect(row.posterPath).toBeNull();
       expect(row.runtimeMins).toBeNull();
+      expect(row.backdropPath).toBeNull();
     });
   });
 
