@@ -256,11 +256,8 @@ export function createCacheHandler({ url, prefix = "mediasafe:", report = report
     connected,
     request,
 
-    /**
-     * @param {string | string[]} tags
-     * @param {{ expire?: number }} [_durations]
-     */
-    async revalidateTag(tags, _durations) {
+    /** @type {(tags: string | string[], durations?: { expire?: number }) => Promise<void>} */
+    async revalidateTag(tags) {
       const list = typeof tags === "string" ? [tags] : tags;
       if (list.length === 0) return;
       try {
