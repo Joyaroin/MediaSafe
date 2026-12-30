@@ -153,6 +153,8 @@ export function useWatchMark({
           undo: () => void watchMarks.undo(subject, naming),
           also: also?.(),
         });
+        // The page follows the write whether or not this press still owns the bar.
+        onRecorded?.();
       });
     },
     unwatch: () => watchMarks.unwatch(subject, naming),
