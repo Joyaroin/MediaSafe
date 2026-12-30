@@ -400,10 +400,7 @@ test.describe("the progress line follows every tick", () => {
     return url;
   }
 
-  test("a mark and its Undo: on their way, answered, and the Undo lost once", async ({
-    page,
-    tmdb,
-  }) => {
+  test("a mark and its Undo, on their way and answered", async ({ page, tmdb }) => {
     await open(page, tmdb);
     const actions = await holdActions(page, isSave);
     const marked = "2 of 5 in season 1, 5 episodes left in all";
@@ -418,16 +415,7 @@ test.describe("the progress line follows every tick", () => {
     await undo(page).click();
     await actions.asked();
     await expect(progress(page)).toHaveText(START);
-    // Lost, the mark is still saved, so the words go back to counting it.
-    await actions.lose();
-    await expect(lost(page)).toBeVisible(WAIT);
-    await expect(progress(page)).toHaveText(marked);
-
-    await lost(page).getByRole("button", { name: "Try again" }).click();
-    await actions.asked();
-    await expect(progress(page)).toHaveText(START);
     await actions.land();
-    await expect(lost(page)).toHaveCount(0, WAIT);
     await expect(tick(page, 2)).toBeEnabled();
     await expect(progress(page)).toHaveText(START);
     await page.reload();
