@@ -112,7 +112,9 @@ test("the eight states and every menu item fit and take a press at each width", 
       await expect(stateButton(page)).toHaveText(name);
       await expect(menu(page)).toBeHidden();
       const sizedPicture = sheet && (width === 390 || width === 1360);
-      if (sizedPicture) await page.screenshot({ path: path.join(sheet, `${index}-${width}-closed.png`) });
+      if (sizedPicture) {
+        await page.screenshot({ path: path.join(sheet, `${index}-${width}-closed.png`), animations: "disabled" });
+      }
 
       await stateButton(page).click();
       await expect(stateButton(page)).toHaveAttribute("aria-expanded", "true");
@@ -129,7 +131,9 @@ test("the eight states and every menu item fit and take a press at each width", 
       const note = menu(page).getByText("Watching it again clears this.", { exact: true });
       if (name === "Dropped") await expect(note).toBeVisible();
       else await expect(note).toHaveCount(0);
-      if (sizedPicture) await page.screenshot({ path: path.join(sheet, `${index}-${width}-open.png`) });
+      if (sizedPicture) {
+        await page.screenshot({ path: path.join(sheet, `${index}-${width}-open.png`), animations: "disabled" });
+      }
 
       await page.keyboard.press("Escape");
       await expect(menu(page)).toBeHidden();
