@@ -426,9 +426,9 @@ describe("every key carries an account", () => {
 
   /**
    * Issue #765: each of these answered in another shape until then, under the key of name,
-   * account and day. Read as the new answer, an entry has no `kind`, `tmdbId` or `addedAt`,
-   * so it is never read. The stand-in for Next derives a key from the read's source too,
-   * which a build may or may not leave the same: here it is.
+   * account and day. Read as the new answer, an old entry lacks every new field, so it is
+   * never read. The stand-in for Next derives a key from the read's source too, which a build
+   * may or may not leave the same: here it is.
    */
   it.each(Object.keys(SHAPE) as (keyof typeof CACHED)[])(
     "never reads a copy of %s cached before its shape changed",

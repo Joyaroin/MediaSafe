@@ -3625,7 +3625,7 @@ export interface TonightQueue extends UpNextQueue {
 
 export interface TonightShow extends UpNextEntry {
   readonly kind: "show";
-  /** With `kind`, what TMDB calls the title: where to watch is asked by the pair. */
+  /** TMDB's id, which with `kind` names the title there. */
   readonly tmdbId: number;
   /** Borrowed: TMDB's wide picture (#712), a CDN path, `null` where there is none. */
   readonly backdropPath: string | null;
@@ -4611,8 +4611,8 @@ function startingEpisodeId(titleId: PgColumn): SQL<string> {
 
 /**
  * Tonight's **Not started** group — issue #540: up to `limit` shows in the reader's library
- * with no watches that are not Dropped and that have an aired episode to start from, in the
- * `UpNextEntry` shape.
+ * with no watches that are not Dropped and that have an aired episode to start from, as
+ * `TonightNotStartedShow`s.
  *
  * ── Why it has a starting point of its own ───────────────────────────────────────────
  *
