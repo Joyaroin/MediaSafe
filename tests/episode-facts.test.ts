@@ -40,7 +40,7 @@ describe("lengthInWords", () => {
     expect(lengthInWords(minutes)).toBe(words);
   });
 
-  it.each([0, null])("says nothing for %s", (minutes) => {
+  it.each([0, -1, null])("says nothing for %s", (minutes) => {
     expect(lengthInWords(minutes)).toBeNull();
   });
 });
