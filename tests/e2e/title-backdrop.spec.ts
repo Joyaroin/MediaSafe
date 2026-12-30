@@ -123,8 +123,24 @@ async function shown(page: Page) {
   await expect(picture(page)).toHaveCSS("opacity", "1");
 }
 
-/** Where the things over the band are. */
+/**
+ * Where the things over the band are, once the page has finished arriving: the words rise into
+ * place, and a box read while they do is not where they stay.
+ */
 async function places(page: Page) {
+  await settled(page);
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter(
+          (one) =>
+            one.timeline instanceof DocumentTimeline &&
+            one.effect?.getComputedTiming().endTime !== Infinity,
+        )
+        .map((one) => one.finished),
+    ),
+  );
   return Promise.all(
     [
       main(page).locator("[data-title-poster] .poster"),
@@ -177,7 +193,13 @@ for (const [size, viewport, bucket] of [
     const files = await artwork(page);
     await page.goto("/library");
     await page.evaluate(() => Object.assign(window, { sameDocument: true }));
-    await main(page).getByRole("link", { name: new RegExp(owned.titleName) }).first().click();
+    /* The cell is a button on a phone and a link on a computer. */
+    await main(page)
+      .getByRole("listitem")
+      .filter({ hasText: owned.titleName })
+      .locator("a, button")
+      .first()
+      .click();
     await shown(page);
     await page.waitForLoadState("networkidle");
     expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
@@ -203,7 +225,6 @@ for (const [which, url, poster, wide] of [
 
 /** The top of the page as drawn, raw: the band, the poster and the words. */
 async function pixels(page: Page): Promise<Buffer> {
-  await settled(page);
   return sharp(await page.screenshot({ animations: "disabled" })).raw().toBuffer();
 }
 
@@ -263,28 +284,16 @@ for (const motion of ["no-preference", "reduce"] as const) {
     const [route] = await files.held();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(picture(page)).toHaveCSS("opacity", "0");
-    await settled(page);
     const before = await places(page);
 
-    const faded = picture(page).evaluate(
-      (img) =>
-        new Promise<boolean>((done) => {
-          img.addEventListener("load", () => {
-            /* The class changes in React's answer to this same event, or just after it. */
-            const look = () => {
-              if (getComputedStyle(img).opacity === "1" && img.getAnimations().length === 0) {
-                done(false);
-              } else if (img.getAnimations().length > 0) done(true);
-              else requestAnimationFrame(look);
-            };
-            requestAnimationFrame(look);
-          });
-        }),
-    );
+    await picture(page).evaluate((img) => {
+      img.addEventListener("transitionrun", () => img.setAttribute("data-faded", ""));
+    });
     await route!.fulfill({ contentType: "image/svg+xml", body: WIDE });
-    expect(await faded).toBe(motion === "no-preference");
-
     await shown(page);
+    expect(await picture(page).getAttribute("data-faded")).toBe(
+      motion === "no-preference" ? "" : null,
+    );
     expect(await places(page)).toEqual(before);
   });
 }
