@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-import base from "../../../vitest.config.mts";
+import base from "../../../vitest.config.mjs";
 
 /** The project's own settings, over the one file the full run must never pick up. */
 export default defineConfig({
