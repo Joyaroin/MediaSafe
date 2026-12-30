@@ -80,7 +80,7 @@ describe("the Postgres test harness", () => {
       // If the harness ever fell back to the application pool, this would read
       // `mediasafe` — the database `npm run dev` uses — and every test below would be
       // writing into it.
-      expect(facts.rows[0].database).toBe("mediasafe_access_test");
+      expect(facts.rows[0].database).toMatch(/^msrun_[0-9a-f]{16}_mediasafe_access_test$/);
 
       // Applied by `db/migrate.ts`, which is the runner production runs. The bookkeeping
       // table exists only because that runner opened it here.

@@ -157,7 +157,7 @@ test.describe("paint to mark", () => {
   const bar = (page: Page) => page.locator("[data-undo-bar]");
   const failed = (page: Page) => page.getByRole("alert").filter({ hasText: "That did not save" });
 
-  async function paint(page: Page, from: number, through: number) {
+  async function beginPaint(page: Page, from: number, through: number) {
     await episodeRow(page, through).scrollIntoViewIfNeeded();
     const startTick = tick(page, from);
     await expect(episodeRow(page, from)).toContainText("Up next");
@@ -170,6 +170,10 @@ test.describe("paint to mark", () => {
     await expect(startTick).toHaveAttribute("data-painting", "");
     await page.mouse.move(start.x + start.width / 2, last.y + last.height / 2, { steps: 16 });
     await expect(tick(page, through).locator(".bg-text")).toBeVisible();
+  }
+
+  async function paint(page: Page, from: number, through: number) {
+    await beginPaint(page, from, through);
     await page.mouse.up();
   }
 
@@ -185,7 +189,8 @@ test.describe("paint to mark", () => {
     await expect(episodes(page).locator("[data-hold-ring]")).toHaveCount(0);
     await page.waitForTimeout(HOLD_MS + 200);
     await expect(episodes(page).locator("[data-hold-ring], [data-painting]")).toHaveCount(0);
-    await page.mouse.move(start.x + start.width / 2, last.y + last.height / 2, { steps: 16 });
+    const endY = through === from ? start.y + start.height + 30 : last.y + last.height / 2;
+    await page.mouse.move(start.x + start.width / 2, endY, { steps: 16 });
     await expect(episodes(page).locator("[data-painting]")).toHaveCount(0);
     await page.mouse.up();
   }
@@ -206,8 +211,9 @@ test.describe("paint to mark", () => {
   async function holdWrite(page: Page, field: "upToEpisodeId" | "episodeId" | "sourceKey") {
     let capture!: (route: Route) => void;
     const captured = new Promise<Route>((resolve) => { capture = resolve; });
-    let resume!: (outcome: "continue" | "abort") => void;
-    const decision = new Promise<"continue" | "abort">((resolve) => { resume = resolve; });
+    type Outcome = "continue" | "abort" | "drop answer";
+    let resume!: (outcome: Outcome) => void;
+    const decision = new Promise<Outcome>((resolve) => { resume = resolve; });
     let holding = false;
     async function hold(route: Route) {
       if (holding || !isAction(route.request()) || !route.request().postData()?.includes(`"${field}"`)) {
@@ -215,13 +221,15 @@ test.describe("paint to mark", () => {
       }
       holding = true;
       capture(route);
-      if (await decision === "abort") await route.abort("failed");
-      else await route.continue();
+      const outcome = await decision;
+      if (outcome === "continue") return route.continue();
+      if (outcome === "drop answer") expect((await route.fetch()).ok()).toBe(true);
+      return route.abort("failed");
     }
     await page.route("**/*", hold);
     return {
       captured,
-      async release(outcome: "continue" | "abort" = "continue") {
+      async release(outcome: Outcome = "continue") {
         await captured;
         resume(outcome);
       },
@@ -276,6 +284,266 @@ test.describe("paint to mark", () => {
     await expect.poll(async () => (await rowsOf(page)).filter((row) => row.includes("[busy]"))).toEqual([]);
     return rowsOf(page);
   }
+
+  const seasonMark = (page: Page) => episodes(page).getByRole("button", { name: /^Mark (season|the rest)$/ });
+  const confirmMark = (page: Page) => page.getByRole("dialog").getByRole("button", { name: /^Record / });
+  const earlierOffer = (page: Page) => bar(page).getByRole("button", { name: /^Also mark/ });
+
+  const keepUndoOpen = (page: Page) => page.addInitScript(() => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) =>
+      real(run, ms === 6000 ? 2 ** 30 : ms, ...rest)) as typeof window.setTimeout;
+  });
+
+  async function chooseSeason(page: Page, season: number) {
+    const chip = page.getByRole("group", { name: "Choose a season" })
+      .getByRole("button", { name: new RegExp(`^Season ${season}(?:\\s|$)`) });
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+  }
+
+  async function watchScreens(page: Page, state: string) {
+    const folder = process.env.WATCH_742_SCREENSHOTS;
+    if (!folder) return;
+    mkdirSync(folder, { recursive: true });
+    const viewport = page.viewportSize()!;
+    for (const [name, width, height] of [["desktop", 1360, 1024], ["phone", 390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.screenshot({ path: path.join(folder, `${state}-${name}.png`) });
+    }
+    await page.setViewportSize(viewport);
+  }
+
+  async function matchesReload(page: Page) {
+    const rows = await settledRows(page);
+    await page.reload();
+    expect(await settledRows(page)).toEqual(rows);
+  }
+
+  test("a landed season save takes the lost tick alert down and returns focus to main", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const mark = await holdWrite(page, "episodeId");
+    await tick(page, 2).click();
+    expect((await mark.captured).request().postData()).toContain('"onlyIfUnwatched":true');
+    await mark.release("abort");
+
+    const retry = failed(page).getByRole("button", { name: "Try again" });
+    await expect(retry).toBeVisible();
+    expect(await watchesOf(show, 2)).toBe(0);
+    await watchScreens(page, "lost-tick");
+    const bulk = await holdWrite(page, "upToEpisodeId");
+    await seasonMark(page).click();
+    await confirmMark(page).click();
+    expect(JSON.parse((await bulk.captured).request().postData()!)[0].upToEpisodeId).toBeTruthy();
+    await retry.focus();
+    await expect(retry).toBeFocused();
+    await watchScreens(page, "season-pending");
+    await bulk.release();
+    await expect(failed(page)).toHaveCount(0);
+    await expect(page.getByRole("main")).toBeFocused();
+    await expect(retry).toHaveCount(0);
+    expect(await watchesOf(show, 2)).toBe(1);
+    await watchScreens(page, "season-saved");
+    await matchesReload(page);
+  });
+
+  test("a season save covers a pending tick that its confirmation did not count", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const mark = await holdWrite(page, "episodeId");
+    const bulk = await holdWrite(page, "upToEpisodeId");
+    await tick(page, 2).click();
+    await mark.captured;
+    await seasonMark(page).click();
+    await expect(confirmMark(page)).toHaveText("Record 6 episodes");
+    await confirmMark(page).click();
+    await expect(tick(page, 2)).toHaveCount(0);
+    expect(await watchesOf(show, 2)).toBe(0);
+    await mark.release("abort");
+    await expect(failed(page)).toHaveCount(1);
+    await bulk.captured;
+    await expect(tick(page, 2)).toHaveCount(0);
+    expect(await watchesOf(show, 2)).toBe(0);
+    await bulk.release();
+    await expect(failed(page)).toHaveCount(0);
+    expect(await watchesOf(show, 2)).toBe(1);
+    await matchesReload(page);
+  });
+
+  test("a season confirmation keeps the count it opened with after a pending tick is lost", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const mark = await holdWrite(page, "episodeId");
+    await tick(page, 2).click();
+    await mark.captured;
+    await seasonMark(page).click();
+    await expect(confirmMark(page)).toHaveText("Record 6 episodes");
+    await mark.release("abort");
+    await expect(failed(page)).toHaveCount(1);
+    await expect(confirmMark(page)).toHaveText("Record 6 episodes");
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(tick(page, 2)).toBeEnabled();
+    expect(await watchesOf(show, 2)).toBe(0);
+  });
+
+  test("a tick after a stroke's lost answer matches a reload without a rewatch", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const stroke = await holdWrite(page, "upToEpisodeId");
+    await paint(page, 2, 3);
+    await stroke.captured;
+    await stroke.release("drop answer");
+    await expect(failed(page)).toHaveCount(1);
+    await expect(tick(page, 2)).toBeEnabled();
+    expect(await watchesOf(show, 2)).toBe(1);
+    await watchScreens(page, "stroke-answer-lost");
+    await tick(page, 2).click();
+    await expect(bar(page)).toContainText("Fixture Episode 2");
+    expect(await watchesOf(show, 2)).toBe(1);
+    // The next answered save of episode 3 reconciles its own gap.
+    await tick(page, 3).click();
+    await expect(bar(page)).toContainText("Fixture Episode 3");
+    expect(await watchesOf(show, 3)).toBe(1);
+    await expect(failed(page)).toHaveCount(1);
+    await matchesReload(page);
+  });
+
+  test("the active stroke refuses the title's main tick, list ticks and watch menu", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const mainTick = page.getByRole("button", { name: "Mark Season 1, Episode 2 — Fixture Episode 2 watched", exact: true }).first();
+    await expect(mainTick).toBeEnabled();
+    await expect(mainTick).toHaveText(/Mark S1 E2 watched/i);
+    const saves: Request[] = [];
+    page.on("request", (request) => { if (isAction(request)) saves.push(request); });
+
+    await beginPaint(page, 2, 3);
+    await mainTick.press("Enter");
+    const other = (await tick(page, 4).boundingBox())!;
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: other.x + other.width / 2, y: other.y + other.height / 2 }],
+    });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await episodeRow(page, 1).getByRole("button", { name: /Change this watch/ }).press("Enter");
+    await seasonMark(page).press("Enter");
+    await expect(page.getByRole("dialog", { includeHidden: false })).toHaveCount(0);
+    await expect(tick(page, 2)).toHaveAttribute("data-painting", "");
+    const folder = process.env.WATCH_742_SCREENSHOTS;
+    if (folder) {
+      mkdirSync(folder, { recursive: true });
+      await page.screenshot({ path: path.join(folder, "painting-desktop.png") });
+    }
+    expect(await watchesOf(show, 2)).toBe(0);
+    expect(await watchesOf(show, 4)).toBe(0);
+    expect(saves).toHaveLength(0);
+    const saved = page.waitForResponse((response) => isAction(response.request()));
+    await page.mouse.up();
+    expect((await saved).request().postData()).toContain('"upToEpisodeId"');
+    await expect(bar(page)).toContainText("2 episodes marked");
+    expect(saves).toHaveLength(1);
+    expect(await watchesOf(show, 2)).toBe(1);
+    expect(await watchesOf(show, 4)).toBe(0);
+    await matchesReload(page);
+
+    if (folder) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await beginPaint(page, 4, 5);
+      await page.screenshot({ path: path.join(folder, "painting-phone.png") });
+      await page.mouse.up();
+      await expect(bar(page)).toContainText("2 episodes marked");
+    }
+  });
+
+  test("Also mark counts the remaining earlier episodes and records them when pressed", async ({ page }) => {
+    await keepUndoOpen(page);
+    const show = await seedShowWithSeason(await signIn(page), {
+      episodes: 4, watched: [1], nextSeason: 4,
+    });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    await chooseSeason(page, 2);
+    await episodes(page).getByRole("button", { name: /^Mark Season 2, Episode 2 / }).click();
+    await expect(earlierOffer(page)).toHaveText("Also mark 4 earlier");
+    await watchScreens(page, "earlier-four");
+
+    await chooseSeason(page, 1);
+    const bulk = await holdWrite(page, "upToEpisodeId");
+    await seasonMark(page).click();
+    await confirmMark(page).click();
+    await bulk.captured;
+    await expect(earlierOffer(page)).toHaveText("Also mark 1 earlier");
+    await bulk.release();
+    await expect(episodeRow(page, 4).getByRole("button", { name: /Change this watch/ })).toBeEnabled();
+    await watchScreens(page, "earlier-one");
+
+    await chooseSeason(page, 2);
+    const also = await holdWrite(page, "upToEpisodeId");
+    await earlierOffer(page).click();
+    await also.captured;
+    await expect(earlierOffer(page)).toHaveCount(0);
+    await also.release();
+    await expect(episodeRow(page, 1).getByRole("button", { name: /Change this watch/ })).toBeEnabled();
+    const live = await rowsOf(page);
+    await page.reload();
+    await chooseSeason(page, 2);
+    expect(await rowsOf(page)).toEqual(live);
+  });
+
+  test("the last earlier gap closing moves focus from Also mark to Undo", async ({ page }) => {
+    await keepUndoOpen(page);
+    const show = await seedShowWithSeason(await signIn(page), {
+      episodes: 4, watched: [1, 2, 3, 4], nextSeason: 4,
+    });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    await chooseSeason(page, 2);
+    await episodes(page).getByRole("button", { name: /^Mark Season 2, Episode 1 / }).click();
+    await expect(bar(page)).toContainText("Fixture Episode 1");
+    await expect(earlierOffer(page)).toHaveCount(0);
+
+    await chooseSeason(page, 1);
+    await episodeRow(page, 4).getByRole("button", { name: /Change this watch/ }).click();
+    const removal = await holdWrite(page, "episodeId");
+    await page.getByRole("dialog").getByRole("button", { name: /^Unwatch/ }).click();
+    expect((await removal.captured).request().postData()).not.toContain('"sourceKey"');
+    await expect(earlierOffer(page)).toHaveText("Also mark 1 earlier");
+    await earlierOffer(page).focus();
+    await expect(earlierOffer(page)).toBeFocused();
+    await removal.release("abort");
+    await expect(failed(page)).toHaveCount(1);
+    await expect(earlierOffer(page)).toHaveCount(0);
+    await expect(bar(page).getByRole("button", { name: "Undo", exact: true })).toBeFocused();
+    expect(await watchesOf(show, 4)).toBe(1);
+    await watchScreens(page, "earlier-gone");
+  });
+
+  test("a deliberate menu Rewatch has its own save even while the episode's tick is pending", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const mark = await holdWrite(page, "episodeId");
+    await tick(page, 2).click();
+    const first = JSON.parse((await mark.captured).request().postData()!)[0];
+    expect(first.onlyIfUnwatched).toBe(true);
+    await episodeRow(page, 2).click({ button: "right" });
+    const menu = page.getByRole("dialog");
+    await expect(menu).toContainText("Fixture Episode 2");
+    await menu.getByRole("button", { name: /^Rewatch/ }).click();
+    await expect(menu).toHaveCount(0);
+    expect(await watchesOf(show, 2)).toBe(0);
+
+    const second = page.waitForResponse((response) =>
+      isAction(response.request()) && response.request().postData()?.includes('"onlyIfUnwatched":false') === true,
+    );
+    await mark.release();
+    const params = JSON.parse((await second).request().postData()!)[0];
+    expect(params).toMatchObject({ libraryEntryId: show.libraryEntryId, episodeId: first.episodeId });
+    expect(params.sourceKey).not.toBe(first.sourceKey);
+    await expect(episodeRow(page, 2)).toContainText("×2");
+    expect(await watchesOf(show, 2)).toBe(2);
+    await watchScreens(page, "deliberate-rewatch");
+    await matchesReload(page);
+  });
 
   test("a hold that drifts before the ring closes is a scroll, and records nothing", async ({
     page,
@@ -376,6 +644,115 @@ test.describe("paint to mark", () => {
     await expect(tick(page, 3)).toBeEnabled();
     await page.reload();
     await expect(tick(page, 3)).toBeEnabled();
+  });
+
+  async function saveStrokeScreens(page: Page, state: string, visible: Locator) {
+    const folder = process.env.UNDO_SCREENSHOTS;
+    if (!folder) return;
+    const desktop = page.viewportSize()!;
+    await visible.scrollIntoViewIfNeeded();
+    await expect(visible).toBeInViewport();
+    await page.screenshot({ path: path.join(folder, `stroke-retry-${state}-desktop.png`) });
+    await page.setViewportSize({ width: 390, height: 760 });
+    await visible.scrollIntoViewIfNeeded();
+    await expect(visible).toBeInViewport();
+    await page.screenshot({ path: path.join(folder, `stroke-retry-${state}-phone.png`) });
+    await page.setViewportSize(desktop);
+  }
+
+  async function dropStrokeAndHoldRetry(page: Page, show: SeededTitle, captureFailure = false) {
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const stroke = await holdWrite(page, "upToEpisodeId");
+    await paint(page, 2, 3);
+    const request = (await stroke.captured).request();
+    const params = JSON.parse(request.postData()!)[0];
+    expect(params).toMatchObject({
+      libraryEntryId: show.libraryEntryId,
+      upToEpisodeId: expect.any(String),
+      sourceKey: expect.any(String),
+    });
+    await expect(bar(page)).toContainText("2 episodes marked");
+    await stroke.release("abort");
+    await expect(failed(page)).toHaveCount(1);
+    await expect(failed(page)).toContainText(show.titleName);
+    await expect(tick(page, 2)).toBeEnabled();
+    await expect(tick(page, 3)).toBeEnabled();
+    await expect(bar(page)).toHaveCount(0);
+
+    if (captureFailure) await saveStrokeScreens(page, "failed", failed(page));
+    const retry = await holdWrite(page, "upToEpisodeId");
+    await failed(page).getByRole("button", { name: "Try again" }).click();
+    const retryRequest = (await retry.captured).request();
+    expect(retryRequest).not.toBe(request);
+    expect(JSON.parse(retryRequest.postData()!)[0]).toEqual(params);
+    await expect(failed(page)).toHaveCount(1);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(tick(page, 2)).toHaveCount(0);
+    await expect(tick(page, 3)).toHaveCount(0);
+    return { retry, retryRequest, sourceKey: params.sourceKey, upToEpisodeId: params.upToEpisodeId };
+  }
+
+  test("Try again for a painted stroke offers its own Undo and matches a reload", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), {
+      name: "Painted show", episodes: 8, watched: [1],
+    });
+    const { retry, sourceKey, upToEpisodeId } = await dropStrokeAndHoldRetry(page, show, true);
+    await saveStrokeScreens(page, "saving", failed(page));
+    await retry.release();
+    await expect(failed(page)).toHaveCount(0);
+    await expect(bar(page)).toContainText(show.titleName);
+    await expect(bar(page)).toContainText("2 episodes marked");
+    await expect(episodeRow(page, 4)).toContainText("Up next");
+    await saveStrokeScreens(page, "saved", bar(page));
+
+    const undone = await holdWrite(page, "sourceKey");
+    const undo = bar(page).getByRole("button", { name: "Undo marking 2 episodes watched" });
+    await undo.focus();
+    await expect(undo).toBeFocused();
+    await page.keyboard.press("Enter");
+    const undoRequest = (await undone.captured).request();
+    expect(JSON.parse(undoRequest.postData()!)[0]).toEqual({
+      libraryEntryId: show.libraryEntryId, sourceKey, upToEpisodeId,
+    });
+    await expect(bar(page)).toHaveCount(0);
+    await expect(page.getByRole("main")).toBeFocused();
+    const answered = page.waitForResponse((response) => response.request() === undoRequest);
+    await undone.release();
+    await answered;
+    await expect(tick(page, 2)).toBeEnabled();
+    await expect(tick(page, 3)).toBeEnabled();
+    await expect(episodeRow(page, 2)).toContainText("Up next");
+    const beforeReload = await settledRows(page);
+    await saveStrokeScreens(page, "undone", tick(page, 2));
+    await page.reload();
+    expect(await settledRows(page)).toEqual(beforeReload);
+  });
+
+  test("a newer press owns Undo while a painted stroke's Try again is saving", async ({ page }) => {
+    const userId = await signIn(page);
+    const earlier = await seedShowWithSeason(userId, { name: "Earlier stroke", episodes: 8, watched: [1] });
+    const later = await seedShowWithSeason(userId, { name: "Later tick", episodes: 8, watched: [1] });
+    const { retry, retryRequest } = await dropStrokeAndHoldRetry(page, earlier);
+    await reopen(page, later);
+    const newer = page.waitForResponse((response) =>
+      isAction(response.request()) && response.request() !== retryRequest &&
+      response.request().postData()?.includes(later.libraryEntryId) === true,
+    );
+    await tick(page, 2).click();
+    expect(JSON.parse((await newer).request().postData()!)[0]).toMatchObject({
+      libraryEntryId: later.libraryEntryId, episodeId: expect.any(String),
+    });
+    await expect(bar(page)).toContainText(later.titleName);
+
+    const retried = page.waitForResponse((response) => response.request() === retryRequest);
+    await retry.release();
+    await retried;
+    await expect(failed(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(1);
+    await expect(bar(page)).toContainText(later.titleName);
+    expect(await watchesOf(earlier, 2)).toBe(1);
+    expect(await watchesOf(earlier, 3)).toBe(1);
+    await saveStrokeScreens(page, "newer", bar(page));
   });
 
   test("seeded marks and strokes keep one Undo when writes answer out of order", async ({ page }) => {
@@ -659,30 +1036,59 @@ test.describe("paint to mark", () => {
     page,
   }) => {
     test.setTimeout(300_000);
+    page.setDefaultTimeout(20_000);
     const seed = Number(process.env.UNDO_TEST_SEED ?? 710);
     console.log(`Random press seed: ${seed}`);
     const draw = drawFrom(seed);
     await watchForTwoBars(page);
     // Only a press may take the bar away here, or how fast the machine is would change the run.
-    await page.addInitScript(() => {
-      const real = window.setTimeout.bind(window);
-      window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) =>
-        real(run, ms === 6000 ? 2 ** 30 : ms, ...rest)) as typeof window.setTimeout;
-    });
+    await keepUndoOpen(page);
 
     const waiting: Route[] = [];
+    const expected = new Map<string, number>();
+    const painting = new Set<string>();
+    const deferredUndo = new Set<string>();
+    function writeTitle(request: Request): string | undefined {
+      if (!isAction(request)) return undefined;
+      const body = request.postData();
+      return body?.startsWith("[") ? JSON.parse(body)[0]?.libraryEntryId : undefined;
+    }
     await page.route("**/*", (route) => {
-      if (!isAction(route.request())) return route.fallback();
+      if (!writeTitle(route.request())) return route.fallback();
       waiting.push(route);
     });
-    /** Until what a press or an answer sets off has been sent. */
-    const quiet = () => page.waitForTimeout(250);
-    async function answerOne() {
+    function countWrite(title: string) {
+      expected.set(title, (expected.get(title) ?? 0) + 1);
+    }
+    async function waitForWrites() {
+      await expect.poll(() => waiting.map((route) => writeTitle(route.request())).sort(), {
+        timeout: 15_000,
+      }).toEqual([...expected.keys()].sort());
+    }
+    async function answerOne(log: string[]) {
+      await waitForWrites();
       const [route] = waiting.splice(draw(waiting.length), 1);
-      const answered = page.waitForResponse((response) => response.request() === route!.request());
-      await route!.continue();
-      await answered;
-      await quiet();
+      const title = writeTitle(route!.request())!;
+      const left = expected.get(title)! - 1;
+      if (left === 0) expected.delete(title);
+      else expected.set(title, left);
+      const loses = draw(6) === 0;
+      log.push(`${loses ? "lose" : "answer"} one of ${waiting.length + 1}`);
+      if (loses) {
+        const before = await failed(page).count();
+        await route!.abort("failed");
+        await expect(failed(page)).toHaveCount(before + 1);
+        // A press before the alert has painted leaves it faded out but still on the page.
+        await expect(failed(page).last()).toHaveCSS("opacity", "1", { timeout: 15_000 });
+        await failed(page).last().getByRole("button", { name: "Dismiss" }).click();
+        await expect(failed(page)).toHaveCount(before);
+        done.lost += 1;
+      } else {
+        const answered = page.waitForResponse((response) => response.request() === route!.request());
+        await route!.continue();
+        expect((await answered).ok()).toBe(true);
+      }
+      if (painting.delete(title) && deferredUndo.delete(title) && !loses) countWrite(title);
     }
 
     // Printed as the test ends, so a failure says which presses led to it.
@@ -695,7 +1101,9 @@ test.describe("paint to mark", () => {
       return settledRows(tab);
     }
 
-    const done = { mark: 0, stroke: 0, undo: 0, undoWhileSaving: 0, bothSaving: 0 };
+    const done = {
+      mark: 0, stroke: 0, undo: 0, undoWhileSaving: 0, bothSaving: 0, season: 0, earlier: 0, lost: 0,
+    };
     const undrawn = () => Object.values(done).includes(0);
     // Three rounds, and more for a seed that has not drawn every kind of press by then.
     for (let round = 1; round <= 3 || (round <= 8 && undrawn()); round += 1) {
@@ -713,49 +1121,74 @@ test.describe("paint to mark", () => {
       for (let step = 0; step < 10; step += 1) {
         // Next sends one page's saves in turn, so each press is made on a page just opened.
         const at = draw(2);
-        await reopen(page, shows[at]!);
-        await quiet();
+        const show = shows[at]!;
+        await reopen(page, show);
+        await waitForWrites();
         const rows = await rowsOf(page);
         const free = rows.flatMap((row, index) => (/\[ticked]|\[busy]/.test(row) ? [] : [index + 1]));
         const start = free.find((number) => rows[number - 1]!.includes("Up next"));
 
-        const press = draw(3);
+        const drawn = draw(5);
+        const earlierIsOffered = (await earlierOffer(page).count()) > 0;
+        // Late rounds steer to an Undo under a save, for a seed that has not drawn one.
+        const undoUnderSave = round > 5 && done.undoWhileSaving === 0 && waiting.length > 0 &&
+          (await bar(page).count()) > 0;
+        const press = undoUnderSave ? 0 : done.earlier === 0 && earlierIsOffered ? 3 : drawn;
         if (press === 0 && (await bar(page).count()) > 0) {
+          const text = (await bar(page).innerText()).replace(/\s+/g, " ");
+          const owner = shows.find((candidate) => text.includes(candidate.titleName))!;
+          expect(owner, text).toBeDefined();
           done.undo += 1;
           if (waiting.length > 0) done.undoWhileSaving += 1;
-          log.push(`undo ${(await bar(page).innerText()).replace(/\s+/g, " ")}`);
+          log.push(`undo ${text}`);
           await bar(page).getByRole("button", { name: /^Undo/ }).click();
+          if (painting.has(owner.libraryEntryId)) deferredUndo.add(owner.libraryEntryId);
+          else countWrite(owner.libraryEntryId);
         } else if (press === 1 && start !== undefined) {
           let last = start;
           while (free.includes(last + 1)) last += 1;
           const through = start + draw(last - start + 1);
           // The app offers a stroke only while no save of this title is unanswered.
-          const saving = waiting.some((route) =>
-            route.request().postData()!.includes(shows[at]!.libraryEntryId),
-          );
+          const saving = expected.has(show.libraryEntryId);
           log.push(`${at} paint ${start} to ${through}${saving ? ", refused" : ""}`);
           if (saving) await paintsNothing(page, start, through);
           else {
             done.stroke += 1;
             await paint(page, start, through);
+            countWrite(show.libraryEntryId);
+            painting.add(show.libraryEntryId);
           }
+        } else if (press === 2 && (await seasonMark(page).count()) > 0) {
+          done.season += 1;
+          log.push(`${at} mark season`);
+          await seasonMark(page).click();
+          await confirmMark(page).click();
+          countWrite(show.libraryEntryId);
+        } else if (press === 3 && earlierIsOffered) {
+          const text = await bar(page).innerText();
+          const owner = shows.find((candidate) => text.includes(candidate.titleName))!;
+          expect(owner, text).toBeDefined();
+          done.earlier += 1;
+          log.push(`also mark earlier for ${owner.titleName}`);
+          await bar(page).getByRole("button", { name: /^Also mark/ }).click();
+          countWrite(owner.libraryEntryId);
         } else if (free.length > 0) {
           const number = free[draw(free.length)]!;
           done.mark += 1;
           log.push(`${at} mark ${number}`);
           await tick(page, number).click();
+          countWrite(show.libraryEntryId);
         }
-        await quiet();
+        await waitForWrites();
         expect(await bar(page).count()).toBeLessThanOrEqual(1);
 
         if (waiting.length > 1) done.bothSaving += 1;
-        for (let answers = draw(3); answers > 0 && waiting.length > 0; answers -= 1) {
-          log.push(`answer one of ${waiting.length}`);
-          await answerOne();
+        for (let answers = draw(3); answers > 0 && expected.size > 0; answers -= 1) {
+          await answerOne(log);
         }
-        if (step === 9) while (waiting.length > 0) await answerOne();
+        if (step === 9) while (expected.size > 0) await answerOne(log);
         // The page as it stands, before leaving it reads the title again.
-        if (waiting.length === 0) expect(await settledRows(page)).toEqual(await loaded(shows[at]!));
+        if (expected.size === 0) expect(await settledRows(page)).toEqual(await loaded(show));
       }
 
       await expect(page.locator("html")).not.toHaveAttribute("data-duplicate-undo");

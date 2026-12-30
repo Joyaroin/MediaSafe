@@ -134,7 +134,7 @@ export function useWatchMark({
      * included — this is the one hook every checkmark goes through, so raising the action
      * toast here (issue #307) reaches every fresh mark without a fourth caller having to
      * remember to. Two callers are deliberately not reached the same way: `watch-menu.tsx`'s
-     * *Rewatch* calls `watchMarks.mark` directly rather than through this hook, because it
+     * *Rewatch* calls the store directly rather than through this hook, because it
      * is pressed from inside a menu that already offers *Undo* as one of its three choices;
      * and `up-next-mark.ts`'s rail cards have carried their own six-second inline *Undo*
      * since issue #220, which this must not duplicate on top of.
@@ -148,6 +148,7 @@ export function useWatchMark({
             episode: episodeName,
             undo: () => void watchMarks.undo(subject, naming),
             also: also?.(),
+            canRun: () => !watchMarks.painting(),
           });
           // The page follows the write whether or not this press still owns the bar.
           onRecorded?.();

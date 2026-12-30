@@ -41,6 +41,7 @@ export function usePaintToMark({
   today,
   list,
   saving,
+  startPainting,
   onStroke,
 }: {
   readonly episodes: readonly PaintEpisode[];
@@ -49,6 +50,7 @@ export function usePaintToMark({
   readonly list: RefObject<HTMLElement | null>;
   /** Whether a save of this title is unanswered at the moment of asking. */
   readonly saving: () => boolean;
+  readonly startPainting: () => (() => void) | null;
   /** The stroke ended on purpose: `start` through `through`, both indices into `episodes`. */
   readonly onStroke: (start: number, through: number) => void;
 }): {
@@ -56,7 +58,11 @@ export function usePaintToMark({
   /** How far the stroke in progress reaches, or `null` while there is none. */
   readonly through: number | null;
   readonly hold: HoldGesture;
-  readonly handlers: HoldGesture["handlers"];
+  readonly handlers: Omit<HoldGesture["handlers"], "onPointerUp" | "onPointerCancel"> & {
+    onPointerUp(event: React.PointerEvent): void;
+    onPointerCancel(event: React.PointerEvent): void;
+    onLostPointerCapture(event: React.PointerEvent): void;
+  };
 } {
   const found = episodes.findIndex((one) => paintStartsOn(one, false));
   const start = found < 0 ? null : found;
@@ -69,6 +75,7 @@ export function usePaintToMark({
     readonly last: number;
     readonly rows: readonly PaintRow[];
     readonly element: HTMLElement;
+    readonly endPainting: () => void;
     through: number;
   } | null>(null);
 
@@ -81,6 +88,8 @@ export function usePaintToMark({
           if (held === null || rows === null || !startsNow()) return;
 
           held.element.setPointerCapture(held.id);
+          const endPainting = startPainting();
+          if (endPainting === null) return;
           held.element.addEventListener("touchmove", refuseScroll, { passive: false });
           stroke.current = {
             start,
@@ -90,6 +99,7 @@ export function usePaintToMark({
               return { top: box.top, bottom: box.bottom };
             }),
             element: held.element,
+            endPainting,
             through: start,
           };
           setThrough(start);
@@ -101,6 +111,7 @@ export function usePaintToMark({
     const ended = stroke.current;
     if (ended === null) return null;
     stroke.current = null;
+    ended.endPainting();
     ended.element.removeEventListener("touchmove", refuseScroll);
     setThrough(null);
     return { start: ended.start, through: ended.through };
@@ -110,7 +121,10 @@ export function usePaintToMark({
   // listener with it.
   useEffect(
     () => () => {
-      stroke.current?.element.removeEventListener("touchmove", refuseScroll);
+      const live = stroke.current;
+      live?.endPainting();
+      live?.element.removeEventListener("touchmove", refuseScroll);
+      stroke.current = null;
     },
     [],
   );
@@ -122,7 +136,7 @@ export function usePaintToMark({
     handlers: {
       ...hold.handlers,
       onPointerDown(event) {
-        if (!startsNow()) return;
+        if (stroke.current || !startsNow()) return;
         pointer.current = { id: event.pointerId, element: event.currentTarget as HTMLElement };
         hold.handlers.onPointerDown(event);
       },
@@ -139,18 +153,28 @@ export function usePaintToMark({
         live.through = next;
         setThrough(next);
       },
-      onPointerUp() {
+      onPointerUp(event) {
+        if (event.pointerId !== pointer.current?.id) return;
         hold.handlers.onPointerUp();
+        pointer.current = null;
         const ended = end();
         if (ended !== null) onStroke(ended.start, ended.through);
       },
-      onPointerCancel() {
+      onPointerCancel(event) {
+        if (event.pointerId !== pointer.current?.id) return;
         hold.handlers.onPointerCancel();
+        pointer.current = null;
         end();
       },
       onPointerLeave() {
         // A captured stroke leaves the tick on its first row down; that is the gesture.
         if (stroke.current === null) hold.handlers.onPointerLeave();
+      },
+      onLostPointerCapture(event) {
+        if (event.pointerId === pointer.current?.id) {
+          pointer.current = null;
+          end();
+        }
       },
     },
   };

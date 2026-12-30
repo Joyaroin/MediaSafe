@@ -1,10 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
-import { asUserId, getTitleDetail, ownedBy, recordWatch, type UserId } from "@/db/access";
+import { asUserId, getTitleDetail, markWatchedUpTo, ownedBy, recordWatch, type UserId } from "@/db/access";
 import type { Transaction } from "@/db/client";
 import { episode, libraryEntry, title, user, watch } from "@/db/schema";
-import { inTransaction, setUpTestDatabase } from "./support/database";
+import { database, inTransaction, setUpTestDatabase } from "./support/database";
 
 /**
  * `recordWatch`, against real Postgres — issue #85, and test 3 of the four.
@@ -156,6 +156,79 @@ async function abandonedAtOf(tx: Transaction, entryId: string): Promise<Date | n
 }
 
 describe("recordWatch", () => {
+  it.each([
+    ["tick", "tick"],
+    ["bulk mark", "tick"],
+    ["tick", "bulk mark"],
+  ] as const)(
+    "serializes a %s followed by a concurrent %s against the same episode",
+    async (earlier, later) => {
+      const db = database();
+      const { userId, entryId, episodeId } = await db.transaction(async (tx) => {
+        const userId = await seedUser(tx, "concurrent");
+        const { entryId, episodeIds } = await seedShow(tx, userId, [
+          { seasonNo: 1, episodeNo: 1 },
+        ]);
+        return { userId, entryId, episodeId: episodeIds["1-1"] };
+      });
+      const firstWritten = Promise.withResolvers<number>();
+      const commitFirst = Promise.withResolvers<void>();
+      const secondStarted = Promise.withResolvers<number>();
+
+      async function save(kind: typeof earlier, tx: Transaction): Promise<number> {
+        const key = nextKey();
+        if (kind === "tick") {
+          const { recorded } = await recordWatch(userId, {
+            libraryEntryId: entryId, episodeId, sourceKey: key, onlyIfUnwatched: true,
+          }, tx);
+          return Number(recorded);
+        }
+        const { recorded } = await markWatchedUpTo(userId, {
+          libraryEntryId: entryId, upToEpisodeId: episodeId, sourceKey: key,
+        }, tx);
+        return recorded;
+      }
+
+      const first = db.transaction(async (tx) => {
+        const { rows: [connection] } = await tx.execute<{ pid: number }>(
+          sql`select pg_backend_pid() as pid`,
+        );
+        expect(await save(earlier, tx)).toBe(1);
+        firstWritten.resolve(connection.pid);
+        await commitFirst.promise;
+      });
+      void first.catch(firstWritten.reject);
+      const firstPid = await firstWritten.promise;
+      let secondFinished = false;
+      const second = db.transaction(async (tx) => {
+        const { rows: [connection] } = await tx.execute<{ pid: number }>(
+          sql`select pg_backend_pid() as pid`,
+        );
+        secondStarted.resolve(connection.pid);
+        return save(later, tx);
+      });
+      void second.then(() => { secondFinished = true; }, secondStarted.reject);
+
+      try {
+        const secondPid = await secondStarted.promise;
+        expect(secondPid).not.toBe(firstPid);
+        await expect.poll(async () => {
+          if (secondFinished) return true;
+          const { rows: [result] } = await db.execute<{ blocked: boolean }>(
+            sql`select ${firstPid} = any(pg_blocking_pids(${secondPid})) as blocked`,
+          );
+          return result.blocked;
+        }, { timeout: 15_000 }).toBe(true);
+      } finally {
+        commitFirst.resolve();
+        await first;
+      }
+      await expect(second).resolves.toBe(0);
+      expect(await db.transaction((tx) => watchesOnEpisode(tx, userId, episodeId))).toHaveLength(1);
+    },
+    30_000,
+  );
+
   it("is a no-op on a retry — the same key twice is one row", () =>
     inTransaction(async (tx) => {
       const userId = await seedUser(tx, "adham");
@@ -198,6 +271,27 @@ describe("recordWatch", () => {
 
       expect(rewatch.recorded).toBe(true);
       expect(await watchesOnEpisode(tx, userId, episodeId)).toHaveLength(2);
+    }));
+
+  it("a tick on a film with a saved watch is a no-op and does not resume it", () =>
+    inTransaction(async (tx) => {
+      const userId = await seedUser(tx, "film");
+      const { entryId } = await seedFilm(tx, userId);
+      const subject = { libraryEntryId: entryId, episodeId: null };
+      await recordWatch(userId, { ...subject, sourceKey: nextKey() }, tx);
+      await tx.update(libraryEntry).set({ abandonedAt: new Date() }).where(eq(libraryEntry.id, entryId));
+      const abandonedAt = await abandonedAtOf(tx, entryId);
+      expect(abandonedAt).toBeInstanceOf(Date);
+
+      expect(await recordWatch(userId, {
+        ...subject, sourceKey: nextKey(), onlyIfUnwatched: true,
+      }, tx)).toEqual({ recorded: false });
+      expect(await abandonedAtOf(tx, entryId)).toEqual(abandonedAt);
+
+      expect(await recordWatch(userId, {
+        ...subject, sourceKey: nextKey(), onlyIfUnwatched: false,
+      }, tx)).toEqual({ recorded: true });
+      expect(await abandonedAtOf(tx, entryId)).toBeNull();
     }));
 
   it("does not move progress backwards on a rewatch of an earlier episode, and up next holds", () =>
