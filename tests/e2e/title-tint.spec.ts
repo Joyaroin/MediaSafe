@@ -65,6 +65,12 @@ test.beforeAll(async () => {
 
 test.use({ storageState: path.join(__dirname, ".auth", "title-tint-session.json") });
 
+/**
+ * The page a reader sees. While it streams in, React can hold a second copy of it, `<main>`
+ * and all, in a hidden element: a role is never found in there, and a bare selector is.
+ */
+const main = (page: Page) => page.getByRole("main");
+
 /** The hero's band layer: the `--band` it reads, and whether it painted `sunk`. */
 async function heroBand(
   page: Page,
@@ -72,7 +78,7 @@ async function heroBand(
 ): Promise<{ band: string | null; paintsSunk: boolean }> {
   await page.goto(`/titles/${entry.libraryEntryId}`);
   await expect(page.getByRole("heading", { level: 1, name: entry.titleName })).toBeVisible();
-  return page.locator(".hero-recede-band").evaluate((el) => {
+  return main(page).locator(".hero-recede-band").evaluate((el) => {
     const band = getComputedStyle(el).getPropertyValue("--band").trim();
     // `sunk` resolved the way the browser resolves it, on a probe beside the band.
     const probe = document.createElement("div");
@@ -142,8 +148,7 @@ async function openOverFlatArtwork(
     }),
   );
   await page.goto(`/titles/${entry.libraryEntryId}`);
-  /* While the page streams in, a hidden copy of it is in the document too. */
-  await expect(page.locator(".hero-recede-band img")).toHaveCount(1);
+  await expect(main(page).locator(".hero-recede-band img")).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.addStyleTag({
     content:
@@ -151,7 +156,7 @@ async function openOverFlatArtwork(
   });
   await expect
     .poll(() =>
-      page
+      main(page)
         .locator(".hero-recede-band img")
         .evaluate((img) => (img as HTMLImageElement).naturalWidth),
     )
@@ -191,7 +196,7 @@ async function places(page: Page) {
     row,
     words: (await column.boundingBox())!,
     band: (await row.boundingBox())!,
-    poster: (await page.locator("[data-title-poster] .poster").boundingBox())!,
+    poster: (await main(page).locator("[data-title-poster] .poster").boundingBox())!,
   };
 }
 
@@ -307,7 +312,7 @@ test.describe("the scrim under the words", () => {
             const { column, words, band, poster } = await places(page);
             /* The band alone: the scrim over the artwork, with nothing drawn on it. */
             await column.evaluate((one) => (one.style.visibility = "hidden"));
-            await page
+            await main(page)
               .locator("[data-title-poster]")
               .evaluate((one) => (one.style.visibility = "hidden"));
             await page

@@ -83,7 +83,7 @@
 | 1024 and 1280 wide, as well as 390 and 1360 | Coming up scrolled sideways by 2px (#677) | `selection-and-focus.spec.ts`, *Coming up's films never make the page scroll sideways* |
 | A title whose text is taller than its poster, on a phone | The loading screen drew the poster 29px above the page, and a growing poster jumped (#699) | `poster-grow.spec.ts`, *…one place, and the copy never goes back* |
 | A finished, a dropped and a no-artwork title | A tick and a half-transparent poster that snapped at the landing (#686) | Film: `seedFilm` in `support/fixture-film.ts`. Show: `seedShowWithSeason` in `support/fixture-library.ts`. No artwork: `poster-grow.spec.ts` sets `posterPath: null` |
-| A long name with one very long word, and a browser font set larger or smaller | A word ran out of a dialog; a smaller font broke a size floor (#664) | Long word: `type.spec.ts`. No spec changes the browser's font size |
+| A long name with one very long word, and a browser font set larger or smaller | A word ran out of a dialog; a smaller font broke a size floor (#664) | Long word: `type.spec.ts`. A larger font: `title-place.spec.ts`, *the poster has one place…*. No spec sets a smaller one |
 
 ## Heavy commands
 

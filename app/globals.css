@@ -189,7 +189,7 @@
 }
 
 /* ── The title page hero recedes as you scroll — issue #369 ──────────────────────────
-   The band (backdrop and tint) fades and draws up, and the poster shrinks toward the
+   The band (backdrop and tint) fades, and the poster shrinks toward the
    title beside it, over the first `280px` of scroll, so the episodes get the screen. The
    title and the actions keep their size: the head shrinks out of the way, it does not
    leave.
