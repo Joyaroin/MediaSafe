@@ -65,6 +65,10 @@
   the lifted finger's `mousedown` and `click` itself. It sends no `contextmenu` for a long press:
   the test of Android's dispatches one. `tests/refuse-this-press.test.ts` is the same rule with
   no browser.
+- **The watch store at random.** `tests/watch-marks-random.test.ts` presses the real store and
+  compares it with a fake server that keeps rows (`tests/support/fake-watch-server.ts`). It needs no
+  database or browser. `WATCH_STORE_SEED=<n>` runs one seed; `WATCH_STORE_742=1` adds lost saves
+  and the presses `main` gets wrong (#742, #757), and fails until they are fixed.
 - **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
   and runs five seeded write sequences, comparing each answered press with a fresh tab.
   With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open
