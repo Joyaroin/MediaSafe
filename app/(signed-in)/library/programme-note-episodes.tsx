@@ -406,8 +406,9 @@ const TRAILING = "flex w-20 shrink-0 items-center justify-end gap-2";
  * The Episode Line: the number as a dim numeral; the episode **name** at `16/500`
  * as the actual content, its date and length under it; the tick in the trailing slot, or
  * how soon an unaired episode airs (`unairedTag`). The up-next episode's row is raised and
- * lined, its numeral in `text`, and says *Up next* to a screen reader alone; a watched episode's name is dimmed, and nothing else
- * marks it — issue #139 retired the strike-through this row used to draw over it.
+ * lined, its numeral in `text`, and says *Up next* to a screen reader alone; a watched
+ * episode's name is dimmed, and nothing else marks it — issue #139 retired the
+ * strike-through this row used to draw over it.
  *
  * ── The three phases of one row ───────────────────────────────────────────────────────
  *
