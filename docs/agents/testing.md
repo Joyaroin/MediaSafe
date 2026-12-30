@@ -46,9 +46,9 @@
     `backdrop` (`false` for none), `rent`, `buy`. What is left out is the full answer, with no
     rent or buy.
   - **What happens to a read** (`details`, `credits` or `providers`): answered, or `"held"`,
-    `"fails once"`, `"fails"`, `"never"`. `asked("credits")` counts the server's requests.
-    `"held"` waits for `release` however long that takes; `"never"` ends at the app's own 8 s
-    limit, as a failed read. For a title that isn't in the database, `details` is what the whole
+    `"held then fails"`, `"fails once"`, `"fails"`, `"never"`. `asked("credits")` counts the
+    server's requests. `"held"` and `"held then fails"` wait for `release` however long that
+    takes, then answer or fail; `"never"` ends at the app's own 8 s limit, as a failed read. For a title that isn't in the database, `details` is what the whole
     page is made from, so to hold or fail its synopsis alone, put the title in the database.
   - **The test fails, in words,** when it ends with a held read never let go, or when it passed and
     a read it chose to hold, fail or never answer was never asked for. What a test chose for the

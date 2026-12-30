@@ -144,8 +144,9 @@ async function answer(kind, id, rest, signal) {
 
   if (fate === "never") return never(signal);
   // Not ended by `signal`, so a held read waits for the test and not for the clock.
-  if (fate === "held") await letGo(id, read);
-  if (fate === "fails" || (fate === "fails once" && !failedOnce.has(`${id}${rest}`))) {
+  if (fate === "held" || fate === "held then fails") await letGo(id, read);
+  const fails = fate === "fails" || fate === "held then fails";
+  if (fails || (fate === "fails once" && !failedOnce.has(`${id}${rest}`))) {
     failedOnce.add(`${id}${rest}`);
     return new Response("{}", { status: 500 });
   }
