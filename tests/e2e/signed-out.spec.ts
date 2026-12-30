@@ -816,6 +816,29 @@ test("two quick presses with no cookie end on one sign-in page", async ({ page }
   await expect(sentence(page)).toHaveCount(0);
 });
 
+test("a read, then a write, with no cookie: the write is still said", async ({ page }) => {
+  await onTitle(page);
+  const again = page.getByRole("button", { name: "Try again" }).first();
+  await expect(again).toBeVisible();
+  const actions = await holdActions(page);
+  const signInPage = await holdSignIn(page);
+  await watchPage(page, FAILURES);
+  await page.context().clearCookies();
+  await again.click();
+  await page.getByRole("button", { name: /^Mark .* watched$/ }).first().click();
+
+  await (await actions.next()).continue();
+  const second = await actions.next();
+  expect(new URL(second.request().url()).pathname).toBe("/sign-in");
+  const failed = answered(page);
+  await second.continue();
+  await failed;
+  await page.waitForTimeout(500);
+  await signInPage.release();
+
+  await expectQuietSignIn(page, { lost: true });
+});
+
 test("a Try again pressed with no cookie goes to sign-in, with no second toast", async ({
   page,
 }) => {
