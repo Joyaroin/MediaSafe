@@ -96,6 +96,9 @@ export const SELECTED = [
   "focus-visible:after:content-['']",
 ].join(" ");
 
+/** Ahead of everything on the page. */
+const CAPTURE = { capture: true };
+
 /**
  * **What a press has opened takes no click from that press** — issue #731. A hold lands with
  * the finger still down, and what it opens may be drawn under that finger: the browser then
@@ -111,9 +114,9 @@ export const SELECTED = [
  */
 export function refuseThisPress(): void {
   // The same function added twice is one listener, so two calls for one press are one.
-  window.addEventListener("mousedown", refuse, true);
-  window.addEventListener("click", refuse, true);
-  window.addEventListener("pointerdown", nextPress, true);
+  window.addEventListener("mousedown", refuse, CAPTURE);
+  window.addEventListener("click", refuse, CAPTURE);
+  window.addEventListener("pointerdown", nextPress, CAPTURE);
 }
 
 function refuse(event: MouseEvent): void {
@@ -129,9 +132,9 @@ function nextPress(event: PointerEvent): void {
 }
 
 function stopRefusing(): void {
-  window.removeEventListener("mousedown", refuse, true);
-  window.removeEventListener("click", refuse, true);
-  window.removeEventListener("pointerdown", nextPress, true);
+  window.removeEventListener("mousedown", refuse, CAPTURE);
+  window.removeEventListener("click", refuse, CAPTURE);
+  window.removeEventListener("pointerdown", nextPress, CAPTURE);
 }
 
 /**

@@ -971,6 +971,36 @@ test.describe("a hold takes no press from the finger that opened it", () => {
     expect(await clicks(page)).toEqual(["taken"]);
   });
 
+  test("a second finger landing is not the next press: the first one's lift is still refused", async ({
+    page,
+  }) => {
+    await openShow(page);
+    const touch = await finger(page);
+    const client = await page.context().newCDPSession(page);
+    const first = await rowAt(page, 500);
+
+    await touch.down(first);
+    await arrived(page);
+    await page.evaluate(() => {
+      window.addEventListener(
+        "pointerdown",
+        (event) => (document.documentElement.dataset.second = String(!event.isPrimary)),
+        true,
+      );
+    });
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ ...first, id: 0 }, { x: 10, y: 10, id: 1 }],
+    });
+    await expect(page.locator("html")).toHaveAttribute("data-second", "true");
+    // This browser makes no click after two fingers, so the one another may make is sent here.
+    await item(page, "Cancel").evaluate((button) =>
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })),
+    );
+    expect(await clicks(page)).toEqual(["refused"]);
+    await expect(dialog(page)).toHaveCount(1);
+  });
+
   for (const key of ["Enter", "Space"]) {
     test(`${key} presses the menu's focused item while the finger is still down`, async ({
       page,
@@ -1153,9 +1183,11 @@ test.describe("a hold takes no press from the finger that opened it", () => {
         const chosen = page.getByRole("status").filter({ hasText: /\d+ selected/ });
         const target = page.getByRole("button", { name: button, exact: true });
 
-        // Where the bar's button will be, read from the bar itself.
-        await page.getByRole("button", { name: "Select", exact: true }).click();
-        await cells.first().click();
+        // Where the bar's button will be, read from the bar itself, opened by a mouse's hold.
+        await cells.first().hover();
+        await page.mouse.down();
+        await expect(cells.first()).toHaveAttribute("aria-pressed", "true");
+        await page.mouse.up();
         await expect(target).toBeVisible();
         await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
         const box = (await target.boundingBox())!;
