@@ -94,7 +94,9 @@ export interface TonightAnswer {
   readonly beenAWhile: readonly string[];
   /** *Start something new*: films and shows together, at most `SHELF_SIZE`. */
   readonly startSomethingNew: readonly string[];
-  /** How many titles standing on Tonight are put away, whatever the time choice. */
+  /** How many titles are put away that would each be on Tonight under *Any length* if it
+   *  alone were brought back (spec §5): not one the shelf has no room for. It is the same
+   *  whatever the time choice. */
   readonly putAwayCount: number;
 }
 
@@ -181,44 +183,59 @@ export function pickTonight(input: PickInput, last: TonightAnswer | null): Tonig
   const fresh = once(input.notStarted.filter(left));
   const films = once(input.films.filter((film) => film.standing));
 
-  const putAwayCount = [...keep, ...old, ...fresh, ...films].filter((entry) =>
-    putAway.has(entry.libraryEntryId),
-  ).length;
+  /* Sorted before anything is left out, so once however often it is asked below. */
+  const startable = [...fresh.filter((show) => !show.started), ...films].sort(shelfOrder);
 
-  const here = (entry: { readonly libraryEntryId: string }) => !putAway.has(entry.libraryEntryId);
-  const listable = (show: PickShow) => here(show) && showFits(show, time);
-  const keepWatching: PickShow[] = [
-    ...keep.filter((show) => show.offer === "arriving"),
-    ...fresh.filter((show) => show.started),
-    ...keep.filter((show) => show.offer !== "arriving"),
-  ].filter(listable);
-  const beenAWhile = old.filter(listable);
-  const shelf = [
-    ...fresh.filter((show) => !show.started && listable(show)),
-    ...(time === "any" || time === "film" ? films.filter(here) : []),
-  ].sort(shelfOrder);
+  /** What is on screen under one time choice, with these titles put away. */
+  const shownWith = (time: TimeChoice, putAway: ReadonlySet<string>) => {
+    const here = (entry: { readonly libraryEntryId: string }) => !putAway.has(entry.libraryEntryId);
+    const listable = (show: PickShow) => here(show) && showFits(show, time);
+    const keepWatching: PickShow[] = [
+      ...keep.filter((show) => show.offer === "arriving"),
+      ...fresh.filter((show) => show.started),
+      ...keep.filter((show) => show.offer !== "arriving"),
+    ].filter(listable);
+    const beenAWhile = old.filter(listable);
+    const shelf = startable.filter((entry) =>
+      "standing" in entry ? here(entry) && (time === "any" || time === "film") : listable(entry),
+    );
 
-  const watching = keepWatching.find((show) => show.offer !== "arriving") ?? beenAWhile[0];
-  const first = shelf[0];
-  const pick: TonightPick | null =
-    watching !== undefined
-      ? { libraryEntryId: watching.libraryEntryId, kind: "show" }
-      : first === undefined
-        ? null
-        : {
-            libraryEntryId: first.libraryEntryId,
-            kind: "standing" in first ? "film" : "show-not-started",
-          };
+    const watching = keepWatching.find((show) => show.offer !== "arriving") ?? beenAWhile[0];
+    const first = shelf[0];
+    const pick: TonightPick | null =
+      watching !== undefined
+        ? { libraryEntryId: watching.libraryEntryId, kind: "show" }
+        : first === undefined
+          ? null
+          : {
+              libraryEntryId: first.libraryEntryId,
+              kind: "standing" in first ? "film" : "show-not-started",
+            };
 
-  const listed = (entries: readonly { readonly libraryEntryId: string }[]) =>
-    entries.map((entry) => entry.libraryEntryId).filter((id) => id !== pick?.libraryEntryId);
+    const listed = (entries: readonly { readonly libraryEntryId: string }[]) =>
+      entries.map((entry) => entry.libraryEntryId).filter((id) => id !== pick?.libraryEntryId);
 
+    return {
+      pick,
+      keepWatching: listed(keepWatching),
+      beenAWhile: listed(beenAWhile),
+      startSomethingNew: listed(shelf).slice(0, SHELF_SIZE),
+    };
+  };
+
+  const putAwayCount = [...keep, ...old, ...fresh, ...films].filter(({ libraryEntryId: id }) => {
+    if (!putAway.has(id)) return false;
+    const back = shownWith("any", new Set([...putAway].filter((other) => other !== id)));
+    return (
+      back.pick?.libraryEntryId === id ||
+      [back.keepWatching, back.beenAWhile, back.startSomethingNew].some((list) => list.includes(id))
+    );
+  }).length;
+
+  const shown = shownWith(time, putAway);
   return {
-    pick,
-    message: pick === null ? messageFor(time, films.length, putAwayCount) : null,
-    keepWatching: listed(keepWatching),
-    beenAWhile: listed(beenAWhile),
-    startSomethingNew: listed(shelf).slice(0, SHELF_SIZE),
+    ...shown,
+    message: shown.pick === null ? messageFor(time, films.length, putAwayCount) : null,
     putAwayCount,
   };
 }

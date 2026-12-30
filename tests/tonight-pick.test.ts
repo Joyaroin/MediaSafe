@@ -381,6 +381,98 @@ describe("what stands in the pick's place", () => {
 });
 
 /**
+ * Spec §5: the count holds only titles that would otherwise be on Tonight now, so one the
+ * shelf has no room for is not in it. Each is judged as if it alone were brought back.
+ */
+describe("how many are put away", () => {
+  /* f1 is the newest. */
+  const films = Array.from({ length: 14 }, (_, n) => film(`f${n + 1}`, { addedAt: day(28 - n) }));
+  const count = (over: Partial<PickInput>) => {
+    const counts = CHOICES.map((time) => ask({ ...over, time }).putAwayCount);
+    expect(new Set(counts).size, "the same under every time choice").toBe(1);
+    return counts[0];
+  };
+
+  it("leaves out a film past the pick and the shelf's twelve", () => {
+    expect(shown(ask({ films }))).not.toContain("f14");
+    expect(count({ films, putAway: new Set(["f14"]) })).toBe(0);
+  });
+
+  it("counts the thirteenth newest only while the pick comes from the shelf", () => {
+    const putAway = new Set(["f13"]);
+    expect(count({ films, putAway })).toBe(1);
+    expect(count({ films, putAway, keepWatching: [show("k")] })).toBe(0);
+    expect(count({ films, putAway, beenAWhile: [show("o")] })).toBe(0);
+    /* One still arriving is never the pick, so the shelf still gives it. */
+    expect(count({ films, putAway, keepWatching: [show("new", "arriving")] })).toBe(1);
+  });
+
+  it("counts all fourteen when all are put away, with That's everything for tonight", () => {
+    const putAway = new Set(films.map((one) => one.libraryEntryId));
+    expect(count({ films, putAway })).toBe(14);
+    expect(ask({ films, putAway })).toMatchObject({ pick: null, message: "all-put-away" });
+  });
+
+  it("counts every show in Keep watching and Been a while, which have no limit", () => {
+    const keepWatching = [show("new", "arriving"), ...Array.from({ length: 13 }, (_, n) => show(`k${n}`))];
+    const beenAWhile = Array.from({ length: 13 }, (_, n) => show(`o${n}`));
+    const ids = [...keepWatching, ...beenAWhile].map((one) => one.libraryEntryId);
+    for (const id of ids) {
+      expect(count({ keepWatching, beenAWhile, films, putAway: new Set([id]) }), id).toBe(1);
+    }
+    expect(count({ keepWatching, beenAWhile, films, putAway: new Set(ids) })).toBe(27);
+  });
+
+  const LIBRARIES: Record<string, Partial<PickInput>> = {
+    "a pick from the shelf": {},
+    "one arriving": { keepWatching: [show("new", "arriving")] },
+    "a pick from Keep watching": { keepWatching: [show("new", "arriving"), show("k1"), show("k2")] },
+    "a pick from Been a while": { beenAWhile: [show("o1"), show("o2", lasting(90))] },
+    "a show just started": { notStarted: [newShow("s0", { started: true })] },
+  };
+
+  it.each(Object.keys(LIBRARIES))(
+    "counts a title if and only if bringing it back alone shows it: %s",
+    (name) => {
+      const library = {
+        ...LIBRARIES[name],
+        films: films.slice(0, 9),
+        notStarted: [
+          ...(LIBRARIES[name].notStarted ?? []),
+          /* Among the films and after them, so that either kind is what falls off the end. */
+          ...[27, 24, 21, 19, 18, 17].map((n) => newShow(`s${n}`, { addedAt: day(n), offer: lasting(n + 15) })),
+        ],
+      };
+      const ids = [
+        ...(library.keepWatching ?? []),
+        ...(library.beenAWhile ?? []),
+        ...library.notStarted,
+        ...library.films,
+      ].map((one) => one.libraryEntryId);
+
+      const sets = [
+        ids,
+        ...ids.map((id) => [id]),
+        ...ids.map((id) => ids.filter((other) => other !== id)),
+        ...ids.flatMap((id, at) => ids.slice(at + 1).map((other) => [id, other])),
+      ];
+      const seen = { counted: 0, left: 0 };
+      for (const set of sets) {
+        const back = set.filter((id) =>
+          shown(ask({ ...library, putAway: new Set(set.filter((other) => other !== id)) })).includes(id),
+        );
+        expect(count({ ...library, putAway: new Set(set) }), set.join()).toBe(back.length);
+        seen.counted += back.length;
+        seen.left += set.length - back.length;
+      }
+      /* Both happened, or the sweep has shown nothing. */
+      expect(seen.counted).toBeGreaterThan(0);
+      expect(seen.left).toBeGreaterThan(0);
+    },
+  );
+});
+
+/**
  * The caller keeps the last answer and hands it back. `held` is true while any hold is
  * open, as the screen will say it.
  */
