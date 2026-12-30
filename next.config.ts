@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
   cacheHandler: require.resolve("./cache-handler.mjs"),
   // A per-pod copy in front of Valkey would bring back the disagreement it removes.
   cacheMaxMemorySize: 0,
+  // On by default since Next 16.4: once an advisory covers the installed Next, an agent's
+  // `next build` or `next dev` stops with exit code 1, and `next dev` adds a block to the
+  // tracked `AGENTS.md`. Updates are made by hand, from a ticket.
+  experimental: { agentUpgrade: false },
 };
 
 /**

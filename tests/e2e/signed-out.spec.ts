@@ -110,10 +110,18 @@ async function holdSignIn(page: Page, { drawn = true } = {}) {
 
 /* ── The title page ─────────────────────────────────────────────────────────────────── */
 
+/**
+ * The title's two TMDB reads that fail for a made-up show. They can be drawn after the page's
+ * `load`, and `watchPage` would count one drawn later as a new failure.
+ */
+const readsDrawn = (page: Page) =>
+  expect(page.locator("main").getByText("This did not load")).toHaveCount(2);
+
 async function onTitle(page: Page, { abandoned = false } = {}) {
   const userId = await signIn(page);
   const show = await seedShowWithSeason(userId, { episodes: 2, watched: [1], abandoned });
   await page.goto(`/titles/${show.libraryEntryId}`);
+  await readsDrawn(page);
   return { userId, show };
 }
 
@@ -602,7 +610,7 @@ async function onTitleFromLibrary(page: Page) {
   const mark = page.getByRole("button", { name: /^Mark .* watched$/ }).first();
   await expect(mark).toBeVisible();
   // The fixture show's TMDB id is made up: its details have failed to load before we watch.
-  await expect(page.getByRole("button", { name: "Try again" }).first()).toBeVisible();
+  await readsDrawn(page);
   return { userId, show, mark };
 }
 

@@ -7,9 +7,15 @@ import type { UpNextEntry } from "@/db/access";
 export const NOT_STARTED_ON_TONIGHT = 3;
 
 /**
- * How many the page asks `cachedNotStartedShows` for: the group's three, and one more for
- * the featured slot to take when nothing is in Continue watching. Always asked, so the read
- * has one cache key whichever case the load turns out to be.
+ * How many the page asks `cachedNotStartedShows` for — issue #765: the newest 48, which
+ * Tonight's pick and shelf will choose from (spec #722 §7). Always asked, so there is one
+ * cache entry per account and day.
+ */
+export const NOT_STARTED_POOL_SIZE = 48;
+
+/**
+ * How many of those the screen is handed today: the group's three, and one more for the
+ * featured slot to take when nothing is in Continue watching.
  */
 export const NOT_STARTED_READ_SIZE = NOT_STARTED_ON_TONIGHT + 1;
 

@@ -99,12 +99,15 @@ async function createAccountWithCookie(
   await runWithEndpointContext(
     { context: endpointContext, headers: cookieHeaders(cookie) },
     () =>
-      context.internalAdapter.createUser({
-        id,
-        name: "Someone",
-        email: `${id}@example.test`,
-        emailVerified: true,
-      }),
+      context.internalAdapter.createUser(
+        {
+          id,
+          name: "Someone",
+          email: `${id}@example.test`,
+          emailVerified: true,
+        },
+        { method: "oauth", oauth: { providerId: "google" } },
+      ),
   );
 
   const [created] = await drizzle(pool, { schema })

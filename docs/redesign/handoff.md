@@ -85,6 +85,24 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
 title pages and lists (§§8.5–8.7) and after painting (§11.3). The latest press owns one bar
 above failed saves. It clears the phone tabs and the desktop Library selection bar.
 
+## Also changed
+
+No note above covers these. Where they and the sections below differ, the app is right.
+
+- **Colour:** there is a ninth token, `sunk` (`app/globals.css`). Quiet buttons, quiet pills, quiet
+  icon buttons (`app/buttons.ts`) and loading blocks are filled with it, where §§5, 6 and 9 say
+  `raised` or `hair`.
+- **Empty states:** the buttons §§8.1 and 8.2 call "outlined" are quiet buttons
+  (`errors/recovery-buttons.ts`).
+- **Accent names:** `RECORDS_A_WATCH` and `LIVE_EDGE_OF_THE_RECORD` are gone.
+  `app/accent-meaning.ts` has `THE_BUTTON_REGISTER`, `HOW_FAR_YOU_ARE` and `WHERE_YOU_ARE`.
+- **Undo on Tonight** shows only during the 1200ms mark hold, not for the Undo window
+  (`up-next/tonight-featured.tsx`, `up-next/up-next-episode-row.tsx`).
+- **Settings:** the *Data* group also has the *Last watched* link (`settings/page.tsx`).
+- **You** also has *Shows* and *Films* rails (`you/you-surface.tsx`), and shows the account's picture
+  in place of the initials when there is one (`you/you-hero.tsx`).
+- **Section 16:** "Nothing here has run inside the app" was true on 11 October, before the build.
+
 Written 11 October 2026 against `main` at `efb4b59`. Design name: **Charcoal**.
 
 > **Status: built.** The redesign shipped in PRs #419 to #424 and later work. Some files this
@@ -189,7 +207,7 @@ The boards were drawn freehand. These differences are below what the eye can tel
 | Small-caps labels | 11 to 12px, tracking 0.06 to 0.14em | `label-line` everywhere | One label register |
 | Small pills ("I've seen it", "Start again", "Add") | 28, 30 and 34px high, text 13 or 14px | one 32px pill inside a 44px target, text 14px at weight 600 | One size |
 | Button text | 15px on some 48px quiet buttons | by height: 17 at 56px, 16 at 48px, 15 at 44px, whatever the variant | One rule |
-| Avatar initial | 30px (You), 18px (sidebar) | serif at Heading size and at 17px | Nearest token |
+| Avatar initial | 30px (You) | serif at Heading size | Nearest token |
 | Foundations board, tint swatches | drawn before the rule existed | the `tint-rule` board | It is the reference for the band |
 | You: display name and the four figures | 40px and 34px | `--text-figure` (section 5.3) | One token for both |
 | You: watch-time values | 24px | Numeral size | Nearest token |

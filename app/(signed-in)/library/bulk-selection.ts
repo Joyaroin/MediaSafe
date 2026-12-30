@@ -47,8 +47,8 @@ import {
  * ── One transaction, and why the store is where that is enforced ─────────────────────
  *
  * `addTitleToList` (`db/access.ts`) computes its position per call, so six sequential
- * calls would be six transactions and six round trips, and six parallel ones would race
- * `UNIQUE (list_id, position)` against each other. Worse, either shape can land four and
+ * calls would be six transactions and six round trips, and six parallel ones would take
+ * turns on the list's row, one after another. Worse, either shape can land four and
  * lose two, and there is no honest thing to put on screen after that: the reader asked one
  * question and would get six answers.
  *

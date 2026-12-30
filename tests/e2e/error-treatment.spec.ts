@@ -295,8 +295,7 @@ test("the take-off cross turns danger under a pointer, in both list views", asyn
   await expect(bar).toHaveCount(0);
   await expect(page.getByRole("main")).toBeFocused();
   await expect(takeOff).toBeVisible();
-  // The add and the move back each send a write.
-  await expect.poll(() => responses.length).toBe(2);
+  await expect.poll(() => responses.length).toBe(1);
   await page.reload();
   await expect(second).toBeVisible();
 });
@@ -1322,6 +1321,46 @@ test("Undo brings back the only title of a list it left empty", async ({ page })
   await expect(lostAlerts(page)).toHaveCount(0);
 });
 
+test("Undo puts a title back first with one write", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  await page.getByRole("button", { name: "Take Heat off this list" }).click();
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo"]);
+  // Only the first action is let through: any after it stays held, and never arrives.
+  const held = await holdAction(page);
+  let sent = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.headers()["next-action"]) sent += 1;
+  });
+  await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).press("Enter");
+  const route = await held.arrived;
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+  const answered = page.waitForResponse((response) => response.request() === route.request());
+  await route.continue();
+  await answered;
+
+  await expect.poll(() => inDatabase(listId)).toEqual(["Heat", "Ronin", "Fargo"]);
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+  expect(sent).toBe(1);
+  await expect(lostAlerts(page)).toHaveCount(0);
+  await expectAsReloaded(page, ["Heat", "Ronin", "Fargo"]);
+});
+
+test("an Undo that was lost puts the title back first from Try again", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  await page.getByRole("button", { name: "Take Heat off this list" }).click();
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo"]);
+  await onActions(page, (route, nth) => (nth === 1 ? neverArrives(route) : route.fallback()));
+  await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).press("Enter");
+  const alert = lostAlerts(page);
+  await expect(alert).toContainText("Heat");
+  await expect.poll(() => onScreen(page)).toEqual(["Ronin", "Fargo"]);
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(alert).toHaveCount(0);
+
+  await expect.poll(() => inDatabase(listId)).toEqual(["Heat", "Ronin", "Fargo"]);
+  await expectAsReloaded(page, ["Heat", "Ronin", "Fargo"]);
+});
+
 test("a move the server did and never answered is put right by the next that lands", async ({ page }) => {
   const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
   await onActions(page, (route, nth) => (nth === 1 ? answerLost(route) : route.fallback()));
@@ -1377,18 +1416,18 @@ for (const answered of ["after the reader is back", "while the reader is away"] 
   });
 }
 
-/** A write the page has made: `to` is a place from 1. A `planned` one is not sent yet. */
+/** A write the page has made: `to` is a place from 1. */
 interface Write {
-  readonly kind: "move" | "take-off" | "add" | "place";
+  readonly kind: "move" | "take-off" | "add";
   readonly title: string;
   readonly to?: number;
-  readonly planned?: boolean;
 }
 
-/** What `db/access.ts` does with it: a title not held, or a place past the end, is left. */
+/** What `db/access.ts` does with it: an add past the end goes at the end; a move of a title
+ *  not held, or to a place past the end, is left. */
 function made(order: readonly string[], write: Write): readonly string[] {
   const held = order.includes(write.title);
-  if (write.kind === "add") return held ? order : [...order, write.title];
+  if (write.kind === "add") return held ? order : order.toSpliced(write.to! - 1, 0, write.title);
   if (!held || (write.to !== undefined && write.to > order.length)) return order;
   const rest = order.filter((name) => name !== write.title);
   if (write.kind !== "take-off") rest.splice(write.to! - 1, 0, write.title);
@@ -1420,15 +1459,14 @@ for (const seed of [756, 1149, 4021]) {
     const count = { lost: 0, retried: 0, overlapped: 0, takenOff: 0, putBack: 0 };
 
     const screen = () => writes.reduce(made, server);
-    const sent = () => writes.filter((write) => !write.planned);
     const move = (title: string, to: number) => {
-      if (sent().length > 0) count.overlapped += 1;
+      if (writes.length > 0) count.overlapped += 1;
       writes.push({ kind: "move", title, to });
     };
 
     /** The oldest write is answered: it reaches the server, or is lost on the way there. */
     async function answer(lose: boolean) {
-      const write = sent()[0]!;
+      const write = writes[0]!;
       await expect.poll(() => held.length, { timeout: WIDE }).toBe(1);
       const route = held.shift()!;
       await (lose ? neverArrives(route) : route.continue());
@@ -1439,9 +1477,8 @@ for (const seed of [756, 1149, 4021]) {
           write.kind === "add" ||
           (server.includes(write.title) && write.to! <= server.length));
       const from = server.indexOf(write.title) + 1;
-      const planned = writes.find((one) => one.planned);
       if (landed) server = made(server, write);
-      writes = writes.filter((one) => one !== write && !(write.kind === "add" && one.planned));
+      writes = writes.filter((one) => one !== write);
 
       if (write.kind === "move") {
         if (landed) alerts.delete(write.title);
@@ -1451,16 +1488,8 @@ for (const seed of [756, 1149, 4021]) {
       if (write.kind === "take-off") {
         // Undo, at once: its bar is up for six seconds.
         await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).press("Enter");
-        writes.push({ kind: "add", title: write.title });
-        writes.push({ kind: "place", title: write.title, to: from, planned: true });
+        writes.push({ kind: "add", title: write.title, to: from });
         count.putBack += 1;
-      }
-      if (write.kind === "add") {
-        // The page sends the move back once it has this answer, unless the reader has moved
-        // that title since: nothing is pressed before.
-        const moved = writes.some((one) => one.kind === "move" && one.title === write.title);
-        if (!moved) writes.push({ ...planned!, planned: false });
-        await expect.poll(() => held.length, { timeout: WIDE }).toBe(1);
       }
     }
 
@@ -1478,11 +1507,11 @@ for (const seed of [756, 1149, 4021]) {
       const roll = random(8);
       if (step === 6) {
         const title = shown[random(shown.length)]!;
-        if (sent().length > 0) count.overlapped += 1;
+        if (writes.length > 0) count.overlapped += 1;
         await page.getByRole("button", { name: `Take ${title} off this list` }).press("Enter");
         writes.push({ kind: "take-off", title });
         count.takenOff += 1;
-      } else if (roll < 3 || sent().length === 0) {
+      } else if (roll < 3 || writes.length === 0) {
         const from = random(shown.length);
         const down = from === 0 || (from < shown.length - 1 && random(2) === 0);
         await handle(page, shown[from]!).press(down ? "ArrowDown" : "ArrowUp");
@@ -1493,13 +1522,13 @@ for (const seed of [756, 1149, 4021]) {
         move(title, to);
         count.retried += 1;
       } else {
-        const write = sent()[0]!;
+        const write = writes[0]!;
         await answer(write.kind === "move" && (count.lost === 0 || random(3) === 0));
       }
       await settled();
     }
-    while (sent().length > 0) {
-      await answer(sent()[0]!.kind === "move" && random(3) === 0);
+    while (writes.length > 0) {
+      await answer(writes[0]!.kind === "move" && random(3) === 0);
       await settled();
     }
 
