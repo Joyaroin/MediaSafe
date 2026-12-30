@@ -229,6 +229,9 @@ describe("the library entry cell", () => {
     expect(visible(cell({ upNext: { episodeName: null, seasonNo: 3, episodeNo: 10 } }))).toBe(
       "Severance S3 E10 up next",
     );
+    expect(visible(cell({ upNext: { episodeName: null, seasonNo: 0, episodeNo: 3 } }))).toBe(
+      "Severance Specials E3 up next",
+    );
     // Watching with nothing next mirrored yet falls back to the state's word.
     expect(visible(cell({ upNext: null }))).toBe("Severance Watching");
   });

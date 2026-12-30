@@ -16,7 +16,7 @@ import { carriesSessionCookie } from "@/lib/session-cookie";
  * ── `proxy.ts`, not `middleware.ts` ──────────────────────────────────────────────────
  *
  * Next 16 renamed the file convention and the exported function; `middleware.ts` is
- * deprecated (`node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/proxy.md`).
+ * deprecated (`node_modules/next/dist/docs/app/api-reference/file-conventions/proxy.md`).
  * Everything else about it is unchanged, which is why issue #43 and
  * `eslint.config.mjs` both still say *middleware matcher* — the name in the ticket and the
  * name on disk are one Next.js release apart.
@@ -59,6 +59,24 @@ import { carriesSessionCookie } from "@/lib/session-cookie";
  */
 export function proxy(request: NextRequest): NextResponse {
   if (carriesSessionCookie(request)) return NextResponse.next();
+
+  /**
+   * A Server Action is answered here, in the form Next's router reads as a redirect (issue
+   * #669). A 307 makes the browser post the action again to `/sign-in`, whose `200` is not an
+   * action's answer, so the page showed an error. With no `Location`, the browser follows
+   * nothing itself.
+   *
+   * **`x-action-redirect` is internal to Next, so an upgrade could break it.** CI runs no
+   * browser test. The ones that would show it are the *no cookie* tests in
+   * `tests/e2e/signed-out.spec.ts` and the *cookie that is gone* tests in
+   * `tests/e2e/error-treatment.spec.ts`.
+   */
+  if (request.method === "POST" && request.headers.has("next-action")) {
+    return new NextResponse(null, {
+      status: 303,
+      headers: { "x-action-redirect": "/sign-in;push" },
+    });
+  }
 
   /**
    * To sign-in, and nowhere else. No `?next=` and no return path: nothing in the app

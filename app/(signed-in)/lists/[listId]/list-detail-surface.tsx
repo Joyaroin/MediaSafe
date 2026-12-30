@@ -5,12 +5,15 @@ import { useRef, useState } from "react";
 
 import { UnwatchIcon } from "@/app/(signed-in)/library/unwatch-icon";
 import { ICON_BUTTON, MENU_ITEM } from "@/app/buttons";
-import type { ListDetailRow, ListDetailTitleRow } from "@/db/access";
+import type { ListDetailRow } from "@/db/access";
 import { BackToListsBar } from "../back-to-lists-bar";
 import { DeleteListDialog } from "../delete-list-dialog";
 import { EmptyListDetail } from "./empty-list-detail";
 import { ListDetailBody } from "./list-detail-body";
 import { ListNameHeading } from "./list-name-heading";
+import { useListOrder } from "./list-order";
+import { useReorder } from "./reorder";
+import { useTakeOff } from "./take-off";
 
 /**
  * A list's own page, below the route — Charcoal, handoff §8.5 and issue #402: the round
@@ -33,7 +36,10 @@ export function ListDetailSurface({ detail }: { readonly detail: ListDetailRow }
   const router = useRouter();
   const [name, setName] = useState(detail.name);
   const [editing, setEditing] = useState(false);
-  const [order, setOrder] = useState<readonly ListDetailTitleRow[]>(detail.titles);
+  const { order, list } = useListOrder(detail.titles);
+  /* Held here rather than by the body or a view, so their alerts outlive a change of view. */
+  const move = useReorder({ listId: detail.id, list });
+  const takeOff = useTakeOff({ listId: detail.id, listName: name, list });
   const deleteRef = useRef<HTMLDialogElement>(null);
 
   return (
@@ -60,12 +66,11 @@ export function ListDetailSurface({ detail }: { readonly detail: ListDetailRow }
         />
       </div>
 
-      {/* Empty by the server's read, not by `order`: a list whose last title is taken off
-          keeps its body mounted, because take-off's Undo lives in it. */}
+      {/* Empty by the server's read, not by `order`. */}
       {detail.titles.length === 0 ? (
         <EmptyListDetail />
       ) : (
-        <ListDetailBody listId={detail.id} listName={name} order={order} setOrder={setOrder} />
+        <ListDetailBody order={order} onMove={move} onTakeOff={takeOff} />
       )}
 
       <DeleteListDialog
@@ -80,9 +85,7 @@ export function ListDetailSurface({ detail }: { readonly detail: ListDetailRow }
 }
 
 /**
- * Rename and Delete list, behind *…* — a native `<details>`, as the title page's own menu
- * is (`library/title-actions.tsx`): keyboard-operable and announced as a disclosure with
- * no script of its own. `raised` with `44px` rows (handoff §8). Each item closes the menu
+ * Rename and Delete list, behind *…* — a native `<details>`. `raised` with `44px` rows (handoff §8). Each item closes the menu
  * before it acts, so the menu is not left open behind the dialog or the rename field.
  */
 function ListMenu({

@@ -175,6 +175,11 @@ const ACCENT_CALL_SITES: Readonly<Record<string, AccentSite>> = {
 
   // ── How far you are ────────────────────────────────────────────────────────────────
 
+  "app/(signed-in)/library/title-actions.tsx": {
+    meaning: "HOW_FAR_YOU_ARE",
+    tokens: 1,
+    reason: "the Watching dot in the title's state menu button",
+  },
   "app/(signed-in)/library/title-hero.tsx": {
     meaning: "HOW_FAR_YOU_ARE",
     tokens: 1,

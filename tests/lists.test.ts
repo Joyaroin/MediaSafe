@@ -1,5 +1,5 @@
-import { asc, eq } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { asc, eq, sql } from "drizzle-orm";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   addTitleToList,
@@ -7,6 +7,7 @@ import {
   asUserId,
   createList,
   createListAndAddTitle,
+  deleteAccount,
   deleteList,
   getListDetail,
   listLists,
@@ -19,7 +20,7 @@ import {
 } from "@/db/access";
 import type { Transaction } from "@/db/client";
 import { episode, libraryEntry, list, listMembership, title, user, watch } from "@/db/schema";
-import { inTransaction, setUpTestDatabase } from "./support/database";
+import { database, inTransaction, setUpTestDatabase } from "./support/database";
 
 /**
  * The Lists destination's lifecycle, against real Postgres — issue #146.
@@ -1073,6 +1074,111 @@ function unwrap<T extends { ok: boolean }>(outcome: T): Extract<T, { ok: true }>
   return outcome as Extract<T, { ok: true }>;
 }
 
+describe("adding a title to a list at a place — issue #782", () => {
+  /** A list of `count` titles, and one more that is not on it yet. */
+  async function seed(tx: Transaction, count: number) {
+    const reader = await seedUser(tx, "reader");
+    const { list: target } = unwrap(await createList(reader, "Undone", tx));
+    const titleIds: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const show = await seedShow(tx);
+      await addTitleToList(reader, target.id, show, tx);
+      titleIds.push(show);
+    }
+    return { reader, listId: target.id, titleIds, newcomer: await seedShow(tx) };
+  }
+
+  /** The list in order, each title at the place it is stored at. */
+  async function membersOf(tx: Transaction, listId: string) {
+    return tx
+      .select({ titleId: listMembership.titleId, position: listMembership.position })
+      .from(listMembership)
+      .where(eq(listMembership.listId, listId))
+      .orderBy(asc(listMembership.position));
+  }
+  const numbered = (titleIds: readonly string[]) =>
+    titleIds.map((titleId, index) => ({ titleId, position: index + 1 }));
+
+  it.each([
+    ["first", 1, 0],
+    ["in the middle", 2, 1],
+    ["before the last", 3, 2],
+    ["just past the end", 4, 3],
+    ["far past the end", 40, 3],
+    ["absurdly far past the end", 1e300, 3],
+  ])("puts it %s, and makes room for it", async (_where, place, index) => {
+    await inTransaction(async (tx) => {
+      const { reader, listId, titleIds, newcomer } = await seed(tx, 3);
+
+      const outcome = await addTitleToList(reader, listId, newcomer, tx, place);
+
+      expect(outcome).toEqual({ added: true });
+      expect(await membersOf(tx, listId)).toEqual(numbered(titleIds.toSpliced(index, 0, newcomer)));
+      // What a commit would check, checked now: no two titles at one place.
+      await tx.execute(sql`set constraints all immediate`);
+    });
+  });
+
+  it("puts it first in a list that holds nothing, whatever place is asked for", async () => {
+    await inTransaction(async (tx) => {
+      const { reader, listId, newcomer } = await seed(tx, 0);
+
+      await addTitleToList(reader, listId, newcomer, tx, 5);
+
+      expect(await membersOf(tx, listId)).toEqual(numbered([newcomer]));
+    });
+  });
+
+  it("leaves the list, when the same add is sent twice, as after the first", async () => {
+    await inTransaction(async (tx) => {
+      const { reader, listId, titleIds, newcomer } = await seed(tx, 3);
+      await addTitleToList(reader, listId, newcomer, tx, 2);
+
+      const again = await addTitleToList(reader, listId, newcomer, tx, 2);
+
+      expect(again).toEqual({ added: false });
+      expect(await membersOf(tx, listId)).toEqual(numbered(titleIds.toSpliced(1, 0, newcomer)));
+    });
+  });
+
+  it("leaves a title already on the list where it is, and makes no room", async () => {
+    await inTransaction(async (tx) => {
+      const { reader, listId, titleIds } = await seed(tx, 3);
+
+      const outcome = await addTitleToList(reader, listId, titleIds[2], tx, 1);
+
+      expect(outcome).toEqual({ added: false });
+      expect(await membersOf(tx, listId)).toEqual(numbered(titleIds));
+    });
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, "2", null])(
+    "refuses a place of %s, writing nothing",
+    async (place) => {
+      await inTransaction(async (tx) => {
+        const { reader, listId, titleIds, newcomer } = await seed(tx, 2);
+
+        await expect(
+          addTitleToList(reader, listId, newcomer, tx, place as number),
+        ).rejects.toThrow(/place/);
+
+        expect(await membersOf(tx, listId)).toEqual(numbered(titleIds));
+      });
+    },
+  );
+
+  it("refuses another account's list, moving nothing on it", async () => {
+    await inTransaction(async (tx) => {
+      const { listId, titleIds, newcomer } = await seed(tx, 2);
+      const stranger = await seedUser(tx, "stranger");
+
+      await expect(addTitleToList(stranger, listId, newcomer, tx, 1)).rejects.toThrow();
+
+      expect(await membersOf(tx, listId)).toEqual(numbered(titleIds));
+    });
+  });
+});
+
 describe("taking a title off a list — issue #357", () => {
   async function seedList(
     tx: Transaction,
@@ -1148,6 +1254,222 @@ describe("taking a title off a list — issue #357", () => {
 
       const [still] = await tx.select({ id: title.id }).from(title).where(eq(title.id, titleIds[0]));
       expect(still?.id).toBe(titleIds[0]);
+    });
+  });
+});
+
+describe("two writes to one list at once — issue #782", () => {
+  type Db = ReturnType<typeof database>;
+
+  /** Committed, not rolled back: two transactions have to be open at once. Lists of three
+   *  titles, and three more titles for each of the two writers to add. */
+  async function seed(db: Db) {
+    return db.transaction(async (tx) => {
+      const reader = await seedUser(tx, "reader");
+      const shows = async (count: number) => {
+        const ids: string[] = [];
+        for (let i = 0; i < count; i += 1) ids.push(await seedShow(tx));
+        return ids;
+      };
+      const held = await shows(3);
+      const extra = [await shows(3), await shows(3)] as const;
+      let made = 0;
+      const newList = async () => {
+        const { list: target } = unwrap(await createList(reader, `Shared ${(made += 1)}`, db));
+        for (const id of held) await addTitleToList(reader, target.id, id, db);
+        return target.id;
+      };
+      return { reader, held, extra, newList };
+    });
+  }
+
+  /** Each list write, as the first of the two writers makes it (`side` 0) and as the second. */
+  type Write = (
+    on: Awaited<ReturnType<typeof seed>>,
+    listId: string,
+    side: 0 | 1,
+    db: Db,
+  ) => Promise<unknown>;
+  const writes: Record<string, Write> = {
+    "an add at the end": (on, listId, side, db) =>
+      addTitleToList(on.reader, listId, on.extra[side][0], db),
+    "an add at a place": (on, listId, side, db) =>
+      addTitleToList(on.reader, listId, on.extra[side][0], db, 2),
+    "an add of several": (on, listId, side, db) =>
+      addTitlesToList(on.reader, listId, on.extra[side].slice(1), db),
+    "a take-off": (on, listId, side, db) =>
+      removeTitleFromList(on.reader, listId, on.held[side]!, db),
+    "a move": (on, listId, side, db) =>
+      reorderListMembership(on.reader, listId, on.held[2 - side]!, side + 1, db),
+  };
+
+  /**
+   * Makes `first`, and before it commits starts `second`, which is left to finish or to wait
+   * on the first. `meanwhile` then runs in the first's transaction, before it commits.
+   */
+  async function overlap(
+    db: Db,
+    first: (tx: Db) => Promise<unknown>,
+    second: () => Promise<unknown>,
+    meanwhile: (tx: Db) => Promise<unknown> = async () => {},
+  ) {
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    let written!: () => void;
+    const firstWritten = new Promise<void>((resolve) => (written = resolve));
+
+    const one = db.transaction(async (tx) => {
+      await first(tx as unknown as Db);
+      written();
+      await hold;
+      await meanwhile(tx as unknown as Db);
+    });
+    await firstWritten;
+    let done = false;
+    let waited = false;
+    const other = second().finally(() => (done = true));
+    const both = Promise.allSettled([one, other]);
+    await vi.waitFor(
+      async () => {
+        const waiting = await db.execute(
+          sql`select 1 from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+        waited = !done && waiting.rows.length > 0;
+        expect(done || waited).toBe(true);
+      },
+      { timeout: 20_000 },
+    );
+    release();
+    // A refusal by the database is named by its code, so a deadlock reads as `40P01`.
+    const outcomes = (await both).map((each) =>
+      each.status === "fulfilled" ? each.status : codeOf(each.reason),
+    );
+    return { waited, outcomes };
+  }
+
+  const codeOf = (error: unknown): unknown => {
+    const { code, cause } = error as { code?: unknown; cause?: unknown };
+    return code ?? (cause ? codeOf(cause) : String(error));
+  };
+
+  const inOrder = async (db: Db, listId: string) =>
+    (
+      await db
+        .select({ titleId: listMembership.titleId, position: listMembership.position })
+        .from(listMembership)
+        .where(eq(listMembership.listId, listId))
+        .orderBy(asc(listMembership.position))
+    ).map((row) => [row.titleId, row.position]);
+
+  const pairs = Object.keys(writes).flatMap((first) =>
+    Object.keys(writes).map((second) => [first, second] as const),
+  );
+
+  it.each(pairs)(
+    "%s, then %s before it commits, end as one after the other",
+    async (first, second) => {
+      const db = database();
+      const on = await seed(db);
+      const apart = await on.newList();
+      await writes[first]!(on, apart, 0, db);
+      await writes[second]!(on, apart, 1, db);
+      const together = await on.newList();
+
+      const { waited, outcomes } = await overlap(
+        db,
+        (tx) => writes[first]!(on, together, 0, tx),
+        () => writes[second]!(on, together, 1, db),
+      );
+
+      expect(outcomes).toEqual(["fulfilled", "fulfilled"]);
+      const rows = await inOrder(db, together);
+      expect(rows.map(([, position]) => position)).toEqual(rows.map((_, index) => index + 1));
+      expect(rows).toEqual(await inOrder(db, apart));
+      expect(waited).toBe(true);
+    },
+    30_000,
+  );
+
+  /* A list write under way, holding its locks, which then inserts: the insert checks the
+     account's row, which deleting the account holds first. */
+  it.each([
+    ["the account", (reader: UserId, _listId: string, db: Db) => deleteAccount(reader, db)],
+    ["the list", (reader: UserId, listId: string, db: Db) => deleteList(reader, listId, db)],
+  ])(
+    "deleting %s waits for a list write under way, with no deadlock",
+    async (_what, remove) => {
+      const db = database();
+      const on = await seed(db);
+      const listId = await on.newList();
+
+      const { waited, outcomes } = await overlap(
+        db,
+        // Already on the list, so it takes the write's locks and inserts nothing yet.
+        (tx) => addTitlesToList(on.reader, listId, [on.held[0]!], tx),
+        () => remove(on.reader, listId, db),
+        (tx) => addTitleToList(on.reader, listId, on.extra[0][0]!, tx),
+      );
+
+      expect(outcomes).toEqual(["fulfilled", "fulfilled"]);
+      expect(waited).toBe(true);
+      expect(await inOrder(db, listId)).toEqual([]);
+    },
+    30_000,
+  );
+
+  it("does not hold up taking a title out of the library", async () => {
+    const db = database();
+    const on = await seed(db);
+    const listId = await on.newList();
+    const [entry] = await db
+      .insert(libraryEntry)
+      .values({ userId: on.reader, titleId: on.held[0]! })
+      .returning({ id: libraryEntry.id });
+
+    const { waited, outcomes } = await overlap(
+      db,
+      (tx) => reorderListMembership(on.reader, listId, on.held[2]!, 1, tx),
+      () => removeTitleFromLibrary(on.reader, entry!.id, db),
+    );
+
+    expect(outcomes).toEqual(["fulfilled", "fulfilled"]);
+    expect(waited).toBe(false);
+  }, 30_000);
+
+  it("never makes another account wait on this one's list", async () => {
+    const db = database();
+    const on = await seed(db);
+    const listId = await on.newList();
+    const stranger = await db.transaction((tx) => seedUser(tx, "stranger"));
+    let answer: unknown;
+
+    const { waited, outcomes } = await overlap(
+      db,
+      (tx) => reorderListMembership(on.reader, listId, on.held[2]!, 1, tx),
+      async () => (answer = await removeTitleFromList(stranger, listId, on.held[0]!, db)),
+    );
+
+    expect(waited).toBe(false);
+    expect(outcomes).toEqual(["fulfilled", "fulfilled"]);
+    expect(answer).toEqual({ removed: false });
+  }, 30_000);
+
+  it("refuses another account's list, and a list that is not there, as each write did", async () => {
+    await inTransaction(async (tx) => {
+      const owner = await seedUser(tx, "owner");
+      const stranger = await seedUser(tx, "stranger");
+      const show = await seedShow(tx);
+      const extra = await seedShow(tx);
+      const { list: theirs } = unwrap(await createList(owner, "Theirs", tx));
+      await addTitleToList(owner, theirs.id, show, tx);
+
+      for (const listId of [theirs.id, "00000000-0000-0000-0000-000000000000"]) {
+        await expect(addTitleToList(stranger, listId, extra, tx)).rejects.toThrow();
+        await expect(addTitlesToList(stranger, listId, [extra], tx)).rejects.toThrow();
+        await expect(reorderListMembership(stranger, listId, show, 1, tx)).rejects.toThrow();
+        expect(await removeTitleFromList(stranger, listId, show, tx)).toEqual({ removed: false });
+      }
     });
   });
 });

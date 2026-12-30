@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { getIp } from "better-auth/api";
+import { getIP } from "better-auth/api";
 import { getTableColumns } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
@@ -181,12 +181,12 @@ describe("what the auth configuration commits to", () => {
         // What Traefik writes: the connection it saw, which is cloudflared's pod.
         "x-forwarded-for": "10.42.0.15",
       });
-      expect(getIp(throughTheTunnel, authOptions)).toBe("203.0.113.9");
+      expect(getIP(throughTheTunnel, authOptions)).toBe("203.0.113.9");
     });
 
     it("falls back to X-Forwarded-For for a request that did not come through Cloudflare", () => {
       const fromInsideTheCluster = new Headers({ "x-forwarded-for": "10.42.0.31" });
-      expect(getIp(fromInsideTheCluster, authOptions)).toBe("10.42.0.31");
+      expect(getIP(fromInsideTheCluster, authOptions)).toBe("10.42.0.31");
     });
   });
 });

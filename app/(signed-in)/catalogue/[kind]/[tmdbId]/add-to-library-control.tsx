@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/app/buttons";
 import type { TitleKind } from "@/tmdb/mirror";
 import {
@@ -183,6 +184,7 @@ async function add(kind: TitleKind, tmdbId: number): Promise<AddToLibraryOutcome
   try {
     return await addUnownedTitleToLibraryAction(kind, tmdbId);
   } catch (error) {
+    rethrowFromWrite(error);
     return {
       ok: false as const,
       reference: referenceFor(error, { surface: "unowned-add" }),
@@ -199,6 +201,7 @@ async function addWatched(
   try {
     return await addUnownedTitleWatchedToLibraryAction(kind, tmdbId, sourceKey);
   } catch (error) {
+    rethrowFromWrite(error);
     return {
       ok: false as const,
       reference: referenceFor(error, { surface: "unowned-add-watched" }),

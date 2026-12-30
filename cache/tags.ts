@@ -19,14 +19,14 @@ import {
   type AccountFigures,
   type LibrarySectionEntry,
   type LibrarySectionSummary,
-  type LibraryStateGroupEntry,
   type ListDetailRow,
   type ListOverview,
   type RecentlyAddedEntry,
   type TitleDetailRow,
+  type TonightFilm,
+  type TonightNotStartedShow,
   type UpcomingEpisode,
   type UpcomingFilm,
-  type UpNextEntry,
   type UpNextRails,
   type UserId,
   type YouRails,
@@ -73,6 +73,10 @@ import type { TitleKind } from "@/tmdb/mirror";
  *    set it matches is the set that matters today, and a synchronous export
  *    (`asUserId`, `ownedBy`) is a helper rather than a query. A synchronous exported
  *    *write* would slip past, and would also be a thing that could not touch the database.
+ *
+ * In the shared cache, an answer whose read began before one of its tags was cleared
+ * is never served after the clear. A read that was already in flight can finish, and
+ * the next lookup recomputes the answer. The ordering lives in `cache-handler.mjs`.
  *
  * ── Nothing caches or busts outside `cache/` ─────────────────────────────────────────
  *
@@ -121,8 +125,8 @@ import type { TitleKind } from "@/tmdb/mirror";
  *
  * A *fact* rather than a *read*, because several functions can answer one fact and they
  * must not be able to disagree about it. `listUpNextRails` and `listWatchlistFilms` are
- * the phone's two rails and the desktop's three, drawn from the same entries, so they
- * share `up-next` and one bust reaches all of them. `listLists`
+ * both on Tonight, drawn from the same account's entries, so they share `up-next` and one
+ * bust reaches both. `listLists`
  * and `getListDetail` share `lists` for the same reason: adding a title to a list changes
  * that list's count on one surface and its rows on the other, and a vocabulary that let
  * those be busted separately would let them be busted separately by mistake.
@@ -433,6 +437,10 @@ export const UNCACHED_READS = {
     "The search screen's already-added check, read against a set of keys that changes per query. The key would be the query, so the hit rate is the odds of the same reader searching the same thing twice.",
   listStoppedShows:
     "You's Shows you stopped: the account's abandoned shows, a handful of rows on the library_entry user index. Its one write, Start again, re-renders You from the action's own response, and an uncached read is the one that cannot hand back the tile the reader just took off the rail.",
+  readEpisodeWatches:
+    "Read in a watch write's own transaction, so its answer carries the counts that write left (issue #742). A cached count could be the one from before the write.",
+  readTitleState:
+    "Read in a watch, stop or pick-up's own transaction, and again when that write's answer was lost (issue #713). Both want the state as the database has it at that instant; a cached one could be the state from before the write.",
   resolveSeedUserId:
     "`scripts/db-seed.ts` only. Nothing in the application calls it and there is no request around it to cache in.",
   titleFootprint:
@@ -458,8 +466,8 @@ export const UNCACHED_READS = {
 /**
  * ═══ The cached reads ════════════════════════════════════════════════════════════════
  *
- * Nine wrappers, one per entry in `CACHED_READS`, and everything true of one is true of
- * all nine. The properties are stated here once rather than restated in each docblock;
+ * One wrapper per entry in `CACHED_READS`, and everything true of one is true of them
+ * all. The properties are stated here once rather than restated in each docblock;
  * what each function's own note carries is only what is particular to it.
  *
  * ── There is no `try` in any of them, and that is the point ──────────────────────────
@@ -484,15 +492,15 @@ export const UNCACHED_READS = {
  * the title a reader's public last-watched link answers with. It is allowed one, and no
  * tag, deliberately and for a different reason than cost: the public link would otherwise
  * timestamp each new title to the minute it was watched, and an hour is what blurs that.
- * It is not one of these nine, and nothing here busts it.
+ * It is not one of these wrappers, and nothing here busts it.
  *
  * ── The key parts are written out at each call, and not built by a helper ────────────
  *
  * They were, in the first draft of this file, and `mediasafe/cache-key-carries-account`
  * rejected it — the rule has no type information and cannot see the account through a
  * function call, so a helper would have made every key in this codebase unreadable to the
- * one check that reads them. Inline is what the rule can see, and it is why the same
- * three tokens appear nine times below rather than once in a factory.
+ * one check that reads them. Inline is what the rule can see, and it is why each key is
+ * written out below rather than built once in a factory.
  *
  * `unstable_cache` hashes `keyParts` together with the stringified callback and the JSON
  * of the call's arguments, so the account reaches the key twice: once in the array, and
@@ -506,6 +514,12 @@ export const UNCACHED_READS = {
  * apart, which is true today and is not a thing to depend on. The name is unique because
  * `db/access.ts` cannot export two functions with it, and `tests/cache-tags.test.ts` holds
  * every key against `CACHED_READS`'s own keys.
+ *
+ * ── A changed answer takes a new key ─────────────────────────────────────────────────
+ *
+ * A copy cached before a release outlives it, and old and new pods run side by side. So a
+ * read whose answer changes shape gets a new last key part (`"shape-2"`), and the new code
+ * never reads what the old code stored.
  */
 
 /**
@@ -556,9 +570,8 @@ export function cachedRecentlyAdded(userId: UserId): Promise<readonly RecentlyAd
 }
 
 /**
- * Up next's three orderings — one read, both devices (`up-next/page.tsx`): the desktop's
- * three rails, and since #250 the phone's single next-episodes rail, which is the three of
- * them concatenated. It is also the read behind every card's mark.
+ * The shows being watched, in `UpNextRails`' two groups — one read for every screen size
+ * (`up-next/page.tsx`). It is also the read behind the mark on each show's card or row.
  *
  * **This is the read the ticket is sharpest about.** A mark from a card advances the card
  * optimistically in the browser, so the screen is right immediately; without `recordWatch`
@@ -569,7 +582,7 @@ export function cachedRecentlyAdded(userId: UserId): Promise<readonly RecentlyAd
 export function cachedUpNextRails(userId: UserId): Promise<UpNextRails> {
   const read = unstable_cache(
     listUpNextRails,
-    ["listUpNextRails", userId, serverDay()],
+    ["listUpNextRails", userId, serverDay(), "shape-2"],
     { tags: [tagFor("up-next", userId)] },
   );
 
@@ -586,10 +599,10 @@ export function cachedUpNextRails(userId: UserId): Promise<UpNextRails> {
 export function cachedNotStartedShows(
   userId: UserId,
   limit: number,
-): Promise<UpNextEntry[]> {
+): Promise<TonightNotStartedShow[]> {
   const read = unstable_cache(
     listNotStartedShows,
-    ["listNotStartedShows", userId, serverDay()],
+    ["listNotStartedShows", userId, serverDay(), "shape-2"],
     { tags: [tagFor("up-next", userId)] },
   );
 
@@ -606,10 +619,10 @@ export function cachedNotStartedShows(
  */
 export function cachedWatchlistFilms(
   userId: UserId,
-): Promise<readonly LibraryStateGroupEntry[]> {
+): Promise<readonly TonightFilm[]> {
   const read = unstable_cache(
     listWatchlistFilms,
-    ["listWatchlistFilms", userId, serverDay()],
+    ["listWatchlistFilms", userId, serverDay(), "shape-2"],
     { tags: [tagFor("up-next", userId)] },
   );
 
@@ -645,18 +658,17 @@ export function cachedUpcomingEpisodes(
 }
 
 /**
- * Upcoming's films (#252) — the second half of the second page, beside the episodes and
- * under the same `up-next` tag.
+ * Coming up's films (#252), beside the episodes and under the same `up-next` tag.
  *
  * The tag is shared with `cachedWatchlistFilms` deliberately, and that is the property
  * worth naming: these are the *same watchlist*, read twice at different widths, and every
  * write that can move a title on or off it — add, remove, a state change — busts both at
- * once inside its own action. A fact of its own here would be a section still counting
- * down to a film the reader had removed a page earlier.
+ * once inside its own action. A fact of its own here would be a list still counting down
+ * to a film the reader had removed a page earlier.
  *
  * **The rows are cached; the countdown is not, and must not be.** What this returns is a
  * window a day wider than the server's own day (`listUpcomingFilms` argues why), the same
- * set of rows for every reader of this account whatever hour it is. *In 12 days* is then
+ * set of rows for every reader of this account whatever hour it is. *in 12 days* is then
  * written per request against the reader's zone in `upcoming-grouping.ts` — caching those
  * words would be caching a number that decrements at a midnight this key does not know
  * about.
@@ -937,6 +949,9 @@ export const INVALIDATES = {
   abandonTitle: ["library", "up-next", "title-detail", "you"],
   abandonTitles: ["library", "up-next", "title-detail", "you"],
   unabandonTitle: ["library", "up-next", "title-detail", "you"],
+  /** Runs one of the writes in this map and reads the state after it. Its caller invalidates
+   *  by that write's own name. */
+  writeWithTitleState: [],
   /**
    * **The one write that changes three surfaces and no figure on `/you`.** Rating is the
    * single fact a library entry carries that no aggregate reads — not a count, not a

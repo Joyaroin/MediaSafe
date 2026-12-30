@@ -1,7 +1,7 @@
 "use client";
 
 import { DIALOG_FRAME, PILL_TARGET, SECONDARY_PILL } from "@/app/buttons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   listsForPickerAction,
@@ -11,7 +11,7 @@ import { formatTitleCount } from "@/app/(signed-in)/lists/title-count";
 import { PHONE_BAR, SELECTING_ATTRIBUTE } from "@/app/phone-bar";
 
 const DESKTOP =
-  "lg:inset-x-auto lg:right-10 lg:bottom-6 lg:w-[460px] lg:rounded-[var(--radius-6)] lg:border lg:px-4 lg:pb-2";
+  "lg:inset-x-auto lg:right-10 lg:bottom-[var(--selection-bar-bottom)] lg:h-[var(--selection-bar-height)] lg:w-[460px] lg:rounded-[var(--radius-6)] lg:border lg:px-4 lg:pb-2";
 
 /** The phone bar, minus the `lg:hidden` that keeps the tab bar off a desktop. */
 const BAR = `${PHONE_BAR.replace(" lg:hidden", "")} ${DESKTOP}`;
@@ -23,6 +23,7 @@ import {
 } from "@/errors/recovery-buttons";
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromRead } from "@/errors/signed-out";
 import { useBulkSelection, useBulkSelectionView } from "./bulk-selection-context";
 
 /**
@@ -130,7 +131,7 @@ export function SelectionActionBar() {
 
   const selecting = view?.selecting ?? false;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!selecting) return;
     document.documentElement.setAttribute(SELECTING_ATTRIBUTE, "true");
     return () => document.documentElement.removeAttribute(SELECTING_ATTRIBUTE);
@@ -321,6 +322,7 @@ async function readLists(): Promise<ListsForPickerOutcome> {
   try {
     return await listsForPickerAction();
   } catch (error) {
+    rethrowFromRead(error);
     return {
       ok: false,
       reference: referenceFor(error, { surface: "bulk-add-to-list" }),

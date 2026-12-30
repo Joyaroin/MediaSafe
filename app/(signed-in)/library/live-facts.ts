@@ -3,12 +3,12 @@ import "server-only";
 import {
   cachedTitleCastAndCrew,
   cachedTitleSynopsis,
-  cachedTitleWatchProviders,
+  cachedTitleWhereToWatch,
 } from "@/cache/borrowed-facts";
 import type { UserId } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
 import type { CastAndCrew } from "@/tmdb/catalogue";
-import type { WatchProvider } from "@/tmdb/live-facts";
+import type { SynopsisAndGenres, WhereToWatch } from "@/tmdb/live-facts";
 import type { TitleKind } from "@/tmdb/mirror";
 
 /**
@@ -20,7 +20,7 @@ import type { TitleKind } from "@/tmdb/mirror";
  *
  * *A combined call either has everything or is one failure covering all three*, and one
  * failed fetch must never take the other two. So each read is its own function with its
- * own `Outcome`, and a `titleWatchProviders` rejection cannot touch the `titleSynopsis`
+ * own `Outcome`, and a `titleWhereToWatch` rejection cannot touch the `titleSynopsis`
  * result beside it.
  *
  * ── Since issue #225 the three go through the cache, and the `catch` stays out here ──
@@ -56,7 +56,7 @@ export function readSynopsis(
   userId: UserId,
   kind: TitleKind,
   tmdbId: number,
-): Promise<Outcome<string | null>> {
+): Promise<Outcome<SynopsisAndGenres>> {
   return outcomeOf(() => cachedTitleSynopsis(userId, kind, tmdbId), "title-synopsis");
 }
 
@@ -68,13 +68,13 @@ export function readCastAndCrew(
   return outcomeOf(() => cachedTitleCastAndCrew(userId, kind, tmdbId), "title-cast-crew");
 }
 
-export function readWatchProviders(
+export function readWhereToWatch(
   userId: UserId,
   kind: TitleKind,
   tmdbId: number,
-): Promise<Outcome<readonly WatchProvider[]>> {
+): Promise<Outcome<WhereToWatch>> {
   return outcomeOf(
-    () => cachedTitleWatchProviders(userId, kind, tmdbId),
+    () => cachedTitleWhereToWatch(userId, kind, tmdbId),
     "title-watch-providers",
   );
 }

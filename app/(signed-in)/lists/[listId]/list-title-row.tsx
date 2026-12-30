@@ -18,9 +18,9 @@ import type { ListDetailTitleRow } from "@/db/access";
  * the list this component is mapped over — the acceptance criterion is *each row's
  * position is visible*, a fact about the glass, and `db/access.ts`'s `getListDetail`
  * already orders by it, so this is the one number that must be printed rather than
- * assumed to match the array index — issue #149's `ReorderableTitleList` keeps the two in
- * step by renumbering `position` the moment a drag changes the order, rather than this
- * component ever computing one from where it falls in a `.map()`.
+ * assumed to match the array index — `list-order.ts` keeps the two in step by renumbering
+ * `position` when the order changes, rather than this component ever computing one from
+ * where it falls in a `.map()`.
  *
  * ── Every row is a link; which page it links to is the ownership question ─────────────
  *

@@ -16,7 +16,6 @@ import {
   tonightScrimAlpha,
   tonightScrimGradient,
   tonightScrimVars,
-  tonightTitleScrimGradient,
 } from "@/app/poster-tint";
 import { hexToOklch, inSrgbGamut, oklabToHex } from "@/lib/oklab";
 
@@ -166,19 +165,9 @@ describe("text over a title's artwork keeps §10's floors (Charcoal, issue #398)
     expect(wcagContrast(resolvedSrgb(c.dim), backdrop)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(cases)("the state tag: its backing over the scrim over $artwork artwork, $theme, is 4.5:1 or better", (c) => {
-    const ground = resolvedSrgb(c.ground);
-    const scrimmed = over(ground, titleScrimAlpha(0), c.rgb);
-    const backdrop = over(ground, TITLE_SCRIM.stateTagBacking, scrimmed);
-    expect(wcagContrast(resolvedSrgb(c.text), backdrop)).toBeGreaterThanOrEqual(4.5);
-    expect(wcagContrast(resolvedSrgb(c.dim), backdrop)).toBeGreaterThanOrEqual(4.5);
-  });
-
-  it("meets §10's minimum scrims: 60% at large text, 90% at small, tag and scrim together 90%", () => {
+  it("meets §10's minimum scrims: 60% at large text, 90% at small", () => {
     expect(titleScrimAlpha(0)).toBeGreaterThanOrEqual(0.6);
     expect(titleScrimAlpha(TITLE_SCRIM.smallTextFrom)).toBeGreaterThanOrEqual(0.9);
-    const tagged = 1 - (1 - TITLE_SCRIM.stateTagBacking) * (1 - titleScrimAlpha(0));
-    expect(tagged).toBeGreaterThanOrEqual(0.9);
   });
 
   it("only rises downward, so text pushed lower by a wrapped name sits on more scrim, not less", () => {
@@ -191,17 +180,17 @@ describe("text over a title's artwork keeps §10's floors (Charcoal, issue #398)
   });
 
   it("paints the same stops it is tested with", () => {
-    const gradient = titleScrimGradient("var(--hero-text-top)");
+    const gradient = titleScrimGradient("var(--scrim-run)");
     for (const { at, alpha } of TITLE_SCRIM.stops) {
       expect(gradient).toContain(
-        `var(--color-ground) ${alpha * 100}%, transparent) calc(var(--hero-text-top) ${at < 0 ? "-" : "+"} ${Math.abs(at)}px)`,
+        `var(--color-ground) ${alpha * 100}%, transparent) calc(var(--scrim-run) ${at < 0 ? "-" : "+"} ${Math.abs(at)}px)`,
       );
     }
     expect(gradient).toMatch(/var\(--color-ground\) 100%\)$/);
   });
 });
 
-describe("Tonight's two scrims keep §10's floors (Charcoal, issue #400)", () => {
+describe("Tonight's scrim keeps §10's floors (Charcoal, issue #400)", () => {
   /**
    * The featured episode's text over its artwork, on the phone (everything below `xl:`) and
    * the desktop card, composited over pure white and pure black artwork in both themes.
@@ -279,14 +268,6 @@ describe("Tonight's two scrims keep §10's floors (Charcoal, issue #400)", () =>
     },
   );
 
-  it.each(LAYOUTS)("%s: the white screen title clears 3:1 on its black scrim over white artwork", (layout) => {
-    // The title's weakest edge is its foot, where the scrim is lightest; white artwork is
-    // the worst case under white text. The theme does not enter: the scrim is black.
-    const backdrop = over([0, 0, 0], TONIGHT_SCRIM.black.atTitleBottom, ARTWORK.white);
-    expect(wcagContrast([1, 1, 1], backdrop)).toBeGreaterThanOrEqual(3);
-    expect(TONIGHT_SCRIM.black[layout].goneBelow).toBeGreaterThan(0);
-  });
-
   it.each(LAYOUTS)("%s: the ground scrim is 90%% at the label and only rises below it", (layout) => {
     expect(tonightScrimAlpha(0, layout)).toBeCloseTo(0.9, 10);
     let previous = 0;
@@ -305,12 +286,9 @@ describe("Tonight's two scrims keep §10's floors (Charcoal, issue #400)", () =>
       const { fadeAbove, solidBelow } = TONIGHT_SCRIM.ground[layout];
       expect(vars[`--tonight-fade-${layout}`]).toBe(`${fadeAbove}px`);
       expect(vars[`--tonight-solid-${layout}`]).toBe(`${fadeAbove + solidBelow}px`);
-      expect(vars[`--tonight-gone-${layout}`]).toBe(`${TONIGHT_SCRIM.black[layout].goneBelow}px`);
     }
     expect(tonightScrimGradient()).toContain("var(--color-ground) 90%, transparent) var(--tonight-fade)");
     expect(tonightScrimGradient()).toContain("var(--color-ground) var(--tonight-solid)");
-    expect(tonightTitleScrimGradient()).toContain("rgb(0 0 0 / 50%) 0");
-    expect(tonightTitleScrimGradient()).toContain("rgb(0 0 0 / 45%) calc(100% - var(--tonight-gone))");
   });
 });
 

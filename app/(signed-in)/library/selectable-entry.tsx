@@ -31,9 +31,9 @@ import { HOLDABLE, SELECTED, useHoldToSelect } from "./use-hold-to-select";
  *
  * ── The hold — issue #197, and this file's alone again since #250 ───────────────────
  *
- * `use-hold-to-select.ts` owns the timer, the slop and the swallowed click; this file owns
- * only what a landed tap or a swallowed click does next, which is the one part that
- * genuinely differs by surface. See that file for the gesture's own reasoning.
+ * `use-hold-to-select.ts` owns the timer, the slop and the refused click; this file owns
+ * only what a tap does, which is the one part that genuinely differs by surface. See that
+ * file for the gesture's own reasoning.
  *
  * ── The poster morph's source, since issue #303 ──────────────────────────────────────
  *
@@ -106,8 +106,6 @@ export function SelectableEntry({
   const order = useContext(SelectionOrder);
 
   function onClick(event: React.MouseEvent): void {
-    if (gesture.consumeSwallowedClick()) return;
-
     if (bulk !== null && selecting) {
       if (event.shiftKey) bulk.extend(rangeTo(order, bulk.anchor(), title));
       else bulk.toggle(title);

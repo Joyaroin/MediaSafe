@@ -39,7 +39,7 @@ test.beforeAll(async () => {
     await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], abandoned: true });
   }
   seasons = await seedShowWithSeason(session.userId, { episodes: 3, watched: [1] });
-  // Coming up's film rail, enough to overflow it.
+  // Coming up's rows: these films have dates to come.
   await seedWatchlistFilms(session.userId, 6);
 
   const pool = createPool(requireDatabaseUrl());
@@ -341,7 +341,6 @@ const DRAWN = [
   { name: "Library's grid", url: "/library?view=show&section=watching" },
   { name: "You's rails", url: "/you" },
   { name: "Search's rails", url: "/search" },
-  { name: "Coming up's films", url: "/coming-up" },
 ] as const;
 
 for (const viewport of [PHONE, DESKTOP]) {
@@ -370,12 +369,12 @@ for (const viewport of [PHONE, DESKTOP]) {
   }
 }
 
-// Between the desktop breakpoint and Coming up's widest column, the rail ends at the window's edge.
+// From the desktop breakpoint up, beside the sidebar.
 for (const width of [1024, 1280]) {
-  test(`Coming up's films never make the page scroll sideways at ${width}`, async ({ page }) => {
+  test(`Coming up's list never makes the page scroll sideways at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/coming-up");
-    await expect(page.locator("main ol .poster").first()).toBeVisible();
+    await expect(page.locator("main ul .poster").first()).toBeVisible();
     await settled(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
@@ -478,8 +477,10 @@ for (const scheme of ["light", "dark"] as const) {
     expect(field).toContain(hair);
 
     await page.goto(`/titles/${seasons.libraryEntryId}`);
-    const picked = page.locator('[aria-label="Choose a season"] button[aria-pressed="true"]');
-    const unpicked = page.locator('[aria-label="Choose a season"] button[aria-pressed="false"]');
+    // By role: React's hidden copy of a page still arriving has these too.
+    const chips = page.getByRole("main").getByRole("group", { name: "Choose a season" });
+    const picked = chips.getByRole("button", { pressed: true });
+    const unpicked = chips.getByRole("button", { pressed: false });
     expect(await colourOf(picked.locator("[data-selection-fill]"), "backgroundColor")).toBe(text);
     await expect.poll(() => colourOf(picked.locator("span").first(), "color")).toBe(ground);
     expect(await unpicked.locator("span").first().evaluate((el) => getComputedStyle(el).boxShadow)).toContain(hair);

@@ -18,28 +18,16 @@ import { seasonHeading } from "@/app/(signed-in)/library/season-grouping";
  */
 
 /**
- * `S02 · E05` — the prototype's own code line,
- * zero-padded to two digits so a run of
- * cards does not ripple sideways as a show crosses episode nine.
+ * `S2 E4`, and `Specials E3` for season 0: the one way an episode's code is written
+ * (issue #711).
  *
- * **Season 0 is `Specials`, not `S00`.** `season-grouping.ts`'s `seasonHeading` is the one
+ * **Season 0 is `Specials`, not `S0`.** `season-grouping.ts`'s `seasonHeading` is the one
  * place this codebase answers *what is season zero called*, and it is asked here rather
- * than a third spelling being minted beside its heading and its spoken name. A card that
- * said `S00` would be the only surface in the build that does.
- *
- * The padding is deliberately not applied to `Specials`: it is a word, and it reads as one
- * where a padded number would not. `padStart` widens rather than truncates, so a
- * three-digit episode keeps all three digits.
+ * than a third spelling being minted beside its heading and its spoken name.
  */
 export function episodeCode(seasonNo: number, episodeNo: number): string {
-  const episode = `E${pad(episodeNo)}`;
-  return seasonNo === 0
-    ? `${seasonHeading(seasonNo)} · ${episode}`
-    : `S${pad(seasonNo)} · ${episode}`;
-}
-
-function pad(number: number): string {
-  return String(number).padStart(2, "0");
+  const season = seasonNo === 0 ? seasonHeading(seasonNo) : `S${seasonNo}`;
+  return `${season} E${episodeNo}`;
 }
 
 /**
@@ -63,7 +51,7 @@ export function remainingInWords(remainingAfter: number): string | null {
 
 /**
  * `1 of 10 this season` — how far through its season the episode on a Tonight row is, in the
- * unit the featured slot prints (`tonight-featured.tsx`, `seasonProgress`). `watched` is what
+ * unit the pick's card prints (`tonight-featured.tsx`, `seasonProgress`). `watched` is what
  * is watched *before* the episode on show, so the first episode of a new season reads
  * `0 of 8 this season` and a season's last one reads `9 of 10 this season`.
  *
@@ -77,10 +65,10 @@ export function seasonCountInWords(progress: {
 }
 
 /**
- * `Start with S01 · E01 · Pilot` — the line on a Not started row (issue #551): where a show the
+ * `Start with S1 E1 · Pilot` — the line on a Not started row (issue #551): where a show the
  * reader has not begun starts (the code is the starting episode's own, #603). No season count:
  * a row with nothing watched has no progress to report, and the line says what to do, not how
- * far along it is. A starting episode TMDB has no name for reads `Start with S01 · E01`.
+ * far along it is. A starting episode TMDB has no name for reads `Start with S1 E1`.
  */
 export function startWithInWords(
   seasonNo: number,

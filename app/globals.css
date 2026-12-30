@@ -102,13 +102,14 @@
 
      It lives in CSS rather than in `tab-bar.tsx` because three files need it and only
      one of them is in a position to import anything: the bar itself draws it, and
-     `(signed-in)/layout.tsx` and `errors/write-failure-toast.tsx` each have to reserve
-     it inside a Tailwind class, which cannot read a TypeScript constant. That is
+     `(signed-in)/layout.tsx` and the message stack each reserve it in CSS. That is
      precisely how the `TAB_BAR_HEIGHT_PX` this replaces failed — it was exported,
      imported by nothing, and left at `54` while both dependents sat at `49`, so the
      "one shared source" its own docblock promised was a number nothing consulted. A
      custom property is the one form all three can actually read. */
   --tab-bar-height: 75px;
+  --selection-bar-bottom: 1.5rem;
+  --selection-bar-height: calc(2.75rem + 1rem + 2px);
 
   /* ── The dark palette's values, declared here and applied below ───────────────────
      Dark — the phone at 11pm. The dark column of spec #638's table, on black. `--sunk` and
@@ -189,7 +190,7 @@
 }
 
 /* ── The title page hero recedes as you scroll — issue #369 ──────────────────────────
-   The band (backdrop and tint) fades and draws up, and the poster shrinks toward the
+   The band (backdrop and tint) fades, and the poster shrinks toward the
    title beside it, over the first `280px` of scroll, so the episodes get the screen. The
    title and the actions keep their size: the head shrinks out of the way, it does not
    leave.
@@ -222,7 +223,6 @@
     }
     .hero-recede-band {
       animation-name: hero-band-recede;
-      transform-origin: top;
     }
     .hero-recede-poster {
       animation-name: hero-poster-recede;
@@ -232,10 +232,11 @@
   }
 }
 
+/* It only fades: the scrim over it is the words' box's and stays where it is (issue #709), so
+   a band that was squashed would show its foot through the scrim. */
 @keyframes hero-band-recede {
   to {
     opacity: 0;
-    transform: scaleY(0.6);
   }
 }
 
@@ -326,7 +327,6 @@
   --text-bill-xl: 2.8rem; /* Title: a title's own page          */
   --text-screen: 2.4rem; /* Screen: the destinations' titles    */
   --text-figure: 1.7rem; /* Figure: You's name and counts       */
-  --text-tonight: max(1.5rem, 24px); /* the word *Tonight* over the artwork, never under 24px — 1.6rem from `xl:` */
   --text-bill-lg: 1.4rem; /* Heading: sections, empty states, dialogs */
   --text-bill-md: 1.1rem; /* Numeral: episode numbers, positions */
   --text-row: 1.0625rem; /* Row: row titles, failure headings   */
@@ -533,7 +533,6 @@
   :root {
     @variant xl {
       --text-display: 6.4rem;
-      --text-tonight: max(1.6rem, 24px);
     }
   }
 
@@ -1096,6 +1095,62 @@
     opacity: 0;
     transform: translateY(8px);
   }
+}
+
+/* The flex column spends space on Undo first, and the failure list shrinks and scrolls in what
+   is left. Undo itself stops at the room there is: with large text its words scroll inside it,
+   and its buttons stay whole. */
+.message-stack {
+  --message-gap: 12px;
+  --message-bottom: var(--tab-bar-height);
+  position: fixed;
+  inset-inline: 0;
+  bottom: var(--message-bottom);
+  --message-room: calc(100dvh - var(--message-bottom) - var(--message-gap));
+  max-height: var(--message-room);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: var(--message-gap);
+  pointer-events: none;
+}
+
+.undo-bar {
+  max-height: calc(var(--message-room) - var(--message-gap));
+}
+
+@media (width < 64rem) {
+  .undo-bar {
+    margin-inline: var(--message-gap);
+  }
+
+  .undo-bar:last-child {
+    margin-bottom: var(--message-gap);
+  }
+}
+
+@media (width >= 64rem) {
+  .message-stack {
+    --message-bottom: var(--selection-bar-bottom);
+    inset-inline: auto 1.5rem;
+    width: 420px;
+    transition: bottom 0s var(--dur-fast);
+  }
+
+  :root[data-selecting] .message-stack {
+    --message-bottom: calc(var(--selection-bar-bottom) + var(--selection-bar-height) + var(--message-gap));
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .undo-bar {
+    animation: undo-appear var(--dur-fast) var(--ease-out-quart);
+  }
+}
+
+@keyframes undo-appear {
+  from { opacity: 0; }
 }
 
 /* The write-failure toast (`errors/write-failure-toast.tsx`). Each toast is its own DOM
@@ -2427,7 +2482,9 @@ html[data-poster-growing] [data-title-poster] .poster {
 
 /* A group of its own, raised with the title posters' above the screens' and below the phone
    bar's 100, so a screen's fade goes on under the copy and not over it. Only the live copy is
-   drawn: a second, older picture of it would be a second poster. */
+   drawn: a second, older picture of it would be a second poster. On a phone no view
+   transition runs under the copy (`app/screen-change.ts`), so there the copy's group is
+   never made. */
 ::view-transition-group(poster-grow),
 ::view-transition-group(*.poster) {
   z-index: 1;

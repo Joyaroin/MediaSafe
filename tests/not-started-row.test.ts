@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { UpNextNotStartedRow } from "@/app/(signed-in)/up-next/up-next-episode-row";
+import { UpNextNotStartedRow } from "@/app/(signed-in)/up-next/tonight-not-started-row";
 import { asUserId, listNotStartedShows } from "@/db/access";
 import type { Transaction } from "@/db/client";
 import { episode, libraryEntry, title, user } from "@/db/schema";
@@ -13,8 +13,8 @@ import { inTransaction, setUpTestDatabase } from "./support/database";
  *
  * A show whose lowest season has no episode 1 starts from its earliest aired episode
  * (`tests/not-started.test.ts` holds that rule). This holds the other half: the row says
- * so, with the real episode's code and name in "Start with S01 · E02 · {name}", rather than
- * assuming E01. The row is rendered with `renderToStaticMarkup` (vitest runs in `node`, no
+ * so, with the real episode's code and name in "Start with S1 E2 · {name}", rather than
+ * assuming E1. The row is rendered with `renderToStaticMarkup` (vitest runs in `node`, no
  * DOM, as `tests/upcoming-surface.test.ts` does), on the entry the read produced.
  */
 
@@ -53,7 +53,7 @@ function lineOf(markup: string): string {
 }
 
 describe("the Not started row", () => {
-  it("says Start with S01 · E02 · {name} for a show whose first season starts at episode 2", async () => {
+  it("says Start with S1 E2 · {name} for a show whose first season starts at episode 2", async () => {
     await inTransaction(async (tx) => {
       const reader = await seedShow(tx, "Missing pilot", [
         { seasonNo: 1, episodeNo: 2, name: "The Second" },
@@ -67,8 +67,8 @@ describe("the Not started row", () => {
 
       const markup = renderToStaticMarkup(createElement(UpNextNotStartedRow, { entry }));
 
-      expect(lineOf(markup)).toContain("Start with S01 · E02 · The Second");
-      expect(lineOf(markup)).not.toContain("E01");
+      expect(lineOf(markup)).toContain("Start with S1 E2 · The Second");
+      expect(lineOf(markup)).not.toContain("E1");
       expect(markup).not.toMatch(/this season/);
     });
   });

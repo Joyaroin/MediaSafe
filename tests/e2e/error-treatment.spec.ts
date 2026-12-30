@@ -1,13 +1,20 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Cookie, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/neon-serverless";
 
-import { createPool, requireDatabaseUrl } from "@/db/driver";
 import * as schema from "@/db/schema";
 
+import {
+  LOST_CHANGE,
+  endSessions,
+  expectSignIn,
+  seen,
+  signIn,
+  watchPage,
+  withDb,
+} from "./support/ended-session";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
@@ -114,8 +121,8 @@ test("a lost write raises one toast with all three cues and a solid Try again", 
   await page.goto(`/titles/${show.libraryEntryId}`);
   await dropActions(page);
 
-  await page.getByLabel("More actions").filter({ visible: true }).click();
-  await page.getByRole("button", { name: "Give up on this show" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Watching", exact: true }).click();
+  await page.getByRole("main").getByRole("menuitem", { name: "Stop watching" }).click();
 
   const toast = page.getByRole("alert").filter({ hasText: "That did not save" });
   await expect(toast).toBeVisible();
@@ -228,14 +235,27 @@ test("renaming a list to a name already taken says so in text, with the sign", a
 });
 
 test("the take-off cross turns danger under a pointer, in both list views", async ({ page }) => {
-  await page.goto(`/titles/${show.libraryEntryId}`);
-  await page.getByRole("button", { name: /^List: add / }).click();
-  const added = page.waitForResponse((response) => response.request().method() === "POST");
-  await page.getByRole("dialog").getByRole("button", { name: `Add to ${LIST}` }).click();
-  await added;
+  const session = await seedFixtureSession();
+  await page.context().addCookies([{ ...session.cookie, domain: "localhost" }]);
+  const listName = "Undo list";
+  const titles = await Promise.all([
+    seedShowWithSeason(session.userId, { name: "First show", episodes: 2, watched: [1] }),
+    seedShowWithSeason(session.userId, { name: "Second show", episodes: 2, watched: [1] }),
+  ]);
+  await page.goto("/lists");
+  await page.getByRole("textbox", { name: "List name" }).fill(listName);
+  await page.getByRole("button", { name: "New list" }).click();
+  await expect(page.getByRole("link", { name: new RegExp(listName) })).toBeVisible();
+  for (const title of titles) {
+    await page.goto(`/titles/${title.libraryEntryId}`);
+    await page.getByRole("button", { name: /^List: add / }).click();
+    const added = page.waitForResponse((response) => response.request().method() === "POST");
+    await page.getByRole("dialog").getByRole("button", { name: `Add to ${listName}` }).click();
+    await added;
+  }
 
-  await openList(page, LIST);
-  const takeOff = page.getByRole("button", { name: `Take ${show.titleName} off this list` });
+  await openList(page, listName);
+  const takeOff = page.getByRole("button", { name: "Take First show off this list" });
   const cross = takeOff.locator("svg");
   for (const view of ["Icons", "List"]) {
     await page.getByRole("button", { name: view, exact: true }).click();
@@ -244,6 +264,87 @@ test("the take-off cross turns danger under a pointer, in both list views", asyn
     await takeOff.hover();
     await expect(cross).toHaveCSS("stroke", await token(takeOff, "danger"));
   }
+
+  const bar = page.locator("[data-undo-bar]");
+  const first = page.getByRole("button", { name: "Reorder First show, position 1 of 2" });
+  const second = page.getByRole("button", { name: "Reorder First show, position 2 of 2" });
+  await expect(first).toBeVisible();
+  const restore = await dropActions(page);
+  await takeOff.click();
+  const alert = page.getByRole("alert").filter({ hasText: "That did not save" });
+  await expect(alert).toHaveCount(1);
+  await expect(alert).toContainText("First show");
+  await expect(first).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  await restore();
+
+  const reordered = page.waitForResponse((response) => response.request().method() === "POST");
+  await first.press("ArrowDown");
+  await reordered;
+  await expect(second).toBeVisible();
+
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(takeOff).toHaveCount(0);
+  await expect(bar).toContainText(`Taken off ${listName}.`);
+  await expect(alert).toHaveCount(0);
+  const responses: string[] = [];
+  page.on("response", (response) => {
+    if (response.request().method() === "POST") responses.push(response.url());
+  });
+  await bar.getByRole("button", { name: "Undo" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(takeOff).toBeVisible();
+  await expect.poll(() => responses.length).toBe(1);
+  await page.reload();
+  await expect(second).toBeVisible();
+});
+
+test("a title's Try again still takes it off after the reader has left the list", async ({ page }) => {
+  const userId = await signIn(page);
+  const shows = [
+    await seedShowWithSeason(userId, { name: "First show", episodes: 2, watched: [1] }),
+    await seedShowWithSeason(userId, { name: "Second show", episodes: 2, watched: [1] }),
+  ];
+  await withDb(async (db) => {
+    const [list] = await db.insert(schema.list).values({ userId, name: "Leaving list" }).returning();
+    for (const [index, show] of shows.entries()) {
+      const [entry] = await db
+        .select()
+        .from(schema.libraryEntry)
+        .where(eq(schema.libraryEntry.id, show.libraryEntryId));
+      await db.insert(schema.listMembership)
+        .values({ userId, listId: list!.id, titleId: entry!.titleId, position: index + 1 });
+    }
+  });
+
+  await openList(page, "Leaving list");
+  const takeOff = page.getByRole("button", { name: "Take First show off this list" });
+  const held = await holdAction(page);
+  await takeOff.click();
+  const route = await held.arrived;
+  await page.getByRole("link", { name: "Library", exact: true }).filter({ visible: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Leaving list" })).toHaveCount(0);
+
+  await neverArrives(route);
+  const alert = page.getByRole("alert").filter({ hasText: "That did not save" });
+  await expect(alert).toContainText("First show");
+
+  let sent = 0;
+  await onActions(page, (action, nth) => {
+    sent = nth;
+    return action.fallback();
+  });
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(alert).toHaveCount(0);
+  const bar = page.locator("[data-undo-bar]");
+  await expect(bar).toContainText("First show");
+  await expect(bar).toContainText("Taken off Leaving list.");
+  expect(sent).toBe(1);
+
+  await openList(page, "Leaving list");
+  await expect(page.getByRole("button", { name: "Take Second show off this list" })).toBeVisible();
+  await expect(takeOff).toHaveCount(0);
 });
 
 async function expectDestructive(page: Page, button: Locator) {
@@ -264,9 +365,9 @@ test("the title menu's Remove has a danger icon, and its page's button keeps tex
   page,
 }) => {
   await page.goto(`/titles/${show.libraryEntryId}`);
-  await page.getByLabel("More actions").filter({ visible: true }).click();
+  await page.getByRole("main").getByRole("button", { name: "Watching", exact: true }).click();
 
-  const item = page.getByRole("link", { name: /Remove .* from your library/ });
+  const item = page.getByRole("main").getByRole("menuitem", { name: /Remove .* from your library/ });
   await expect(item).toHaveCSS("color", await token(item, "text"));
   await expect(item.locator("svg")).toHaveCSS("fill", await token(item, "danger"));
 
@@ -332,33 +433,10 @@ test("a failed sign-out has all three cues, above a button that does not change"
 /** Only stops a hang: a chunk of the import is 25 TMDB lookups. */
 const WIDE = 90_000;
 
-async function signIn(page: Page, options?: Parameters<typeof seedFixtureSession>[0]) {
-  const session = await seedFixtureSession(options);
-  await page.context().clearCookies();
-  await page.context().addCookies(toStorageState(session).cookies as Cookie[]);
-  return session.userId;
-}
-
-async function withDb<T>(run: (db: ReturnType<typeof drizzle<typeof schema>>) => Promise<T>) {
-  const pool = createPool(requireDatabaseUrl());
-  try {
-    return await run(drizzle(pool, { schema }));
-  } finally {
-    await pool.end();
-  }
-}
-
 const answeredAt = (userId: string) =>
   withDb(async (db) => {
     const [row] = await db.select().from(schema.user).where(eq(schema.user.id, userId));
     return row!.importOfferAnsweredAt;
-  });
-
-/** The session row goes and the browser keeps its cookie: what an expired session is. */
-const endSessions = (userId: string) =>
-  withDb(async (db) => {
-    const gone = await db.delete(schema.session).where(eq(schema.session.userId, userId)).returning();
-    expect(gone).toHaveLength(1);
   });
 
 /** What this account holds, one item per row, so a row written twice shows. */
@@ -401,39 +479,6 @@ async function holdAction(page: Page) {
   const arrived = new Promise<Route>((resolve) => (held = resolve));
   await onActions(page, (route) => held(route));
   return { arrived };
-}
-
-/**
- * Records what the page hands to Sentry, and whether `failure` was ever on screen. Whether
- * there is a DSN is set here, not left to `.env`: without one nothing is reported at all.
- */
-async function watchPage(page: Page, failure: string, { dsn = true } = {}) {
-  await page.evaluate(({ failure, dsn }) => {
-    const seen = { reports: [] as string[], failure: false };
-    Object.assign(window, { seen });
-
-    type Client = {
-      getDsn: () => object | undefined;
-      captureException: (error: unknown) => string;
-    };
-    type Carrier = { defaultCurrentScope: { getClient: () => Client } };
-    const sentry = (window as unknown as { __SENTRY__: Record<string, unknown> }).__SENTRY__;
-    const client = (sentry[sentry.version as string] as Carrier).defaultCurrentScope.getClient();
-    client.getDsn = () => (dsn ? {} : undefined);
-    client.captureException = (error) => String(seen.reports.push(String(error)));
-
-    new MutationObserver(() => {
-      if (document.body.textContent?.includes(failure)) seen.failure = true;
-    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
-  }, { failure, dsn });
-}
-
-const seen = (page: Page) =>
-  page.evaluate(() => (window as unknown as { seen: { reports: string[]; failure: boolean } }).seen);
-
-async function expectSignIn(page: Page) {
-  await expect(page).toHaveURL(/\/sign-in$/);
-  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
 }
 
 const WELCOME_FAILURE = "That did not go through";
@@ -566,26 +611,28 @@ test("Welcome: a session the server has ended goes to sign-in, with no failure a
   await bring.click();
 
   await expectSignIn(page);
+  await expect(page.getByText(LOST_CHANGE)).toBeVisible();
   expect(await seen(page)).toEqual({ reports: [], failure: false });
 });
 
-/* With no cookie the proxy answers the action, not `requireUserId()`: there is no redirect the
- * router reads, so it fails like any other call. A reload goes to sign-in. */
-test("Welcome: a cookie that is gone shows the failure, and a reload goes to sign-in", async ({
+/* With no cookie the gate answers the action with the same redirect (#669). */
+test("Welcome: a cookie that is gone goes to sign-in, with no failure and no report", async ({
   page,
 }) => {
   const userId = await signIn(page, { answeredImportOffer: false });
   await page.goto("/welcome");
   const { bring } = welcome(page);
   await expect(bring).toBeEnabled();
+  await watchPage(page, [WELCOME_FAILURE, "That did not save"]);
 
   await page.context().clearCookies();
   await bring.click();
-  await expectWelcomeFailure(page);
-  expect(await answeredAt(userId)).toBeNull();
 
-  await page.reload();
   await expectSignIn(page);
+  await expect(page.getByText(LOST_CHANGE)).toBeVisible();
+  await expect(page.getByText("That did not save")).toHaveCount(0);
+  expect(await seen(page)).toEqual({ reports: [], failure: false });
+  expect(await answeredAt(userId)).toBeNull();
 });
 
 /* Two real shows with one watch each, and 24 ids TMDB does not have, so there are two chunks:
@@ -652,7 +699,7 @@ async function expectStopped(page: Page, counts: string) {
 
 async function expectDone(page: Page, counts: string) {
   await expect(page.getByRole("heading", { name: "Import done" })).toBeVisible({ timeout: WIDE });
-  await expect(page.getByRole("status")).toHaveText(counts);
+  await expect(page.getByRole("main").getByRole("status")).toHaveText(counts);
 }
 
 test("Import: a request that never arrives stops the run, in the first chunk, a later one and on Try again", async ({
@@ -750,25 +797,747 @@ test("Import: a session the server has ended goes to sign-in, with no failure an
 
   await expect(page).toHaveURL(/\/sign-in$/, { timeout: WIDE });
   await expectSignIn(page);
+  await expect(page.getByText(LOST_CHANGE)).toBeVisible();
   expect(await seen(page)).toEqual({ reports: [], failure: false });
   expect((await written(userId)).entries).toHaveLength(1);
 });
 
-test("Import: a cookie that is gone stops the run, and a reload goes to sign-in", async ({ page }) => {
+test("Import: a cookie that is gone goes to sign-in, keeping the chunk already saved", async ({
+  page,
+}) => {
   test.setTimeout(3 * WIDE);
   const userId = await openImport(page);
+  await watchPage(page, [IMPORT_FAILURE, "That did not save"]);
 
+  let sent = 0;
   await onActions(page, async (route, nth) => {
+    sent = nth;
     // Gone between the first chunk and the second.
     if (nth === 2) await page.context().clearCookies();
     await route.fallback();
   });
   await choose(page, twoChunks());
 
-  await expectStopped(page, "1 of 26 titles · 1 watches · 0 marked dropped");
+  await expect(page).toHaveURL(/\/sign-in$/, { timeout: WIDE });
+  await expectSignIn(page);
+  await expect(page.getByText(LOST_CHANGE)).toBeVisible();
+  await expect(page.getByText("That did not save")).toHaveCount(0);
+  expect(await seen(page)).toEqual({ reports: [], failure: false });
+  expect(sent).toBe(2);
   expect((await written(userId)).entries).toHaveLength(1);
+});
 
+test("Undo keeps its room while failed saves scroll", async ({ page }) => {
+  test.setTimeout(120_000);
+  const session = await seedFixtureSession();
+  await page.context().addCookies([{
+    ...session.cookie, domain: "localhost",
+  }]);
+  const titleName = "W".repeat(96);
+  const title = await seedShowWithSeason(session.userId, {
+    name: titleName,
+    episodeName: "<>" + "M".repeat(120),
+    episodes: 8,
+    watched: [1],
+  });
+  const sizes = [
+    { width: 390, height: 664 },
+    { width: 844, height: 390 },
+    { width: 640, height: 360 },
+    { width: 1360, height: 900 },
+  ];
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize(sizes[3]);
+  await page.goto(`/titles/${title.libraryEntryId}`);
+
+  const alerts = page.getByRole("alert").filter({ hasText: "That did not save" });
+  const episode = (n: number) => page.getByRole("region", { name: "Episodes" })
+    .getByRole("button", { name: new RegExp(`^Mark Season 1, Episode ${n} —`) });
+  const restore = await dropActions(page);
+  for (const n of [2, 3, 4, 5, 6]) {
+    await episode(n).press("Enter");
+    await expect(alerts).toHaveCount(n - 1);
+    await expect(episode(n)).toBeVisible();
+  }
+  await restore();
+  const failures = page.getByRole("region", { name: "Failed saves" });
+  await page.setViewportSize(sizes[2]);
+  const heightWithoutUndo = await failures.evaluate((node) => node.clientHeight);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  const mark = episode(8);
+  await mark.press("Enter");
+  await expect(mark).toHaveCount(0);
+
+  const bar = page.locator("[data-undo-bar]");
+  const undo = bar.getByRole("button", { name: "Undo", exact: true });
+  const also = bar.getByRole("button", { name: "Also mark 6 earlier" });
+  await expect(bar).toContainText(titleName);
+  await expect(page.getByRole("status").filter({ hasText: titleName })).toHaveCount(1);
+  expect(await failures.evaluate((node) => node.clientHeight)).toBeLessThan(heightWithoutUndo);
+  const snapshots = process.env.UNDO_SCREENSHOTS;
+
+  for (const count of [5, 2, 1, 0]) {
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      const tabs = page.locator("nav.phone-tab-bar");
+      await expect(alerts).toHaveCount(count);
+      await expect(bar).toHaveCount(1);
+      await expect(bar).toBeInViewport({ ratio: 1 });
+      await expect(undo).toBeInViewport({ ratio: 1 });
+      await expect(undo).toBeEnabled();
+      await expect(also).toBeInViewport({ ratio: 1 });
+
+      const box = (await bar.boundingBox())!;
+      const button = (await undo.boundingBox())!;
+      expect(button.y).toBe((await also.boundingBox())!.y);
+      // The title and the episode are each cut at two lines, and both are longer than that.
+      expect(
+        await bar.locator("p").evaluateAll((names) =>
+          names.slice(0, 2).map((name) =>
+            Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)),
+          ),
+        ),
+      ).toEqual([2, 2]);
+      const floor = size.width < 1024 ? (await tabs.boundingBox())!.y : size.height;
+      expect(box.y + box.height).toBeLessThan(floor);
+      if (count > 0) {
+        const failed = (await failures.boundingBox())!;
+        expect(box.y + box.height).toBeLessThan(failed.y);
+        expect(failed.y + failed.height).toBeLessThanOrEqual(floor);
+      } else if (size.width < 1024) {
+        expect(floor - box.y - box.height).toBeCloseTo(12);
+      }
+      // Check both hit testing and horizontal containment without letting click auto-scroll.
+      expect(await undo.evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      })).toBe(true);
+      expect(await bar.evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(Math.ceil(box.width));
+      if (count === 5 || size.width === 390 || size.width === 1360) {
+        if (snapshots) await page.screenshot({ path: path.join(snapshots, `failures-${count}-${size.width}.png`) });
+      }
+    }
+
+    if (count === 5) {
+      await page.setViewportSize(sizes[2]);
+      const scrollTop = () => failures.evaluate((node) => node.scrollTop);
+      const observeScroll = async () => {
+        await failures.evaluate((node) => node.scrollTo({ top: 0, behavior: "instant" }));
+        await expect.poll(scrollTop).toBe(0);
+        await failures.evaluate((node) => {
+          node.removeAttribute("data-scroll-ended");
+          function ended() {
+            if (node.scrollTop === 0) return;
+            node.setAttribute("data-scroll-ended", "true");
+            node.removeEventListener("scrollend", ended);
+          }
+          node.addEventListener("scrollend", ended);
+        });
+      };
+      const expectScrolled = async () => {
+        await expect(failures).toHaveAttribute("data-scroll-ended", "true");
+        expect(await scrollTop()).toBeGreaterThan(0);
+      };
+      expect(await failures.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+      await observeScroll();
+      await page.mouse.move(100, (await failures.boundingBox())!.y + 12);
+      await page.mouse.wheel(0, 300);
+      await expectScrolled();
+      await failures.focus();
+      await expect(failures).toBeFocused();
+      await observeScroll();
+      await page.keyboard.press("PageDown");
+      await expectScrolled();
+      await observeScroll();
+      const client = await page.context().newCDPSession(page);
+      const y = Math.floor((await failures.boundingBox())!.y + 70);
+      await client.send("Input.dispatchTouchEvent", {
+        type: "touchStart", touchPoints: [{ x: 100, y }],
+      });
+      for (const dy of [12, 28, 50]) {
+        await client.send("Input.dispatchTouchEvent", {
+          type: "touchMove", touchPoints: [{ x: 100, y: y - dy }],
+        });
+      }
+      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await client.detach();
+      await expectScrolled();
+      if (snapshots) {
+        await page.screenshot({ path: path.join(snapshots, "landscape-scrolled.png") });
+      }
+      await failures.focus();
+      for (const alert of await alerts.all()) {
+        for (const name of ["Try again", "Dismiss"]) {
+          await page.keyboard.press("Tab");
+          const control = alert.getByRole("button", { name });
+          await expect(control).toBeFocused();
+          await expect(control).toBeInViewport();
+        }
+      }
+    }
+
+    const dismissals = count === 5 ? 3 : count > 0 ? 1 : 0;
+    for (let i = 0; i < dismissals; i += 1) {
+      await alerts.first().getByRole("button", { name: "Dismiss" }).click();
+      // Progress the exit animation, leaving the six-second offer well within its window.
+      await page.clock.runFor(300);
+      await expect(alerts).toHaveCount(count - i - 1);
+    }
+  }
+
+  await page.setViewportSize(sizes[0]);
+  const box = (await bar.boundingBox())!;
+  const beside = { x: 5, y: box.y + box.height / 2 };
+  await page.evaluate(({ x, y }) => {
+    document.querySelector("main")!.addEventListener("click", () => {
+      document.querySelector("main")!.dataset.pressedBesideUndo = "true";
+    }, { once: true });
+    const target = document.elementFromPoint(x, y);
+    if (!target?.closest("main")) throw new Error("No page content beside Undo");
+  }, beside);
+  await page.mouse.click(beside.x, beside.y);
+  await expect(page.getByRole("main")).toHaveAttribute("data-pressed-beside-undo", "true");
+
+  const undone = page.waitForResponse((response) => response.request().method() === "POST");
+  await undo.click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(mark).toBeVisible();
+  await expect(mark).toBeEnabled();
+  await undone;
+  await page.reload();
+  await expect(mark).toBeEnabled();
+});
+
+for (const [length, name, episodeName] of [
+  ["short", "Severance", "Good News About Hell"],
+  ["long", "W".repeat(96), "M".repeat(120)],
+] as const) {
+  test(`at 200% text the bar's buttons are whole and can be pressed, with a ${length} name`, async ({
+    page,
+  }) => {
+    const userId = await signIn(page);
+    const show = await seedShowWithSeason(userId, { name, episodeName, episodes: 130, watched: [1] });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1360, height: 900 });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(Date.now() + 1000));
+    const bar = page.locator("[data-undo-bar]");
+    const buttons = [
+      bar.getByRole("button", { name: /^Also mark \d+ earlier$/ }),
+      bar.getByRole("button", { name: "Undo", exact: true }),
+    ];
+    // Its last row is the most it can offer to mark.
+    await page.getByRole("region", { name: "Episodes" })
+      .getByRole("button", { name: /^Mark Season 1, Episode 130 —/ }).press("Enter");
+    await expect(buttons[0]).toHaveText("Also mark 128 earlier");
+
+    for (const percent of [100, 200]) {
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = `${size}%`;
+      }, percent);
+      for (const size of [{ width: 390, height: 664 }, { width: 640, height: 360 }]) {
+        await page.setViewportSize(size);
+        await expect(bar).toBeInViewport({ ratio: 1 });
+        const box = (await bar.boundingBox())!;
+        const tabs = await page.locator("nav.phone-tab-bar").evaluate(
+          (nav) => parseFloat(getComputedStyle(nav).getPropertyValue("--tab-bar-height")) || 0,
+        );
+        expect(box.y + box.height).toBeLessThanOrEqual(size.height - tabs);
+        for (const button of buttons) {
+          await expect(button).toBeInViewport({ ratio: 1 });
+          const { missed, words } = await button.evaluate((node) => {
+            const own = node.getBoundingClientRect();
+            const at = (x: number, y: number) => node.contains(document.elementFromPoint(x, y));
+            const middle = { x: own.x + own.width / 2, y: own.y + own.height / 2 };
+            return {
+              missed: [
+                at(own.left + 2, middle.y), at(own.right - 2, middle.y),
+                at(middle.x, own.top + 2), at(middle.x, own.bottom - 2),
+              ].filter((hit) => !hit).length,
+              words: node.scrollWidth - node.clientWidth,
+            };
+          });
+          expect(missed).toBe(0);
+          expect(words).toBeLessThanOrEqual(0);
+        }
+        const [also, undo] = await Promise.all(buttons.map(async (one) => (await one.boundingBox())!));
+        if (percent === 100) expect(also!.y).toBe(undo!.y);
+        // The words gave way, and some of them are still there to read.
+        expect((await bar.locator("> div").first().boundingBox())!.height).toBeGreaterThan(40);
+      }
+    }
+  });
+}
+
+test("Undo clears the desktop selection bar and restores keyboard focus on expiry", async ({ page }) => {
+  test.setTimeout(60_000);
+  const session = await seedFixtureSession();
+  await page.context().addCookies([{ ...session.cookie, domain: "localhost" }]);
+  const show = await seedShowWithSeason(session.userId, { episodes: 3, watched: [1] });
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  await page.goto(`/titles/${show.libraryEntryId}`);
+  const primary = page.getByRole("link", { name: "Library", exact: true }).filter({ visible: true });
+  const mark = page.getByRole("region", { name: "Episodes" })
+    .getByRole("button", { name: /^Mark Season 1, Episode 2 —/ });
+  const bar = page.locator("[data-undo-bar]");
+  const undo = bar.getByRole("button", { name: "Undo", exact: true });
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await mark.click();
+  await expect(bar).toContainText(show.titleName);
+  await primary.click();
+  await page.getByRole("link", { name: /in Watching, see all/i }).click();
+  const cell = page.getByRole("button", { name: new RegExp(show.titleName) });
+  await expect(cell).toHaveClass(/\bselect-none\b/);
+  await cell.click({ trial: true });
+  await expect(cell).toBeVisible();
+  const cellBox = (await cell.boundingBox())!;
+  await page.mouse.move(cellBox.x + cellBox.width / 2, cellBox.y + cellBox.height / 2);
+  await page.mouse.down();
+  await expect(cell).toHaveAttribute("data-holding", "true");
+  await page.clock.runFor(500);
+  await expect(cell).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.up();
+  const selection = page.getByRole("navigation", { name: "Selected titles" });
+  await expect(selection).toBeVisible();
+  const box = (await bar.boundingBox())!;
+  expect(box.y + box.height).toBeLessThan((await selection.boundingBox())!.y);
+  if (process.env.UNDO_SCREENSHOTS) {
+    await page.screenshot({ path: path.join(process.env.UNDO_SCREENSHOTS, "desktop-selection.png") });
+  }
+
+  await selection.getByRole("button", { name: "Done" }).click();
+  await page.clock.runFor(300);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await primary.focus();
+    for (let i = 0; i < 24; i += 1) {
+      await page.keyboard.press("Tab");
+      if (await undo.evaluate((button) => button === document.activeElement)) break;
+    }
+    await expect(undo).toBeFocused();
+    await expect(undo).toHaveCSS("outline-color", await token(bar, "ground"));
+    await expect(undo).toHaveCSS("outline-width", "2px");
+    await expect(bar).toHaveCSS("animation-name", "none");
+    if (process.env.UNDO_SCREENSHOTS) {
+      const width = colorScheme === "light" ? 1360 : 390;
+      await page.setViewportSize({ width, height: 664 });
+      await page.screenshot({ path: path.join(process.env.UNDO_SCREENSHOTS, `focus-${colorScheme}.png`) });
+    }
+  }
+
+  await page.clock.runFor(6000);
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeFocused();
+});
+
+test("Also mark 2 earlier from Undo marks both gaps and survives a reload", async ({ page }) => {
+  const session = await seedFixtureSession();
+  await page.context().addCookies([{ ...session.cookie, domain: "localhost" }]);
+  const title = await seedShowWithSeason(session.userId, { episodes: 4, watched: [1] });
+  await page.goto(`/titles/${title.libraryEntryId}`);
+  const mark = (n: number) => page.getByRole("region", { name: "Episodes" })
+    .getByRole("button", { name: new RegExp(`^Mark Season 1, Episode ${n} —`) });
+  const watched = (n: number) => page.getByRole("region", { name: "Episodes" })
+    .getByRole("button", { name: new RegExp(`^Season 1, Episode ${n} —.*Change this watch`) });
+  await expect(mark(2)).toBeEnabled();
+  await expect(mark(3)).toBeEnabled();
+  await mark(4).click();
+  const bar = page.locator("[data-undo-bar]");
+  const also = bar.getByRole("button", { name: "Also mark 2 earlier" });
+  await expect(also).toBeVisible();
+  const main = page.getByRole("main");
+  await expect(main.getByRole("button", { name: "Watching", exact: true })).toBeVisible();
+
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST" || !request.headers()["next-action"] ||
+      !request.postData()?.includes('"upToEpisodeId"')) return route.fallback();
+    await pending;
+    await route.continue();
+  });
+  await also.click();
+  await expect(bar).toHaveCount(0);
+  await expect(watched(2)).toBeDisabled();
+  await expect(watched(3)).toBeDisabled();
+  release();
+  await expect(watched(2)).toBeEnabled();
+  await expect(watched(3)).toBeEnabled();
+  const caughtUp = main.getByRole("button", { name: "Waiting for new episodes", exact: true });
+  await expect(caughtUp).toBeVisible();
+  await page.reload();
+  await expect(caughtUp).toBeVisible();
+  await expect(watched(2)).toBeEnabled();
+  await expect(watched(3)).toBeEnabled();
+});
+
+/* ── A list's hand order (#756): once every answer is in, the screen is the server's ── */
+
+/** A new account's list of these titles, open in its rows, where they are moved by hand. */
+async function openOrder(page: Page, names: readonly string[]) {
+  const userId = await signIn(page);
+  const shows: SeededTitle[] = [];
+  for (const name of names) {
+    shows.push(await seedShowWithSeason(userId, { name, episodes: 1, watched: [] }));
+  }
+  const listId = await withDb(async (db) => {
+    const [list] = await db.insert(schema.list).values({ userId, name: "By hand" }).returning();
+    for (const [index, show] of shows.entries()) {
+      const [entry] = await db
+        .select()
+        .from(schema.libraryEntry)
+        .where(eq(schema.libraryEntry.id, show.libraryEntryId));
+      await db
+        .insert(schema.listMembership)
+        .values({ userId, listId: list!.id, titleId: entry!.titleId, position: index + 1 });
+    }
+    return list!.id;
+  });
+
+  await page.goto(`/lists/${listId}`);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await expect(handles(page)).toHaveCount(names.length);
+  return listId;
+}
+
+const handles = (page: Page) => page.getByRole("button", { name: /^Reorder / });
+const handle = (page: Page, name: string) =>
+  page.getByRole("button", { name: new RegExp(`^Reorder ${name},`) });
+const lostAlerts = (page: Page) =>
+  page.locator('[role="alert"]:not([data-leaving])', { hasText: "That did not save" });
+
+/** The names on screen, top to bottom. */
+const onScreen = (page: Page) =>
+  handles(page).evaluateAll((nodes) =>
+    nodes.map((node) => /^Reorder (.*), position/.exec(node.getAttribute("aria-label")!)![1]!),
+  );
+
+/** The names the server holds, in order. */
+const inDatabase = (listId: string) =>
+  withDb(async (db) =>
+    (
+      await db
+        .select({ name: schema.title.name, position: schema.listMembership.position })
+        .from(schema.listMembership)
+        .innerJoin(schema.title, eq(schema.title.id, schema.listMembership.titleId))
+        .where(eq(schema.listMembership.listId, listId))
+    )
+      .sort((a, b) => a.position - b.position)
+      .map((row) => row.name),
+  );
+
+/** The screen holds `order`, and so does a fresh read of the page. */
+async function expectAsReloaded(page: Page, order: readonly string[]) {
+  await expect.poll(() => onScreen(page)).toEqual(order);
   await page.unroute("**/*");
   await page.reload();
-  await expectSignIn(page);
+  await expect.poll(() => onScreen(page)).toEqual(order);
+}
+
+test("a move lost again after its alert was dismissed says so again", async ({ page }) => {
+  await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  const held = await holdAction(page);
+  const alert = lostAlerts(page);
+  const announced = page.locator('[aria-live="polite"]', { hasText: "moved to position" });
+
+  await handle(page, "Heat").press("ArrowDown");
+  const route = await held.arrived;
+  await expect(announced).toHaveText("Heat moved to position 2 of 3.");
+  await expect.poll(() => onScreen(page)).toEqual(["Ronin", "Heat", "Fargo"]);
+  await expect(handle(page, "Heat")).toBeFocused();
+  await neverArrives(route);
+  await expect(alert).toHaveCount(1);
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+  await expect(handle(page, "Heat")).toBeFocused();
+  await alert.getByRole("button", { name: "Dismiss" }).click();
+  await expect(alert).toHaveCount(0);
+
+  await onActions(page, neverArrives);
+  await handle(page, "Heat").press("ArrowDown");
+  await expect(alert).toHaveCount(1);
+  await expect(alert).toContainText("Heat");
+  await expectAsReloaded(page, ["Heat", "Ronin", "Fargo"]);
 });
+
+test("a drag that was lost shows where Try again put it", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  await onActions(page, neverArrives);
+  const alert = lostAlerts(page);
+
+  const from = (await handle(page, "Heat").boundingBox())!;
+  const to = (await handle(page, "Fargo").boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2, to.y + to.height, { steps: 8 });
+  await page.mouse.up();
+  await expect(alert).toContainText("Heat");
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+
+  const held = await holdAction(page);
+  await alert.getByRole("button", { name: "Try again" }).click();
+  const route = await held.arrived;
+  await expect.poll(() => onScreen(page)).toEqual(["Ronin", "Fargo", "Heat"]);
+  await route.continue();
+  await expect(alert).toHaveCount(0);
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo", "Heat"]);
+  await expectAsReloaded(page, ["Ronin", "Fargo", "Heat"]);
+});
+
+test("a drag by touch moves the row, and it stays", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  const from = (await handle(page, "Heat").boundingBox())!;
+  const to = (await handle(page, "Fargo").boundingBox())!;
+  const client = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+    client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: y === undefined ? [] : [{ x: from.x + from.width / 2, y }],
+    });
+
+  await touch("touchStart", from.y + from.height / 2);
+  await touch("touchMove", (from.y + to.y) / 2);
+  await touch("touchMove", to.y + to.height);
+  await touch("touchEnd");
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo", "Heat"]);
+  await expectAsReloaded(page, ["Ronin", "Fargo", "Heat"]);
+});
+
+test("Undo brings back the only title of a list it left empty", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat"]);
+  await page.getByRole("button", { name: "Take Heat off this list" }).click();
+  // The page has been read again, with nothing on the list, before Undo is pressed.
+  await expect(handles(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "List", exact: true })).toHaveCount(0);
+  await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => inDatabase(listId)).toEqual(["Heat"]);
+  await expectAsReloaded(page, ["Heat"]);
+  await expect(lostAlerts(page)).toHaveCount(0);
+});
+
+test("Undo puts a title back first with one write", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  await page.getByRole("button", { name: "Take Heat off this list" }).click();
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo"]);
+  // Only the first action is let through: any after it stays held, and never arrives.
+  const held = await holdAction(page);
+  let sent = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.headers()["next-action"]) sent += 1;
+  });
+  await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).press("Enter");
+  const route = await held.arrived;
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+  const answered = page.waitForResponse((response) => response.request() === route.request());
+  await route.continue();
+  await answered;
+
+  await expect.poll(() => inDatabase(listId)).toEqual(["Heat", "Ronin", "Fargo"]);
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+  expect(sent).toBe(1);
+  await expect(lostAlerts(page)).toHaveCount(0);
+  await expectAsReloaded(page, ["Heat", "Ronin", "Fargo"]);
+});
+
+test("an Undo that was lost puts the title back first from Try again", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  await page.getByRole("button", { name: "Take Heat off this list" }).click();
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo"]);
+  await onActions(page, (route, nth) => (nth === 1 ? neverArrives(route) : route.fallback()));
+  await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).press("Enter");
+  const alert = lostAlerts(page);
+  await expect(alert).toContainText("Heat");
+  await expect.poll(() => onScreen(page)).toEqual(["Ronin", "Fargo"]);
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(alert).toHaveCount(0);
+
+  await expect.poll(() => inDatabase(listId)).toEqual(["Heat", "Ronin", "Fargo"]);
+  await expectAsReloaded(page, ["Heat", "Ronin", "Fargo"]);
+});
+
+test("a move the server did and never answered is put right by the next that lands", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  await onActions(page, (route, nth) => (nth === 1 ? answerLost(route) : route.fallback()));
+
+  await handle(page, "Heat").press("ArrowDown");
+  await expect(lostAlerts(page)).toHaveCount(1);
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+  expect(await inDatabase(listId)).toEqual(["Ronin", "Heat", "Fargo"]);
+
+  await handle(page, "Fargo").press("ArrowUp");
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo", "Heat"]);
+  await expectAsReloaded(page, ["Ronin", "Fargo", "Heat"]);
+});
+
+test("Try again on a list left and come back to shows the move", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  await onActions(page, (route, nth) => (nth === 1 ? neverArrives(route) : route.fallback()));
+  await handle(page, "Heat").press("ArrowDown");
+  const alert = lostAlerts(page);
+  await expect(alert).toHaveCount(1);
+
+  await page.getByRole("link", { name: "Library", exact: true }).filter({ visible: true }).click();
+  await expect(handles(page)).toHaveCount(0);
+  await page.goBack();
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(alert).toHaveCount(0);
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Heat", "Fargo"]);
+  await expectAsReloaded(page, ["Ronin", "Heat", "Fargo"]);
+});
+
+/* The answer to a move can come after the reader has left the list: the order is then asked
+   for again, or the list was left with the old one. */
+for (const answered of ["after the reader is back", "while the reader is away"] as const) {
+  test(`a move answered ${answered} is on the list when they see it`, async ({ page }) => {
+    const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+    const held = await holdAction(page);
+    await handle(page, "Heat").press("ArrowDown");
+    const route = await held.arrived;
+    await page.getByRole("link", { name: "Library", exact: true }).filter({ visible: true }).click();
+    await expect(handles(page)).toHaveCount(0);
+
+    const back = async () => {
+      await page.goBack();
+      await expect(handles(page)).toHaveCount(3);
+    };
+    if (answered === "after the reader is back") await back();
+    await route.continue();
+    await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Heat", "Fargo"]);
+    if (answered === "while the reader is away") await back();
+
+    await expect.poll(() => onScreen(page)).toEqual(["Ronin", "Heat", "Fargo"]);
+  });
+}
+
+/** A write the page has made: `to` is a place from 1. */
+interface Write {
+  readonly kind: "move" | "take-off" | "add";
+  readonly title: string;
+  readonly to?: number;
+}
+
+/** What `db/access.ts` does with it: an add past the end goes at the end; a move of a title
+ *  not held, or to a place past the end, is left. */
+function made(order: readonly string[], write: Write): readonly string[] {
+  const held = order.includes(write.title);
+  if (write.kind === "add") return held ? order : order.toSpliced(write.to! - 1, 0, write.title);
+  if (!held || (write.to !== undefined && write.to > order.length)) return order;
+  const rest = order.filter((name) => name !== write.title);
+  if (write.kind !== "take-off") rest.splice(write.to! - 1, 0, write.title);
+  return rest;
+}
+
+for (const seed of [756, 1149, 4021]) {
+  test(`any moves, losses and retries with a take-off and Undo end as a reload (seed ${seed})`, async ({
+    page,
+  }) => {
+    // Two dozen steps, each waited for: the limit only stops a hang.
+    test.setTimeout(WIDE);
+    console.log(`A list's hand order: seed ${seed}`);
+    let state = seed;
+    const random = (below: number) => {
+      state = (state * 48271) % 2147483647;
+      return state % below;
+    };
+
+    const names = ["Heat", "Ronin", "Fargo", "Alien", "Brazil"];
+    const listId = await openOrder(page, names);
+    const held: Route[] = [];
+    await onActions(page, (route) => void held.push(route));
+
+    let server: readonly string[] = names;
+    let writes: Write[] = [];
+    /** Each standing alert's title, and the place its *Try again* would send it. */
+    const alerts = new Map<string, number>();
+    const count = { lost: 0, retried: 0, overlapped: 0, takenOff: 0, putBack: 0 };
+
+    const screen = () => writes.reduce(made, server);
+    const move = (title: string, to: number) => {
+      if (writes.length > 0) count.overlapped += 1;
+      writes.push({ kind: "move", title, to });
+    };
+
+    /** The oldest write is answered: it reaches the server, or is lost on the way there. */
+    async function answer(lose: boolean) {
+      const write = writes[0]!;
+      await expect.poll(() => held.length, { timeout: WIDE }).toBe(1);
+      const route = held.shift()!;
+      await (lose ? neverArrives(route) : route.continue());
+
+      const landed =
+        !lose &&
+        (write.kind === "take-off" ||
+          write.kind === "add" ||
+          (server.includes(write.title) && write.to! <= server.length));
+      const from = server.indexOf(write.title) + 1;
+      if (landed) server = made(server, write);
+      writes = writes.filter((one) => one !== write);
+
+      if (write.kind === "move") {
+        if (landed) alerts.delete(write.title);
+        else alerts.set(write.title, write.to!);
+        if (lose) count.lost += 1;
+      }
+      if (write.kind === "take-off") {
+        // Undo, at once: its bar is up for six seconds.
+        await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).press("Enter");
+        writes.push({ kind: "add", title: write.title, to: from });
+        count.putBack += 1;
+      }
+    }
+
+    /** The screen is the server's order with the writes still out made to it. */
+    async function settled() {
+      await expect.poll(() => onScreen(page), { timeout: WIDE }).toEqual(screen());
+      await expect(lostAlerts(page)).toHaveCount(alerts.size, { timeout: WIDE });
+      for (const title of alerts.keys()) {
+        await expect(lostAlerts(page).filter({ hasText: title })).toHaveCount(1);
+      }
+    }
+
+    for (let step = 0; step < 24; step += 1) {
+      const shown = screen();
+      const roll = random(8);
+      if (step === 6) {
+        const title = shown[random(shown.length)]!;
+        if (writes.length > 0) count.overlapped += 1;
+        await page.getByRole("button", { name: `Take ${title} off this list` }).press("Enter");
+        writes.push({ kind: "take-off", title });
+        count.takenOff += 1;
+      } else if (roll < 3 || writes.length === 0) {
+        const from = random(shown.length);
+        const down = from === 0 || (from < shown.length - 1 && random(2) === 0);
+        await handle(page, shown[from]!).press(down ? "ArrowDown" : "ArrowUp");
+        move(shown[from]!, down ? from + 2 : from);
+      } else if (roll === 3 && alerts.size > 0) {
+        const [title, to] = [...alerts][random(alerts.size)]!;
+        await lostAlerts(page).filter({ hasText: title }).getByRole("button", { name: "Try again" }).click();
+        move(title, to);
+        count.retried += 1;
+      } else {
+        const write = writes[0]!;
+        await answer(write.kind === "move" && (count.lost === 0 || random(3) === 0));
+      }
+      await settled();
+    }
+    while (writes.length > 0) {
+      await answer(writes[0]!.kind === "move" && random(3) === 0);
+      await settled();
+    }
+
+    // The run did what its name says.
+    expect(count).toMatchObject({ takenOff: 1, putBack: 1 });
+    expect(count.lost).toBeGreaterThan(0);
+    expect(count.retried).toBeGreaterThan(0);
+    expect(count.overlapped).toBeGreaterThan(0);
+    await expect.poll(() => inDatabase(listId), { timeout: WIDE }).toEqual(server);
+    await expectAsReloaded(page, await inDatabase(listId));
+  });
+}

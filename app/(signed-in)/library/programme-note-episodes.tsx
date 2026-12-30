@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 
 import { SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
 import { PendingLine } from "@/app/pending-line";
@@ -8,29 +8,20 @@ import type { EpisodeDetail } from "@/db/access";
 import { IN_FLIGHT } from "@/errors/recovery-buttons";
 import type { TitleKind } from "@/tmdb/mirror";
 import { CheckmarkIcon } from "./checkmark-icon";
-import {
-  EPISODE_NAME_CELL,
-  EPISODE_NUMBER,
-  EPISODE_NUMBER_UP_NEXT,
-  EPISODE_ROW,
-  EPISODE_ROW_UP_NEXT,
-  SEASON_LIST,
-} from "./episode-line";
-import { airDateShort } from "./episode-facts";
-import { coveredUpTo, markUpToCount } from "./mark-up-to";
+import { EpisodeRow, SeasonRows } from "./episode-row";
+import { coveredUpTo, episodesUpTo, markUpToCount } from "./mark-up-to";
 import { MarkUpToDialog } from "./mark-up-to-dialog";
-import { upNextAfterStroke } from "./paint-to-mark";
-import { PaintStrokeBar } from "./paint-stroke-bar";
+import { episodeCount, strokeSummary } from "./paint-to-mark";
 import { usePaintToMark } from "./use-paint-to-mark";
 import { PROGRAMME_NOTE_SECTION } from "./programme-note-section";
-import { HOLD_MS, HOLDABLE, useHoldGesture } from "./use-hold-to-select";
+import { HOLD_MS, HOLDABLE, refuseThisPress, useHoldGesture } from "./use-hold-to-select";
 import { WatchMenu } from "./watch-menu";
 import { SeasonChips } from "./season-chips";
 import { defaultSeason, episodeFullName, groupBySeason } from "./season-grouping";
 import { useLiveEpisodes } from "./use-live-episodes";
-import { finishedSeasons, seasonMarkTarget } from "./title-page";
+import { seasonCounts, seasonMarkTarget, withUpNext } from "./title-page";
 import { useWatchMark } from "./use-watch-mark";
-import { watchMarks, type UpToPress, type WatchNaming, type WatchSubject } from "./watch-marks";
+import { watchMarks, type WatchSubject } from "./watch-marks";
 import {
   RECORDING_GLYPH,
   RECORDING_GLYPH_UP_NEXT,
@@ -82,7 +73,7 @@ export function ProgrammeNoteEpisodes({
   episodes: readonly EpisodeDetail[];
   libraryEntryId: string;
   titleName: string;
-  /** The reader's calendar day, for what *Mark season watched* can reach. */
+  /** The reader's calendar day, for what *Mark season* can reach. */
   today: string;
   /**
    * This show's episodes have not mirrored — `TitleDetailRow.episodesPending`, and issue
@@ -225,44 +216,24 @@ function SeasonList({
 
   const [selectedSeason, setSelectedSeason] = useState(() => defaultSeason(episodes));
 
-  const live = useLiveEpisodes(libraryEntryId, episodes);
+  /* *Up next* and each season's count are read off the ticks on screen, so they move with
+     every mark, stroke and Undo, wherever they were pressed from: the bar's Undo outlives
+     this page. */
+  const live = withUpNext(useLiveEpisodes(libraryEntryId, episodes));
 
-  /* Paint to mark (issue #408): where a recorded stroke moved *Up next* to, until the next
-     server read says the same — for these `episodes` only, so a newer read always wins. */
-  const [moved, setMoved] = useState<{
-    readonly for: readonly EpisodeDetail[];
-    readonly upNext: string | null;
-  } | null>(null);
-  const shown =
-    moved !== null && moved.for === episodes
-      ? live.map((one) =>
-          one.upNext === (one.id === moved.upNext) ? one : { ...one, upNext: one.id === moved.upNext },
-        )
-      : live;
-
-  const seasons = groupBySeason(shown);
+  const seasons = groupBySeason(live);
 
   const [currentSeason, currentEpisodes] =
     seasons.find(([seasonNo]) => seasonNo === selectedSeason) ?? seasons[0];
-
-  /* The stroke just recorded, while its one Undo is on offer. `key` restarts the bar's
-     window when a second stroke lands inside the first one's. */
-  const [stroke, setStroke] = useState<{
-    readonly key: number;
-    readonly count: number;
-    readonly pressing: Promise<UpToPress | null>;
-    readonly naming: WatchNaming;
-    readonly startId: string;
-  } | null>(null);
-  const dismissStroke = useCallback(() => setStroke(null), []);
 
   const list = useRef<HTMLOListElement>(null);
   const paint = usePaintToMark({
     episodes: currentEpisodes,
     today,
     list,
-    onStroke(start, through) {
-      const from = currentEpisodes[start];
+    saving: () => watchMarks.saving(libraryEntryId),
+    startPainting: () => watchMarks.startPainting(libraryEntryId),
+    onStroke(_start, through) {
       const to = currentEpisodes[through];
       // The existing write, exactly: *watched up to* the last filled episode — which also
       // takes any unwatched gap before Up next, as that write always has, and the count
@@ -273,83 +244,62 @@ function SeasonList({
         title: titleName,
         episode: `${markUpToCount(covered)}, through ${episodeFullName(to)}`,
       };
-      const pressing = watchMarks.markUpTo(subject(to), covered.map(subject), naming);
-
-      setMoved({ for: episodes, upNext: upNextAfterStroke(live.map((one) => one.id), to.id) });
-      setStroke((last) => ({
-        key: (last?.key ?? 0) + 1,
-        count: covered.length,
-        pressing,
-        naming,
-        startId: from.id,
-      }));
-      // A lost stroke has nothing to undo: the toast says so, and Up next goes back.
-      void pressing.then((press) => {
-        if (press !== null) return;
-        setStroke((now) => (now?.pressing === pressing ? null : now));
-        setMoved({ for: episodes, upNext: from.id });
+      void watchMarks.markStroke(subject(to), episodesUpTo(live, to).map(subject), naming, {
+        message: strokeSummary(covered.length),
+        undoLabel: `Undo marking ${episodeCount(covered.length)} watched`,
       });
     },
   });
 
-  function undoStroke(): void {
-    if (stroke === null) return;
-    const { pressing, naming, startId } = stroke;
-    setStroke(null);
-    setMoved({ for: episodes, upNext: startId });
-    // The Undo waits for the stroke's own write to land, so it reverses exactly that.
-    void pressing.then((press) =>
-      press === null ? undefined : watchMarks.undoUpTo(press, naming),
-    );
-  }
-
+  const counts = seasonCounts(live);
   const seasonTarget = seasonMarkTarget(live, currentSeason, today);
 
   return (
     <>
       <SeasonChips
         seasons={seasons.map(([seasonNo]) => seasonNo)}
-        finished={finishedSeasons(live)}
+        counts={counts}
         selected={currentSeason}
         onSelect={setSelectedSeason}
-        libraryEntryId={libraryEntryId}
+        titleKey={libraryEntryId}
       />
 
-      <div className="arrive mt-1">
-        {/* No season label: the selected chip above already names the season, and the
-            label under it said the same word twice (the UI overhaul). */}
-        {seasonTarget === null ? null : (
-          <div className="flex justify-end">
+      <SeasonRows
+        seasonNo={currentSeason}
+        listRef={list}
+        action={
+          seasonTarget === null ? null : (
             <button
               type="button"
-              onClick={() => setConfirming(seasonTarget)}
+              onClick={() => {
+                if (!watchMarks.painting()) setConfirming(seasonTarget);
+              }}
               className={SECONDARY_BUTTON_COMPACT}
             >
-              Mark season watched
+              {counts.get(currentSeason)!.watched > 0 ? "Mark the rest" : "Mark season"}
             </button>
-          </div>
-        )}
-        <ol ref={list} className={SEASON_LIST}>
-          {currentEpisodes.map((one, index) => (
-            <EpisodeLine
-              onOpenMenu={setMenuFor}
-              key={one.id}
-              episode={one}
-              painted={
-                paint.through !== null &&
-                paint.start !== null &&
-                index >= paint.start &&
-                index <= paint.through
-              }
-              paint={index === paint.start ? paint : null}
-              covered={coveredUpTo(live, one)}
-              libraryEntryId={libraryEntryId}
-              titleName={titleName}
-              today={today}
-            />
-          ))}
-        </ol>
-      </div>
+          )
+        }
+      >
+        {currentEpisodes.map((one, index) => (
+          <EpisodeLine
+            onOpenMenu={setMenuFor}
+            key={one.id}
+            episode={one}
+            painted={
+              paint.through !== null &&
+              paint.start !== null &&
+              index >= paint.start &&
+              index <= paint.through
+            }
+            paint={index === paint.start ? paint : null}
+            scope={episodesUpTo(live, one)}
+            libraryEntryId={libraryEntryId}
+            titleName={titleName}
+            today={today}
+          />
+        ))}
+      </SeasonRows>
 
       {menuFor === null ? null : (
         <WatchMenu
@@ -362,21 +312,13 @@ function SeasonList({
         />
       )}
 
-      {stroke === null ? null : (
-        <PaintStrokeBar
-          key={stroke.key}
-          count={stroke.count}
-          onUndo={undoStroke}
-          onDone={dismissStroke}
-        />
-      )}
-
       {confirming === null ? null : (
         <MarkUpToDialog
           libraryEntryId={libraryEntryId}
           titleName={titleName}
           through={confirming.through}
           covered={confirming.covered}
+          scope={episodesUpTo(live, confirming.through)}
           onClosed={() => setConfirming(null)}
         />
       )}
@@ -426,15 +368,14 @@ function SeasonList({
  * every glyph inside it is `26px`, so the slot's contents no longer change width when a
  * mark lands, settles, or is taken back. `tests/episode-row-trailing-slot.test.ts` is
  * what holds that.
+ *
+ * The slot itself is `episode-row.tsx`'s `TRAILING` since issue #717.
  */
-const TRAILING = "flex w-20 shrink-0 items-center justify-end gap-2";
 
 /**
- * The Episode Line: the number as a dim numeral; the episode **name** at `16/500`
- * as the actual content; the tick in the trailing slot, or an unaired episode's date.
- * The up-next episode's row is raised, its numeral in `text`, with an *Up next* label under
- * the name (Charcoal §8.6, #403); a watched episode's name is dimmed, and nothing else
- * marks it — issue #139 retired the strike-through this row used to draw over it.
+ * A row of the added title's list: `episode-row.tsx`'s `EpisodeRow`, given its tick, its
+ * holds and its menu. A watched episode's name is dimmed, and nothing else marks it — issue
+ * #139 retired the strike-through this row used to draw over it.
  *
  * ── The three phases of one row ───────────────────────────────────────────────────────
  *
@@ -452,11 +393,9 @@ const TRAILING = "flex w-20 shrink-0 items-center justify-end gap-2";
  *
  * ── Idempotency, one key per outstanding write ───────────────────────────────────────
  *
- * The key names the write, not the press: minted when none is outstanding, reused by every
- * route back to that same write, and cleared only when one of them lands. #88 held one for
- * the life of the row, which was correct while a row could only be marked once. See
- * `watch-marks.ts`'s `mark` for why neither that nor one-per-press is correct once a watch
- * can be taken back.
+ * The key names the write, not the press: `watch-marks.ts`'s top docblock says when one is
+ * made. #88 held one for the life of the row, which was correct while a row could only be
+ * marked once.
  *
  * **The key is no longer this row's, and neither is the rest of the state** — issue #103,
  * fixing the desktop TONIGHT row (`up-next-grid.tsx`, deleted by issue #136) once sitting
@@ -521,7 +460,7 @@ const TRAILING = "flex w-20 shrink-0 items-center justify-end gap-2";
  */
 function EpisodeLine({
   episode,
-  covered,
+  scope,
   libraryEntryId,
   titleName,
   onOpenMenu,
@@ -534,19 +473,18 @@ function EpisodeLine({
   painted?: boolean;
   /** The stroke's binding — on the Up next row only, where a stroke starts. */
   paint?: ReturnType<typeof usePaintToMark> | null;
-  /** Everything unwatched up to and including this episode when there are earlier gaps,
-   *  `null` otherwise — `mark-up-to.ts` owns that rule. Marking this episode then offers
-   *  to mark the earlier ones on its toast. */
-  covered: readonly EpisodeDetail[] | null;
+  scope: readonly EpisodeDetail[];
   libraryEntryId: string;
   titleName: string;
   /** Opens the season's one `WatchMenu` on this episode. */
   onOpenMenu: (episode: EpisodeDetail) => void;
-  /** The reader's day — an episode after it has not aired, and shows its date instead. */
+  /** The reader's day — an episode after it has not aired, and has no tick. */
   today: string;
 }) {
   const fullName = episodeFullName(episode);
-  const earlier = covered?.filter((one) => one.id !== episode.id) ?? [];
+  const subject = (one: EpisodeDetail): WatchSubject => ({ libraryEntryId, episodeId: one.id });
+  const earlier = scope.filter((one) => one.id !== episode.id);
+  const missing = () => earlier.filter((one) => !(watchMarks.read(subject(one))?.watched ?? one.watched));
 
   const { watched, watches, phase, pending, attempt, settle } = useWatchMark({
     initialWatched: episode.watched,
@@ -562,13 +500,23 @@ function EpisodeLine({
       earlier.length === 0
         ? undefined
         : () => ({
-            label: `Also mark ${earlier.length.toLocaleString("en-GB")} earlier`,
-            run: () =>
-              void watchMarks.markUpTo(
-                { libraryEntryId, episodeId: episode.id },
-                earlier.map((one) => ({ libraryEntryId, episodeId: one.id })),
-                { title: titleName, episode: `${markUpToCount(earlier)} before ${fullName}` },
-              ),
+            count: () => missing().length,
+            subscribe(onChange) {
+              const unsubscribes = earlier.flatMap((one) => {
+                const target = subject(one);
+                const view = watchMarks.read(target);
+                return view ? [watchMarks.subscribe(target, view, onChange)] : [];
+              });
+              return () => { for (const unsubscribe of unsubscribes) unsubscribe(); };
+            },
+            run() {
+              const covered = missing();
+              if (covered.length === 0) return;
+              void watchMarks.markUpTo(subject(episode), scope.map(subject), {
+                title: titleName,
+                episode: `${markUpToCount(covered)} before ${fullName}`,
+              });
+            },
           }),
   });
 
@@ -577,15 +525,20 @@ function EpisodeLine({
    * only: the watched mark itself is a button that opens the same menu, so none of the
    * three depends on a gesture a keyboard or a screen reader cannot make.
    */
-  const hold = useHoldGesture(watched ? () => onOpenMenu(episode) : null);
+  const hold = useHoldGesture(watched ? () => {
+    if (!watchMarks.painting()) onOpenMenu(episode);
+  } : null);
 
   function openMenu(event: React.MouseEvent): void {
     event.preventDefault();
-    if (watched) onOpenMenu(episode);
+    if (!watched || watchMarks.painting()) return;
+    // A phone's own long press comes through here too, and may come before the hold's time.
+    refuseThisPress();
+    onOpenMenu(episode);
   }
 
   // Up next is the row's own state now, not a chip on its number (Charcoal §8.6): raised,
-  // lined in coral, labelled, its numeral and ring in `text`. It stops being up next the moment it is
+  // lined in coral, its numeral and ring in `text`. It stops being up next the moment it is
   // marked, so the row settles into an ordinary watched row.
   const upNext = episode.upNext && !watched;
 
@@ -593,96 +546,62 @@ function EpisodeLine({
   const draws = useDrawsMark(phase === "marking");
 
   return (
-    <li
-      className={`${EPISODE_ROW}${upNext ? ` ${EPISODE_ROW_UP_NEXT}` : ""}${watched || paint !== null ? ` ${HOLDABLE}` : ""}`}
+    <EpisodeRow
+      episode={episode}
+      today={today}
+      watched={watched}
+      nameClass={watched && phase === "settled" ? WATCHED_NAME : undefined}
+      upNext={upNext}
+      className={watched || paint !== null ? HOLDABLE : ""}
       {...hold.handlers}
       onContextMenu={openMenu}
       data-holding={hold.holding ? "true" : undefined}
       data-landed={hold.landed ? "true" : undefined}
     >
-      <span className="flex min-w-0 flex-1 items-center gap-3">
-        <span
-          className={upNext ? EPISODE_NUMBER_UP_NEXT : EPISODE_NUMBER}
-          data-numeric
-        >
-          {episode.episodeNo}
-        </span>
-
-        {/* The Named Episode Rule: an episode is always its name. `null` is TMDB not having
-            named it yet — not a licence to print the number a second time in its place. */}
-        <span className={EPISODE_NAME_CELL}>
-          <span
-            className={`block line-clamp-2 ${
-              watched && phase === "settled"
-                ? WATCHED_NAME
-                : upNext
-                  ? "font-semibold"
-                  : ""
-            }`}
-          >
-            {episode.name === null ? "Not yet named" : episode.name}
+      {!watched ? (
+        <MarkWatchedButton
+          label={`Mark ${fullName} watched`}
+          upNext={episode.upNext}
+          filled={painted}
+          paint={paint}
+          onClick={attempt}
+          disabled={pending}
+        />
+      ) : phase === "marking" ? (
+        <span className={RECORDING_HIT_BOX}>
+          <span className={WATCHED_TICK}>
+            <DrawnTick className="block h-4 w-4" draw={draws} onDrawn={settle} />
           </span>
-          {upNext ? <span className="label-line mt-0.5 block text-dim">Up next</span> : null}
         </span>
-
-      </span>
-
-      <span className={TRAILING}>
-        {!watched && episode.airDate !== null && episode.airDate > today ? (
-          // Not aired yet: its date stands where the tick would be (Charcoal §8.6), because
-          // there is nothing to have watched. Only a *known* future date does this. TMDB
-          // leaves `air_date` empty on some long-aired episodes and specials, and a row
-          // with no date keeps its tick rather than lose the only way to mark it.
-          <span className="text-meta text-dim" data-numeric>
-            {airDateShort(episode.airDate, today)}
-          </span>
-        ) : !watched ? (
-          <MarkWatchedButton
-            label={`Mark ${fullName} watched`}
-            upNext={episode.upNext}
-            filled={painted}
-            paint={paint}
-            onClick={() => {
-              // A landed hold is a stroke, and its release's click is not also a tap.
-              if (paint?.hold.consumeSwallowedClick()) return;
-              attempt();
-            }}
-            disabled={pending}
-          />
-        ) : phase === "marking" ? (
-          <span className={RECORDING_HIT_BOX}>
-            <span className={WATCHED_TICK}>
-              <DrawnTick className="block h-4 w-4" draw={draws} onDrawn={settle} />
+      ) : (
+        <>
+          {/* ×2 and up — nothing is stored; it is counted from the watch rows on every
+              read. A single watch is what the mark itself says, so `×1` is never drawn. */}
+          {watches > 1 ? (
+            <span className="code-line text-dim" data-numeric>
+              ×{watches}
             </span>
-          </span>
-        ) : (
-          <>
-            {/* ×2 and up — nothing is stored; it is counted from the watch rows on every
-                read. A single watch is what the mark itself says, so `×1` is never drawn. */}
-            {watches > 1 ? (
-              <span className="code-line text-dim" data-numeric>
-                ×{watches}
-              </span>
-            ) : null}
+          ) : null}
 
-            {/* A button, so Undo, Unwatch and Rewatch are reachable by keyboard and screen
-                reader — not only by holding or right-clicking the row. */}
-            <button
-              type="button"
-              onClick={() => onOpenMenu(episode)}
-              disabled={pending}
-              aria-label={`${fullName}, watched. Change this watch`}
-              aria-haspopup="dialog"
-              className={`${RECORDING_HIT_BOX} ${IN_FLIGHT}`}
-            >
-              <span className={SETTLED_GLYPH}>
-                <CheckmarkIcon className="block h-4 w-4" />
-              </span>
-            </button>
-          </>
-        )}
-      </span>
-    </li>
+          {/* A button, so Undo, Unwatch and Rewatch are reachable by keyboard and screen
+              reader — not only by holding or right-clicking the row. */}
+          <button
+            type="button"
+          onClick={() => {
+            if (!watchMarks.painting()) onOpenMenu(episode);
+          }}
+            disabled={pending}
+            aria-label={`${fullName}, watched. Change this watch`}
+            aria-haspopup="dialog"
+            className={`${RECORDING_HIT_BOX} ${IN_FLIGHT}`}
+          >
+            <span className={SETTLED_GLYPH}>
+              <CheckmarkIcon className="block h-4 w-4" />
+            </span>
+          </button>
+        </>
+      )}
+    </EpisodeRow>
   );
 }
 
@@ -733,6 +652,7 @@ export function MarkWatchedButton({
       disabled={disabled}
       aria-label={label}
       className={`${RECORDING_HIT_BOX} ${IN_FLIGHT}`}
+      ref={paint?.tick}
       {...paint?.handlers}
       data-painting={paint?.through != null ? "" : undefined}
     >

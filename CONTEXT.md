@@ -26,19 +26,28 @@ _Avoid_: Next episode, current episode
 A name TMDB gives an episode before the real one is known, of the form "Episode N". It is
 treated as no name.
 
+### Title page
+
+**Where to watch**:
+The services a title can be streamed on in Canada, never the shops that rent or sell it.
+
 ### Up next
 
 **Tonight**:
-The destination that shows Continue watching and Films to watch — what the reader can watch
-right now — and, under Also ready, up to three **Not started** shows, with a new show leading
-when nothing is in Continue watching. A Not started show starts from its earliest aired
-episode: of the aired episodes in seasons above 0, the one with the lowest season number,
-then the lowest episode number. For most shows that is S1 E1. The first tab, and the screen
-the app opens on.
+The destination for what the reader can watch right now, under the reader's own date. At the top,
+one **pick**: the first of Keep watching, else of Been a while, else the newest added of the films
+to watch and the Not started shows. Under it: Keep watching, Been a while, Films to watch and up to
+three Not started shows, none of them holding the pick. In a wide computer window Coming up's next
+dates stand beside them. Nothing changes place while a mark is still held. A Not started show
+starts from its earliest aired episode: of the aired episodes in seasons above 0, the one with the
+lowest season number, then the lowest episode number. For most shows that is S1 E1. The first tab,
+and the screen the app opens on.
 _Avoid_: Up next (the episode, not the screen), home
 
 **Continue watching**:
-Titles whose Up next episode has aired — something the reader can watch right now.
+Titles whose Up next episode has aired — something the reader can watch right now. Tonight shows
+them as **Keep watching**: the 12 most recently watched, after any title whose episodes are still
+arriving, and without the pick. The rest are under *Been a while*.
 _Avoid_: Watching list, in progress
 
 **Films to watch**:
@@ -50,7 +59,7 @@ A show in the reader's library with no watches that isn't Dropped.
 _Avoid_: Watchlist (for a show), New. "Watchlist" stays the database state.
 
 **Waiting for new episodes**:
-The Library section, and the state tag, for a show that is caught up: every aired episode is
+The Library section and title-page state, for a show that is caught up: every aired episode is
 watched and more are expected. The database value stays `caught_up`. A caught-up show whose
 next episode has a date is also *Coming back*; the section is the state, *Coming back* is the
 schedule.

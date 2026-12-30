@@ -5,40 +5,28 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { groupUpcoming, nextPerTitle } from "@/app/(signed-in)/up-next/upcoming-grouping";
+import { TonightComingUp } from "@/app/(signed-in)/up-next/tonight-coming-up";
+import { nextPerTitle, timelineRows } from "@/app/(signed-in)/up-next/upcoming-grouping";
 import { UpcomingNothing } from "@/app/(signed-in)/up-next/upcoming-nothing";
 import { UpcomingSurface } from "@/app/(signed-in)/up-next/upcoming-surface";
 import type { UpcomingEpisode, UpcomingFilm } from "@/db/access";
 import { ReadFailure } from "@/errors/read-failure";
 
 /**
- * Upcoming, rendered — issues #251 and #252.
+ * Coming up's list, rendered — issues #251, #252 and #774.
  *
  * `tests/upcoming-episodes.test.ts` and `tests/upcoming-films.test.ts` cover what the
- * database returns and `tests/upcoming-grouping.test.ts` covers what day a row falls under
- * and how many days away a film is. This covers the render, and only the parts whose
- * failure nothing else would announce:
+ * database returns, and `tests/upcoming-grouping.test.ts` covers which rows come out of it,
+ * what each says and which heading it is under. This covers the render, and only the parts
+ * whose failure nothing else would announce:
  *
- *  1. **No row shows a time of day, and no row says the time is unknown.** The handoff
- *     draws both and the catalogue can support neither, so this is the one place in #245
- *     where the built screen deliberately diverges from the drawing — and a later edit
- *     "restoring" it would look like a fix.
+ *  1. **No row shows a time of day, and no row says the time is unknown.** The catalogue
+ *     can support neither.
  *  2. **Nothing upcoming is a sentence, and a failed read is not that sentence.** The bug
- *     this whole application is shaped around, on its second page.
- *  3. **An episode with no still keeps the row's measure.** A collapsed row is a layout
- *     fault that reads as a missing episode.
- *  4. **An unnamed episode is not numbered twice.** The Named Episode Rule.
- *
- * #252 adds the films under them, and three more of the same kind:
- *
- *  5. **No release-type chip and no region.** Both are drawn in the handoff and neither is
- *     built, for a cost reason rather than a policy one — so an edit adding them back
- *     would look like completing the screen rather than putting a catalogue request behind
- *     every card.
- *  6. **The sentence answers the whole page.** Each half is absent when it has nothing, and
- *     *no release dates yet* is drawn only when **both** are — a reader with a dated film
- *     and no dated episode must not be told there is nothing coming.
- *  7. **A film with no poster gets the missing-artwork treatment**, not a collapsed card.
+ *     this whole application is shaped around.
+ *  3. **A row keeps its shape** with no poster.
+ *  4. **No release-type chip and no region** on a film.
+ *  5. **Tonight's preview**, which still draws its own rows until #776.
  *
  * ── Why this renders where `tests/up-next-phone-rails.test.ts` reads source ──────────
  *
@@ -46,10 +34,6 @@ import { ReadFailure } from "@/errors/read-failure";
  * router, no `useSyncExternalStore` — so `renderToStaticMarkup` gives the real markup, the
  * way `tests/library-surface.test.ts` and `tests/you-surface.test.ts` already do. The
  * route that draws it is source-read below.
- *
- * **The landing pager is gone (issue #399).** This surface was its second page and is the
- * `/coming-up` route now. The pager's pointer handling lives on in `use-claimed-drag.ts`,
- * driven gesture by gesture in `tests/claimed-drag.test.ts`.
  */
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, "..");
@@ -104,112 +88,119 @@ function render(
   return renderToStaticMarkup(createElement(UpcomingSurface, { episodes, films, today }));
 }
 
-/** The films half alone, for the cases that are only about it. */
-function renderFilms(films: readonly UpcomingFilm[], today = TODAY): string {
-  return render([], films, today);
+/** The text of each row, in order, tags taken out. */
+function rowsOf(markup: string): string[] {
+  return [...markup.matchAll(/<li[^>]*>(.*?)<\/li>/g)].map((match) =>
+    match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+  );
+}
+
+function headingsOf(markup: string): string[] {
+  return [...markup.matchAll(/<h2 id="coming-up-[^"]+"[^>]*>([^<]+)<\/h2>/g)].map(
+    (match) => match[1],
+  );
+}
+
+/** How many rows lead to a title. */
+function rowCount(markup: string): number {
+  return (markup.match(/href="\/titles\//g) ?? []).length;
 }
 
 describe("no row shows a time of day", () => {
-  /**
-   * The prototype's row reads `21:00 · in 4 hours`, or `Time unknown` where it has no
-   * time. TMDB publishes an air date and no air time, so *time unknown* would be the only
-   * state that line ever reached — #245 calls this the one place the handoff cannot be
-   * built as drawn, and says no amendment changes it.
-   */
   it("prints neither a clock time nor a *time unknown*", () => {
-    const markup = render([
-      episodeOn(TODAY),
-      episodeOn("2026-08-25"),
-      episodeOn("2026-08-27"),
-      episodeOn("2026-12-01"),
-    ]);
+    const markup = render(
+      [episodeOn(TODAY), episodeOn("2026-08-25"), episodeOn("2026-12-01")],
+      [filmOn("2026-08-27")],
+    );
 
     expect(markup).not.toMatch(/\b\d{1,2}:\d{2}\b/);
-    expect(markup.toLowerCase()).not.toContain("time unknown");
     expect(markup.toLowerCase()).not.toContain("unknown");
-  });
-
-  /** What it prints instead: which day, from the reader's today — in the heading, or on
-   *  the row under *Later*. */
-  it("prints how far away it is instead", () => {
-    expect(render([episodeOn("2026-08-25")])).toContain(">Tomorrow</h2>");
-    expect(render([episodeOn("2026-12-01")])).toContain(">In 99 days</span>");
   });
 });
 
-describe("rows under their days — Charcoal §8.2", () => {
-  const days = [
-    episodeOn(TODAY),
-    episodeOn("2026-08-25"),
-    episodeOn("2026-08-27"),
-    episodeOn("2026-12-01"),
+describe("one list, under its headings — spec #722, section 11", () => {
+  const episodes = [
+    episodeOn(TODAY, { titleName: "Severance" }),
+    episodeOn("2026-08-27", { titleName: "The Bear" }),
+    episodeOn("2026-12-01", { titleName: "Silo" }),
+  ];
+  const films = [
+    filmOn("2026-08-25", { titleName: "Anora" }),
+    filmOn("2026-09-01", { titleName: "Flow" }),
   ];
 
-  /**
-   * The acceptance criterion, stated as one: the headings on screen are exactly
-   * `groupUpcoming`'s labels, in its order. Which day a row sits under is that module's
-   * answer, and the surface prints it rather than deciding again.
-   */
-  it("heads each day with the grouping module's own label, in its order", () => {
-    const markup = render(days);
-    const headings = [...markup.matchAll(/<h2 id="coming-up-[^"]+"[^>]*>([^<]+)<\/h2>/g)].map(
-      (match) => match[1],
-    );
+  it("heads the rows with the timeline's own labels, in its order", () => {
+    const headings = headingsOf(render(episodes, films));
 
-    expect(headings).toEqual(groupUpcoming(nextPerTitle(days), TODAY).map((group) => group.label));
-    expect(headings).toEqual(["Today", "Tomorrow", "Thursday", "Later"]);
+    expect(headings).toEqual([
+      ...new Set(
+        timelineRows(episodes, films, TODAY, "each-day").map((row) => row.heading.label),
+      ),
+    ]);
+    expect(headings).toEqual([
+      "Today",
+      "Tomorrow",
+      "Later this week",
+      "Next week",
+      "December 2026",
+    ]);
   });
 
-  /** The date sits beside the heading in Meta: weekday and date beside *Today* and
-   *  *Tomorrow*, the date alone beside a weekday that already names itself, and nothing
-   *  beside *Later*, which holds many days. */
-  it("sets each single day's date beside its heading, and none beside Later", () => {
-    const markup = render(days);
-
-    expect(markup).toMatch(/>Today<\/h2><span[^>]*>Mon 24 Aug<\/span>/);
-    expect(markup).toMatch(/>Tomorrow<\/h2><span[^>]*>Tue 25 Aug<\/span>/);
-    expect(markup).toMatch(/>Thursday<\/h2><span[^>]*>27 Aug<\/span>/);
-    expect(markup).toMatch(/>Later<\/h2><\/div>/);
+  it("says each row's date, name, what and when, films and episodes alike", () => {
+    expect(rowsOf(render(episodes, films))).toEqual([
+      "24 Aug Severance S2 E4 · today",
+      "25 Aug Anora Film · tomorrow",
+      "27 Aug The Bear S2 E4 · in 3 days",
+      "1 Sept Flow Film · in 8 days",
+      "1 Dec Silo S2 E4 · in 3 months",
+    ]);
   });
 
-  /** A row under a single day leaves the distance to its heading and ends in a chevron. A
-   *  row under *Later* carries its own date and, in the chevron's place, its countdown. */
-  it("dates and counts down only the rows under Later", () => {
-    const soon = render([episodeOn("2026-08-27")]);
-    expect(soon).not.toContain("In 3 days</span>");
-    expect(soon).toContain('d="M9 6l6 6-6 6"');
-
-    const later = render([episodeOn("2026-12-01", { episodeName: null })]);
-    expect(later).toContain(">S02 · E04 · 1 Dec</p>");
-    expect(later).toMatch(/>In 99 days<\/span>/);
-    expect(later).not.toContain('d="M9 6l6 6-6 6"');
-  });
-
-  it("keeps the read's order inside a day", () => {
+  it("says what follows under the row it follows", () => {
     const markup = render([
-      episodeOn(TODAY, { titleName: "First" }),
-      episodeOn(TODAY, { titleName: "Second" }),
+      episodeOn(TODAY, { libraryEntryId: "show", episodeNo: 4 }),
+      episodeOn("2026-09-07", { libraryEntryId: "show", episodeNo: 5 }),
     ]);
 
-    expect(markup.indexOf("First")).toBeLessThan(markup.indexOf("Second"));
+    expect(rowsOf(markup)).toEqual([
+      "24 Aug Severance S2 E4 · today Then 1 more this season",
+    ]);
+  });
+
+  it("gives each row its own date, for a machine to read too", () => {
+    expect(render([episodeOn("2026-12-01")])).toContain('<time dateTime="2026-12-01"');
+  });
+
+  /** A link with no label of its own is named by what is drawn in it, in the order drawn. */
+  it("leaves a row's name to its words", () => {
+    expect(render([episodeOn(TODAY)], [filmOn("2026-09-05")])).not.toContain("aria-label=");
   });
 });
 
 describe("nothing upcoming, and a read that failed", () => {
-  /** The handoff's own sentence, not a blank page and not one of the other two empty
-   *  states on this route. */
   it("renders the handoff's sentence when there is nothing coming", () => {
     const markup = render([]);
 
     expect(markup).toContain("No release dates yet");
     expect(markup).toContain("Nothing you keep has a date announced.");
+    expect(markup).not.toContain('id="coming-up-');
+  });
+
+  /** A read a day wide can hold nothing but yesterday, which is nothing for this reader. */
+  it("renders it when everything read is already past", () => {
+    expect(render([episodeOn("2026-08-23")], [filmOn("2026-08-23")])).toContain(
+      "No release dates yet",
+    );
+  });
+
+  it("draws rows and no sentence with films alone, and with episodes alone", () => {
+    expect(render([], [filmOn("2026-09-05")])).not.toContain("No release dates yet");
+    expect(render([episodeOn(TODAY)])).not.toContain("No release dates yet");
   });
 
   /**
-   * The one this application is shaped around. *No release dates yet* is exactly as
-   * plausible a lie as *you're caught up* was, so the two treatments must not be able to
-   * be mistaken for each other: the empty state is centred and has no rule, the failure is
-   * left-aligned, accented and carries a reference id.
+   * *No release dates yet* is exactly as plausible a lie as *you're caught up* was, so the
+   * two treatments must not be able to be mistaken for each other.
    */
   it("looks nothing like the read-failure treatment", () => {
     const empty = renderToStaticMarkup(createElement(UpcomingNothing));
@@ -217,18 +208,13 @@ describe("nothing upcoming, and a read that failed", () => {
       createElement(ReadFailure, { reference: "abc123", retry: () => {} }),
     );
 
-    // The empty state heads as a title, the failure at Row size, and only the failure
-    // carries a reference.
     expect(empty).toContain("bill-title");
     expect(failed).not.toContain("bill-title");
     expect(failed).toContain("text-row font-semibold");
     expect(failed).toContain("abc123");
     expect(empty).not.toContain("abc123");
-    expect(empty).not.toContain("No release dates yet".toLowerCase());
   });
 
-  /** And it borrows neither of the two sentences already on this route.
-   *  These read differently and must not share copy. */
   it("does not borrow the landing screen's or the desktop's empty sentence", () => {
     const markup = render([]);
 
@@ -238,263 +224,151 @@ describe("nothing upcoming, and a read that failed", () => {
 });
 
 describe("a row that is missing something", () => {
-  /**
-   * The row draws the **show's poster**, not the episode's still.
-   *
-   * Every episode here is unaired and TMDB nearly always has no still for one — so the
-   * old row drew an empty frame on every row of the list, which is what #245's user story
-   * 48 was protecting the *measure* of. The measure still holds; there is now a picture
-   * inside it.
-   */
+  const POSTER = 'class="poster w-12 shrink-0 [--poster-radius:var(--radius-1)]"';
+
   it("draws the show's poster rather than the episode's still", () => {
     const markup = render([episodeOn(TODAY)]);
 
     expect(markup).toContain("/severance.jpg");
-    // The still's own frame is gone from this row entirely — it never had anything in it.
-    expect(markup).not.toContain('class="still');
-    expect(markup).toContain('class="poster w-9 shrink-0 [--poster-radius:var(--radius-1)]"');
+    expect(markup).not.toContain("/still.jpg");
+    expect(markup).toContain(POSTER);
   });
 
-  /**
-   * And a show TMDB has no poster for keeps the frame and shows its initials, rather than
-   * the empty rectangle every row of this list used to be — `app/poster.tsx`'s fallback,
-   * which is exactly the case it was built for.
-   */
-  it("falls back to the show's initials when there is no poster", () => {
-    const markup = render([episodeOn(TODAY, { posterPath: null })]);
+  it("keeps the poster's frame and shows initials when there is no poster", () => {
+    const markup = render(
+      [episodeOn(TODAY, { posterPath: null })],
+      [filmOn(TODAY, { posterPath: null })],
+    );
 
     expect(markup).not.toContain("<img");
-    expect(markup).toContain('class="poster w-9 shrink-0 [--poster-radius:var(--radius-1)]"');
-    // `Severance` — one word, one initial.
+    expect(markup.split(POSTER)).toHaveLength(3);
     expect(markup).toContain(">S<");
+    expect(markup).toContain(">OBA<");
   });
 
-  /** An episode announced without a name prints its code and stops. The number is not
-   *  repeated in the name's place — *never referred to by number alone*,
-   *  which the code has already satisfied once. */
+  /** A name of nothing, of spaces or of markup still leaves a row that says when and links. */
+  it.each(["", "   ", "<>", "****", "<b>x</b>"])("draws a row for a title named %j", (name) => {
+    const markup = render([episodeOn(TODAY, { titleName: name, posterPath: null })]);
+
+    expect(rowCount(markup)).toBe(1);
+    expect(markup).toContain("S2 E4 · today");
+    expect(markup).not.toContain("<b>");
+  });
+
+  /** An episode announced without a name reads as any other: the row prints no episode name. */
   it("does not number an unnamed episode twice", () => {
-    const markup = render([episodeOn(TODAY, { episodeName: null })]);
-
-    // The visible line is the code and nothing after it — no `S02 · E04 · Episode 4`, and
-    // no bare `4` standing in for a name TMDB has not published.
-    expect(markup).toContain(">S02 · E04</p>");
-    // And what a screen reader hears says the code once, then when.
-    expect(markup).toContain('aria-label="Severance — S02 · E04 — Today"');
-  });
-
-  /** The name is off the Meta line, which the boards set as code and count alone — most of
-   *  these episodes are unnamed slots — but a screen reader still hears it. */
-  it("names the episode to a screen reader, and not on the Meta line", () => {
-    const markup = render([episodeOn(TODAY)]);
-
-    expect(markup).toContain('aria-label="Severance — S02 · E04, Woe&#x27;s Hollow — Today"');
-    expect(markup).toContain(">S02 · E04</p>");
-  });
-
-  it("counts what else of the show is announced", () => {
-    const markup = render([episodeOn(TODAY), episodeOn("2026-08-31"), episodeOn("2026-09-07")]);
-
-    expect(markup).not.toContain("+2 remaining");
-    const show = render([
-      episodeOn(TODAY, { libraryEntryId: "one-show" }),
-      episodeOn("2026-08-31", { libraryEntryId: "one-show" }),
-      episodeOn("2026-09-07", { libraryEntryId: "one-show" }),
+    expect(rowsOf(render([episodeOn(TODAY, { episodeName: null })]))).toEqual([
+      "24 Aug Severance S2 E4 · today",
     ]);
-    expect(show).toContain(">S02 · E04 · +2 remaining</p>");
   });
 });
 
 describe("where a row goes", () => {
-  /** The episode's own page — its own route since #289, carrying the episode's id and no
-   *  entry beside it. The same destination a season row reaches, so an episode behaves the
-   *  same way everywhere. */
-  it("links to the episode's own route", () => {
-    const one = episodeOn(TODAY);
-    const markup = render([one]);
+  it("links to the title, for an episode and for a film", () => {
+    const episode = episodeOn(TODAY);
+    const film = filmOn("2026-09-05");
+    const markup = render([episode], [film]);
 
-    /* The title, not the episode: `/episodes/[episodeId]` is deleted, and what an
-       upcoming row can lead to is the show it announces. */
-    expect(markup).toContain(`href="/titles/${one.libraryEntryId}"`);
-    expect(markup).not.toContain(`/library/${one.libraryEntryId}/episode/`);
+    expect(markup).toContain(`href="/titles/${episode.libraryEntryId}"`);
+    expect(markup).toContain(`href="/titles/${film.libraryEntryId}"`);
   });
 });
 
-describe("the films you are waiting for", () => {
-  /** The section, its head, the date and the countdown — the whole of what #252 draws. */
-  it("draws a dated film with its date and its countdown", () => {
-    const markup = renderFilms([filmOn("2026-09-05")]);
-
-    expect(markup).toContain(">Upcoming films</h2>");
-    expect(markup).toContain("One Battle After Another");
-    expect(markup).toContain(">5 Sept 2026 · In 12 days<");
-  });
-
-  /**
-   * The three the acceptance criteria name — one day, several days, and the day of
-   * release. Zero is the one an `In ${days} days` alone gets wrong, and it is the day a
-   * reader has been waiting for.
-   */
-  it("reads correctly at one day, several days and the day of release", () => {
-    expect(renderFilms([filmOn(TODAY)])).toContain(" · Today<");
-    expect(renderFilms([filmOn("2026-08-25")])).toContain(" · Tomorrow<");
-    expect(renderFilms([filmOn("2026-09-27")])).toContain("In 34 days");
-  });
-
-  /** *In 0 days* and *In 1 day* are the two the words above exist to prevent. */
-  it("never counts down in zeroes or in a singular day", () => {
-    const markup = renderFilms([filmOn(TODAY), filmOn("2026-08-25"), filmOn("2026-09-05")]);
-
-    expect(markup).not.toContain("In 0 days");
-    expect(markup).not.toContain("In 1 day");
-  });
-
-  /**
-   * A film released yesterday is not something you are waiting for — it is on the films
-   * rail one page over, which is where a reader goes to watch it. The read deliberately
-   * returns a day wider than the reader's own so no evening is missing from it, and this
-   * is where that extra day is spent.
-   */
-  it("drops a film whose release date has passed", () => {
-    const markup = renderFilms([
-      filmOn("2026-08-23", { titleName: "Already Out" }),
-      filmOn("2026-09-05", { titleName: "Still Coming" }),
-    ]);
-
-    expect(markup).toContain("Still Coming");
-    expect(markup).not.toContain("Already Out");
-  });
-
-  /**
-   * The countdown is the reader's, not the server's. The same list at the same instant
-   * reads *Today* for a reader whose day it already is and *Tomorrow* for one whose day it
-   * is not — which is the whole reason `today` is an argument to this component rather
-   * than a `new Date()` inside it.
-   */
-  it("counts down against the day it is handed rather than any clock", () => {
-    const film = filmOn("2026-08-25");
-
-    expect(render([], [film], "2026-08-25")).toContain(" · Today<");
-    expect(render([], [film], "2026-08-24")).toContain(" · Tomorrow<");
-  });
-
-  /**
-   * `Poster` holds the `2/3` measure through the `poster` utility, so a film TMDB has no
-   * artwork for keeps the card's measure and shows the ground — no glyph, no apology, and
-   * no card that has quietly shrunk to the height of its own text.
-   */
-  it("keeps the poster's frame when there is no poster", () => {
-    const withArt = renderFilms([filmOn("2026-09-05")]);
-    const without = renderFilms([filmOn("2026-09-05", { posterPath: null })]);
-
-    expect(withArt).toContain("<img");
-    expect(without).not.toContain("<img");
-    expect(without).toContain('class="poster ');
-    // And it still says everything it knows about the film.
-    expect(without).toContain("In 12 days");
-  });
-
-  /** A card navigates to the film's own page — `/titles/{entryId}` since #290, like every
-   *  other film card in the build. */
-  it("links to the film at the address a held title has", () => {
-    const film = filmOn("2026-09-05");
-
-    expect(renderFilms([film])).toContain(`href="/titles/${film.libraryEntryId}"`);
-  });
-
-  /**
-   * **The subtraction, asserted.** The handoff draws `Theatrical` and `· Canada`; both are
-   * a catalogue request per film on a list surface and both go stale, so #252 leaves them
-   * out. Without this, an edit restoring them would read as completing the screen.
-   */
+describe("a film's row", () => {
+  /** The handoff draws `Theatrical` and `· Canada`; neither is read (#252). */
   it("shows no release-type chip and no region", () => {
-    const markup = renderFilms([
-      filmOn(TODAY),
-      filmOn("2026-09-05"),
-      filmOn("2026-12-12"),
-    ]);
+    const markup = render([], [filmOn(TODAY), filmOn("2026-09-05"), filmOn("2026-12-12")]);
 
-    for (const word of ["Theatrical", "Digital", "Physical", "Limited", "Premiere"]) {
+    for (const word of ["Theatrical", "Digital", "Physical", "Limited", "Premiere", "Canada"]) {
       expect(markup).not.toContain(word);
     }
-    // The line is the date and the countdown and nothing else: no `· Canada` after it.
-    expect(markup).toContain(">5 Sept 2026 · In 12 days<");
-    expect(markup).not.toMatch(/days\s*·/);
   });
 
-  /**
-   * **One dim line, and no accent.** The countdown was accented under its own amendment
-   * (#252) to tell it from the date above it. The accent never sets text now (spec #638,
-   * section 1); the Rail joins the two on one dim line (§8.2) and the `·` does the telling
-   * apart. Nothing about the card is chromatic.
-   */
-  it("sets the date and the countdown on one dim line, with no accent", () => {
-    const markup = renderFilms([filmOn("2026-09-05")]);
-
-    expect(markup).toMatch(/text-dim[^>]*>5 Sept 2026 · In 12 days</);
-    expect(markup).not.toContain("text-accent");
+  it("sets its words with no accent", () => {
+    expect(render([], [filmOn("2026-09-05")])).not.toContain("text-accent");
   });
 
-  /** Soonest first, which is the read's order and is passed through rather than re-sorted
-   *  here — the countdown under the first card is the smallest number on the rail. */
-  it("keeps the read's order", () => {
-    const markup = renderFilms([
-      filmOn("2026-09-05", { titleName: "Nearest" }),
-      filmOn("2026-12-12", { titleName: "Furthest" }),
+  it("counts against the day it is handed rather than any clock", () => {
+    const film = filmOn("2026-08-25");
+
+    expect(render([], [film], "2026-08-25")).toContain("Film · today");
+    expect(render([], [film], "2026-08-24")).toContain("Film · tomorrow");
+  });
+});
+
+describe("how many rows a show has", () => {
+  it("draws a row on each day it airs in the next 7", () => {
+    const markup = render([
+      episodeOn(TODAY, { libraryEntryId: "daily", episodeNo: 1 }),
+      episodeOn("2026-08-25", { libraryEntryId: "daily", episodeNo: 2 }),
     ]);
 
-    expect(markup.indexOf("Nearest")).toBeLessThan(markup.indexOf("Furthest"));
+    expect(rowCount(markup)).toBe(2);
+  });
+
+  /** A show with a season already scheduled must not fill the screen with itself. */
+  it("draws no row past the 7 days for a show that has one in them", () => {
+    const markup = render(
+      [TODAY, "2026-08-31", "2026-09-07", "2026-09-14"].map((day, index) =>
+        episodeOn(day, { libraryEntryId: "weekly", episodeNo: index + 1 }),
+      ),
+    );
+
+    expect(rowCount(markup)).toBe(1);
+  });
+
+  it("draws one row for a show with nothing in the 7", () => {
+    const markup = render([
+      episodeOn("2026-09-07", { libraryEntryId: "later", episodeNo: 1 }),
+      episodeOn("2026-09-14", { libraryEntryId: "later", episodeNo: 2 }),
+    ]);
+
+    expect(rowCount(markup)).toBe(1);
   });
 });
 
-describe("the two halves, and the one sentence", () => {
-  /**
-   * The sentence is the page's and belongs to neither half. A reader with a dated film and
-   * no dated episode is not looking at an empty Upcoming, and telling them there is
-   * nothing coming while a countdown sits under it would be the page contradicting itself.
-   */
-  it("does not claim the page is empty when only the films half has anything", () => {
-    const markup = renderFilms([filmOn("2026-09-05")]);
+describe("Tonight's preview, unchanged until #776", () => {
+  const preview = (episodes: readonly UpcomingEpisode[]) =>
+    renderToStaticMarkup(createElement(TonightComingUp, { episodes, today: TODAY }));
 
-    expect(markup).not.toContain("No release dates yet");
-    expect(markup).toContain("In 12 days");
+  it("draws each show once, its date in the meta line and its countdown beside it", () => {
+    const markup = preview([
+      episodeOn(TODAY, { libraryEntryId: "show", episodeNo: 4 }),
+      episodeOn("2026-08-25", { libraryEntryId: "show", episodeNo: 5 }),
+    ]);
+
+    expect(rowCount(markup.replace('href="/coming-up"', ""))).toBe(1);
+    expect(markup).toContain(">S2 E4 · 24 Aug · +1 remaining</p>");
+    expect(markup).toContain(">Today</span>");
+    expect(markup).toContain(
+      'aria-label="Severance — S2 E4, Woe&#x27;s Hollow — +1 remaining — Today"',
+    );
   });
 
-  it("does not claim the page is empty when only the episodes half has anything", () => {
-    const markup = render([episodeOn(TODAY)]);
+  it("stops at three, and draws nothing over no dates", () => {
+    const markup = preview([1, 2, 3, 4].map((day) => episodeOn(`2026-09-0${day}`)));
 
-    expect(markup).not.toContain("No release dates yet");
-    expect(markup).toContain("Severance");
+    expect(rowCount(markup)).toBe(3);
+    expect(preview([])).toBe("");
   });
 
-  /** And each half is absent rather than empty-headed, per section. */
-  it("draws no head over a half that has nothing", () => {
-    expect(renderFilms([filmOn("2026-09-05")])).not.toContain('id="coming-up-');
-    expect(render([episodeOn(TODAY)])).not.toContain("Upcoming films");
-  });
+  /** The preview takes the soonest episode of a show and counts the rest. */
+  it("takes the soonest episode of each show", () => {
+    const [only, ...rest] = nextPerTitle([
+      episodeOn(TODAY, { libraryEntryId: "jojo", episodeNo: 2 }),
+      episodeOn("2026-08-31", { libraryEntryId: "jojo", episodeNo: 3 }),
+      episodeOn("2026-09-07", { libraryEntryId: "jojo", episodeNo: 4 }),
+    ]);
 
-  /** Both empty is the one case the sentence is for. */
-  it("draws the sentence only when both halves are empty", () => {
-    const markup = render([], []);
-
-    expect(markup).toContain("No release dates yet");
-    expect(markup).not.toContain('id="coming-up-');
-    expect(markup).not.toContain("Upcoming films");
-  });
-
-  /** Episodes above, films under them — the handoff's order. */
-  it("draws the episodes above the films", () => {
-    const markup = render([episodeOn(TODAY)], [filmOn("2026-09-05")]);
-
-    expect(markup.indexOf(">Today</h2>")).toBeGreaterThan(-1);
-    expect(markup.indexOf(">Today</h2>")).toBeLessThan(markup.indexOf("Upcoming films"));
+    expect(rest).toEqual([]);
+    expect(only).toMatchObject({ episodeNo: 2, more: 2 });
   });
 });
 
-describe("Coming up is a route of its own, with both halves and one day", () => {
+describe("Coming up is a route of its own, with both reads and one day", () => {
   const page = sourceAt(PAGE);
 
-  /** What the pager's second page showed, and nothing else — slice 7 redraws it. */
-  it("draws the surface the pager's second page drew", () => {
+  it("hands the surface both reads and the reader's day", () => {
     expect(page).toMatch(
       /<UpcomingSurface\s+episodes=\{episodes\}\s+films=\{films\}\s+today=\{today\}\s*\/>/,
     );
@@ -517,7 +391,7 @@ describe("Coming up is a route of its own, with both halves and one day", () => 
 
   /** Both reads go through the cache under the `up-next` tag, so a write on Tonight cannot
    *  leave Coming up describing a watchlist that has moved. */
-  it("reads both halves of Upcoming through the cache", () => {
+  it("reads both through the cache", () => {
     expect(page).toContain("cachedUpcomingEpisodes(userId)");
     expect(page).toContain("cachedUpcomingFilms(userId)");
   });
@@ -558,98 +432,5 @@ describe("Coming up is a route of its own, with both halves and one day", () => 
     const boundary = sourceAt("app/(signed-in)/coming-up/error.tsx");
     expect(boundary).toContain("<ReadFailure");
     expect(boundary).toContain("referenceForBoundary");
-  });
-});
-
-/** How many episode rows the surface drew — one `<li>` each, counted by the link inside
- *  it, which no other part of this screen renders.
- *
- *  It counted `/episodes/` links until that route was deleted; an upcoming row leads to the
- *  title now, like every other press in the application. */
-function rowCount(markup: string): number {
-  return (markup.match(/href="\/titles\//g) ?? []).length;
-}
-
-describe("one row per show, not one per episode", () => {
-  /**
-   * **The bug this suite exists for.**
-   *
-   * `listUpcomingEpisodes` returns every future-dated episode of every show you are
-   * watching. The surface drew a row for each, so a show with a season already scheduled
-   * — an anime dropping weekly for three months — filled the whole screen with itself:
-   * nine rows of the same name, the same poster, differing only in a number and a date.
-   *
-   * It is the kind of thing that reads as *working* on a library of four titles and only
-   * shows up on a real one, which is why it is asserted rather than looked at.
-   */
-  it("draws a show once however many episodes it has announced", () => {
-    const markup = render([
-      episodeOn(TODAY, { titleName: "JoJo's Bizarre Adventure", libraryEntryId: "jojo" }),
-      episodeOn("2026-08-31", { titleName: "JoJo's Bizarre Adventure", libraryEntryId: "jojo" }),
-      episodeOn("2026-09-07", { titleName: "JoJo's Bizarre Adventure", libraryEntryId: "jojo" }),
-    ]);
-
-    // Rows, not name occurrences: the title appears in the `aria-label` as well as the
-    // visible line, so counting the name counts each row twice.
-    expect(rowCount(markup)).toBe(1);
-  });
-
-  /** Two shows are two rows — the collapse is per show and not a cap on the list. */
-  it("still draws every show", () => {
-    const markup = render([
-      episodeOn(TODAY, { titleName: "Severance", libraryEntryId: "sev" }),
-      episodeOn(TODAY, { titleName: "The Bear", libraryEntryId: "bear" }),
-    ]);
-
-    expect(markup).toContain("Severance");
-    expect(markup).toContain("The Bear");
-  });
-
-  /**
-   * The row keeps the **soonest** episode and counts the rest. The query orders by air
-   * date, so the first row seen for a show is its soonest — this asserts the collapse
-   * preserves that rather than keeping whichever it happened to see last.
-   */
-  it("keeps the soonest episode and counts what is behind it", () => {
-    const collapsed = nextPerTitle([
-      episodeOn(TODAY, { libraryEntryId: "jojo", episodeNo: 2 }),
-      episodeOn("2026-08-31", { libraryEntryId: "jojo", episodeNo: 3 }),
-      episodeOn("2026-09-07", { libraryEntryId: "jojo", episodeNo: 4 }),
-    ]);
-
-    expect(collapsed).toHaveLength(1);
-    expect(collapsed[0]?.episodeNo).toBe(2);
-    expect(collapsed[0]?.more).toBe(2);
-  });
-
-  /** A show with one episode dated says nothing about a remainder that does not exist. */
-  it("says nothing about a remainder when there is none", () => {
-    const markup = render([episodeOn(TODAY, { libraryEntryId: "one" })]);
-
-    expect(markup).not.toContain("remaining");
-  });
-
-  it("says how many are behind it when there are", () => {
-    const markup = render([
-      episodeOn(TODAY, { libraryEntryId: "jojo", episodeNo: 2 }),
-      episodeOn("2026-08-31", { libraryEntryId: "jojo", episodeNo: 3 }),
-    ]);
-
-    expect(markup).toContain("+1 remaining");
-  });
-
-  /**
-   * Collapsing has to happen **before** the day grouping, or a show still appears once per
-   * day it airs — which is the bug, arrived at by a different route. This is the ordering
-   * assertion: three episodes on three different days, one row.
-   */
-  it("collapses across days, not within them", () => {
-    const markup = render([
-      episodeOn(TODAY, { titleName: "Severance", libraryEntryId: "sev" }),
-      episodeOn("2026-08-25", { titleName: "Severance", libraryEntryId: "sev" }),
-      episodeOn("2026-09-20", { titleName: "Severance", libraryEntryId: "sev" }),
-    ]);
-
-    expect(rowCount(markup)).toBe(1);
   });
 });

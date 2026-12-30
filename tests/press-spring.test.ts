@@ -835,7 +835,11 @@ describe("the press has a trigger, and there is one of it", () => {
       /addEventListener\(\s*"pointerdown"/.test(codeOf(file)),
     );
 
-    expect(listening).toEqual([ROOT_CLIENT_COMPONENT]);
+    // The other one marks no press: it is on only after a hold has opened something, to
+    // hear the next press start (`refuseThisPress`, issue #731).
+    expect(listening.sort()).toEqual(
+      [ROOT_CLIENT_COMPONENT, "app/(signed-in)/library/use-hold-to-select.ts"].sort(),
+    );
   });
 
   /** The root layout renders `<html>` and holds the metadata. It stays a server component,
@@ -918,6 +922,8 @@ const PRESS_CALL_SITES: Readonly<Record<string, readonly Register[]>> = {
   /* A list's card on Lists — the whole card is the link since Charcoal (#402), a surface. */
   "app/(signed-in)/lists/list-row.tsx": ["surface"],
   "app/(signed-in)/up-next/film-row.tsx": ["surface"],
+  /* The Not started row, in a file of its own since #766. */
+  "app/(signed-in)/up-next/tonight-not-started-row.tsx": ["surface"],
   /* The Up next row, which replaced the rail's tile. **Two surface sites in one file**,
      which is new and is not a second register: an episode row and a pending row are the
      same surface at two states of the same title, and they are two elements because one
@@ -925,8 +931,7 @@ const PRESS_CALL_SITES: Readonly<Record<string, readonly Register[]>> = {
      episode row is `RECORDING_HIT_BOX`'s, declared in `watch-mark-motion.tsx` below and
      not spelled here. */
   "app/(signed-in)/up-next/up-next-episode-row.tsx": ["surface", "surface"],
-  "app/(signed-in)/up-next/upcoming-films.tsx": ["surface"],
-  "app/(signed-in)/up-next/upcoming-row.tsx": ["surface"],
+  "app/(signed-in)/up-next/upcoming-row.tsx": ["surface", "surface"],
   "app/(signed-in)/you/you-title-tile.tsx": ["surface"],
 
   // Bare controls — a 44px hit box with no surface of its own. Scale and the pop and
@@ -1053,6 +1058,7 @@ describe("every pressable call site declares a register or is deliberately left 
       "app/(signed-in)/search/search-surface.tsx",
       "app/(signed-in)/search/where-up-to.tsx",
       "app/(signed-in)/up-next/film-row.tsx",
+      "app/(signed-in)/up-next/tonight-not-started-row.tsx",
       "app/(signed-in)/up-next/up-next-card.tsx",
       "app/(signed-in)/up-next/up-next-episode-row.tsx",
       "app/tab-bar.tsx",

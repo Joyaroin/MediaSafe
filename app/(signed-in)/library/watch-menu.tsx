@@ -27,12 +27,13 @@ import { watchMarks } from "./watch-marks";
  *
  * ── Rewatch is back, and it is the same write the check makes ────────────────────────
  *
- * `watchMarks.mark` on an already-watched episode, which mints a fresh key and writes a
- * second `watch` row — a rewatch, in exactly the domain's sense. Nothing about the data
- * model changed to allow this; the button was deleted and the rows never stopped existing.
+ * `watchMarks.rewatch` on an already-watched episode, which writes a second `watch` row —
+ * a rewatch, in exactly the domain's sense. Nothing about the data model changed to allow
+ * this; the button was deleted and the rows never stopped existing. An earlier *Rewatch*
+ * not known to be saved has its key used again, unless a removal that landed, or may still
+ * land, was pressed since.
  *
- * It is `attempt` rather than a new store call because it *is* the mark: the row's own
- * optimistic appearance, the same idempotency key discipline, the same lost-write toast.
+ * It *is* the mark: the row's own optimistic appearance, the same idempotency key discipline, the same lost-write toast.
  * The tick draws again, which is right — a watch was recorded.
  *
  * ── One dialog, not one per row ──────────────────────────────────────────────────────
@@ -117,19 +118,22 @@ export function WatchMenu({
   const watches = watchMarks.read(subject)?.watches ?? initialWatches;
 
   function rewatch(): void {
+    if (!ref.current?.open || watchMarks.painting()) return;
     // Closed first, then written — `MarkUpToDialog`'s order and its reason: the row
     // behind this dialog is the feedback, and it has already changed by the time the
     // request leaves.
-    ref.current?.close();
-    void watchMarks.mark(subject, naming);
+    ref.current.close();
+    void watchMarks.rewatch(subject, naming);
   }
 
   function undo(): void {
+    if (watchMarks.painting()) return;
     ref.current?.close();
     void watchMarks.undo(subject, naming);
   }
 
   function unwatch(): void {
+    if (watchMarks.painting()) return;
     // Still the same write it always made — issue #315 only moves the press that starts
     // it behind a confirmation. Closed first, then written, `MarkUpToDialog`'s order and
     // its reason: the row behind this dialog is the feedback, and it has already changed

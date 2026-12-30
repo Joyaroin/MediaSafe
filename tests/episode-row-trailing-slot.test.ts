@@ -96,8 +96,9 @@ function negativeMarginBlock(classes: string): number {
 const EPISODES_SOURCE = sourceAt("app/(signed-in)/library/programme-note-episodes.tsx");
 const MOTION_SOURCE = sourceAt("app/(signed-in)/library/watch-mark-motion.tsx");
 const ROW_SOURCE = sourceAt("app/(signed-in)/library/episode-line.ts");
+const SLOT_SOURCE = sourceAt("app/(signed-in)/library/episode-row.tsx");
 
-const TRAILING = classStringNamed(EPISODES_SOURCE, "TRAILING");
+const TRAILING = classStringNamed(SLOT_SOURCE, "TRAILING");
 const EPISODE_ROW = classStringNamed(ROW_SOURCE, "EPISODE_ROW");
 const RECORDING_HIT_BOX = classStringNamed(MOTION_SOURCE, "RECORDING_HIT_BOX");
 
@@ -124,7 +125,7 @@ function markBox(): SlotItem {
  * **There are two widths, not seven.** Everything the slot holds is now a box: the mark
  * in `RECORDING_HIT_BOX`'s `44px` square — accent check, settled check, or undo arrow,
  * all three the same box. *Watched up to here* no longer sits beside it: issue #357 moved
- * that write to *Mark season watched* and the toast after a mark. No
+ * that write to *Mark season* and the toast after a mark. No
  * state carries text, which is why the `GLYPH` width table this file used to open with is
  * gone rather than trimmed: nothing left in this slot has a typeface.
  *
@@ -208,10 +209,11 @@ describe("the episode row's trailing slot", () => {
     // *Rewatch*, *Unwatch*, *Up next* and the mid-sweep *Watched* are all gone from this
     // slot, and a text pill is the only thing that ever made it wider than its boxes. So
     // this is what stops one coming back without the slot being re-measured for it.
-    const opening = EPISODES_SOURCE.indexOf("<span className={TRAILING}>");
-    if (opening < 0) throw new Error("no trailing slot found in the row");
-    const slot = EPISODES_SOURCE.slice(opening, EPISODES_SOURCE.indexOf("</span>\n\n", opening))
-      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+    // What the slot holds is what the added title's row hands `EpisodeRow` as its children.
+    const opening = EPISODES_SOURCE.indexOf("<EpisodeRow\n");
+    const closing = EPISODES_SOURCE.indexOf("</EpisodeRow>", opening);
+    if (opening < 0 || closing < 0) throw new Error("no trailing slot found in the row");
+    const slot = EPISODES_SOURCE.slice(opening, closing).replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
 
     for (const word of ["Rewatch", "Unwatch", "Up next", "Watched"]) {
       expect(slot).not.toMatch(new RegExp(`>\\s*${word}\\s*<`));

@@ -110,7 +110,7 @@ export function LibraryIcon({ className }: { className?: string }) {
  * still reads as a person because the proportion does the work the curve usually does.
  *
  * The gap between the two is `4` units at this viewBox, wide enough to survive being drawn
- * at `19px` on the tab bar and `16px` in the sidebar without the two shapes fusing into one
+ * at `22px` on the tab bar and `20px` in the sidebar without the two shapes fusing into one
  * blob — the failure that would make this glyph unreadable at exactly the two sizes it is
  * ever drawn at.
  */

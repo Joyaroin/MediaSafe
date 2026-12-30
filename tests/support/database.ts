@@ -49,7 +49,6 @@ interface Harness {
   pool: Pool;
   db: Database;
   connectionString: string;
-  dropDatabase: () => Promise<void>;
 }
 
 /**
@@ -71,13 +70,15 @@ function current(): Harness {
  * Registers the per-file lifecycle: create the database, migrate it with the production
  * runner, open a pool; then close the pool and drop the database.
  *
- * `name` is a Postgres database name, so it must be unique across test files —
- * `vitest.config.mts` runs files sequentially, and two files sharing a name would take
- * turns dropping each other's.
+ * `name` ends the database's name; `scratch-database.ts` makes each one unique, so two runs
+ * of one file don't share a database.
  */
 export function setUpTestDatabase(name: string): TestDatabase {
+  // Apart from `harness`, so a `beforeAll` that fails after making the database still drops it.
+  let scratch: ScratchDatabase | undefined;
+
   beforeAll(async () => {
-    const scratch: ScratchDatabase = await createScratchDatabase(name);
+    scratch = await createScratchDatabase(name);
     // Deliberately the real runner, not `drizzle-kit push` and not a hand-rolled
     // `CREATE TABLE`: what the tests run against has to be what a deploy produces.
     await runMigrations({ connectionString: scratch.connectionString });
@@ -87,19 +88,17 @@ export function setUpTestDatabase(name: string): TestDatabase {
       pool,
       db: drizzle(pool, { schema }),
       connectionString: scratch.connectionString,
-      dropDatabase: scratch.drop,
     };
   }, 60_000);
 
   afterAll(async () => {
     const open = harness;
     harness = null;
-    if (!open) return;
 
     // The pool first. `DROP DATABASE ... WITH (FORCE)` would evict these connections
     // anyway, but a pool torn down under itself logs an error nobody caused.
-    await open.pool.end();
-    await open.dropDatabase();
+    await open?.pool.end();
+    await scratch?.drop();
   }, 60_000);
 
   return { connectionString: () => current().connectionString };

@@ -3,6 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 
 import { PLAIN_BUTTON } from "@/app/buttons";
+import { focusMain } from "@/app/focus-main";
 import { ERROR_RECOVERY_COMPACT } from "./recovery-buttons";
 import { ReferenceLine } from "./reference-line";
 import { WarningSign } from "./warning-sign";
@@ -100,19 +101,10 @@ export function WriteFailureToasts() {
 
   return (
     <div
-      // `pointer-events-none` on the region, restored on each toast: the container spans a
-      // corner of the viewport even when it holds one short toast, and it must not swallow
-      // clicks on whatever is underneath it.
-      //
-      // `--tab-bar-height` (`globals.css`) lifts this above the tab bar. It used to be a
-      // hand-kept `bottom-[49px]` against a `TAB_BAR_HEIGHT_PX` export that said `54`,
-      // because — as the comment here then said — "a Tailwind utility class and an
-      // exported number cannot share one literal". True, and the conclusion was the wrong
-      // way round: the fix is to put the number somewhere a class *can* read rather than
-      // to copy it by hand and hope. Both copies had already drifted five pixels by the
-      // time the linen redesign found them. Issue #102 built the bar this was written to
-      // wait for; this is that lift.
-      className="pointer-events-none fixed inset-x-0 bottom-[var(--tab-bar-height)] z-40 flex flex-col gap-px lg:inset-x-auto lg:right-6 lg:bottom-6 lg:w-[420px]"
+      role="region"
+      aria-label="Failed saves"
+      tabIndex={0}
+      className="min-h-0 space-y-px overflow-y-auto overscroll-y-contain"
     >
       {retained.map((failure) => (
         <WriteFailureToast
@@ -124,6 +116,13 @@ export function WriteFailureToasts() {
       ))}
     </div>
   );
+}
+
+function restoreFailureFocus(toast: HTMLDivElement | null) {
+  if (!toast) return;
+  return () => {
+    if (toast.contains(document.activeElement)) focusMain();
+  };
 }
 
 function WriteFailureToast({
@@ -138,9 +137,11 @@ function WriteFailureToast({
 }) {
   return (
     <div
+      ref={leaving ? undefined : restoreFailureFocus}
       // Assertive, unlike the offline banner: this is the result of something the reader
       // just did, and it says that the thing did not happen.
       role="alert"
+      inert={leaving || undefined}
       data-leaving={leaving ? "true" : undefined}
       // `opacity` and `transform` finish together, off the same duration — gating on one
       // property name is what keeps `onLeft` from firing twice for the one exit.
@@ -160,9 +161,9 @@ function WriteFailureToast({
           the sentence. Episodes have real names — "Season 2, Episode 4 —
           Woe's Hollow" — and a sentence with one of those inside it collides with its own
           punctuation and stops being readable at exactly the moment it matters. */}
-      <p className="mt-3 text-item text-text">{failure.title}</p>
+      <p className="mt-3 text-item text-text wrap-anywhere">{failure.title}</p>
       {failure.episode ? (
-        <p className="text-item text-dim">{failure.episode}</p>
+        <p className="text-item text-dim wrap-anywhere">{failure.episode}</p>
       ) : null}
 
       <p className="mt-3 text-note leading-relaxed text-dim">

@@ -24,6 +24,7 @@ One history, from one tool, in one order:
 | `0012_title-poster-colour.sql` | `title.poster_colour`, the colour taken from each poster (#361) |
 | `0013_user-calendar-feed-token.sql` | `user.calendar_feed_token`, for the calendar feed link (#366) |
 | `0014_last-watched-sharing.sql` | `user.last_watched_token` and `user.shares_last_watched`, for sharing the last watched title (#531) |
+| `0015_title-backdrop-path.sql` | `title.backdrop_path`, TMDB's wide picture for the title page (#712) |
 
 **Name the file after what it brings.** drizzle-kit generates a random tag —
 `0005_noisy_maddog` — and the file is renamed, along with its `tag` in `meta/_journal.json`,

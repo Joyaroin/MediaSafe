@@ -39,6 +39,7 @@ test.use({
   storageState: path.join(__dirname, ".auth", "up-next-row-season-count-session.json"),
 });
 
+const featuredCard = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
 const rowOf = (page: Page) =>
   page.locator("li", { has: page.getByRole("link", { name: new RegExp(row.titleName) }) });
 
@@ -47,12 +48,12 @@ test("a Tonight row counts the season, moves it on a mark and back on Undo", asy
 
   // The setup: the featured slot holds the other show, so this one really is a row.
   await expect(
-    page.locator("[data-featured]").getByRole("link", { name: new RegExp(featured.titleName) }),
+    featuredCard(page).getByRole("link", { name: new RegExp(featured.titleName) }),
   ).toBeVisible();
-  await expect(page.locator("[data-featured]")).not.toContainText(row.titleName);
+  await expect(featuredCard(page)).not.toContainText(row.titleName);
 
   await expect(rowOf(page)).toBeVisible();
-  await expect(rowOf(page)).toContainText("S01 · E03 · Fixture Episode 3");
+  await expect(rowOf(page)).toContainText("S1 E3 · Fixture Episode 3");
   await expect(rowOf(page)).toContainText("2 of 6 this season");
   await expect(rowOf(page)).not.toContainText("remaining");
 

@@ -9,7 +9,7 @@ import { toStorageState } from "./support/storage-state";
 
 /**
  * Issue #551 — Tonight shows the shows you haven't started, in a **Not started** group under
- * Also ready, and leads with one when nothing is in Continue watching. Issue #574 — the
+ * the other lists, and picks one when nothing is being watched (#766). Issue #574 — the
  * placement of a show started from the group follows the real rule, with no future-dated watch.
  *
  * ── The rule these specs hold ────────────────────────────────────────────────────────
@@ -120,9 +120,9 @@ test.beforeAll(async () => {
   saveSession("takeover", taking);
 });
 
-const featured = (page: Page) => page.locator("[data-featured]");
+const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
 const group = (page: Page) => page.getByRole("region", { name: "Not started" });
-const alsoReady = (page: Page) => page.getByRole("region", { name: "Also ready" });
+const keepWatching = (page: Page) => page.getByRole("region", { name: "Keep watching" });
 const rowIn = (scope: ReturnType<Page["locator"]>, show: SeededTitle) =>
   scope.locator("li", {
     has: scope.page().getByRole("link", { name: new RegExp(show.titleName) }),
@@ -154,20 +154,20 @@ test.describe("with a show in Continue watching", () => {
       await expect(page.getByText(dropped.titleName)).toHaveCount(0);
 
       await expect(group(page).locator("li").nth(0)).toContainText(
-        "Start with S01 · E01 · Fixture Episode 1",
+        "Start with S1 E1 · Fixture Episode 1",
       );
       await expect(group(page)).not.toContainText("this season");
       await expect(group(page)).not.toContainText("remaining");
     });
   }
 
-  test("the group is not part of Also ready's count or fold", async ({ page }) => {
+  test("the group is not part of Keep watching, and no list folds", async ({ page }) => {
     await page.goto("/up-next");
-    // Also ready is empty here (the one Continue watching show is featured), so it has no
-    // heading and no "See all": three Not started rows must not conjure one.
+    // Keep watching is empty here (the one Continue watching show is the pick), so it has no
+    // heading: three Not started rows must not conjure one.
     await expect(group(page).locator("li")).toHaveCount(3);
     await expect(page.getByRole("button", { name: /^See all/ })).toHaveCount(0);
-    await expect(alsoReady(page)).toHaveCount(0);
+    await expect(keepWatching(page)).toHaveCount(0);
   });
 });
 
@@ -198,10 +198,10 @@ test.describe("starting a show from the group", () => {
           timeout: 2_000,
         });
       }).toPass({ timeout: 15_000 });
-      await expect(featured(page)).toContainText("S01 · E02");
-      // The show it displaced is still ready, in Also ready, not lost.
-      await expect(rowIn(alsoReady(page), restart.watching)).toBeVisible();
-      await expect(rowIn(alsoReady(page), started)).toHaveCount(0);
+      await expect(featured(page)).toContainText("S1 E2");
+      // The show it displaced is still ready, in Keep watching, not lost.
+      await expect(rowIn(keepWatching(page), restart.watching)).toBeVisible();
+      await expect(rowIn(keepWatching(page), started)).toHaveCount(0);
       await expect(group(page)).not.toContainText(started.titleName);
       // The fourth-newest has taken the freed place.
       await expect(group(page).locator("li")).toHaveCount(3);
@@ -214,7 +214,7 @@ test.describe("starting a show from the group", () => {
       storageState: path.join(AUTH, "tonight-not-started-outranked.json"),
     });
 
-    test("leaves the started show in Also ready after a reload", async ({ page }) => {
+    test("leaves the started show in Keep watching after a reload", async ({ page }) => {
       const started = outranked.notStarted[3];
       await page.goto("/up-next");
       await expect(featured(page)).toContainText(outranked.watching.titleName);
@@ -226,29 +226,29 @@ test.describe("starting a show from the group", () => {
       });
 
       // ...which takes the featured slot at once, as the latest watch, and puts the other show
-      // in Also ready. Then a later, genuine watch of that other show, dated now: its row.
+      // in Keep watching. Then a later, genuine watch of that other show, dated now: its row.
       await expect(featured(page)).toContainText(started.titleName);
-      const other = rowIn(alsoReady(page), outranked.watching);
+      const other = rowIn(keepWatching(page), outranked.watching);
       await other
         .getByRole("button", {
           name: /^Mark .*, Season 1, Episode 2 — .* watched$/,
         })
         .click();
       // The setup: the mark held, and the row moved on to episode 3.
-      await expect(other).toContainText("S01 · E03", { timeout: 10_000 });
+      await expect(other).toContainText("S1 E3", { timeout: 10_000 });
 
       // Both writes have landed once a load features the other show at episode 3.
       await expect(async () => {
         await page.reload();
-        await expect(featured(page)).toContainText("S01 · E03", {
+        await expect(featured(page)).toContainText("S1 E3", {
           timeout: 2_000,
         });
       }).toPass({ timeout: 15_000 });
       await expect(featured(page)).toContainText(outranked.watching.titleName);
       await expect(featured(page)).not.toContainText(started.titleName);
-      await expect(rowIn(alsoReady(page), started)).toBeVisible();
-      await expect(rowIn(alsoReady(page), started)).toContainText("S01 · E02 · Fixture Episode 2");
-      await expect(rowIn(alsoReady(page), started)).toContainText("1 of 5 this season");
+      await expect(rowIn(keepWatching(page), started)).toBeVisible();
+      await expect(rowIn(keepWatching(page), started)).toContainText("S1 E2 · Fixture Episode 2");
+      await expect(rowIn(keepWatching(page), started)).toContainText("1 of 5 this season");
       await expect(group(page)).not.toContainText(started.titleName);
     });
   });
@@ -257,7 +257,7 @@ test.describe("starting a show from the group", () => {
 test.describe("with nothing in Continue watching", () => {
   test.use({ storageState: path.join(AUTH, "tonight-not-started-quiet.json") });
 
-  test("features the newest Not started show, left out of the group, and moves on to S01 E02", async ({
+  test("features the newest Not started show, left out of the group, and moves on to S1 E2", async ({
     page,
   }) => {
     const [older, newest] = quiet;
@@ -306,12 +306,12 @@ test.describe("starting a show while a Not started show is featured", () => {
 
     await rowIn(group(page), oldest).getByRole("button", { name: STARTING_MARK }).click();
 
-    // The started show is now the latest watch, so it is featured at S01 E02, and the show
+    // The started show is now the latest watch, so it is featured at S1 E2, and the show
     // that was featured is back in the group beside the other.
     await expect(featured(page)).toContainText(oldest.titleName, {
       timeout: 10_000,
     });
-    await expect(featured(page)).toContainText("S01 · E02");
+    await expect(featured(page)).toContainText("S1 E2");
     await expect(group(page).locator("li")).toHaveCount(2);
     await expect(rowIn(group(page), fallback)).toBeVisible();
     await expect(rowIn(group(page), middle)).toBeVisible();

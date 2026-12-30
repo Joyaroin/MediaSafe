@@ -8,8 +8,8 @@ reference at `developer.themoviedb.org` and trimmed only by *removing whole resu
 whole episodes* — never by removing a field from a result or an episode that was kept.
 That distinction is the point of these files: the mapping's job is to write the mirrored
 fields **and no others** (the metadata caching policy), and a fixture with
-`overview`, `backdrop_path`, `vote_average`, `credits` and `watch/providers` pruned out
-of it could not prove that the mapping ignores them.
+`overview`, `vote_average`, `credits` and `watch/providers` pruned out of it could
+not prove that the mapping ignores them.
 
 **They were not captured against this repository's own key**, because none was
 provisioned when they were added. The app now reads TMDB live with

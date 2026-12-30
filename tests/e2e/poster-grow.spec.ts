@@ -20,8 +20,10 @@ import { toStorageState } from "./support/storage-state";
 import {
   duration,
   freezeTransition,
+  recordTransitions,
   runningTransition,
   settled,
+  transitions,
   waitForFrozen,
 } from "./support/view-transition";
 
@@ -29,10 +31,15 @@ import {
  * Issue #647: a pressed poster grows into its place on the title page, as a copy flown by
  * `app/poster-flight.ts`.
  *
- * Nothing here reads the time. The flight is paused the moment it is made, stepped to the
- * points being looked at, and let go when the test says, so a slow machine sees the same
- * positions as a fast one. Beside that, every frame from the press on counts how many
- * pictures of the pressed title are showing: it is always one.
+ * On a phone (#699) that is the only movement: the title has one place on its loading screen
+ * and its page, no view transition runs under the copy, and the copy moves by `transform`
+ * and `opacity` alone. From `lg:` the screen still fades under it.
+ *
+ * Nothing here times a flight. It is paused the moment it is made, stepped to the points being
+ * looked at, and let go when the test says, so a slow machine sees the same positions as a
+ * fast one. The tests that let it run while its target moves look only at the order of
+ * things. Beside that, every frame from the press on counts how many pictures of the pressed
+ * title are showing: it is always one.
  */
 
 declare global {
@@ -40,6 +47,9 @@ declare global {
     __grow?: Animation[];
     __inside?: Animation[];
     __copies?: number;
+    /** Set by a test that lets the flight run by itself. */
+    __free?: boolean;
+    __flown?: Promise<{ frames: Flown[]; landed: boolean }>;
     __pressed?: Box | null;
     __shown?: number[];
   }
@@ -50,6 +60,20 @@ interface Box {
   y: number;
   width: number;
   height: number;
+}
+
+/** One frame of a flight that runs by itself: what is drawn, and the flight's own time. */
+interface Frame {
+  copy: Pick<Box, "x" | "y" | "width">;
+  target: Pick<Box, "x" | "y" | "width">;
+  clock: number;
+  corner: number;
+}
+
+/** One frame of a flight whose target moves from the first: `target` is where the copy was last
+ *  aimed, and `inside` the time of the initials' own animation. */
+interface Flown extends Omit<Frame, "corner"> {
+  inside: number | null;
 }
 
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
@@ -159,6 +183,7 @@ test.use({ storageState: path.join(__dirname, ".auth", "poster-grow-session.json
 
 test.beforeEach(async ({ page }) => {
   await drawArtwork(page);
+  await recordTransitions(page);
   await page.addInitScript(() => {
     window.__grow = [];
     window.__inside = [];
@@ -177,7 +202,13 @@ test.beforeEach(async ({ page }) => {
       const animation = animate.apply(this, args);
       /* The copy's flight, and whatever moves inside it with the flight. */
       if (this.closest(".poster-grow") !== null) {
-        animation.pause();
+        if (!window.__free) {
+          /* Once the flight has been given its start time, which would set it going again. */
+          queueMicrotask(() => {
+            animation.pause();
+            animation.currentTime = 0;
+          });
+        }
         (this.classList.contains("poster-grow") ? window.__grow! : window.__inside!).push(animation);
       }
       return animation;
@@ -249,6 +280,24 @@ async function nextFrames(page: Page): Promise<void> {
 
 const flying = (page: Page) => page.locator("body > .poster-grow");
 
+/** A poster's corner as it is drawn: its radius, scaled with its box. */
+const cornerOf = (poster: Locator): Promise<number> =>
+  poster.evaluate((one) => {
+    const box = one as HTMLElement;
+    const scale = box.getBoundingClientRect().width / box.offsetWidth;
+    return parseFloat(getComputedStyle(box).borderTopLeftRadius) * scale;
+  });
+
+/** What the latest flight animates. */
+const flightProperties = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const frames = (window.__grow!.at(-1)!.effect as KeyframeEffect).getKeyframes();
+    const timing = ["offset", "computedOffset", "easing", "composite"];
+    return [...new Set(frames.flatMap((frame) => Object.keys(frame)))]
+      .filter((key) => !timing.includes(key))
+      .sort();
+  });
+
 /** The initials of a poster with no artwork, as drawn: the letters' centre and width, and as
  *  `height` their type size. Not the height of the letters' box, which the font rounds. */
 const initialsOf = (poster: Locator): Promise<Box> =>
@@ -256,8 +305,8 @@ const initialsOf = (poster: Locator): Promise<Box> =>
     const letters = document.createRange();
     letters.selectNodeContents(span);
     const box = letters.getBoundingClientRect();
-    const tile = span.parentElement!;
-    const scale = tile.getBoundingClientRect().width / parseFloat(getComputedStyle(tile).width);
+    /* The tile's scale and the letters' own, together: the span fills the tile. */
+    const scale = span.getBoundingClientRect().width / parseFloat(getComputedStyle(span).width);
     return {
       x: box.x + box.width / 2,
       y: box.y + box.height / 2,
@@ -326,28 +375,56 @@ async function land(page: Page, title: SeededTitle): Promise<void> {
 async function nothingLeft(page: Page): Promise<void> {
   await expect(page.locator(".poster-grow")).toHaveCount(0);
   await expect(page.locator("html[data-poster-growing]")).toHaveCount(0);
+  /* A phone's flight takes view transitions away from the document (#699): given back. */
+  await expect
+    .poll(() => page.evaluate(() => Object.hasOwn(document, "startViewTransition")), PATIENCE)
+    .toBe(false);
 }
 
-/** The whole of one flight: start, the way there, the landing, and the page beneath. */
-async function followsItsPoster(page: Page, title: SeededTitle): Promise<void> {
+/** The whole of one flight: start, the way there, the landing, and the page beneath.
+ *  `before` is how many view transitions had run when the poster was pressed, and `corner`
+ *  the pressed poster's radius. */
+async function followsItsPoster(
+  page: Page,
+  title: SeededTitle,
+  { before, corner }: { readonly before: number; readonly corner: number },
+): Promise<void> {
+  const phone = page.viewportSize()!.width < 1024;
   await flightStarted(page);
   await expect(page).toHaveURL(`/titles/${title.libraryEntryId}`, PATIENCE);
   const pressed = (await page.evaluate(() => window.__pressed))!;
 
   const start = await copyAt(page, 0);
   near(start, pressed, 1);
+  /* Its corner is still the pressed poster's as it sets off. */
+  expect(Math.abs((await cornerOf(flying(page))) - corner)).toBeLessThanOrEqual(0.5);
   await expect(titlePoster(page, title)).toBeHidden();
   await expect(titlePoster(page, title)).toHaveCSS("box-shadow", "none");
 
   /* The real page, not only its loading screen: the copy follows its poster there. */
   await expect(page.locator("h1", { hasText: title.titleName })).toBeVisible(PATIENCE);
   await nextFrames(page);
+  /* The flight is held, so every change of screen so far has been under the copy. */
+  if (phone) {
+    expect((await transitions(page)).length).toBe(before);
+    expect(await flightProperties(page)).toEqual(["opacity", "transform"]);
+  } else {
+    expect((await transitions(page)).length).toBeGreaterThan(before);
+  }
   const quarter = await copyAt(page, 0.25);
   const half = await copyAt(page, 0.5);
+  const halfCorner = await cornerOf(flying(page));
   const end = await copyAt(page, 1);
   const target = (await titlePoster(page, title).boundingBox())!;
   near(end, target, 1);
   await expect(titlePoster(page, title)).toBeHidden();
+  const landed = await cornerOf(titlePoster(page, title));
+  expect(Math.abs((await cornerOf(flying(page))) - landed)).toBeLessThanOrEqual(0.5);
+  /* And on a phone it goes from the one to the other, not past either. */
+  if (phone) {
+    expect(halfCorner).toBeGreaterThanOrEqual(Math.min(corner, landed) - 0.5);
+    expect(halfCorner).toBeLessThanOrEqual(Math.max(corner, landed) + 0.5);
+  }
 
   /* On its way: each step is nearer than the last, and none has arrived early. */
   const left = (box: Box) =>
@@ -457,10 +534,15 @@ for (const [width, device] of [
         await pressed.scrollIntoViewIfNeeded();
         await drawn(pressed);
         await countPosters(page, title);
+        await settled(page);
+        const before = (await transitions(page)).length;
+        const corner = await pressed
+          .locator(".poster")
+          .evaluate((one) => parseFloat(getComputedStyle(one).borderTopLeftRadius));
 
         await (device.hasTouch ? pressed.tap() : pressed.click());
 
-        await followsItsPoster(page, title);
+        await followsItsPoster(page, title, { before, corner });
       });
     }
 
@@ -549,23 +631,40 @@ for (const [width, device] of [
       expect(await opacityOf(flying(page))).toBe(0.5);
       const halfBox = await copyAt(page, 0.5);
       const half = await opacityOf(flying(page));
+      const halfCorner = await cornerOf(flying(page));
       expect(half).toBeGreaterThan(0.5);
       expect(half).toBeLessThan(1);
 
-      /* The title's poster moves, and the flight is aimed at it again. */
+      /* The title's poster moves. The same flight carries on from where the copy is drawn,
+         at the same point of its time: no jump, and no start over. */
       await page
         .locator(`[data-title-poster="${dropped.libraryEntryId}"]`)
         .evaluate((box) => (box.style.translate = "0 60px"));
       await nextFrames(page);
-      const retargeted = await copyAt(page, 0.5);
-      expect(retargeted.y - halfBox.y).toBeGreaterThan(10);
-      expect(await opacityOf(flying(page))).toBeCloseTo(half, 5);
+      const travel = await duration(page, "--dur-travel");
+      expect(
+        await page.evaluate(() => [
+          window.__grow!.length,
+          window.__grow![0]!.currentTime,
+          window.__grow![0]!.effect!.getTiming().duration,
+        ]),
+      ).toEqual([1, travel / 2, travel]);
+      near((await flying(page).boundingBox())!, halfBox, 1);
+      expect(await opacityOf(flying(page))).toBeCloseTo(half, 2);
+      expect(Math.abs((await cornerOf(flying(page))) - halfCorner)).toBeLessThanOrEqual(0.5);
+      const retargeted = await copyAt(page, 0.75);
+      /* On to where the poster is now. */
+      const moved = (await titlePoster(page, dropped).boundingBox())!;
+      expect(Math.abs(retargeted.y - moved.y)).toBeLessThan(Math.abs(halfBox.y - moved.y) - 10);
+      expect(await opacityOf(flying(page))).toBeGreaterThan(half);
 
       const end = await copyAt(page, 1);
       near(end, (await titlePoster(page, dropped).boundingBox())!, 1);
       const own = await opacityOf(titlePoster(page, dropped));
       expect(own).toBeGreaterThan(0.5);
       expect(await opacityOf(flying(page))).toBe(own);
+      const landed = await cornerOf(titlePoster(page, dropped));
+      expect(Math.abs((await cornerOf(flying(page))) - landed)).toBeLessThanOrEqual(0.5);
       await land(page, dropped);
     });
   });
@@ -690,7 +789,7 @@ test.describe("the arriving page fades in under the poster, not over it", () => 
     await paintMagenta(page, title);
     await openFetched(page, "/you", title);
     const titles = await holdTitles(page);
-    await linkTo(page, title).tap();
+    await linkTo(page, title).click();
     await flightStarted(page);
     await titles.asked();
     await settled(page, { loading: true });
@@ -714,27 +813,32 @@ test.describe("the arriving page fades in under the poster, not over it", () => 
     await nextFrames(page);
   }
 
-  test("over the copy in the air", async ({ page }) => {
+  test("from `lg:`, over the copy in the air", async ({ page }) => {
+    await page.setViewportSize(DESKTOP.viewport);
     const titles = await openOnLoadingScreen(page, watchedFilm);
     await stopThePageFadingIn(page, watchedFilm, titles);
 
-    const box = await copyAt(page, 0.5);
+    /* The words beside the arriving page's poster, which would show if they were drawn on
+       top of the copy. */
+    const words = (await page.locator("main h1").locator("xpath=../..").boundingBox())!;
+    const overlap = (box: Box): number =>
+      Math.min(
+        Math.min(box.x + box.width, words.x + words.width) - Math.max(box.x, words.x),
+        Math.min(box.y + box.height, words.y + words.height) - Math.max(box.y, words.y),
+      );
+    /* The first point of the flight where the copy lies across them. */
+    let box = await copyAt(page, 0.5);
+    for (const at of [0.45, 0.4, 0.35, 0.3, 0.25]) {
+      if (overlap(box) > 12) break;
+      box = await copyAt(page, at);
+    }
+    expect(overlap(box)).toBeGreaterThan(12);
     const pressed = (await page.evaluate(() => window.__pressed))!;
     const target = (await titlePoster(page, watchedFilm).boundingBox())!;
     /* In the air: neither where it left from nor where it lands. */
     expect(Math.abs(box.y - pressed.y)).toBeGreaterThan(20);
     expect(Math.abs(box.y - target.y)).toBeGreaterThan(20);
     await expect(titlePoster(page, watchedFilm)).toBeHidden();
-    /* And across a button of the arriving page, which would show if it were drawn on top. */
-    const button = (await page.locator("main button", { hasText: "Watch again" }).boundingBox())!;
-    for (const [at, size] of [
-      ["x", "width"],
-      ["y", "height"],
-    ] as const) {
-      const overlap =
-        Math.min(box[at] + box[size], button[at] + button[size]) - Math.max(box[at], button[at]);
-      expect(overlap).toBeGreaterThan(12);
-    }
 
     expect(await offMagenta(page, box)).toBeLessThanOrEqual(3);
   });
@@ -747,6 +851,388 @@ test.describe("the arriving page fades in under the poster, not over it", () => 
     await nothingLeft(page);
     const box = (await titlePoster(page, watchedFilm).boundingBox())!;
     expect(await offMagenta(page, box)).toBeLessThanOrEqual(3);
+  });
+});
+
+test.describe("on a phone, one movement: the copy's, to one place", () => {
+  /** An account of its own: a title of each shape, on Tonight's rows and in Library. */
+  let short: SeededTitle;
+  let long: SeededTitle;
+  let watching: SeededTitle;
+
+  test.beforeAll(async () => {
+    const session = await seedFixtureSession();
+    const user = session.userId;
+    short = await seedFilm(user);
+    long = await seedFilm(user);
+    watching = await seedShowWithSeason(user, {
+      episodes: 3,
+      watched: [1],
+      watchedAt: new Date(Date.now() - 2 * DAY),
+    });
+    /* Watched more recently, so this one is Tonight's featured card and that one a row. */
+    await seedShowWithSeason(user, { episodes: 3, watched: [1] });
+
+    const pool = createPool(requireDatabaseUrl());
+    try {
+      const db = drizzle(pool, { schema });
+      for (const [seeded, name] of [
+        [short, "Up"],
+        [long, "The Assassination of Jesse James by the Coward Robert Ford"],
+        [watching, "The Marvelous Mrs. Maisel"],
+      ] as const) {
+        const [entry] = await db
+          .select({ titleId: schema.libraryEntry.titleId })
+          .from(schema.libraryEntry)
+          .where(eq(schema.libraryEntry.id, seeded.libraryEntryId));
+        await db.update(schema.title).set({ name }).where(eq(schema.title.id, entry!.titleId));
+      }
+    } finally {
+      await pool.end();
+    }
+
+    writeFileSync(
+      path.join(__dirname, ".auth", "poster-grow-phone-session.json"),
+      JSON.stringify(toStorageState(session), null, 2),
+    );
+  });
+
+  test.use({
+    ...PHONE,
+    storageState: path.join(__dirname, ".auth", "poster-grow-phone-session.json"),
+  });
+
+  /** A Library cell by its picture: a short name is part of other names. */
+  const cellOf = (page: Page, title: SeededTitle) =>
+    page.getByRole("button").filter({ has: page.locator(`img[src$="${title.posterPath}"]`) });
+
+  /**
+   * The press, stopped on the title's loading screen with its read held. Tonight's link
+   * has fetched that screen; Library's cell is pressed after Tonight, so that it has too.
+   */
+  async function pressToLoading(page: Page, surface: string, title: SeededTitle) {
+    await openFetched(page, "/up-next", title);
+    let pressed = linkTo(page, title);
+    if (surface === "Library") {
+      await page.locator("nav.phone-tab-bar").getByRole("link", { name: "Library" }).tap();
+      await expect(page).toHaveURL("/library", PATIENCE);
+      /* Films have a view of their own. */
+      if (title !== watching) {
+        await page.getByLabel("What to show").getByText("Films").tap();
+      }
+      pressed = cellOf(page, title);
+    }
+    await pressed.scrollIntoViewIfNeeded();
+    await drawn(pressed);
+    await settled(page);
+    const before = (await transitions(page)).length;
+    const titles = await holdTitles(page);
+    await pressed.tap();
+    await flightStarted(page);
+    await titles.asked();
+    await expect(titlePoster(page, title)).toHaveCount(1);
+    await expect(page.locator("h1")).toHaveCount(0);
+    return { titles, before };
+  }
+
+  for (const surface of ["Tonight", "Library"]) {
+    for (const [shape, titleOf] of [
+      ["a short name", () => short],
+      ["a name cut at three lines", () => long],
+      ["a show with progress", () => watching],
+    ] as const) {
+      test(`from ${surface}, ${shape}: one place, and the copy never goes back`, async ({
+        page,
+      }) => {
+        const title = titleOf();
+        const { titles, before } = await pressToLoading(page, surface, title);
+        const loading = (await titlePoster(page, title).boundingBox())!;
+
+        /* Frame by frame: half the way over the loading screen, half over the page. */
+        const frames: Box[] = [];
+        for (let step = 0; step <= 10; step += 1) frames.push(await copyAt(page, step / 20));
+        await titles.answer();
+        const name = page.locator("main h1");
+        await expect(name).toBeVisible(PATIENCE);
+        await nextFrames(page);
+        for (let step = 10; step <= 20; step += 1) frames.push(await copyAt(page, step / 20));
+
+        const final = (await titlePoster(page, title).boundingBox())!;
+        /* The page is the shape the test names. */
+        const lines = await name.evaluate((h1) =>
+          Math.round(h1.clientHeight / parseFloat(getComputedStyle(h1).lineHeight)),
+        );
+        /* A phone's name takes three lines at most (#709). */
+        expect(lines).toBe(shape === "a short name" ? 1 : 3);
+        if (shape === "a show with progress") {
+          await expect(page.locator("main")).toContainText("1 of 3 in season 1, 2 episodes left in all");
+        }
+
+        const left = frames.map((box) =>
+          Math.hypot(box.x - final.x, box.y - final.y, box.width - final.width),
+        );
+        expect(left[0]).toBeGreaterThan(20);
+        expect(left.at(-1)).toBeLessThanOrEqual(1);
+        const grew = left.flatMap((far, at) => (at > 0 && far > left[at - 1] + 0.5 ? [at] : []));
+        expect(grew, `distance to the landing, frame by frame: ${left.map(Math.round)}`).toEqual(
+          [],
+        );
+        near(loading, final, 1);
+
+        /* Both changes of screen were under the held copy, and neither was a transition. */
+        expect((await transitions(page)).length).toBe(before);
+        await land(page, title);
+      });
+    }
+  }
+
+  test("the page scrolling on every frame: the copy keeps going, and lands meanwhile", async ({
+    page,
+  }) => {
+    const { titles } = await pressToLoading(page, "Tonight", watching);
+    await titles.answer();
+    await expect(page.locator("main h1")).toBeVisible(PATIENCE);
+    await nextFrames(page);
+    const leaves = await cornerOf(flying(page));
+    const lands = await cornerOf(titlePoster(page, watching));
+    const travel = await duration(page, "--dur-travel");
+
+    /* Let go, with the page scrolled a little on each frame, down and back up. That goes on
+       for several times the flight's own length, so the copy has to land while it does. */
+    const { frames, landed } = await page.evaluate(
+      (limit) =>
+        new Promise<{ frames: Frame[]; landed: boolean }>((done) => {
+          window.__free = true;
+          window.__grow!.at(-1)!.play();
+          const frames: Frame[] = [];
+          const began = performance.now();
+          const drawn = (box: DOMRect) => ({ x: box.x, y: box.y, width: box.width });
+          let step = 3;
+          const frame = () => {
+            const copy = document.querySelector<HTMLElement>("body > .poster-grow");
+            const late = performance.now() - began > limit;
+            if (copy === null || late) return done({ frames, landed: copy === null });
+            const box = copy.getBoundingClientRect();
+            const poster = document.querySelector("[data-title-poster] .poster")!;
+            frames.push({
+              copy: drawn(box),
+              target: drawn(poster.getBoundingClientRect()),
+              clock: Number(window.__grow!.at(-1)!.currentTime),
+              corner:
+                (parseFloat(getComputedStyle(copy).borderTopLeftRadius) * box.width) /
+                copy.offsetWidth,
+            });
+            if (window.scrollY >= 60) step = -3;
+            if (window.scrollY <= 3) step = 3;
+            window.scrollBy({ top: step, behavior: "instant" });
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }),
+      5 * travel,
+    );
+
+    const steps = frames.slice(1).map((now, at) => ({ now, before: frames[at]! }));
+    expect(steps.length).toBeGreaterThan(3);
+    /* Its target did move under it, on every frame. */
+    expect(steps.filter(({ now, before }) => now.target.y === before.target.y)).toEqual([]);
+
+    const far = (from: Frame["copy"], to: Frame["copy"]) =>
+      Math.hypot(from.x - to.x, from.y - to.y, from.width - to.width);
+
+    /* One flight's clock, which only runs on: one started again on each frame would land
+       late, or never. It stands at 0 only while the copy has yet to leave. */
+    const clock = frames.map((one) => one.clock);
+    expect(
+      steps.filter(
+        ({ now, before }) =>
+          now.clock <= before.clock && !(now.clock === 0 && far(now.copy, frames[0]!.copy) < 1),
+      ),
+      `the clock, frame by frame: ${clock.map(Math.round)}`,
+    ).toEqual([]);
+    expect(landed, `the clock, frame by frame: ${clock.map(Math.round)}`).toBe(true);
+
+    /* Each frame brings the copy nearer to where its target was on the frame before, which is
+       what it was aimed at: the target itself moves, and shrinks as the page scrolls. */
+    const whole = far(frames[0]!.copy, frames[0]!.target);
+    const stuck = steps.filter(({ now, before }) => {
+      const left = far(before.copy, before.target);
+      const next = far(now.copy, before.target);
+      /* It starts and ends slowly: only between the two must it move on every frame. */
+      return next > left + 1 || (left > 0.1 * whole && left < 0.9 * whole && next >= left);
+    });
+    expect(stuck).toEqual([]);
+
+    /* Its corner goes from the one poster's to the other's, however often it is aimed. */
+    const corners = frames.map((one) => one.corner);
+    expect(Math.min(...corners)).toBeGreaterThan(Math.min(leaves, lands) - 1);
+    expect(Math.max(...corners)).toBeLessThan(Math.max(leaves, lands) + 1);
+
+    await nothingLeft(page);
+    await expect(titlePoster(page, watching)).toBeVisible();
+  });
+
+  test("the next screen change after a landing has its view transition again", async ({
+    page,
+  }) => {
+    const { titles, before } = await pressToLoading(page, "Tonight", long);
+    await titles.answer();
+    await expect(page.locator("main h1")).toBeVisible(PATIENCE);
+    await land(page, long);
+    expect((await transitions(page)).length).toBe(before);
+
+    await page.locator("nav.phone-tab-bar").getByRole("link", { name: "Library" }).tap();
+    await expect(page).toHaveURL("/library", PATIENCE);
+    await expect.poll(async () => (await transitions(page)).length, PATIENCE).toBeGreaterThan(before);
+  });
+});
+
+test.describe("on a phone, the title's poster moving from the flight's first frame", () => {
+  test.use(PHONE);
+
+  for (const [what, titleOf] of [
+    ["the copy", () => watchedFilm],
+    ["the copy and its initials", () => bareFilm],
+  ] as const) {
+    test(`${what} set off at once, and land while it still moves`, async ({ page }) => {
+      const title = titleOf();
+      await openFetched(page, "/you", title);
+      const titles = await holdTitles(page);
+      const travel = await duration(page, "--dur-travel");
+
+      /* Begun before the press, so each frame reads what is drawn, then moves the target, and
+         only then is the copy aimed. The target goes up and down for several times the
+         flight's own length, so the copy has to land while it does. */
+      await page.evaluate((limit) => {
+        window.__free = true;
+        window.__flown = new Promise((done) => {
+          const frames: Flown[] = [];
+          const drawn = (box: DOMRect) => ({ x: box.x, y: box.y, width: box.width });
+          let began: number | null = null;
+          let at = 0;
+          let step = 2;
+          const frame = () => {
+            const target = document.querySelector<HTMLElement>("[data-title-poster]");
+            const flight = window.__grow!.at(-1);
+            if (flight !== undefined) {
+              began ??= performance.now();
+              const copy = document.querySelector("body > .poster-grow");
+              const late = performance.now() - began > limit;
+              if (copy === null || late) return done({ frames, landed: copy === null });
+              const inside = window.__inside!.at(-1);
+              frames.push({
+                copy: drawn(copy.getBoundingClientRect()),
+                target: drawn(target!.querySelector(".poster")!.getBoundingClientRect()),
+                clock: Number(flight.currentTime),
+                inside: inside === undefined ? null : Number(inside.currentTime),
+              });
+            }
+            if (target !== null) {
+              if (at >= 60) step = -2;
+              if (at <= 0) step = 2;
+              at += step;
+              target.style.translate = `0 ${at}px`;
+            }
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        });
+      }, 5 * travel);
+      /* A phone's pace. At full speed this small page is drawn within the frame, and Chromium
+         has started the animation before the target's next move could hold it back. */
+      const devtools = await page.context().newCDPSession(page);
+      await devtools.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+      await linkTo(page, title).tap();
+      await flightStarted(page);
+      const { frames, landed } = await page.evaluate(() => window.__flown!);
+
+      const steps = frames.slice(1).map((now, at) => ({ now, before: frames[at]! }));
+      expect(steps.length).toBeGreaterThan(3);
+      expect(steps.filter(({ now, before }) => now.target.y === before.target.y)).toEqual([]);
+
+      /* The clock runs from the first frame on, and never stands still. */
+      const clock = `the clock, frame by frame: ${frames.map((one) => Math.round(one.clock))}`;
+      expect(steps.filter(({ now, before }) => now.clock <= before.clock), clock).toEqual([]);
+      expect(landed, clock).toBe(true);
+
+      /* And with it the copy: each frame brings it nearer to where it was aimed. */
+      const far = (from: Flown["copy"], to: Flown["copy"]) =>
+        Math.hypot(from.x - to.x, from.y - to.y, from.width - to.width);
+      const whole = far(frames[0]!.copy, frames[0]!.target);
+      expect(whole).toBeGreaterThan(20);
+      const stuck = steps.filter(({ now, before }) => {
+        const left = far(before.copy, now.target);
+        const next = far(now.copy, now.target);
+        /* It starts and ends slowly: only between the two must it move on every frame. */
+        return next > left + 1 || (left > 0.1 * whole && left < 0.9 * whole && next >= left);
+      });
+      expect(stuck).toEqual([]);
+
+      /* The initials keep the copy's time. */
+      if (title === bareFilm) {
+        expect(
+          frames.filter((one) => one.inside === null || Math.abs(one.inside - one.clock) > 0.1),
+        ).toEqual([]);
+      }
+
+      await nothingLeft(page);
+      await expect(titlePoster(page, title)).toBeVisible();
+      await titles.answer();
+    });
+  }
+});
+
+test.describe("on a phone, the graphics chip can carry the flight", () => {
+  test.use(PHONE);
+
+  test("Chrome composites the copy and its initials", async ({ page, browser }) => {
+    /* Left to run: a held animation is never handed to the compositor. */
+    await page.addInitScript(() => (window.__free = true));
+    await open(page, "/library");
+    const cell = libraryCell(page, bare);
+    await cell.scrollIntoViewIfNeeded();
+    await browser.startTracing(page, { categories: ["blink.animations", "devtools.timeline"] });
+
+    await cell.tap();
+    await flightStarted(page);
+    await expect(flying(page)).toHaveCount(0, PATIENCE);
+
+    const trace = JSON.parse((await browser.stopTracing()).toString()) as {
+      traceEvents: {
+        name: string;
+        id?: string;
+        id2?: { local?: string };
+        args?: {
+          data?: {
+            nodeName?: string;
+            compositeFailed?: number;
+            unsupportedProperties?: string[];
+          };
+        };
+      }[];
+    };
+    const animations = new Map<string, { node: string; failed: string[]; answered: boolean }>();
+    for (const event of trace.traceEvents) {
+      if (event.name !== "Animation") continue;
+      const id = event.id2?.local ?? event.id ?? "";
+      const one = animations.get(id) ?? { node: "", failed: [], answered: false };
+      const data = event.args?.data;
+      if (data?.nodeName) one.node = data.nodeName;
+      if (data?.compositeFailed !== undefined) {
+        one.answered = true;
+        if (data.compositeFailed !== 0) {
+          one.failed.push(`${data.compositeFailed} ${data.unsupportedProperties}`);
+        }
+      }
+      animations.set(id, one);
+    }
+    /* The copy, and the initials inside it: nothing else wears either class. */
+    const flight = [...animations.values()].filter(
+      (one) => one.node.includes("poster-grow") || one.node.startsWith("SPAN"),
+    );
+    expect(flight.filter((one) => one.answered).length).toBeGreaterThanOrEqual(2);
+    expect(flight.filter((one) => one.failed.length > 0)).toEqual([]);
+    await nothingLeft(page);
   });
 });
 
@@ -786,6 +1272,10 @@ test.describe("however it ends, the page's poster shows and no copy is left", ()
 
     await expect(flying(page)).toHaveCount(1);
     await expect(sourcePoster(page, title)).toBeHidden();
+    await expect(flying(page)).toHaveCSS(
+      "border-top-left-radius",
+      await sourcePoster(page, title).evaluate((one) => getComputedStyle(one).borderTopLeftRadius),
+    );
     /* It follows the poster it sits on, here through a scroll of its row. */
     await page.locator("main .stagger-rise").first().evaluate((track) => (track.scrollLeft = 60));
     /* A frame behind it while it is still springing back from the press. */
@@ -795,9 +1285,12 @@ test.describe("however it ends, the page's poster shows and no copy is left", ()
     await alwaysOnePoster(page);
     expect(await page.evaluate(() => window.__grow!.length)).toBe(0);
 
+    const before = (await transitions(page)).length;
     await page.getByRole("link", { name: "Tonight" }).tap();
     await expect(page).toHaveURL("/up-next", PATIENCE);
     await nothingLeft(page);
+    /* That press's own change of screen moves as it always does. */
+    await expect.poll(async () => (await transitions(page)).length, PATIENCE).toBeGreaterThan(before);
     await titles.answer();
     await nextFrames(page);
     await nothingLeft(page);

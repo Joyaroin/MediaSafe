@@ -1,6 +1,6 @@
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
@@ -95,6 +95,11 @@ Its first caller was **the add on the search screen**, issue #55. That raise now
 `app/(signed-in)/catalogue/[kind]/[tmdbId]/add-to-library-control.tsx`, and it is the pattern
 to copy. Many other writes call it the same way now, such as the watch marks in
 `library/watch-marks.ts` and the list take-off in `lists/[listId]/take-off.ts`.
+
+**A redirect is not a lost write.** The `catch` round a server action that writes calls
+`rethrowFromWrite(error)` from `errors/signed-out.ts` before anything else, so an ended session
+goes to sign-in, which says the change was lost. A write with no `catch` needs one for this; a
+read's `catch` calls `rethrowFromRead(error)`, which does the same without the sentence.
 
 `raise()` it when the write is lost, and `resolve()` it when the write lands — including
 a retry that lands after a failure. Two rules that are not negotiable:

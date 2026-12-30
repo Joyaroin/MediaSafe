@@ -101,18 +101,10 @@ export async function seedWatchingShow(userId: string): Promise<SeededTitle> {
 
 /**
  * Seeds `count` films on the watchlist, each dated a day further into the future than the
- * last — the "Upcoming films" rail's own membership (`db/access.ts`'s `listUpcomingFilms`:
- * *standing at Watchlist, a film, and a release date not before yesterday*). A library
- * entry with no `watch` row is watchlist by construction (`db/views.ts`'s
- * `library_entry_state`), so this writes no fourth table — a title, and a library entry,
- * and nothing else.
- *
- * ── Why a whole rail's worth, rather than one film ────────────────────────────────────
- *
- * Issue #323's browser spec is the one caller: it has to scroll the rail horizontally to
- * prove a re-press puts it back at its start, and one card has nowhere to scroll to. Six
- * `138px` cards plus the track's `12px` gaps overflow the `500px` phone viewport
- * `poster-morph.spec.ts` already standardises on, with room to spare.
+ * last — Coming up's films (`db/access.ts`'s `listUpcomingFilms`: *standing at Watchlist, a
+ * film, and a release date not before yesterday*). A library entry with no `watch` row is
+ * watchlist by construction (`db/views.ts`'s `library_entry_state`), so this writes no
+ * fourth table — a title, and a library entry, and nothing else.
  */
 export async function seedWatchlistFilms(
   userId: string,
@@ -165,12 +157,17 @@ export async function seedShowWithSeason(
     episodes,
     watched,
     abandoned = false,
+    tmdbId: standInId,
     watchedAt = new Date(),
     inProduction = true,
     nextSeason = 0,
+    name,
+    episodeName,
   }: {
     readonly episodes: number;
     readonly watched: readonly number[];
+    /** A made-up title of the TMDB stand-in's (`fake-title.ts`). */
+    readonly tmdbId?: number;
     /** The reader dropped it (`library_entry.abandoned_at`) — issue #551's exclusion. */
     readonly abandoned?: boolean;
     /** When the watches are dated; a later date ranks the show first on Tonight. */
@@ -179,6 +176,8 @@ export async function seedShowWithSeason(
     readonly inProduction?: boolean;
     /** Aired, unwatched episodes of a second season. */
     readonly nextSeason?: number;
+    readonly name?: string;
+    readonly episodeName?: string;
   },
 ): Promise<SeededTitle> {
   const pool = createPool(requireDatabaseUrl());
@@ -186,17 +185,18 @@ export async function seedShowWithSeason(
 
   try {
     const unique = randomUUID();
-    const titleName = `E2E Fixture Season ${unique}`;
+    const titleName = name ?? `E2E Fixture Season ${unique}`;
     const posterPath = `/e2e-fixture-${unique}.jpg`;
     // Capped so `tmdbId * 100 + episode` still fits `integer` (2^31 - 1); at 200M it
-    // overflowed about nine runs in ten.
-    const tmdbId = Math.floor(Math.random() * 20_000_000);
+    // overflowed about nine runs in ten. From 10M, far above TMDB's own ids: a real show's
+    // details load, and the tests that press their *Try again* need them to fail.
+    const tmdbId = 10_000_000 + Math.floor(Math.random() * 10_000_000);
 
     const [titleRow] = await db
       .insert(schema.title)
       .values({
         kind: "show",
-        tmdbId,
+        tmdbId: standInId ?? tmdbId,
         name: titleName,
         releaseYear: 2024,
         posterPath,
@@ -214,7 +214,7 @@ export async function seedShowWithSeason(
           tmdbEpisodeId: tmdbId * 100 + index + 1,
           seasonNo: 1,
           episodeNo: index + 1,
-          name: `Fixture Episode ${index + 1}`,
+          name: episodeName ?? `Fixture Episode ${index + 1}`,
           airDate: aired,
         })),
       )

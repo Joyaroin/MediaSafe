@@ -46,7 +46,7 @@ async function account(
   return show;
 }
 
-const featured = (page: Page) => page.locator("[data-featured]");
+const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
 /** The row itself: its accessible name is the count in words. */
 const row = (page: Page) =>
   featured(page).getByRole("img", { name: /episodes this season watched/ });

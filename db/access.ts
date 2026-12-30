@@ -65,6 +65,7 @@ import {
  * it here brings neither.
  */
 import type { NativeImportWatch } from "@/import/native-format";
+import { STORED_SOURCE_KEY_MAX } from "@/lib/source-key";
 
 /**
  * The data-access choke point: the only module that reads or writes owned rows.
@@ -332,6 +333,7 @@ async function mirrorTitle(
       releaseYear: mirror.releaseYear,
       releaseDate: mirror.releaseDate,
       posterPath: mirror.posterPath,
+      backdropPath: mirror.backdropPath,
       inProduction: mirror.inProduction,
       runtimeMins: mirror.runtimeMins,
       // Written on both branches rather than left to the column's `DEFAULT now()`, so
@@ -353,6 +355,7 @@ async function mirrorTitle(
         releaseYear: sql`excluded.release_year`,
         releaseDate: sql`excluded.release_date`,
         posterPath: sql`excluded.poster_path`,
+        backdropPath: sql`excluded.backdrop_path`,
         /**
          * The colour belongs to the poster it was taken from (issue #361). A new poster
          * clears it, and the next fill takes a fresh one — the same poster keeps it, so
@@ -1428,6 +1431,32 @@ export async function applyImportChunk(
  */
 const APP_WATCH_SOURCE = "app";
 
+/** Locks the entry's row until the transaction ends. */
+async function lockWatchEntry(
+  userId: UserId,
+  libraryEntryId: string,
+  tx: Executor,
+): Promise<{ titleId: string }> {
+  const [entry] = await tx
+    .select({ titleId: libraryEntry.titleId })
+    .from(libraryEntry)
+    .where(and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, libraryEntryId)))
+    .for("no key update");
+
+  if (!entry) {
+    throw new Error(`Library entry ${libraryEntryId} was not found in this account's library.`);
+  }
+  return entry;
+}
+
+function watchSubject(userId: UserId, params: UnwatchParams) {
+  return and(
+    ownedBy(userId, watch),
+    eq(watch.libraryEntryId, params.libraryEntryId),
+    params.episodeId === null ? isNull(watch.episodeId) : eq(watch.episodeId, params.episodeId),
+  );
+}
+
 /**
  * What one click needs, and everything about it that is the caller's to decide.
  *
@@ -1448,9 +1477,11 @@ export interface RecordWatchParams {
   /** `null` for a film; a real `episode.id` for a show. */
   readonly episodeId: string | null;
   readonly sourceKey: string;
+  /** A tick fills a gap. A Rewatch and a request from an older page can add a watch. */
+  readonly onlyIfUnwatched?: boolean;
 }
 
-/** Whether the click wrote a new watch, or found a retry of one already there. */
+/** Whether the click wrote a new watch. */
 export interface RecordWatchOutcome {
   readonly recorded: boolean;
 }
@@ -1463,8 +1494,9 @@ export interface RecordWatchOutcome {
  *
  * `UNIQUE (user_id, source, source_key)` makes idempotency a property of the
  * statement: the same `sourceKey` twice is one row, `ON CONFLICT DO NOTHING`. A genuine
- * rewatch is a different key, minted by a different click, and is a second row — nothing
- * here tells the two apart by content, because content is not what identifies a watch.
+ * rewatch is a second row, under a key of its own — nothing here tells the two apart by
+ * content, because content is not what identifies a watch. A tick (`onlyIfUnwatched`) on
+ * an episode that has a watch writes nothing, under any key.
  *
  * `source` is hard-coded to `'app'` and is not a parameter. Import's is `'tvtracker'`,
  * permanently, and the distinction between recorded history and backfilled history is
@@ -1512,22 +1544,11 @@ export async function recordWatch(
   executor: Executor = getDb(),
 ): Promise<RecordWatchOutcome> {
   return executor.transaction(async (tx) => {
-    // Built once and reused by both statements below — the isolation predicate is the
-    // one thing this function may never spell two different ways.
-    const entryFilter = and(
-      ownedBy(userId, libraryEntry),
-      eq(libraryEntry.id, params.libraryEntryId),
-    );
-
-    const [entry] = await tx
-      .select({ titleId: libraryEntry.titleId })
-      .from(libraryEntry)
-      .where(entryFilter);
-
-    if (!entry) {
-      throw new Error(
-        `Library entry ${params.libraryEntryId} was not found in this account's library.`,
-      );
+    const entry = await lockWatchEntry(userId, params.libraryEntryId, tx);
+    if (params.onlyIfUnwatched) {
+      const [existing] = await tx.select({ id: watch.id }).from(watch)
+        .where(watchSubject(userId, params)).limit(1);
+      if (existing) return { recorded: false };
     }
 
     const written = await tx
@@ -1549,7 +1570,10 @@ export async function recordWatch(
 
     const recorded = written.length > 0;
     if (recorded) {
-      await tx.update(libraryEntry).set({ abandonedAt: null }).where(entryFilter);
+      await tx.update(libraryEntry).set({ abandonedAt: null }).where(and(
+        ownedBy(userId, libraryEntry),
+        eq(libraryEntry.id, params.libraryEntryId),
+      ));
     }
 
     return { recorded };
@@ -1604,9 +1628,9 @@ export interface UnwatchOutcome {
  * 1,156 episodes that carry two or three rows, *Undo* was the
  * most destructive control in the application and the only one that looked harmless.
  *
- * This is the exact inverse of `recordWatch`: one press wrote one row, one undo removes
- * it, and an episode watched three times is an episode watched twice. The episode stays
- * struck afterwards, which is correct here and is precisely what made it wrong for
+ * One undo removes one row, and an episode watched three times is an episode watched
+ * twice. A tick that found the episode watched wrote no row, and its *Undo* takes the
+ * earlier watch. The episode stays struck afterwards, which is correct here and is precisely what made it wrong for
  * *Unwatch* — a reader undoing a misfire has not said they never saw the episode.
  *
  * ── `nulls last`, which is the whole reason this is `sql` and not `desc(...)` ─────────
@@ -1633,43 +1657,17 @@ export async function undoWatch(
   executor: Executor = getDb(),
 ): Promise<UnwatchOutcome> {
   return executor.transaction(async (tx) => {
-    const [entry] = await tx
-      .select({ id: libraryEntry.id })
-      .from(libraryEntry)
-      .where(and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, params.libraryEntryId)));
-
-    if (!entry) {
-      throw new Error(
-        `Library entry ${params.libraryEntryId} was not found in this account's library.`,
-      );
-    }
-
-    // A film's watch carries no episode, so the two cases are `IS NULL` and `=` — not one
-    // comparison that would silently match nothing for every film. `unwatch`'s own note.
-    const onThisEpisode =
-      params.episodeId === null
-        ? isNull(watch.episodeId)
-        : eq(watch.episodeId, params.episodeId);
+    await lockWatchEntry(userId, params.libraryEntryId, tx);
 
     const [newest] = await tx
       .select({ id: watch.id })
       .from(watch)
-      .where(
-        and(
-          ownedBy(userId, watch),
-          eq(watch.libraryEntryId, params.libraryEntryId),
-          onThisEpisode,
-        ),
-      )
+      .where(watchSubject(userId, params))
       .orderBy(sql`${watch.watchedAt} desc nulls last`, desc(watch.id))
       .limit(1);
 
     if (newest === undefined) return { removed: false };
 
-    /* Chosen and deleted inside one transaction, so nothing inserts between the two and
-       leaves this removing a row that is no longer the newest. Two presses racing resolve
-       honestly: one takes the row, the other finds it gone and reports `removed: false`,
-       which is what that field has always meant. */
     const removed = await tx
       .delete(watch)
       .where(and(ownedBy(userId, watch), eq(watch.id, newest.id)))
@@ -1757,33 +1755,11 @@ export async function unwatch(
   executor: Executor = getDb(),
 ): Promise<UnwatchOutcome> {
   return executor.transaction(async (tx) => {
-    const [entry] = await tx
-      .select({ id: libraryEntry.id })
-      .from(libraryEntry)
-      .where(and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, params.libraryEntryId)));
-
-    if (!entry) {
-      throw new Error(
-        `Library entry ${params.libraryEntryId} was not found in this account's library.`,
-      );
-    }
-
-    // A film's watch carries no episode, so the two cases are `IS NULL` and `=` — not one
-    // comparison that would silently match nothing for every film.
-    const onThisEpisode =
-      params.episodeId === null
-        ? isNull(watch.episodeId)
-        : eq(watch.episodeId, params.episodeId);
+    await lockWatchEntry(userId, params.libraryEntryId, tx);
 
     const removed = await tx
       .delete(watch)
-      .where(
-        and(
-          ownedBy(userId, watch),
-          eq(watch.libraryEntryId, params.libraryEntryId),
-          onThisEpisode,
-        ),
-      )
+      .where(watchSubject(userId, params))
       .returning({ id: watch.id });
 
     return { removed: removed.length > 0 };
@@ -1829,12 +1805,28 @@ export interface MarkWatchedUpToParams {
  * It is genuinely not knowable in advance from the browser — the reader's screen may be
  * older than the table — which is the same test `UnwatchOutcome`'s `removed` passes and
  * the reason that one exists. And like `removed`, it **stays off the wire**
- * (`watch-action.ts` returns only `ok`): a count on a surface is a
- * permanent exclusion, and the confirmation the reader was already shown is drawn from
+ * (`watch-action.ts` answers with the title's state and each episode's watches): a count on a
+ * surface is a permanent exclusion, and the confirmation the reader was already shown is drawn from
  * the episodes in front of them rather than from an answer that arrives after the write.
  */
 export interface MarkWatchedUpToOutcome {
   readonly recorded: number;
+  readonly coveredEpisodeIds: readonly string[];
+}
+
+async function regularEpisodesThrough(
+  tx: Executor,
+  titleId: string,
+  upToEpisodeId: string,
+): Promise<string[] | null> {
+  const episodes = await tx
+    .select({ id: episode.id, seasonNo: episode.seasonNo, episodeNo: episode.episodeNo })
+    .from(episode)
+    .where(eq(episode.titleId, titleId))
+    .orderBy(episode.seasonNo, episode.episodeNo);
+  const through = episodes.findIndex((one) => one.id === upToEpisodeId);
+  if (through === -1) return null;
+  return episodes.slice(0, through + 1).filter((one) => one.seasonNo > 0).map((one) => one.id);
 }
 
 /**
@@ -1927,80 +1919,45 @@ export async function markWatchedUpTo(
   executor: Executor = getDb(),
 ): Promise<MarkWatchedUpToOutcome> {
   return executor.transaction(async (tx) => {
-    const [entry] = await tx
-      .select({ titleId: libraryEntry.titleId })
-      .from(libraryEntry)
-      .where(
-        and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, params.libraryEntryId)),
-      );
+    const entry = await lockWatchEntry(userId, params.libraryEntryId, tx);
 
-    if (!entry) {
-      throw new Error(
-        `Library entry ${params.libraryEntryId} was not found in this account's library.`,
-      );
-    }
-
-    // Every episode of this title, in the show's own order — the same `orderBy`
-    // `getTitleDetail` reads, so this and the surface that drew the control agree about
-    // what "earlier" means rather than each deciding it.
-    const episodes = await tx
-      .select({
-        id: episode.id,
-        seasonNo: episode.seasonNo,
-        episodeNo: episode.episodeNo,
-      })
-      .from(episode)
-      .where(eq(episode.titleId, entry.titleId))
-      .orderBy(episode.seasonNo, episode.episodeNo);
-
-    const through = episodes.find((one) => one.id === params.upToEpisodeId);
-    if (!through) {
+    const coveredEpisodeIds = await regularEpisodesThrough(tx, entry.titleId, params.upToEpisodeId);
+    if (coveredEpisodeIds === null) {
       throw new Error(
         `Episode ${params.upToEpisodeId} is not an episode of library entry ${params.libraryEntryId}'s title.`,
       );
     }
-
     const watchedRows = await tx
       .select({ episodeId: watch.episodeId })
       .from(watch)
-      .where(eq(watch.libraryEntryId, params.libraryEntryId));
+      .where(and(ownedBy(userId, watch), eq(watch.libraryEntryId, params.libraryEntryId)));
     const alreadyWatched = new Set(
       watchedRows.map((one) => one.episodeId).filter((id) => id !== null),
     );
 
-    const covered = episodes.filter(
-      (one) =>
-        one.seasonNo > 0 &&
-        // Lexicographic over the pair, exactly as `library_entry_up_next`'s own row
-        // comparison is: at or before this episode of this season, or anywhere in an
-        // earlier one. A special is excluded by the test above rather than by ordering —
-        // season 0 sorts first, so pressing one covers nothing at all.
-        (one.seasonNo < through.seasonNo ||
-          (one.seasonNo === through.seasonNo && one.episodeNo <= through.episodeNo)) &&
-        !alreadyWatched.has(one.id),
-    );
+    const covered = coveredEpisodeIds.filter((id) => !alreadyWatched.has(id));
 
-    if (covered.length === 0) return { recorded: 0 };
+    if (covered.length === 0) return { recorded: 0, coveredEpisodeIds };
 
     const written = await tx
       .insert(watch)
       .values(
-        covered.map((one) => ({
+        covered.map((episodeId) => ({
           userId,
           libraryEntryId: params.libraryEntryId,
           titleId: entry.titleId,
-          episodeId: one.id,
+          episodeId,
           // The transaction's own instant, so the whole press is one moment in the
           // record rather than sixty-two of them microseconds apart.
           watchedAt: sql`now()`,
           source: APP_WATCH_SOURCE,
-          sourceKey: `${params.sourceKey}:${one.id}`,
+          sourceKey: `${params.sourceKey}:${episodeId}`,
         })),
       )
       .onConflictDoNothing({ target: [watch.userId, watch.source, watch.sourceKey] })
       .returning({ id: watch.id });
 
-    return { recorded: written.length };
+    return { recorded: written.length, coveredEpisodeIds };
   });
 }
 
@@ -2029,11 +1986,13 @@ export interface UndoMarkWatchedUpToParams {
   readonly libraryEntryId: string;
   /** The key the press was sent with — the stroke's, minted in the browser. */
   readonly sourceKey: string;
+  readonly upToEpisodeId?: string;
 }
 
 export interface UndoMarkWatchedUpToOutcome {
   /** How many rows the press had written and this took back. */
   readonly removed: number;
+  readonly coveredEpisodeIds: readonly string[];
 }
 
 export async function undoMarkWatchedUpTo(
@@ -2042,16 +2001,9 @@ export async function undoMarkWatchedUpTo(
   executor: Executor = getDb(),
 ): Promise<UndoMarkWatchedUpToOutcome> {
   return executor.transaction(async (tx) => {
-    const [entry] = await tx
-      .select({ id: libraryEntry.id })
-      .from(libraryEntry)
-      .where(and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, params.libraryEntryId)));
-
-    if (!entry) {
-      throw new Error(
-        `Library entry ${params.libraryEntryId} was not found in this account's library.`,
-      );
-    }
+    const entry = await lockWatchEntry(userId, params.libraryEntryId, tx);
+    const covered = params.upToEpisodeId === undefined ? null :
+      await regularEpisodesThrough(tx, entry.titleId, params.upToEpisodeId);
 
     const removed = await tx
       .delete(watch)
@@ -2063,10 +2015,56 @@ export async function undoMarkWatchedUpTo(
           sql`starts_with(${watch.sourceKey}, ${`${params.sourceKey}:`})`,
         ),
       )
-      .returning({ id: watch.id });
+      .returning({ episodeId: watch.episodeId });
 
-    return { removed: removed.length };
+    const removedEpisodes = removed.flatMap((row) => row.episodeId === null ? [] : [row.episodeId]);
+    return {
+      removed: removed.length,
+      coveredEpisodeIds: [...new Set([...(covered ?? []), ...removedEpisodes])],
+    };
   });
+}
+
+export interface EpisodeWatchReading {
+  readonly episodeId: string | null;
+  readonly watches: number;
+  /** Oldest first. `null` for an import's row, and for a key longer than any the app stores:
+   *  neither takes part in a retry or a stroke's Undo. */
+  readonly appKeys: readonly (string | null)[];
+}
+
+/** Read the counts, including zeroes, before the write releases the title's lock. */
+export async function readEpisodeWatches(
+  userId: UserId,
+  libraryEntryId: string,
+  episodeIds: readonly (string | null)[],
+  tx: Executor,
+): Promise<EpisodeWatchReading[]> {
+  if (episodeIds.length === 0) return [];
+  const ids = episodeIds.filter((id) => id !== null);
+  const rows = await tx
+    .select({
+      episodeId: watch.episodeId,
+      appKey: sql<string | null>`case when ${watch.source} = ${APP_WATCH_SOURCE}
+        and length(${watch.sourceKey}) <= ${STORED_SOURCE_KEY_MAX} then ${watch.sourceKey} end`,
+    })
+    .from(watch)
+    .where(and(
+      ownedBy(userId, watch),
+      eq(watch.libraryEntryId, libraryEntryId),
+      or(
+        ids.length > 0 ? inArray(watch.episodeId, ids) : undefined,
+        episodeIds.includes(null) ? isNull(watch.episodeId) : undefined,
+      ),
+    ))
+    .orderBy(sql`${watch.watchedAt} asc nulls first`, watch.id);
+  const keys = new Map<string | null, (string | null)[]>(
+    episodeIds.map((episodeId) => [episodeId, []]),
+  );
+  for (const row of rows) {
+    keys.get(row.episodeId)?.push(row.appKey);
+  }
+  return Array.from(keys, ([episodeId, appKeys]) => ({ episodeId, appKeys, watches: appKeys.length }));
 }
 
 /**
@@ -2479,9 +2477,7 @@ export async function abandonTitles(
  * connection — nested as a savepoint when `executor` is already a transaction, exactly as
  * `recordWatch` relies on.
  */
-export interface UnabandonOutcome {
-  readonly state: LibraryState;
-}
+export type UnabandonOutcome = TitleStateReading;
 
 export async function unabandonTitle(
   userId: UserId,
@@ -2501,12 +2497,7 @@ export async function unabandonTitle(
       );
     }
 
-    const [state] = await tx
-      .select({ state: libraryEntryState.state })
-      .from(libraryEntryState)
-      .where(eq(libraryEntryState.libraryEntryId, libraryEntryId));
-
-    return { state: stateFrom(state.state) };
+    return readTitleState(userId, libraryEntryId, tx);
   });
 }
 
@@ -2616,6 +2607,8 @@ export async function rateTitle(
 export interface TitleFootprint {
   /** The title's own name, so the confirmation can say which title it is about. */
   readonly name: string;
+  readonly kind: TitleKind;
+  readonly state: LibraryState;
   readonly watches: number;
   /** `null` where the title is unrated — the confirmation says nothing about a rating. */
   readonly rating: number | null;
@@ -2629,14 +2622,17 @@ export async function titleFootprint(
   const [row] = await executor
     .select({
       name: title.name,
+      kind: title.kind,
+      state: libraryEntryState.state,
       rating: libraryEntry.rating,
       watches: sql<number>`count(${watch.id})`.mapWith(Number),
     })
     .from(libraryEntry)
     .innerJoin(title, eq(title.id, libraryEntry.titleId))
+    .innerJoin(libraryEntryState, eq(libraryEntryState.libraryEntryId, libraryEntry.id))
     .leftJoin(watch, eq(watch.libraryEntryId, libraryEntry.id))
     .where(and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, libraryEntryId)))
-    .groupBy(libraryEntry.id, libraryEntry.rating, title.name);
+    .groupBy(libraryEntry.id, libraryEntry.rating, title.name, title.kind, libraryEntryState.state);
 
   if (!row) {
     throw new Error(
@@ -2644,7 +2640,7 @@ export async function titleFootprint(
     );
   }
 
-  return { name: row.name, watches: row.watches, rating: row.rating };
+  return { ...row, kind: kindFrom(row.kind), state: stateFrom(row.state) };
 }
 
 /**
@@ -3471,6 +3467,47 @@ function stateFrom(value: string): LibraryState {
   return known;
 }
 
+/** Compare view reads from the same database, including cached pages. */
+const titleStateReadAt = sql<number>`(extract(epoch from statement_timestamp()) * 1000000)::bigint`
+  .mapWith(Number);
+
+export interface TitleStateReading {
+  readonly state: LibraryState;
+  readonly stateReadAt: number;
+}
+
+export async function readTitleState(
+  userId: UserId,
+  libraryEntryId: string,
+  executor: Executor = getDb(),
+): Promise<TitleStateReading> {
+  const [row] = await executor
+    .select({ state: libraryEntryState.state, stateReadAt: titleStateReadAt })
+    .from(libraryEntryState)
+    .where(and(
+      eq(libraryEntryState.userId, userId),
+      eq(libraryEntryState.libraryEntryId, libraryEntryId),
+    ));
+
+  if (!row) throw new Error(`Library entry ${libraryEntryId} was not found in this account's library.`);
+  return { ...row, state: stateFrom(row.state) };
+}
+
+export type TitleStateMutation = (userId: UserId, executor: Executor) => Promise<unknown>;
+
+/** The state read shares the write's transaction so it cannot fail after the write commits. */
+export async function writeWithTitleState(
+  userId: UserId,
+  libraryEntryId: string,
+  write: TitleStateMutation,
+  executor: Executor = getDb(),
+): Promise<TitleStateReading> {
+  return executor.transaction(async (tx) => {
+    await write(userId, tx);
+    return readTitleState(userId, libraryEntryId, tx);
+  });
+}
+
 /**
  * One entry of a rail: a title, and the episode of it you are up to.
  *
@@ -3573,6 +3610,45 @@ export interface UpNextEntry {
 }
 
 /**
+ * ── Tonight's entries: an entry, and what the pick and the later screens read ─────────
+ *
+ * Issue #765 (spec #722 §13). They are types of their own, beside `UpNextEntry` and
+ * `QueuedEpisode`, so that what is built from those two alone still compiles.
+ */
+export interface TonightEpisode extends QueuedEpisode {
+  /** Borrowed. This episode's own length, `null` where TMDB has none. */
+  readonly runtimeMins: number | null;
+}
+
+export interface TonightQueue extends UpNextQueue {
+  readonly episodes: readonly TonightEpisode[];
+}
+
+export interface TonightShow extends UpNextEntry {
+  readonly kind: "show";
+  /** TMDB's id, which with `kind` names the title there. */
+  readonly tmdbId: number;
+  /** Borrowed: TMDB's wide picture (#712), a CDN path, `null` where there is none. */
+  readonly backdropPath: string | null;
+  readonly queue: TonightQueue;
+}
+
+export interface TonightNotStartedShow extends TonightShow {
+  /** When the reader added it, as ISO text: the cache stores JSON, which has no `Date`. */
+  readonly addedAt: string;
+}
+
+/** A film on Tonight. `LibraryStateGroupEntry` is You's rails' too, and they gain nothing. */
+export interface TonightFilm extends LibraryStateGroupEntry {
+  readonly kind: "film";
+  readonly tmdbId: number;
+  /** Borrowed, as `TonightShow.backdropPath`. */
+  readonly backdropPath: string | null;
+  /** ISO text, as `TonightNotStartedShow.addedAt`. */
+  readonly addedAt: string;
+}
+
+/**
  * A title on Ongoing whose episodes have not mirrored — issue #272, and **the only entry
  * on this surface that carries no episode**.
  *
@@ -3612,10 +3688,8 @@ export interface UpNextPendingEntry {
 /**
  * What Ongoing holds — an ordinary entry, or a title still waiting for its episodes.
  *
- * Only Ongoing is widened. *Coming back* is a caught-up show with a dated episode ahead of
- * it and *Old friends* is the cold tail of *watching*; a title whose episodes have not
- * arrived is neither of those things, and the spec puts it on Ongoing precisely so that the
- * rails stay three.
+ * Only Ongoing is widened. *Old friends* is the cold tail of *watching*, and a title whose
+ * episodes have not arrived is not that, so it is on Ongoing rather than in a group of its own.
  */
 export type UpNextRailEntry = UpNextEntry | UpNextPendingEntry;
 
@@ -3633,7 +3707,9 @@ export function isPendingEntry(entry: UpNextRailEntry): entry is UpNextPendingEn
  * `entries.filter((entry) => !isPendingEntry(entry))` narrows nothing, so a caller that
  * wants the episode-bearing half has to be handed a predicate that says so.
  */
-export function isEpisodeEntry(entry: UpNextRailEntry): entry is UpNextEntry {
+export function isEpisodeEntry<Entry extends UpNextRailEntry>(
+  entry: Entry,
+): entry is Exclude<Entry, UpNextPendingEntry> {
   return !isPendingEntry(entry);
 }
 
@@ -3702,14 +3778,13 @@ function upNextOrder(lastWatchedAt: SQL.Aliased<string | null>): UpNextOrder {
 }
 
 /**
- * Up next's membership and order, built once and read three ways — the desktop page's
- * three rails (issue #137).
+ * Up next's membership and order, written once (issue #137). `listUpNextRails` reads it once
+ * and slices Tonight's two groups of shows from the answer.
  *
- * ── Why this is a builder and not three queries ───────────────────────────────────────
+ * ── Why this is a builder and not a query in its caller ───────────────────────────────
  *
- * `upNextOrder` is five terms in a cascade, and a rail that restated the `ORDER BY` would
- * be a fourth place for that sequence to be written down and a fourth place for it to
- * drift. **A wrong order does not throw.** It puts the wrong show at the top of the
+ * `upNextOrder` is five terms in a cascade, and a second read that restated the `ORDER BY`
+ * would be a second place for that sequence to be written down and to drift. **A wrong order does not throw.** It puts the wrong show at the top of the
  * surface opened every night, and the only person who could notice is the one assuming
  * the app is right.
  *
@@ -3769,6 +3844,8 @@ interface UpNextRow {
   readonly stillPath: string | null;
   readonly inProduction: boolean | null;
   readonly posterColour: string | null;
+  readonly tmdbId: number;
+  readonly backdropPath: string | null;
   readonly seasonWatched: number;
   readonly seasonReleased: number;
 }
@@ -3879,6 +3956,8 @@ function upNextRead(userId: UserId, executor: Executor): UpNextRead {
           posterPath: title.posterPath,
           inProduction: title.inProduction,
           posterColour: title.posterColour,
+          tmdbId: title.tmdbId,
+          backdropPath: title.backdropPath,
           episodeId: libraryEntryUpNext.episodeId,
           episodeName: episode.name,
           seasonNo: libraryEntryUpNext.seasonNo,
@@ -3937,10 +4016,14 @@ function upNextRead(userId: UserId, executor: Executor): UpNextRead {
  * handed. The queue is a second read, keyed by the entry ids the first one chose
  * (`listUpNextRails`).
  */
-function upNextEntry(row: UpNextRow, queue: UpNextQueue): UpNextEntry {
+function upNextEntry(row: UpNextRow, queue: TonightQueue): TonightShow {
   return {
     libraryEntryId: row.libraryEntryId,
     titleId: row.titleId,
+    /* Both reads that build one hold shows alone. */
+    kind: "show",
+    tmdbId: row.tmdbId,
+    backdropPath: row.backdropPath,
     titleName: row.titleName,
     releaseYear: row.releaseYear,
     posterPath: row.posterPath,
@@ -4022,13 +4105,11 @@ export const ONGOING_RAIL_SIZE = 12;
  * bounds it with a horizontal scroll, and `app/poster.tsx`'s `loading="lazy"` is what keeps
  * the artwork off the wire until a poster is scrolled towards.
  *
- * ── Two reads, in this order ──────────────────────────────────────────────────────────
+ * ── The reads, in this order ──────────────────────────────────────────────────────────
  *
- * Sequential rather than concurrent: an `Executor` can be a transaction, and a transaction
- * runs one statement at a time. They are two reads rather than one because they are two
- * memberships — the alternative is a single read of *watching or coming back* partitioned
- * in memory, which would need the state on every row and would put a third rule (*which
- * rail is this?*) somewhere other than in the predicate that defines it.
+ * The watching shows and the titles still waiting for their episodes, side by side: they are
+ * two memberships, and neither read takes the other's rows. Then the queues, which take the
+ * watching shows' entry ids.
  */
 /**
  * One episode a tile can mark, and the four facts it takes to mark it — issue #220.
@@ -4118,9 +4199,8 @@ export interface QueuedEpisode {
  * *Empty, and nothing more released* means one thing when the run **ran out under the
  * reader's thumb** — they marked the last released episode, and the card has done its job
  * and leaves the rail — and quite another when it **arrived empty from the server**, which
- * is every *coming back* entry: a caught-up show whose next episode airs on a date TMDB
- * has published. That card must stay, show the dated episode it is announcing, and offer
- * no control.
+ * only the fallback for a queue that was not found makes (`listUpNextRails` and
+ * `listNotStartedShows`). That card must stay and offer no control: nobody pressed anything.
  *
  * The two are told apart by *when*, not by the pair, and the distinguishing fact is the
  * server render: an empty run in the props is the second reading, an empty run reached by
@@ -4182,7 +4262,7 @@ async function upNextQueues(
   userId: UserId,
   entryIds: readonly string[],
   executor: Executor,
-): Promise<Map<string, UpNextQueue>> {
+): Promise<Map<string, TonightQueue>> {
   if (entryIds.length === 0) return new Map();
 
   const starts = executor
@@ -4220,8 +4300,8 @@ async function queuesFromStarts(
   starts: QueueStarts,
   entryIds: readonly string[],
   executor: Executor,
-): Promise<Map<string, UpNextQueue>> {
-  const queues = new Map<string, UpNextQueue>();
+): Promise<Map<string, TonightQueue>> {
+  const queues = new Map<string, TonightQueue>();
 
   const ranked = executor
     .select({
@@ -4235,6 +4315,7 @@ async function queuesFromStarts(
       seasonNo: episode.seasonNo,
       episodeNo: episode.episodeNo,
       stillPath: episode.stillPath,
+      runtimeMins: episode.runtimeMins,
       released:
         sql<boolean>`${episode.airDate} is not null and ${episode.airDate} <= current_date`.as(
           "released",
@@ -4265,6 +4346,7 @@ async function queuesFromStarts(
       seasonNo: ranked.seasonNo,
       episodeNo: ranked.episodeNo,
       stillPath: ranked.stillPath,
+      runtimeMins: ranked.runtimeMins,
       released: ranked.released,
       /* Issue #367's three facts. Evaluated per returned row, so after the depth filter
          below — at most `UP_NEXT_QUEUE_DEPTH + 1` per entry, not one per episode.
@@ -4318,7 +4400,7 @@ async function queuesFromStarts(
 
   for (const entryId of entryIds) {
     const run = runs.get(entryId) ?? [];
-    const released: QueuedEpisode[] = [];
+    const released: TonightEpisode[] = [];
     for (const row of run) {
       // The truncation, not a filter: the first unreleased episode ends the run whatever
       // is dated behind it.
@@ -4333,6 +4415,7 @@ async function queuesFromStarts(
         lastOfShow: row.lastOfShow,
         seasonReleased: row.seasonReleased,
         stillPath: row.stillPath,
+        runtimeMins: row.runtimeMins,
       });
     }
     queues.set(entryId, {
@@ -4345,28 +4428,23 @@ async function queuesFromStarts(
 }
 
 /**
- * The three orderings, still three arrays — issue #137, and #250 did **not** collapse
- * them into one.
+ * What is being watched, in two groups kept apart: `ongoing`, then `oldFriends`, everything
+ * past its twelve.
  *
- * The phone concatenates them into a single next-episodes rail and the desktop draws them
- * as three, which is exactly why the read keeps them apart: the concatenation is a
- * rendering decision (`tonight-surface.tsx` joins the episode rails and `tonight-list.tsx`
- * joins the pending titles and films into the one phone order), and a
- * read that had already flattened them would put the *ongoing, then coming back, then old
- * friends* rule somewhere no surface could see it and the desktop could not undo.
+ * Tonight draws them as *Keep watching* and *Been a while* (`tonight-screen.ts`), on every
+ * screen size, so a read that flattened them would lose where one ends and the other starts.
  *
- * All three were the same shape from #250 until #272, which widened **Ongoing alone** to
- * hold a title whose episodes have not mirrored as well. Ongoing used to be the only one
- * carrying a queue, because it was the only group with a mark; it is now the only one
- * carrying two shapes, for the reason `UpNextRailEntry` gives.
+ * Every show in both carries a queue, because every one has a mark. `ongoing` alone also
+ * holds titles whose episodes have not mirrored yet (#272), for the reason `UpNextRailEntry`
+ * gives.
  */
 export interface UpNextRails {
   /**
-   * Pending titles first, then the twelve — issue #272. This is the one rail of the three
-   * that can hold either shape, and `isPendingEntry` is how a surface tells them apart.
+   * Pending titles first, then the twelve — issue #272. Of the two groups, this is the
+   * one that can hold either shape, and `isPendingEntry` is how a surface tells them apart.
    */
-  readonly ongoing: readonly UpNextRailEntry[];
-  readonly oldFriends: readonly UpNextEntry[];
+  readonly ongoing: readonly (TonightShow | UpNextPendingEntry)[];
+  readonly oldFriends: readonly TonightShow[];
 }
 
 /**
@@ -4448,17 +4526,15 @@ export async function listUpNextRails(
    * ── It is asked of every *watching* entry now, not of the first twelve ─────────────
    *
    * #220 needed a run for the Ongoing group alone, because Ongoing was the one group with
-   * a mark. #250's next-episodes rail is ongoing, coming back and old friends
-   * concatenated, and **every card on it carries the check** — so every card needs the run
-   * that lets it advance optimistically, and a queue read bounded to the first twelve
-   * would leave every cold show's check unable to move.
+   * a mark. Since #250 **every show in both groups carries the check** — so every one needs
+   * the run that lets it advance optimistically, and a queue read bounded to the first
+   * twelve would leave every old friend's check unable to move.
    *
    * **The cost, stated.** `ONGOING_RAIL_SIZE × (UP_NEXT_QUEUE_DEPTH + 1)` becomes
    * *watching* × the same, which on the committed library is 199 entries rather than 12 —
    * one query returning at most ~1000 narrow rows instead of ~60. It is one round trip
    * either way, the window function scans the same join, and it replaces the two reads
-   * (`listWatchlist`, `listAbandoned`) this ticket deletes. It runs on a desktop load too,
-   * for the reason `page.tsx` states at length: **the server does not know the viewport.**
+   * (`listWatchlist`, `listAbandoned`) #250 deleted.
    */
   const queues = await upNextQueues(
     userId,
@@ -4478,7 +4554,7 @@ export async function listUpNextRails(
    * `more: true` it is *this read has nothing to offer yet*, which keeps the card and
    * offers no control. A bug should never be able to tell a reader a show finished.
    */
-  const watchingEntry = (row: UpNextRow): UpNextEntry =>
+  const watchingEntry = (row: UpNextRow): TonightShow =>
     upNextEntry(row, queues.get(row.libraryEntryId) ?? { episodes: [], more: true });
 
   /**
@@ -4523,8 +4599,8 @@ function startingEpisodeId(titleId: PgColumn): SQL<string> {
 
 /**
  * Tonight's **Not started** group — issue #540: up to `limit` shows in the reader's library
- * with no watches that are not Dropped and that have an aired episode to start from, in the
- * `UpNextEntry` shape.
+ * with no watches that are not Dropped and that have an aired episode to start from, as
+ * `TonightNotStartedShow`s.
  *
  * ── Why it has a starting point of its own ───────────────────────────────────────────
  *
@@ -4562,7 +4638,7 @@ export async function listNotStartedShows(
   userId: UserId,
   limit: number,
   executor: Executor = getDb(),
-): Promise<UpNextEntry[]> {
+): Promise<TonightNotStartedShow[]> {
   if (limit <= 0) return [];
 
   const first = aliasedTable(episode, "first_episode");
@@ -4576,6 +4652,9 @@ export async function listNotStartedShows(
       posterPath: title.posterPath,
       inProduction: title.inProduction,
       posterColour: title.posterColour,
+      tmdbId: title.tmdbId,
+      backdropPath: title.backdropPath,
+      addedAt: libraryEntry.addedAt,
       episodeId: first.id,
       episodeName: first.name,
       seasonNo: first.seasonNo,
@@ -4626,15 +4705,16 @@ export async function listNotStartedShows(
 
   const queues = await queuesFromStarts(starts, entryIds, executor);
 
-  return rows.map((row) =>
-    upNextEntry(
+  return rows.map((row) => ({
+    ...upNextEntry(
       { ...row, seasonWatched: 0 },
       // `queuesFromStarts` writes a key for every id it is handed; the fallback is
       // `listUpNextRails`'s own, and fails the same way (a card with nothing to mark, never
       // a card claiming the show is done).
       queues.get(row.libraryEntryId) ?? { episodes: [], more: true },
     ),
-  );
+    addedAt: row.addedAt.toISOString(),
+  }));
 }
 
 /**
@@ -4703,8 +4783,8 @@ export interface LibraryStateGroupEntry {
 export async function listWatchlistFilms(
   userId: UserId,
   executor: Executor = getDb(),
-): Promise<readonly LibraryStateGroupEntry[]> {
-  return executor
+): Promise<readonly TonightFilm[]> {
+  const rows = await executor
     .select({
       libraryEntryId: libraryEntry.id,
       titleId: title.id,
@@ -4713,6 +4793,9 @@ export async function listWatchlistFilms(
       posterPath: title.posterPath,
       posterColour: title.posterColour,
       runtimeMins: title.runtimeMins,
+      tmdbId: title.tmdbId,
+      backdropPath: title.backdropPath,
+      addedAt: libraryEntry.addedAt,
     })
     .from(libraryEntry)
     .innerJoin(title, eq(title.id, libraryEntry.titleId))
@@ -4727,6 +4810,8 @@ export async function listWatchlistFilms(
       ),
     )
     .orderBy(sql`lower(${title.name})`, libraryEntry.id);
+
+  return rows.map((row) => ({ ...row, kind: "film", addedAt: row.addedAt.toISOString() }));
 }
 
 /**
@@ -4892,18 +4977,17 @@ export async function listUpcomingEpisodes(
 }
 
 /**
- * One card of Upcoming's second half — **a film you are waiting for** (issue #252).
+ * A row of Coming up's films — **a film you are waiting for** (issue #252).
  *
- * A poster, a name, the day it is released, and the days between here and there. Nothing
- * else: no runtime, because a film's runtime is a fact about watching it and this card is
- * about not being able to yet, and neither of the two facts the handoff draws beside the
- * date — see below.
+ * A poster, a name and the day it is released. Nothing else: no runtime, because a film's
+ * runtime is a fact about watching it and its row is about not being able to yet, and
+ * neither of the two facts the handoff draws beside the date — see below.
  *
  * ── `releaseDate` is not nullable here, for `UpcomingEpisode`'s exact reason ──────────
  *
  * `title.release_date` is a nullable column and an undated film is an ordinary thing for
  * the catalogue to hold — a film announced but not yet scheduled is the common case for
- * everything on a watchlist worth waiting for. It cannot reach this card: *waiting for* is
+ * everything on a watchlist worth waiting for. It cannot reach this row: *waiting for* is
  * a statement about a date, so the read's `is not null` is the whole reason this field is
  * a `string`, and the countdown downstream needs no branch for a row it can never be
  * handed. The cast below launders the null that predicate has already excluded; weaken the
@@ -4925,7 +5009,7 @@ export async function listUpcomingEpisodes(
  * left to be rediscovered as an omission.
  */
 export interface UpcomingFilm {
-  /** Where the card navigates — the film's own page beneath its library entry. */
+  /** Where the row navigates — the film's own page beneath its library entry. */
   readonly libraryEntryId: string;
   readonly titleName: string;
   /** `null` where the catalogue has no artwork. `app/poster.tsx` holds the measure. */
@@ -4941,22 +5025,18 @@ export interface UpcomingFilm {
  * ── The membership is three predicates and none of them is a slice ───────────────────
  *
  * **Standing at Watchlist**, **a film**, and **dated**. The first two are
- * `listWatchlistFilms`' own pair, held to deliberately rather than widened: this is the
- * dated half of the rail one page over, so a film that leaves the watchlist leaves both at
- * once and a reader paging sideways never finds the two disagreeing about what is on it.
- * `satisfies` on both string columns for that read's reason — a typo in either would be an
- * empty section rather than an error.
+ * `listWatchlistFilms`' own pair, held to deliberately rather than widened. `satisfies` on
+ * both string columns for that read's reason — a typo in either would be no films rather
+ * than an error.
  *
- * The third is what makes the section mean anything. A watchlist film TMDB has not dated
- * is not something you are *waiting for* on a page that counts down; it is on the films
- * rail, undated, where it belongs. It is excluded by a predicate rather than by a `null`
- * check downstream so that nothing has to decide what a card with no date would draw.
+ * The third is what makes them a list of dates. A watchlist film TMDB has not dated is not
+ * something you are *waiting for*. It is excluded by a predicate rather than by a `null`
+ * check downstream so that nothing has to decide what a row with no date would draw.
  *
- * Shows are out by `kind` and not by accident: a show's dates are its episodes' and they
- * are the section above this one. A show's own `release_date` is the day its *first*
- * episode went out, which for anything in a library is years in the past — a predicate on
- * it would be quietly right for the wrong reason, and wrong the day a reader watchlists a
- * series that has not premiered.
+ * Shows are out by `kind` and not by accident: a show's dates are its episodes'. A show's
+ * own `release_date` is the day its *first* episode went out, which for anything in a
+ * library is years in the past — a predicate on it would be quietly right for the wrong
+ * reason, and wrong the day a reader watchlists a series that has not premiered.
  *
  * ── The same day-wide window, for the same timezone reason ───────────────────────────
  *
@@ -4964,27 +5044,24 @@ export interface UpcomingFilm {
  * function's argument in full: no zone on earth is more than 24 hours from UTC, so a
  * window opening a day early is a superset of *today or later* for every reader at every
  * instant, and the narrowing to the reader's actual today happens once, in the reader's
- * zone, in `upcoming-grouping.ts` — the same module that writes the countdown, so the film
- * that is dropped and the words under the one beside it are decided against one day.
+ * zone, in `upcoming-grouping.ts`.
  *
  * It also keeps this read cacheable on `serverDay()` the way every clock-reading read here
  * is, which a window bucketed in the reader's zone would not be.
  *
  * ── Ordered by what is nearest, and not capped ───────────────────────────────────────
  *
- * By release date first, because *what is coming next* is the whole question the section
- * answers and the countdown under the first card is the smallest number on it. Then
- * `lower(name)` and the entry id, so two films released on one day have a stable order and
- * two identical loads give an identical section (`listWatchlistFilms`' expression, and its
- * note on why it is repeated rather than imported).
+ * By release date first, because *what is coming next* is the question. Then `lower(name)`
+ * and the entry id, so two films released on one day have a stable order and two identical
+ * loads give the same rows (`listWatchlistFilms`' expression, and its note on why it is
+ * repeated rather than imported).
  *
  * **No `LIMIT`**, for `listUpcomingEpisodes`' reason: the bound is a reader's own
- * watchlist, the section is a horizontal rail whose bound is the scroll, and a cap here
- * would be *showing 20 of 34* with the number filed off.
+ * watchlist, and a cap here would be *showing 20 of 34* with the number filed off.
  *
  * Unguarded, like every read in this file. A failure throws to the route's `error.tsx`,
  * which draws the read-failure treatment with a reference id — *nothing is coming* is
- * exactly as plausible a lie here as it is over the episodes above.
+ * exactly as plausible a lie here as it is over the episodes.
  */
 export async function listUpcomingFilms(
   userId: UserId,
@@ -5361,11 +5438,16 @@ export interface TitleDetailRow {
   readonly name: string;
   readonly releaseYear: number | null;
   readonly posterPath: string | null;
+  /** The wide picture's path, or `null` for none. A row cached before issue #712 has no
+   *  such field, so `app/(signed-in)/library/title-hero.tsx` takes `undefined` too. */
+  readonly backdropPath: string | null;
   /** `#rrggbb`, or `null` for no tint — issue #361; `app/poster-tint.ts` clamps it. */
   readonly posterColour: string | null;
   /** Films only; `null` for shows. */
   readonly runtimeMins: number | null;
   readonly state: LibraryState;
+  /** Older cached title details do not carry the time of their state read. */
+  readonly stateReadAt?: number;
   /**
    * Your rating, `null` until you have given one — issue #113. It is on this row and on
    * no other read in this file, which is most of what makes *nothing reads a rating in
@@ -5449,9 +5531,11 @@ export async function getTitleDetail(
       name: title.name,
       releaseYear: title.releaseYear,
       posterPath: title.posterPath,
+      backdropPath: title.backdropPath,
       posterColour: title.posterColour,
       runtimeMins: title.runtimeMins,
       state: libraryEntryState.state,
+      stateReadAt: titleStateReadAt,
       rating: libraryEntry.rating,
       episodesMirroredAt: title.episodesMirroredAt,
     })
@@ -5527,9 +5611,11 @@ export async function getTitleDetail(
     name: row.name,
     releaseYear: row.releaseYear,
     posterPath: row.posterPath,
+    backdropPath: row.backdropPath,
     posterColour: row.posterColour,
     runtimeMins: row.runtimeMins,
     state: stateFrom(row.state),
+    stateReadAt: row.stateReadAt,
     rating: row.rating,
     episodesPending: kind === "show" && row.episodesMirroredAt === null,
     episodes: episodeRows.map((one) => ({
@@ -5574,6 +5660,11 @@ export interface UnownedEpisodeDetail {
   readonly episodeNo: number;
   /** `null` where TMDB has not named it. Never falls back to a bare number. */
   readonly name: string | null;
+  /** `YYYY-MM-DD`, or `null` where TMDB has none. Absent from a copy cached before issue
+   *  #717. */
+  readonly airDate: string | null;
+  /** `null` where TMDB has none. Absent from a copy cached before issue #717. */
+  readonly runtimeMins: number | null;
 }
 
 /**
@@ -5594,6 +5685,8 @@ export interface UnownedTitleDetailRow {
   readonly name: string;
   readonly releaseYear: number | null;
   readonly posterPath: string | null;
+  /** As `TitleDetailRow.backdropPath`, cached copies included. */
+  readonly backdropPath: string | null;
   /** `#rrggbb`, or `null` for no tint — issue #361; `app/poster-tint.ts` clamps it. */
   readonly posterColour: string | null;
   readonly runtimeMins: number | null;
@@ -5697,6 +5790,7 @@ export async function findUnownedTitleDetail(
       name: title.name,
       releaseYear: title.releaseYear,
       posterPath: title.posterPath,
+      backdropPath: title.backdropPath,
       posterColour: title.posterColour,
       runtimeMins: title.runtimeMins,
     })
@@ -5711,6 +5805,8 @@ export async function findUnownedTitleDetail(
       seasonNo: episode.seasonNo,
       episodeNo: episode.episodeNo,
       name: episode.name,
+      airDate: episode.airDate,
+      runtimeMins: episode.runtimeMins,
     })
     .from(episode)
     .where(eq(episode.titleId, row.titleId))
@@ -5982,6 +6078,24 @@ export async function deleteList(
   }
 }
 
+/**
+ * Holds the list's row until the transaction ends, as `lockWatchEntry` holds an entry's, so
+ * writes to one list's places take turns: each reads them only once the one before it has
+ * committed. A list that is not this account's, or is not there, is not held, and each write
+ * answers for it as it would have.
+ *
+ * The account's row comes first. An insert checks it, and deleting the account holds it
+ * before it reaches the lists: taken the other way round, the two deadlock.
+ */
+async function lockList(userId: UserId, listId: string, tx: Executor): Promise<void> {
+  await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("key share");
+  await tx
+    .select({ id: list.id })
+    .from(list)
+    .where(and(ownedBy(userId, list), eq(list.id, listId)))
+    .for("no key update");
+}
+
 /** Whether the add created a membership, or found one already there — `AddOutcome`'s own
  *  shape, for the reason its docblock gives: nothing here reads a position back, the same
  *  way nothing reads a library entry id back from `addTitleToLibrary`. A caller wanting a
@@ -6013,19 +6127,35 @@ export interface AddToListOutcome {
  *
  * `db/tables.ts`'s own docblock: `UNIQUE (list_id, position) DEFERRABLE INITIALLY
  * DEFERRED`, built for a whole reorder to commit as one transaction without colliding
- * with itself. A plain append does not need that deferral — it only needs the read of
- * the current maximum and the insert to happen together, which is what the transaction
- * below is for. `coalesce(max(position), 0) + 1` is deterministic for an empty list (the
- * first title lands at `1`) and never touches a row already there, which is the acceptance
- * criterion this exists to meet: *existing positions do not shuffle*.
+ * with itself. A plain append does not need that deferral — it only needs no other write
+ * to the list between the read of the current maximum and the insert, which is what the
+ * transaction and `lockList` below are for. `coalesce(max(position), 0) + 1` is
+ * deterministic for an empty list (the first title lands at `1`), and an add with no place
+ * never touches a row already there, which is the acceptance criterion this exists to meet:
+ * *existing positions do not shuffle*.
+ *
+ * ── A place, which only a take-off's Undo sends — issue #782 ──────────────────────────
+ *
+ * With `place`, the title goes in there and the rows from that place on move down one, in
+ * the same transaction, so the list is never held with the title somewhere else. It is made
+ * the way `reorderListMembership` moves a row earlier. A place past the end means the end:
+ * the list may be shorter than it was when the title came off. A title already on the list
+ * stays where it is.
  */
 export async function addTitleToList(
   userId: UserId,
   listId: string,
   titleId: string,
   executor: Executor = getDb(),
+  place?: number,
 ): Promise<AddToListOutcome> {
+  if (place !== undefined && !(Number.isInteger(place) && place >= 1)) {
+    throw new Error(`A list place is a whole number from 1; got ${place}.`);
+  }
+
   return executor.transaction(async (tx) => {
+    await lockList(userId, listId, tx);
+
     const [{ next }] = await tx
       .select({
         next: sql<number>`coalesce(max(${listMembership.position}), 0) + 1`.mapWith(Number),
@@ -6039,7 +6169,27 @@ export async function addTitleToList(
       .onConflictDoNothing({ target: [listMembership.listId, listMembership.titleId] })
       .returning({ position: listMembership.position });
 
-    return { added: created.length > 0 };
+    if (created.length === 0) return { added: false };
+
+    if (place !== undefined && place < next) {
+      await tx
+        .update(listMembership)
+        .set({ position: sql`${listMembership.position} + 1` })
+        .where(
+          and(
+            ownedBy(userId, listMembership),
+            eq(listMembership.listId, listId),
+            gte(listMembership.position, place),
+            lt(listMembership.position, next),
+          ),
+        );
+      await tx
+        .update(listMembership)
+        .set({ position: place })
+        .where(and(eq(listMembership.listId, listId), eq(listMembership.titleId, titleId)));
+    }
+
+    return { added: true };
   });
 }
 
@@ -6061,9 +6211,8 @@ export interface AddTitlesToListOutcome {
  * Because a loop cannot promise the thing the ticket is built on: *the whole set lands
  * with sequential positions or none of it does.* `addTitleToList` computes its own next
  * position per call, so six sequential calls are six transactions — four can commit and
- * two can fail, and the reader is left to work out which — and six parallel ones race
- * `UNIQUE (list_id, position)` against each other. One transaction makes partial success
- * structurally impossible, which is what lets `bulk-selection.ts` raise **one** toast for
+ * two can fail, and the reader is left to work out which. One transaction makes partial
+ * success structurally impossible, which is what lets `bulk-selection.ts` raise **one** toast for
  * a lost add rather than one per title.
  *
  * ── Already-in-the-list titles are read, not conflicted away ─────────────────────────
@@ -6081,10 +6230,9 @@ export interface AddTitlesToListOutcome {
  * criterion *titles already in the chosen list are not duplicated*: they are not written
  * at all, rather than written and swallowed.
  *
- * The insert deliberately carries **no** `onConflictDoNothing` after that. Having just
- * read which rows are missing, a conflict can only mean a concurrent writer took one of
- * these positions or memberships — and the honest answer to that is the whole transaction
- * rolling back and the reader being told, not a silent hole in the sequence.
+ * The insert deliberately carries **no** `onConflictDoNothing` after that. A conflict there
+ * is answered by the whole transaction rolling back and the reader being told, not by a
+ * silent hole in the sequence.
  *
  * ── Ownership, enforced by the foreign key ───────────────────────────────────────────
  *
@@ -6106,6 +6254,8 @@ export async function addTitlesToList(
   if (titleIds.length === 0) return { added: 0 };
 
   return executor.transaction(async (tx) => {
+    await lockList(userId, listId, tx);
+
     const present = await tx
       .select({ titleId: listMembership.titleId })
       .from(listMembership)
@@ -6306,7 +6456,7 @@ export async function getListDetail(
  * argument, so `1-count` is checked here rather than trusted from the drag that produced
  * it.
  *
- * Three statements rather than the one round trip `rateTitle` and `deleteList` manage —
+ * More than the one round trip `rateTitle` and `deleteList` manage —
  * the shift below has to know every row's current position before it can decide which
  * ones move, and that is not a fact an `UPDATE ... RETURNING` on the moved row alone can
  * answer.
@@ -6337,6 +6487,8 @@ export async function reorderListMembership(
   executor: Executor = getDb(),
 ): Promise<void> {
   await executor.transaction(async (tx) => {
+    await lockList(userId, listId, tx);
+
     const rows = await tx
       .select({ titleId: listMembership.titleId, position: listMembership.position })
       .from(listMembership)
@@ -6411,6 +6563,8 @@ export async function removeTitleFromList(
   executor: Executor = getDb(),
 ): Promise<RemoveFromListOutcome> {
   return executor.transaction(async (tx) => {
+    await lockList(userId, listId, tx);
+
     const [removed] = await tx
       .delete(listMembership)
       .where(

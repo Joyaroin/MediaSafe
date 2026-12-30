@@ -86,7 +86,7 @@ const { cacheState, reads, tmdb } = vi.hoisted(() => ({
   tmdb: {
     titleSynopsis: vi.fn(),
     titleCastAndCrew: vi.fn(),
-    titleWatchProviders: vi.fn(),
+    titleWhereToWatch: vi.fn(),
     trendingThisWeek: vi.fn(),
   },
 }));
@@ -197,6 +197,7 @@ function markStale(tag: string): void {
 }
 
 const { asUserId } = await import("@/db/access");
+const { unstable_cache } = await import("next/cache");
 const {
   CACHED_READS,
   INVALIDATES,
@@ -225,7 +226,7 @@ const {
 const {
   cachedTitleCastAndCrew,
   cachedTitleSynopsis,
-  cachedTitleWatchProviders,
+  cachedTitleWhereToWatch,
   cachedTrendingThisWeek,
   cachedUnownedTitleDetail,
   invalidateBorrowedFactsFor,
@@ -297,6 +298,17 @@ const CACHED = {
   listYouRails: (userId: typeof mine) => cachedYouRails(userId),
 } as const;
 
+/**
+ * The last key part of each read whose answer has changed shape since it was first cached: a
+ * copy cached before a release outlives it, so the new code must not look where the old one
+ * wrote. Issue #765 changed the first three.
+ */
+const SHAPE: Partial<Record<keyof typeof CACHED, readonly string[]>> = {
+  listUpNextRails: ["shape-2"],
+  listNotStartedShows: ["shape-2"],
+  listWatchlistFilms: ["shape-2"],
+};
+
 /** What the fake behind `read` answers `userId` with. The library's is a list of rows,
  *  because the assertions that predate #226 are about rows; the rest need only to name
  *  the account they were read for. */
@@ -329,7 +341,7 @@ async function readEveryBorrowedFact(
 ) {
   await cachedTitleSynopsis(userId, title.kind, title.tmdbId);
   await cachedTitleCastAndCrew(userId, title.kind, title.tmdbId);
-  await cachedTitleWatchProviders(userId, title.kind, title.tmdbId);
+  await cachedTitleWhereToWatch(userId, title.kind, title.tmdbId);
   await cachedUnownedTitleDetail(userId, title.kind, title.tmdbId);
 }
 
@@ -352,7 +364,7 @@ beforeEach(() => {
   for (const [mock, prefix] of [
     [tmdb.titleSynopsis, "the synopsis"],
     [tmdb.titleCastAndCrew, "the cast and crew"],
-    [tmdb.titleWatchProviders, "the watch providers"],
+    [tmdb.titleWhereToWatch, "the watch providers"],
     [reads.getUnownedTitleDetail, "the mirrored metadata"],
   ] as const) {
     mock.mockReset();
@@ -400,12 +412,35 @@ describe("every key carries an account", () => {
       const disposition = CACHED_READS[read];
       expect(cacheState.constructed).toEqual([
         {
-          keyParts: disposition.readsCurrentDate
-            ? [read, mine, serverDay()]
-            : [read, mine],
+          keyParts: [
+            read,
+            mine,
+            ...(disposition.readsCurrentDate ? [serverDay()] : []),
+            ...(SHAPE[read] ?? []),
+          ],
           tags: [`${disposition.cachedAs}:${mine}`],
         },
       ]);
+    },
+  );
+
+  /**
+   * Issue #765: each of these answered in another shape until then, under the key of name,
+   * account and day. Read as the new answer, an old entry lacks every new field, so it is
+   * never read. The stand-in for Next derives a key from the read's source too, which a build
+   * may or may not leave the same: here it is.
+   */
+  it.each(Object.keys(SHAPE) as (keyof typeof CACHED)[])(
+    "never reads a copy of %s cached before its shape changed",
+    async (read) => {
+      reads[read].mockResolvedValueOnce("cached before the release");
+      const userId = mine;
+      const before = unstable_cache(reads[read], [read, userId, serverDay()]);
+      /* The release before called the read with what this one does, bar the limit. */
+      const args: unknown[] = read === "listNotStartedShows" ? [mine, 3] : [mine];
+      expect(await before(...(args as never[]))).toBe("cached before the release");
+
+      expect(await CACHED[read](mine)).toEqual(ownedBy(mine));
     },
   );
 
@@ -1232,7 +1267,7 @@ describe("a borrowed fact is keyed by account and tagged by title", () => {
 
     expect(cacheState.constructed).toEqual([
       {
-        keyParts: ["titleSynopsis", mine],
+        keyParts: ["titleSynopsisAndGenres", mine],
         tags: ["borrowed-facts:film:1972"],
         revalidate: WINDOW_SECONDS,
       },
@@ -1242,7 +1277,7 @@ describe("a borrowed fact is keyed by account and tagged by title", () => {
         revalidate: WINDOW_SECONDS,
       },
       {
-        keyParts: ["titleWatchProviders", mine],
+        keyParts: ["titleWhereToWatch", mine],
         tags: ["borrowed-facts:film:1972"],
         revalidate: WINDOW_SECONDS,
       },
@@ -1275,12 +1310,28 @@ describe("a borrowed fact is keyed by account and tagged by title", () => {
    * source text — which is a coincidence of the implementation rather than a property
    * anybody chose. The prefix is the property anybody chose.
    */
+  /**
+   * The cache outlives a release, and until issue #716 the synopsis was kept as a bare
+   * string under `titleSynopsis`. Read as the new answer it has no `genres` to draw, so it
+   * is never read: the key is a new one.
+   */
+  it("never reads a synopsis cached as bare text as the answer with its genres", async () => {
+    tmdb.titleSynopsis.mockResolvedValueOnce("Cached before the release.");
+    const userId = mine;
+    await unstable_cache(tmdb.titleSynopsis, ["titleSynopsis", userId])("film", 1972);
+
+    const answer = { synopsis: "Read since.", genres: ["Drama"] };
+    tmdb.titleSynopsis.mockResolvedValueOnce(answer);
+
+    expect(await cachedTitleSynopsis(mine, "film", 1972)).toEqual(answer);
+  });
+
   it("gives each of the four its own entry rather than one shared one", async () => {
     await readEveryBorrowedFact(mine, SOLARIS);
 
     expect(tmdb.titleSynopsis).toHaveBeenCalledTimes(1);
     expect(tmdb.titleCastAndCrew).toHaveBeenCalledTimes(1);
-    expect(tmdb.titleWatchProviders).toHaveBeenCalledTimes(1);
+    expect(tmdb.titleWhereToWatch).toHaveBeenCalledTimes(1);
     expect(reads.getUnownedTitleDetail).toHaveBeenCalledTimes(1);
   });
 
@@ -1334,13 +1385,38 @@ describe("a failed borrowed read is not a stored empty region", () => {
 
   /** The three regions are three entries, so one failing leaves the other two answered. */
   it("costs the failing fact its own region and nothing else", async () => {
-    tmdb.titleWatchProviders.mockRejectedValueOnce(unreachable);
+    tmdb.titleWhereToWatch.mockRejectedValueOnce(unreachable);
 
-    await expect(cachedTitleWatchProviders(mine, "film", 1972)).rejects.toThrow(unreachable);
+    await expect(cachedTitleWhereToWatch(mine, "film", 1972)).rejects.toThrow(unreachable);
     expect(await cachedTitleSynopsis(mine, "film", 1972)).toBe("the synopsis of film 1972");
     expect(await cachedTitleCastAndCrew(mine, "film", 1972)).toBe(
       "the cast and crew of film 1972",
     );
+  });
+});
+
+/**
+ * Issue #714 — where to watch was cached as a bare list of services, and the cache outlives a
+ * release. Read as the new answer, that list has no services and nothing to rent: *Not
+ * streaming in Canada*, about a title that streams.
+ */
+describe("a list of services cached before the release", () => {
+  const OLD = [{ id: 8, name: "Netflix", logoPath: null }];
+  const NEW = { services: OLD, rentOrBuy: false };
+
+  it("is never read as the new answer", async () => {
+    tmdb.titleWhereToWatch.mockReset();
+    tmdb.titleWhereToWatch.mockResolvedValueOnce(OLD).mockResolvedValue(NEW);
+    // The release before: its key, holding its answer. The stand-in for Next derives a key
+    // from the read's source too, which a build may or may not leave the same: here it is.
+    const userId = mine;
+    const before = unstable_cache(tmdb.titleWhereToWatch, ["titleWatchProviders", userId], {
+      tags: ["borrowed-facts:film:1972"],
+    });
+    expect(await before("film", 1972)).toEqual(OLD);
+
+    expect(await cachedTitleWhereToWatch(mine, "film", 1972)).toEqual(NEW);
+    expect(tmdb.titleWhereToWatch).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -1417,7 +1493,7 @@ describe("busting a title's borrowed facts", () => {
    */
   it("takes all four of a title's facts down together", async () => {
     await readEveryBorrowedFact(mine, SOLARIS);
-    for (const mock of [tmdb.titleSynopsis, tmdb.titleCastAndCrew, tmdb.titleWatchProviders]) {
+    for (const mock of [tmdb.titleSynopsis, tmdb.titleCastAndCrew, tmdb.titleWhereToWatch]) {
       mock.mockClear();
     }
     reads.getUnownedTitleDetail.mockClear();
@@ -1427,7 +1503,7 @@ describe("busting a title's borrowed facts", () => {
 
     expect(tmdb.titleSynopsis).toHaveBeenCalledTimes(1);
     expect(tmdb.titleCastAndCrew).toHaveBeenCalledTimes(1);
-    expect(tmdb.titleWatchProviders).toHaveBeenCalledTimes(1);
+    expect(tmdb.titleWhereToWatch).toHaveBeenCalledTimes(1);
     expect(reads.getUnownedTitleDetail).toHaveBeenCalledTimes(1);
   });
 
@@ -1593,7 +1669,7 @@ describe("the reads that are cached, and the one that must never be", () => {
       "findUnownedTitleDetail",
       "recommendationsFor",
       "titleCastAndCrew",
-      "titleWatchProviders",
+      "titleWhereToWatch",
       "getUnownedTitleDetail",
       // #542's: Trending this week, per kind — a window and no tag, for it is about no title.
       "trendingThisWeek",

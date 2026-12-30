@@ -1,80 +1,98 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
 
-import { GHOST_RECOVERY } from "@/errors/recovery-buttons";
+import { focusMain } from "@/app/focus-main";
+
+import type { RaisedAction } from "./action-toast";
 import { actionToasts } from "./action-toast-store";
 
-/**
- * The action toast — issue #307. Framed like the dialogs since issue #357 (a hairline, not
- * the accent). Once the same `border-2 border-accent bg-ground` treatment
- * `errors/write-failure-toast.tsx` draws for a lost write, spent here for the opposite
- * event: a watch that landed, with one press to take it back before the offer times out.
- *
- * ── Top of the viewport, not the write-failure toast's corner ───────────────────────────
- *
- * The write-failure toast is bottom-right on desktop and full-bleed above the tab bar on
- * phone, and it can be on screen at the same time as this one — an unrelated write can be
- * lost while a watch just recorded is still offering its undo. Two independent `fixed`
- * containers anchored to the same corner would paint on top of each other rather than
- * stacking, which `errors/write-failure-toast.tsx` only avoids for failures *of its own*
- * by holding them in one flex column. This is a different component by design (this
- * file's own docblock in `action-toast.ts` has why), so it takes the opposite edge instead
- * of trying to share the first component's list.
- *
- * `role="status"`, not `role="alert"`: this reports something that already succeeded,
- * where the write-failure toast's `alert` is the result of something that did not.
- */
+function restoreFocusWhenRemoved(bar: HTMLDivElement | null) {
+  if (!bar) return;
+  return () => {
+    if (bar.contains(document.activeElement)) focusMain();
+  };
+}
+
+const BUTTON =
+  "min-h-11 max-w-full shrink-0 rounded-[var(--radius-full)] px-2 text-note font-semibold hover:bg-ground/10 focus-visible:outline-ground focus-visible:outline-offset-0 sm:px-3";
+const noEarlier = () => 0;
+const noSubscription = () => () => {};
+
+function UndoBar({ offer }: { readonly offer: RaisedAction }) {
+  function run(action: () => void): void {
+    if (offer.canRun?.() === false) return;
+    if (!actionToasts.dismiss(offer.id)) return;
+    focusMain();
+    action();
+  }
+
+  const also = offer.also;
+  const countEarlier = also?.count ?? noEarlier;
+  const count = useSyncExternalStore(also?.subscribe ?? noSubscription, countEarlier, countEarlier);
+  const undo = useRef<HTMLButtonElement>(null);
+  const focusUndoWhenRemoved = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (document.activeElement === button) undo.current?.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return (
+    <div
+      ref={restoreFocusWhenRemoved}
+      data-undo-bar=""
+      className="undo-bar pointer-events-auto flex shrink-0 flex-col rounded-[var(--radius-5)] bg-text px-4 pt-3 pb-1 text-ground shadow-[0_16px_40px_rgb(0_0_0/0.25)]"
+    >
+      <div aria-hidden="true" className="min-h-0 overflow-y-auto">
+        <p className="line-clamp-2 text-item font-semibold wrap-anywhere">{offer.title}</p>
+        {offer.episode ? (
+          <p className="line-clamp-2 text-note wrap-anywhere">{offer.episode}</p>
+        ) : null}
+        <p className="line-clamp-2 text-note wrap-anywhere">{offer.message ?? "Watched."}</p>
+      </div>
+      <div className="-mr-1 flex shrink-0 flex-wrap items-center justify-end">
+        {also && count > 0 ? (
+          <button
+            ref={focusUndoWhenRemoved}
+            type="button"
+            onClick={() => { if (also.count() > 0) run(also.run); }}
+            className={BUTTON}
+          >
+            Also mark {count.toLocaleString("en-GB")} earlier
+          </button>
+        ) : null}
+        <button
+          ref={undo}
+          type="button"
+          onClick={() => run(offer.undo)}
+          aria-label={offer.undoLabel}
+          className={BUTTON}
+        >
+          Undo
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ActionToasts() {
-  const state = useSyncExternalStore(
+  const { offer } = useSyncExternalStore(
     actionToasts.subscribe,
     actionToasts.get,
     actionToasts.get,
   );
-  const offer = state.offer;
-
-  if (offer === null) return null;
+  const said = (offer?.message ?? "Watched.").replace(/\.$/, "");
+  const announcement = offer
+    ? [offer.title, offer.episode, said, "You can undo this."].filter(Boolean).join(". ")
+    : "";
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-4 z-40 flex justify-center px-4 lg:inset-x-auto lg:right-6 lg:top-6 lg:justify-end lg:px-0">
-      <div
-        role="status"
-        className="pointer-events-auto w-full rounded-[var(--radius-5)] border border-hair bg-ground p-4 shadow-[0_16px_40px_rgb(0_0_0/0.25)] lg:w-[420px]"
-      >
-        {/* Named in full, both of them, the same restraint `write-failure-toast.tsx` keeps
-            for the same reason: episodes have real names, and a sentence with
-            one folded into it collides with its own punctuation. */}
-        <p className="text-item text-text">{offer.title}</p>
-        {offer.episode ? <p className="text-item text-dim">{offer.episode}</p> : null}
-
-        <p className="mt-3 text-note leading-relaxed text-text">{offer.message ?? "Watched."}</p>
-
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              actionToasts.dismiss(offer.id);
-              offer.undo();
-            }}
-            className={GHOST_RECOVERY}
-          >
-            Undo
-          </button>
-
-          {offer.also === undefined ? null : (
-            <button
-              type="button"
-              onClick={() => {
-                actionToasts.dismiss(offer.id);
-                offer.also?.run();
-              }}
-              className={GHOST_RECOVERY}
-            >
-              {offer.also.label}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
+    <>
+      <span role="status" className="sr-only">
+        {offer ? <span key={offer.id}>{announcement}</span> : null}
+      </span>
+      {offer ? <UndoBar key={offer.id} offer={offer} /> : null}
+    </>
   );
 }

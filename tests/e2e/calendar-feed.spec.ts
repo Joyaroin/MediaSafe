@@ -61,7 +61,7 @@ test("the feed serves ICS without a session, and a new link kills the old one", 
   expect(served.headers()["content-type"]).toContain("text/calendar");
   const body = await served.text();
   expect(body.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
-  expect(body.replace(/\r\n /g, "")).toContain(`SUMMARY:${showName} — S01 · E02`);
+  expect(body.replace(/\r\n /g, "")).toContain(`SUMMARY:${showName} — S1 E2`);
 
   await page.getByRole("button", { name: "Make a new link" }).click();
   await expect(page.getByText("New link made. The old one no longer works.")).toBeVisible();

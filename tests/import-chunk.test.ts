@@ -67,6 +67,7 @@ function showMirror(
     releaseYear: 2011,
     releaseDate: "2011-04-17",
     posterPath: "/poster.jpg",
+    backdropPath: null,
     inProduction: false,
     runtimeMins: null,
     episodes: episodes.map(([seasonNo, episodeNo]) => ({

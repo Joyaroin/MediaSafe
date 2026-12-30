@@ -28,7 +28,7 @@ export interface HeatmapWatch {
   readonly key: string;
   readonly libraryEntryId: string;
   readonly titleName: string;
-  /** `"S01 · E04 · Name"`, the code alone for an unnamed episode, or `"Film"`. */
+  /** `"S1 E4 · Name"`, the code alone for an unnamed episode, or `"Film"`. */
   readonly what: string;
   /** `null` for a film's watch. Kept so a day's watches can be grouped by title. */
   readonly seasonNo: number | null;
@@ -209,7 +209,7 @@ function compare(a: string, b: string): number {
  *
  * - The count is **distinct episodes**: an episode watched twice that day is one. A film
  *   is one row however often it was watched.
- * - Titles run by their latest watch that day, newest first. One "Mark season watched"
+ * - Titles run by their latest watch that day, newest first. One "Mark season"
  *   press writes every row at one instant, so ties are common: then `lower(title name)`,
  *   then the library entry id.
  * - Inside a group, episodes run by season and then episode.

@@ -13,6 +13,7 @@ import type { IrreversibleWriteFailure } from "@/errors/irreversible-failure";
 import { DESTRUCTIVE_BUTTON } from "@/app/buttons";
 import { GHOST_RECOVERY } from "@/errors/recovery-buttons";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { ReferenceLine } from "@/errors/reference-line";
 import { WarningSign } from "@/errors/warning-sign";
 import { removeTitleAction, type RemoveTitleOutcome } from "./actions";
@@ -66,6 +67,7 @@ export function RemoveTitleForm({
     try {
       outcome = await removeTitleAction(libraryEntryId);
     } catch (error) {
+      rethrowFromWrite(error);
       // The call itself did not come back. Reported and shown — never softened into a
       // refusal, and never into a success.
       setInFlight(false);

@@ -49,6 +49,7 @@ function showMirrorFixture(overrides: Partial<TitleMirror> = {}): TitleMirror {
     releaseYear: 2011,
     releaseDate: "2011-04-17",
     posterPath: "/poster.jpg",
+    backdropPath: null,
     inProduction: false,
     runtimeMins: null,
     episodes: [
@@ -89,6 +90,7 @@ function filmMirrorFixture(): TitleMirror {
     releaseYear: 1977,
     releaseDate: "1977-05-25",
     posterPath: "/film.jpg",
+    backdropPath: null,
     inProduction: null,
     runtimeMins: 121,
     episodes: [],

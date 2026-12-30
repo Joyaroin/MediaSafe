@@ -9,6 +9,7 @@ import {
 } from "@/db/access";
 import type { Transaction } from "@/db/client";
 import { episode, libraryEntry, title, user, watch } from "@/db/schema";
+import { NOT_STARTED_POOL_SIZE } from "@/app/(signed-in)/up-next/not-started";
 import { inTransaction, setUpTestDatabase } from "./support/database";
 
 /**
@@ -462,6 +463,70 @@ describe("listNotStartedShows — limit and order", () => {
       await seed(tx, reader, { name: "Anything" });
 
       expect(await names(tx, reader, 0)).toEqual([]);
+    });
+  });
+});
+
+/**
+ * Issue #765: what Tonight reads beside the entry — the wide picture, the pair TMDB knows the
+ * title by, each queued episode's length, and when the show was added — and the page's own
+ * limit of 48.
+ */
+describe("listNotStartedShows — what Tonight reads", () => {
+  it("carries the wide picture, the TMDB id and each length, and the day it was added as text", async () => {
+    await inTransaction(async (tx) => {
+      const reader = await seedUser(tx);
+      const addedAt = new Date("2026-03-01T09:30:15.250Z");
+      const show = await seed(tx, reader, { name: "Wide", addedAt });
+      const titleId = await titleIdOf(tx, show.entryId);
+      await tx
+        .update(title)
+        .set({ tmdbId: 95396, backdropPath: "/wide.jpg" })
+        .where(eq(title.id, titleId));
+      await tx.update(episode).set({ runtimeMins: 54 }).where(eq(episode.id, show.episodeIds[0]));
+
+      const read = await listNotStartedShows(reader, NOT_STARTED_POOL_SIZE, tx);
+
+      expect(read[0]).toMatchObject({
+        kind: "show",
+        tmdbId: 95396,
+        backdropPath: "/wide.jpg",
+        addedAt: "2026-03-01T09:30:15.250Z",
+        runtimeMins: 54,
+      });
+      expect(read[0].queue.episodes.map((one) => one.runtimeMins)).toEqual([54, null, null]);
+      /* The cache stores JSON: what comes back from it is what went in. */
+      expect(JSON.parse(JSON.stringify(read))).toStrictEqual(read);
+    });
+  });
+
+  it("carries the absences TMDB really has", async () => {
+    await inTransaction(async (tx) => {
+      const reader = await seedUser(tx);
+      await seed(tx, reader, { name: "Bare" });
+
+      const [entry] = await listNotStartedShows(reader, NOT_STARTED_POOL_SIZE, tx);
+
+      expect(entry.backdropPath).toBeNull();
+      expect(entry.runtimeMins).toBeNull();
+      expect(entry.queue.episodes[0].runtimeMins).toBeNull();
+    });
+  });
+
+  it("gives Tonight the newest 48 of 49, then by name", async () => {
+    await inTransaction(async (tx) => {
+      const reader = await seedUser(tx);
+      const older = new Date("2026-01-01T00:00:00Z");
+      const newer = new Date("2026-02-01T00:00:00Z");
+      const numbered = Array.from({ length: 47 }, (_, n) => `New ${String(n).padStart(2, "0")}`);
+      /* Seeded against the order asked for: the two old ones first, then the rest backwards. */
+      await seed(tx, reader, { name: "Older b", addedAt: older });
+      await seed(tx, reader, { name: "Older a", addedAt: older });
+      for (const name of [...numbered].reverse()) {
+        await seed(tx, reader, { name, addedAt: newer });
+      }
+
+      expect(await names(tx, reader, NOT_STARTED_POOL_SIZE)).toEqual([...numbered, "Older a"]);
     });
   });
 });

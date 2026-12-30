@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useLayoutEffect, useState } from "react";
 
 import { CheckmarkIcon } from "@/app/(signed-in)/library/checkmark-icon";
+import { titleMetaLine } from "@/app/(signed-in)/library/title-meta-line";
 import { DrawnTick, useDrawsMark } from "@/app/(signed-in)/library/watch-mark-motion";
 import { stillSrc } from "@/app/(signed-in)/library/episode-still";
 import { PRIMARY_BUTTON_LARGE, SECONDARY_BUTTON } from "@/app/buttons";
@@ -15,55 +16,53 @@ import {
   TONIGHT_SCRIM_LAYOUT,
   tonightScrimGradient,
   tonightScrimVars,
-  tonightTitleScrimGradient,
 } from "@/app/poster-tint";
 import { smooth } from "@/app/motion";
 import { Roll } from "@/app/roll";
-import type { UpNextEntry } from "@/db/access";
-import { cardArrived, risesFromToss, tossCard } from "./card-toss";
+import type { TonightFilm, TonightShow } from "@/db/access";
+import { cardArrived, risesFromToss } from "./card-toss";
 import { episodeCode } from "./episode-card-line";
+import { useFilmMark } from "./film-mark";
 import { finishFactsFor, finishLine, WATCHED } from "./finish-line";
 import { useKeptFocus } from "./kept-focus";
 import { SeasonBar } from "./season-bar";
+import type { TonightPick } from "./tonight-pick";
 import { UndoRing, useHold } from "./up-next-card";
 import { markLabel, pressWithPulse, shownFor } from "./up-next-episode-row";
 import {
+  cardPicture,
   featuredPicture,
   queuedEpisodeFullName,
   seasonProgress,
   useUpNextMark,
   type CardPicture,
-  type UpNextMark,
+  type SeasonProgress,
 } from "./up-next-mark";
 
 /**
- * Tonight's featured episode — Charcoal, issue #400 (handoff §8.1).
+ * **The pick's card** — issue #400 (handoff §8.1), and since #766 a film's too and with the
+ * heading above it: an area at least `344px` high (`480px` from `lg:`) over the title's
+ * picture, and anchored to its foot the label, the name at Display size, one line, the
+ * season's progress for a show (`season-bar.tsx`) and one `56px` filled *Mark watched*.
+ * #768 redraws it.
  *
- * The show watched most recently (`featuredId`, `tonight-surface.tsx`), drawn over its own
- * artwork: an area at least `344px` high (`480px` between `lg:` and `xl:`; the left column's
- * full height from `xl:`), *Tonight* in white at its top, and anchored to its foot
- * the *Up next* label, the title at Display size, the episode line, the season's progress
- * (`season-bar.tsx`) and one `56px` filled *Mark watched*.
+ * Which title it is comes from `tonight-pick.ts`; the card draws what it is handed.
  *
  * ── One store, so it marks exactly as a row does ─────────────────────────────────────
  *
- * It reads `useUpNextMark` and `shownFor` like `UpNextEpisodeRow`, so a mark here holds,
- * takes an Undo, advances to the next episode, and — on the last aired episode — finishes,
- * exactly as it did when it was a wide row. When it finishes it stops being featured
- * (`useEntriesOnRail` drops it) and the next show in the list takes its place.
+ * A show's card reads `useUpNextMark` and `shownFor` like `UpNextEpisodeRow`, and a film's
+ * `useFilmMark` like its row, so a mark here holds, takes an Undo, advances to the next
+ * episode, and finishes, exactly as it does there. A card whose title has just finished
+ * stands on its tick, without *Undo*, while another mark is still held
+ * (`tonight-screen.ts`).
  *
  * ── Text over artwork, measured from the text ────────────────────────────────────────
  *
  * The artwork can be anything, so the text never sits on it bare (handoff §10). The
  * `ground` scrim is the text block's own background, its top padding the scrim's fade, so
  * it is `90%` at the label and solid below it however tall the block grows; a title that
- * wraps grows the area downward rather than climbing into the artwork. The black scrim is
- * the screen title's own background, ending `goneBelow` under it. `TONIGHT_SCRIM` holds
- * both, and `tests/poster-tint.test.ts` composites them over white and black artwork.
- *
- * The section's own top padding keeps the `ground` scrim from ever reaching up under the
- * white *Tonight* — in the light theme `ground` is pale, and white on it would fail.
- * `tests/e2e/up-next-featured.spec.ts` measures that.
+ * wraps grows the area downward rather than climbing into the artwork. `TONIGHT_SCRIM`
+ * holds it.
  *
  * ── Nothing teleports — issue #407 (handoff §11.2) ───────────────────────────────────
  *
@@ -83,28 +82,27 @@ import {
  * ── The end of a season, and of a title — #648 ───────────────────────────────────────
  *
  * Once a finished season's segments have joined, a light runs once along the bar; along a
- * very long season's one bar it runs at the same moment. When the
- * hold ends on a title with nothing left to watch, the card is tossed aside and the next
- * rises from behind it (`card-toss.ts`). A card that changes title for any other reason just
- * changes. Keyboard focus follows the control it was on (`kept-focus.ts`).
+ * very long season's one bar it runs at the same moment. When the last hold ends and the
+ * pick has nothing left to watch, the card is tossed aside and the next
+ * rises from behind it (`use-tonight-screen.ts`, `card-toss.ts`). A card that changes title
+ * for any other reason just changes. Keyboard focus follows the control it was on
+ * (`kept-focus.ts`).
  */
-export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
+export function TonightFeatured({
+  entry,
+  kind,
+}: {
+  entry: TonightShow;
+  kind: TonightPick["kind"];
+}) {
   const mark = useUpNextMark(entry);
-  const [card, focus] = useKeptFocus<HTMLElement>(cardControl);
-  const [rises, setRises] = useState(() => risesFromToss(entry.libraryEntryId));
-  useLayoutEffect(() => cardArrived(entry.libraryEntryId), [entry.libraryEntryId]);
-
-  useHold(mark.held?.episodeId ?? null, () => {
-    /* The card is copied before `settle` takes it away. */
-    if (mark.finished && card.current !== null) {
-      tossCard(card.current, entry.libraryEntryId);
-    }
-    mark.settle();
-  });
+  useHold(mark.held?.episodeId ?? null, mark.settle);
 
   const markable = entry.queue.episodes.length > 0;
   const shown = markable ? shownFor(entry, mark) : null;
   const showing = shown?.showing ?? null;
+  /* The hold's episode, or the last one of a card finished and waiting for another hold. */
+  const recorded = mark.held ?? (mark.finished ? showing : null);
 
   const code =
     showing === null
@@ -112,12 +110,127 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
       : episodeCode(showing.seasonNo, showing.episodeNo);
   const episodeName = showing === null ? entry.episodeName : showing.episodeName;
   const progress = seasonProgress(entry, showing, shown?.marked ?? 0);
-  const held = mark.held === null ? null : finishLine(finishFactsFor(entry, mark.held));
+  const line = recorded === null ? null : finishLine(finishFactsFor(entry, recorded));
   /* The finish line replaces the episode line for the hold; a plain mark leaves the line on
      the episode just recorded, and *Watched* is said beside the tick instead. */
-  const finish = held === null || held === WATCHED ? null : held;
+  const finish = line === null || line === WATCHED ? null : line;
   const press = pressWithPulse(entry, mark);
+  const next = press.episode;
   const episodeLine = episodeName === null ? code : `${code} · ${episodeName}`;
+
+  return (
+    <PickCard
+      libraryEntryId={entry.libraryEntryId}
+      label={kind === "show-not-started" ? "Ready to start" : "Up next"}
+      titleName={entry.titleName}
+      posterPath={entry.posterPath}
+      posterColour={entry.posterColour}
+      picture={featuredPicture(entry, showing)}
+      linkLabel={`${entry.titleName} — ${code}${episodeName === null ? "" : `, ${episodeName}`}`}
+      line={finish ?? episodeLine}
+      finish={finish !== null}
+      count={progress}
+    >
+      <SeasonBar progress={progress} joined={finish !== null} />
+
+      <div className="mt-4">
+        <FeaturedMark
+          shape={`featured-mark-${entry.libraryEntryId}`}
+          held={recorded !== null}
+          onUndo={mark.held === null || mark.undoable === null ? null : mark.undo}
+          undoLabel={
+            recorded === null ? "" : `Undo marking ${queuedEpisodeFullName(recorded)} watched`
+          }
+          press={
+            next === null
+              ? null
+              : {
+                  run: press.mark,
+                  disabled: press.pending,
+                  label: markLabel(entry.titleName, next),
+                }
+          }
+        />
+      </div>
+    </PickCard>
+  );
+}
+
+/** A film's card: its name, its line, and the same *Mark watched* (#766). */
+export function TonightFeaturedFilm({ film }: { film: TonightFilm }) {
+  const mark = useFilmMark(film);
+  const recorded = mark.held || mark.leaving;
+  const meta = titleMetaLine({
+    kind: "film",
+    releaseYear: film.releaseYear,
+    runtimeMins: film.runtimeMins,
+  });
+
+  return (
+    <PickCard
+      libraryEntryId={film.libraryEntryId}
+      label="Ready to watch"
+      titleName={film.titleName}
+      posterPath={film.posterPath}
+      posterColour={film.posterColour}
+      picture={cardPicture(film)}
+      line={meta ?? "Film"}
+      finish={false}
+      count={null}
+    >
+      <div className="mt-4">
+        <FeaturedMark
+          shape={`featured-mark-${film.libraryEntryId}`}
+          held={recorded}
+          onUndo={mark.held ? mark.undo : null}
+          undoLabel={`Undo marking ${film.titleName} watched`}
+          press={
+            recorded
+              ? null
+              : {
+                  run: mark.press,
+                  disabled: mark.pending || mark.watched,
+                  label: `Mark ${film.titleName} watched`,
+                }
+          }
+        />
+      </div>
+    </PickCard>
+  );
+}
+
+/** The card both kinds of pick share: the picture, the words and what is under them. */
+function PickCard({
+  libraryEntryId,
+  label,
+  titleName,
+  posterPath,
+  posterColour,
+  picture,
+  linkLabel,
+  line,
+  finish,
+  count,
+  children,
+}: {
+  libraryEntryId: string;
+  label: string;
+  titleName: string;
+  posterPath: string | null;
+  posterColour: string | null;
+  picture: CardPicture;
+  /** The name's link says more than the name: a show's episode. */
+  linkLabel?: string;
+  line: string;
+  /** The line is a season's finish line, set larger. */
+  finish: boolean;
+  /** A show's season count, at the line's end. */
+  count: SeasonProgress | null;
+  children: React.ReactNode;
+}) {
+  const [card, focus] = useKeptFocus<HTMLElement>(cardControl);
+  const [rises, setRises] = useState(() => risesFromToss(libraryEntryId));
+  useLayoutEffect(() => cardArrived(libraryEntryId), [libraryEntryId]);
 
   return (
     <section
@@ -126,27 +239,19 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
       onAnimationEnd={(event) => {
         if (event.target === event.currentTarget) setRises(false);
       }}
-      data-featured=""
+      data-featured={libraryEntryId}
       aria-labelledby="tonight-featured-title"
-      className={`relative isolate flex min-h-[344px] flex-col justify-end overflow-hidden pt-14 lg:min-h-[480px] lg:rounded-[var(--radius-6)] xl:h-full xl:pt-16 ${TONIGHT_SCRIM_LAYOUT}${rises ? " toss-rise" : ""}`}
-      style={{ ...tonightScrimVars(), ...posterBandStyle(entry.posterColour) }}
+      className={`relative isolate flex min-h-[344px] flex-col justify-end overflow-hidden lg:min-h-[480px] lg:rounded-[var(--radius-6)] ${TONIGHT_SCRIM_LAYOUT}${rises ? " toss-rise" : ""}`}
+      style={{ ...tonightScrimVars(), ...posterBandStyle(posterColour) }}
     >
-      <FeaturedArtwork picture={featuredPicture(entry, showing)} />
-
-      {/* The screen's one `h1`, white over the artwork's top on its own black scrim. */}
-      <div
-        className="absolute inset-x-0 top-0 px-gutter pt-6 pb-[var(--tonight-gone)] xl:px-8 xl:pt-7"
-        style={{ backgroundImage: tonightTitleScrimGradient() }}
-      >
-        <h1 className="bill-title text-tonight leading-none text-white">Tonight</h1>
-      </div>
+      <FeaturedArtwork picture={picture} />
 
       <div
         data-tonight-text=""
         className="relative px-gutter pt-[var(--tonight-fade)] pb-5 xl:px-8 xl:pb-8"
         style={{ backgroundImage: tonightScrimGradient() }}
       >
-        <p className="label-line text-text">Up next</p>
+        <p className="label-line text-text">{label}</p>
 
         {/* The clamp cuts off whatever is drawn outside the box, so padding makes room for an
             *Ü*'s dots and a *g*'s foot, and the margins take the room back
@@ -156,14 +261,12 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
           className="bill-title mt-[calc(0.375rem-0.1em)] -mb-[0.08em] line-clamp-2 pt-[0.1em] pb-[0.08em] break-words text-display leading-none text-text"
         >
           <Link
-            href={`/titles/${entry.libraryEntryId}`}
-            onClick={(event) =>
-              carryPoster(entry.libraryEntryId, entry.posterPath, event.currentTarget)
-            }
-            aria-label={`${entry.titleName} — ${code}${episodeName === null ? "" : `, ${episodeName}`}`}
+            href={`/titles/${libraryEntryId}`}
+            onClick={(event) => carryPoster(libraryEntryId, posterPath, event.currentTarget)}
+            aria-label={linkLabel}
             className="hover:opacity-90"
           >
-            {entry.titleName}
+            {titleName}
           </Link>
         </h2>
 
@@ -172,33 +275,25 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
         <div className="mt-2 flex h-6 items-baseline justify-between gap-3">
           {/* Only this line rolls when the hold ends: the episode just recorded lifts out and
               the next one rises in. A season's finish rolls in the same way, in its place. */}
-          <Roll rollKey={finish ?? episodeLine} className="min-w-0">
+          <Roll rollKey={line} className="min-w-0">
             <p
               className={`truncate leading-6 font-medium ${
-                finish === null
-                  ? "text-row text-text"
-                  : "finish-line text-bill-md text-text"
+                finish ? "finish-line text-bill-md text-text" : "text-row text-text"
               }`}
             >
-              {finish ?? episodeLine}
+              {line}
             </p>
           </Roll>
-          <Roll rollKey={`${progress.watched}/${progress.released}`} className="shrink-0">
-            <p className="text-meta text-dim" data-numeric>
-              {progress.watched} of {progress.released}
-            </p>
-          </Roll>
+          {count === null ? null : (
+            <Roll rollKey={`${count.watched}/${count.released}`} className="shrink-0">
+              <p className="text-meta text-dim" data-numeric>
+                {count.watched} of {count.released}
+              </p>
+            </Roll>
+          )}
         </div>
 
-        <SeasonBar progress={progress} joined={finish !== null} />
-
-        <div className="mt-4">
-          <FeaturedMark
-            entry={entry}
-            mark={mark}
-            press={press}
-          />
-        </div>
+        {children}
       </div>
     </section>
   );
@@ -206,7 +301,7 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
 
 /**
  * *Mark watched*, and the held control it narrows into — `HeldControl`, redrawn for the
- * featured episode (handoff §11.2, issue #407).
+ * pick (handoff §11.2, issue #407).
  *
  * The button and the held tick are one shape to Motion (`layoutId`), so a mark is the
  * button narrowing from its full width to a `56px` circle at its left edge, and the end of
@@ -218,18 +313,23 @@ export function TonightFeatured({ entry }: { entry: UpNextEntry }) {
  * content is `layout` too, so the check and the label are never stretched.
  */
 function FeaturedMark({
-  entry,
-  mark,
+  shape,
+  held,
+  onUndo,
+  undoLabel,
   press,
 }: {
-  entry: UpNextEntry;
-  mark: UpNextMark;
-  press: UpNextMark;
+  shape: string;
+  /** The tick stands where the button was. */
+  held: boolean;
+  onUndo: (() => void) | null;
+  undoLabel: string;
+  /** `null` with nothing to record. */
+  press: { run(): void; disabled: boolean; label: string } | null;
 }) {
-  const shape = `featured-mark-${entry.libraryEntryId}`;
-  const draws = useDrawsMark(mark.held !== null);
+  const draws = useDrawsMark(held);
 
-  if (mark.held !== null) {
+  if (held) {
     return (
       <div className="flex h-14 items-center gap-4">
         <m.span
@@ -243,15 +343,15 @@ function FeaturedMark({
           <m.span layout transition={smooth} className="flex">
             <DrawnTick className="h-6 w-6" draw={draws} />
           </m.span>
-          {mark.undoable === null ? null : <UndoRing outset={5} />}
+          {onUndo === null ? null : <UndoRing outset={5} />}
         </m.span>
         <p className="held-reveal text-row font-semibold text-text">Watched</p>
-        {mark.undoable === null ? null : (
+        {onUndo === null ? null : (
           <button
             type="button"
             data-card-action=""
-            onClick={mark.undo}
-            aria-label={`Undo marking ${queuedEpisodeFullName(mark.held)} watched`}
+            onClick={onUndo}
+            aria-label={undoLabel}
             className={`held-reveal ml-auto ${SECONDARY_BUTTON}`}
           >
             Undo
@@ -261,7 +361,7 @@ function FeaturedMark({
     );
   }
 
-  if (press.episode === null) return null;
+  if (press === null) return null;
 
   return (
     <m.button
@@ -269,9 +369,9 @@ function FeaturedMark({
       transition={smooth}
       type="button"
       data-card-action=""
-      onClick={press.mark}
-      disabled={press.pending}
-      aria-label={markLabel(entry.titleName, press.episode)}
+      onClick={press.run}
+      disabled={press.disabled}
+      aria-label={press.label}
       className={`${PRIMARY_BUTTON_LARGE} w-full overflow-hidden sm:w-auto sm:min-w-[280px]`}
       style={{ borderRadius: FEATURED_BUTTON_RADIUS }}
     >

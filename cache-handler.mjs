@@ -1,4 +1,6 @@
 // @ts-check
+import { randomUUID } from "node:crypto";
+
 import { createClient } from "redis";
 
 /**
@@ -20,8 +22,9 @@ import { createClient } from "redis";
  * Next's `IncrementalCache` checks an entry's tags against a tag manifest that is a `Map`
  * in the process (`incremental-cache/tags-manifest.external.js`), and only the built-in
  * file-system handler writes to it. So with this handler that check sees nothing, and the
- * only place tag state can be shared from is here: `revalidateTag` writes a timestamp per
- * tag into Valkey, and `get` refuses any entry written before one of its tags was.
+ * only place tag state can be shared from is here. An answer whose read began before
+ * one of its tags was cleared is never served after the clear. Valkey orders lookups
+ * and clears, so pod clocks do not participate in tag checks.
  *
  * **A stale tag is a miss here, not a stale hit.** `revalidateTag(tag, "max")` marks a tag
  * stale, and the built-in handler answers that with stale-while-revalidate: the next reader
@@ -47,11 +50,71 @@ import { createClient } from "redis";
 /** Longest any entry lives in Valkey, and so the longest a lost invalidation can last. */
 const ENTRY_TTL_SECONDS = 24 * 60 * 60;
 
-/**
- * Tag timestamps outlive every entry they could invalidate. A tag record that expired
- * before an entry written earlier than it would let that entry back in.
- */
+// Clear marks outlive an entry and any pending fill that could have started before it.
 const TAG_TTL_SECONDS = 2 * ENTRY_TTL_SECONDS;
+const FILL_MAX_AGE_MS = 5 * 60 * 1000;
+const MAX_REQUEST_LOOKUPS = 1024;
+
+// Old pods parse the stale mark as a Date.now() timestamp. This prefix puts the
+// mark beyond the Date range for those pods while leaving the revision readable here.
+const ORDERED_STALE_PREFIX = "9000000000000000.";
+
+// A clear made by an older version has no place in the order, so nothing can be stored
+// against it. The first script to meet one gives it the next place: later than every read
+// already begun, whose store is still refused, and no later than the reads after it. For
+// a script whose KEYS are the epoch, the revision, the entry, then each tag's two keys.
+const ORDER_OLD_CLEARS = `
+  local prefix = '${ORDERED_STALE_PREFIX}'
+  local ordered
+  for i = 4, #KEYS, 2 do
+    local stale = redis.call('GET', KEYS[i])
+    if redis.call('EXISTS', KEYS[i + 1]) == 1 or (stale and string.sub(stale, 1, #prefix) ~= prefix) then
+      if not ordered then
+        redis.call('INCR', KEYS[2])
+        ordered = prefix .. redis.call('GET', KEYS[2])
+      end
+      redis.call('SET', KEYS[i], ordered, 'EX', ${TAG_TTL_SECONDS})
+      redis.call('DEL', KEYS[i + 1])
+    end
+  end
+`;
+
+// One Valkey round trip both reads the cache and observes the last clear. The epoch
+// makes a Valkey reset invalidate proofs that are still in flight in a pod.
+const LOOKUP = `
+  local epoch = redis.call('GET', KEYS[1])
+  if not epoch then
+    epoch = ARGV[1]
+    redis.call('SET', KEYS[1], epoch)
+  end
+  ${ORDER_OLD_CLEARS}
+  return {epoch, redis.call('GET', KEYS[2]) or '0', redis.call('GET', KEYS[3])}
+`;
+
+// Both hard expiry and stale-while-revalidate become a miss in this handler.
+const CLEAR = `
+  redis.call('SET', KEYS[1], ARGV[1], 'NX')
+  redis.call('INCR', KEYS[2])
+  local revision = redis.call('GET', KEYS[2])
+  for i = 3, #KEYS, 2 do
+    redis.call('SET', KEYS[i], '${ORDERED_STALE_PREFIX}' .. revision, 'EX', ARGV[2])
+    redis.call('DEL', KEYS[i + 1])
+  end
+`;
+
+const STORE = `
+  if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+  ${ORDER_OLD_CLEARS}
+  for i = 4, #KEYS, 2 do
+    local stale = redis.call('GET', KEYS[i])
+    if stale then
+      local cleared = tonumber(string.sub(stale, #prefix + 1))
+      if not cleared or cleared > tonumber(ARGV[2]) then return 0 end
+    end
+  end
+  redis.call('SET', KEYS[3], ARGV[3], 'EX', ARGV[4])
+  return 1
+`;
 
 /** A cache that answers slower than this is worse than a miss. */
 const COMMAND_TIMEOUT_MS = 500;
@@ -59,9 +122,11 @@ const COMMAND_TIMEOUT_MS = 500;
 const REPORT_INTERVAL_MS = 60_000;
 
 /**
- * @typedef {{ tags?: string[], softTags?: string[] }} GetContext
- * @typedef {{ tags?: string[] }} SetContext
- * @typedef {{ lastModified: number, tags: string[], value: unknown }} StoredEntry
+ * @typedef {{ tags?: string[], softTags?: string[], fetchIdx?: number }} GetContext
+ * @typedef {{ tags?: string[], fetchIdx?: number }} SetContext
+ * @typedef {{ epoch: string, revision: string }} ReadOrder
+ * @typedef {ReadOrder & { lastModified: number, tags: string[], value: unknown }} StoredEntry
+ * @typedef {{ startedAt: number, tags: string[], order?: ReadOrder, hit?: unknown }} Lookup
  * @typedef {(operation: string, error: unknown) => void} Reporter
  */
 
@@ -106,110 +171,132 @@ export function createCacheHandler({ url, prefix = "mediasafe:", report = report
   });
   client.connect().catch((error) => failed("connection", error));
 
+  // Old entries carry a write timestamp and cannot prove when their read began.
+  const namespace = `${prefix}ordered:`;
+  const epochKey = `${namespace}epoch`;
+  const revisionKey = `${namespace}revision`;
+  // A tag clear from an old pod still reaches the new handler during a rolling deploy.
   /** @param {string} tag */
-  const staleKey = (tag) => `${prefix}tag:stale:${tag}`;
-  /** @param {string} tag */
-  const expiredKey = (tag) => `${prefix}tag:expired:${tag}`;
+  const tagKeys = (tag) => [`${prefix}tag:stale:${tag}`, `${prefix}tag:expired:${tag}`];
   /** @param {string} key */
-  const entryKey = (key) => `${prefix}entry:${key}`;
+  const entryKey = (key) => `${namespace}entry:${key}`;
 
-  /**
-   * Whether any of `tags` was busted after `lastModified` — the built-in handler's two
-   * checks (`areTagsStale`, `areTagsExpired`), with stale answered as a miss.
-   *
-   * @param {string[]} tags
-   * @param {number} lastModified
-   */
-  async function bustedSince(tags, lastModified) {
-    const marks = await client.mGet(tags.flatMap((tag) => [staleKey(tag), expiredKey(tag)]));
-    const now = Date.now();
-    for (let i = 0; i < tags.length; i++) {
-      const stale = marks[2 * i] === null ? undefined : Number(marks[2 * i]);
-      const expired = marks[2 * i + 1] === null ? undefined : Number(marks[2 * i + 1]);
-      // `>=`: a bust in the same millisecond as the write counts. A needless miss is
-      // cheap; an entry that raced its own invalidation and survived is not.
-      if (stale !== undefined && stale >= lastModified) return true;
-      if (expired !== undefined && expired <= now && expired >= lastModified) return true;
-    }
-    return false;
+  function request() {
+    // Next passes the same fetchIdx to get and set for an unstable_cache invocation.
+    // Time-based refreshes may set after a hit. A hit without a refresh, an abandoned
+    // callback, or a failed lookup can leave a slot behind until request cleanup.
+    /** @type {Map<string, Lookup | null>} */
+    const lookups = new Map();
+
+    /** @param {string} key @param {GetContext | SetContext} [ctx] */
+    const lookupId = (key, ctx) => JSON.stringify([key, ctx?.fetchIdx]);
+
+    return {
+      /**
+       * @param {string} key
+       * @param {GetContext} [ctx]
+       * @returns {Promise<{ lastModified: number, value: any } | null>}
+       */
+      async get(key, ctx) {
+        const id = lookupId(key, ctx);
+        /** @type {Lookup} */
+        const lookup = {
+          startedAt: performance.now(),
+          tags: [...(ctx?.tags ?? []), ...(ctx?.softTags ?? [])],
+        };
+        if (lookups.has(id)) {
+          // Two lookups with the same identity cannot be matched safely to their sets.
+          lookups.set(id, null);
+        } else if (lookups.size < MAX_REQUEST_LOOKUPS) {
+          lookups.set(id, lookup);
+        }
+
+        // A disconnected client reports through its connection error handler.
+        if (!client.isReady) return null;
+        try {
+          const [epoch, revision, raw] = /** @type {[string, string, string | null]} */ (
+            await client.eval(LOOKUP, {
+              keys: [epochKey, revisionKey, entryKey(key), ...new Set(lookup.tags.flatMap(tagKeys))],
+              arguments: [randomUUID()],
+            })
+          );
+          // Before the entry is read, so that one that can't be read is replaced.
+          lookup.order = { epoch, revision };
+          let entry = null;
+          if (raw !== null) {
+            const cached = /** @type {StoredEntry} */ (deserialize(raw));
+            const tags = [...new Set([...cached.tags, ...lookup.tags])];
+            if (cached.epoch === epoch) {
+              if (tags.length === 0) {
+                entry = cached;
+              } else {
+                const [currentEpoch, ...marks] = await client.mGet([epochKey, ...tags.flatMap(tagKeys)]);
+                if (currentEpoch !== epoch) return null;
+                if (!tags.some((_, i) => clearedSince(marks[2 * i], marks[2 * i + 1], cached.revision))) {
+                  entry = cached;
+                }
+              }
+            }
+          }
+          if (ctx?.fetchIdx === undefined && entry) lookup.hit = entry.value;
+          return entry && { lastModified: entry.lastModified, value: entry.value };
+        } catch (error) {
+          failed("get", error);
+          return null;
+        }
+      },
+
+      /**
+       * @param {string} key
+       * @param {any} data
+       * @param {SetContext} [ctx]
+       */
+      async set(key, data, ctx) {
+        const id = lookupId(key, ctx);
+        const lookup = lookups.get(id);
+        if (lookup) lookups.set(id, null);
+        if (!client.isReady) return;
+        try {
+          if (data === null) {
+            await client.del(entryKey(key));
+            return;
+          }
+          if (!lookup?.order || performance.now() - lookup.startedAt >= FILL_MAX_AGE_MS) return;
+          // Next can re-set the same cached page on regeneration failure.
+          if (data === lookup.hit) return;
+          const tags = tagsOf(data, ctx);
+          const checks = [...new Set([...tags, ...lookup.tags])];
+          /** @type {StoredEntry} */
+          const entry = { ...lookup.order, lastModified: Date.now(), tags, value: data };
+          await client.eval(STORE, {
+            keys: [epochKey, revisionKey, entryKey(key), ...checks.flatMap(tagKeys)],
+            arguments: [entry.epoch, entry.revision, serialize(entry), String(ENTRY_TTL_SECONDS)],
+          });
+        } catch (error) {
+          failed("set", error);
+        }
+      },
+
+      resetRequestCache() {
+        lookups.clear();
+      },
+    };
   }
 
   return {
     /** Resolves once the first connection attempt has succeeded or failed. For tests. */
     connected,
+    request,
 
-    /**
-     * @param {string} key
-     * @param {GetContext} [ctx]
-     * @returns {Promise<{ lastModified: number, value: any } | null>}
-     */
-    async get(key, ctx) {
-      // Not connected is a miss without a report: the connection's own `error` events
-      // already said why, and a pod's first request races its first connect.
-      if (!client.isReady) return null;
-      try {
-        const raw = await client.get(entryKey(key));
-        if (raw === null) return null;
-
-        /** @type {StoredEntry} */
-        const entry = deserialize(raw);
-        const tags = [...new Set([...entry.tags, ...(ctx?.tags ?? []), ...(ctx?.softTags ?? [])])];
-        if (tags.length > 0 && (await bustedSince(tags, entry.lastModified))) return null;
-
-        return { lastModified: entry.lastModified, value: entry.value };
-      } catch (error) {
-        failed("get", error);
-        return null;
-      }
-    },
-
-    /**
-     * @param {string} key
-     * @param {any} data
-     * @param {SetContext} [ctx]
-     */
-    async set(key, data, ctx) {
-      if (!client.isReady) return;
-      try {
-        if (data === null) {
-          await client.del(entryKey(key));
-          return;
-        }
-        /** @type {StoredEntry} */
-        const entry = { lastModified: Date.now(), tags: tagsOf(data, ctx), value: data };
-        await client.set(entryKey(key), serialize(entry), { EX: ENTRY_TTL_SECONDS });
-      } catch (error) {
-        failed("set", error);
-      }
-    },
-
-    /**
-     * The same marks the built-in handler keeps, in Valkey rather than in the process:
-     * with a profile, stale now and expired `expire` seconds from now; without one,
-     * expired now.
-     *
-     * @param {string | string[]} tags
-     * @param {{ expire?: number }} [durations]
-     */
-    async revalidateTag(tags, durations) {
+    /** @type {(tags: string | string[], durations?: { expire?: number }) => Promise<void>} */
+    async revalidateTag(tags) {
       const list = typeof tags === "string" ? [tags] : tags;
       if (list.length === 0) return;
       try {
-        const now = Date.now();
-        const marks = client.multi();
-        for (const tag of list) {
-          if (durations) {
-            marks.set(staleKey(tag), String(now), { EX: TAG_TTL_SECONDS });
-            if (durations.expire !== undefined) {
-              marks.set(expiredKey(tag), String(now + durations.expire * 1000), {
-                EX: TAG_TTL_SECONDS,
-              });
-            }
-          } else {
-            marks.set(expiredKey(tag), String(now), { EX: TAG_TTL_SECONDS });
-          }
-        }
-        await marks.exec();
+        await client.eval(CLEAR, {
+          keys: [epochKey, revisionKey, ...list.flatMap(tagKeys)],
+          arguments: [randomUUID(), String(TAG_TTL_SECONDS)],
+        });
       } catch (error) {
         failed(
           "revalidateTag",
@@ -225,6 +312,21 @@ export function createCacheHandler({ url, prefix = "mediasafe:", report = report
       if (client.isOpen) client.destroy();
     },
   };
+}
+
+/**
+ * A legacy mark gives no order relative to the entry's read, so it always makes a miss.
+ * @param {string | null} stale
+ * @param {string | null} expired
+ * @param {string} revision
+ */
+function clearedSince(stale, expired, revision) {
+  if (expired !== null) return true;
+  if (stale === null) return false;
+  if (!stale.startsWith(ORDERED_STALE_PREFIX)) return true;
+  const suffix = stale.slice(ORDERED_STALE_PREFIX.length);
+  const cleared = Number(suffix);
+  return suffix === "" || !Number.isSafeInteger(cleared) || cleared > Number(revision);
 }
 
 /**
@@ -284,7 +386,7 @@ function reportToSentry(operation, error) {
  * below is a thin face over this module-level one.
  */
 const shared = process.env.VALKEY_URL
-  ? createCacheHandler({ url: process.env.VALKEY_URL })
+  ? createCacheHandler({ url: process.env.VALKEY_URL, prefix: process.env.VALKEY_CACHE_PREFIX })
   : undefined;
 
 if (!shared) {
@@ -294,12 +396,14 @@ if (!shared) {
 }
 
 export default class CacheHandler {
+  #request = shared?.request();
+
   /**
    * @param {string} key
    * @param {GetContext} ctx
    */
   get(key, ctx) {
-    return shared ? shared.get(key, ctx) : Promise.resolve(null);
+    return this.#request ? this.#request.get(key, ctx) : Promise.resolve(null);
   }
 
   /**
@@ -308,7 +412,7 @@ export default class CacheHandler {
    * @param {SetContext} ctx
    */
   set(key, data, ctx) {
-    return shared ? shared.set(key, data, ctx) : Promise.resolve();
+    return this.#request ? this.#request.set(key, data, ctx) : Promise.resolve();
   }
 
   /**
@@ -319,5 +423,7 @@ export default class CacheHandler {
     return shared ? shared.revalidateTag(tags, durations) : Promise.resolve();
   }
 
-  resetRequestCache() {}
+  resetRequestCache() {
+    this.#request?.resetRequestCache();
+  }
 }

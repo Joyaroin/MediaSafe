@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { SignedOutNote } from "@/errors/signed-out-note";
 import { isSignedIn } from "@/lib/session";
 import { PosterFrames } from "../poster-frames";
 import { Wordmark } from "../press-mark";
@@ -72,6 +73,9 @@ export default async function SignInPage({
         and asks for nothing else — everything it knows about you comes from the account
         you choose.
       </p>
+
+      {/* Outside `SignInSurface`, so it is there whichever of its states is drawn. */}
+      <SignedOutNote />
 
       <SignInSurface arrivedFailed={arrivedFailed} />
     </main>

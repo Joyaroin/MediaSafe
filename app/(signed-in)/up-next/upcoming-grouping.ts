@@ -28,16 +28,16 @@
  * *the zone is a read-time lens*. It arrives here as a string of the same
  * shape, and comparing the two is then plain arithmetic over calendar days.
  *
- * ── The films below the episodes are counted here too (#252) ─────────────────────────
+ * ── The timeline ─────────────────────────────────────────────────────────────────────
  *
- * A **release date** is the third thing of the same shape and the same kind as an air
- * date: a catalogue `date` with no instant in it. #252 asks for the countdown words to
- * come from this module by name, and the reason is the one above rather than tidiness —
- * *In 1 day* and *Today* turn over at the reader's midnight exactly as *Today* and
- * *Tomorrow* do, and a countdown computed against a second notion of the current day
- * would be off by one for the same readers the grouping is careful not to be off by one
- * for. One `today`, computed once in `page.tsx`, decides both halves of the page.
+ * `timelineRows` turns the two dated reads and the reader's day into the rows Coming up
+ * draws (spec #722, section 10). A **release date** is a catalogue `date` with no instant in
+ * it, the same kind as an air date, so films and episodes are sorted into one list.
+ * `groupUpcoming` and `nextPerTitle` are what Tonight's preview still uses.
  */
+
+import type { UpcomingEpisode, UpcomingFilm } from "@/db/access";
+import { episodeCode } from "./episode-card-line";
 
 /** The bucket an upcoming row falls into, with the rows in the order they arrived. */
 export interface UpcomingGroup<T> {
@@ -51,9 +51,8 @@ export interface UpcomingGroup<T> {
    *  `aria-labelledby` have something to hold that is not the visible words. */
   readonly key: string;
   /**
-   * The date set on the right of the heading, in Meta (Charcoal §8.2): `Mon 12 Oct` under
-   * *Today* and *Tomorrow*, `14 Oct` under a weekday — whose name is already the heading —
-   * and `null` under *Later*, which holds many days and sets each row's date on the row.
+   * `Mon 12 Oct` for *Today* and *Tomorrow*, `14 Oct` for a weekday — whose name is already
+   * the label — and `null` for *Later*, which holds many days.
    */
   readonly date: string | null;
   readonly episodes: readonly T[];
@@ -77,7 +76,7 @@ const NAMED_WEEKDAY_HORIZON = 6;
  * to the wrong integer. `episode-facts.ts`'s `airDateShort` constructs its instant the
  * same way, for the same mechanical reason.
  */
-function calendarDay(day: string): number {
+export function calendarDay(day: string): number {
   const [year, month, date] = day.split("-").map(Number);
   return Date.UTC(year, month - 1, date) / 86_400_000;
 }
@@ -104,9 +103,9 @@ function inUtc(day: string, format: Intl.DateTimeFormatOptions): string {
 }
 
 /**
- * `6 Nov` — a day and a month, no year. What a *Later* row prints in its Meta line, and the
- * date beside a weekday heading. The countdown beside it says how far off it is, so a date
- * in January cannot be misread as last January.
+ * `6 Nov` — a day and a month, no year. What a row of Coming up and of Tonight's preview
+ * prints. Each row also says how far off it is, so a date in January cannot be misread as
+ * last January.
  */
 export function dayMonthInWords(day: string): string {
   return inUtc(day, { day: "numeric", month: "short" });
@@ -164,8 +163,7 @@ export function readerDay(zone: string, at: Date): string {
  *
  * A day with nothing on it has no heading, which is the rule for a rail applied
  * to a group, and it is why the buckets are discovered from the rows rather than laid out
- * in advance. A page with no rows at all returns no groups, and the surface answers that
- * with the handoff's sentence rather than four empty headings.
+ * in advance.
  */
 export function groupUpcoming<T extends { readonly airDate: string }>(
   episodes: readonly T[],
@@ -226,73 +224,11 @@ function bucketFor(
   return { label: "Later", key: "later", date: null };
 }
 
-/** A film still to come, with the words that go under it — issue #252. */
-export interface AwaitedFilm<T> {
-  readonly film: T;
-  /** `Today`, `Tomorrow` or `In 12 days`. Never empty, and never a date — the card prints
-   *  the date on its own line above this one. */
-  readonly countdown: string;
-}
-
 /**
- * **The films you are waiting for**, in the order they were read, each with its countdown.
- *
- * `groupUpcoming`'s shape at the other half of the page: rows already ordered by the read,
- * a day handed in, and anything before that day dropped. The dropping is the same rule for
- * the same reason — `listUpcomingFilms` reads a window a day wider than the server's own so
- * that no reader's evening is missing from it, and narrowing that to the reader's actual
- * today happens once, here, in the reader's zone.
- *
- * A film released **yesterday** is not something you are waiting for. It stays on the
- * watchlist and stays on the films rail one page over, which is where a reader goes to
- * watch it; a countdown that had run out would be this page answering *what can I watch
- * now*, which is page one's question.
- *
- * Returned as a list of pairs rather than by mutating the rows: the film is the read's own
- * object, untouched, and the words are beside it. A `countdown` field spliced onto a
- * `UpcomingFilm` would make a database row and a rendering decision indistinguishable one
- * import later.
- */
-export function awaitedFilms<T extends { readonly releaseDate: string }>(
-  films: readonly T[],
-  today: string,
-): readonly AwaitedFilm<T>[] {
-  const now = calendarDay(today);
-  const waiting: AwaitedFilm<T>[] = [];
-
-  for (const film of films) {
-    const ahead = calendarDay(film.releaseDate) - now;
-    if (ahead < 0) continue;
-    waiting.push({ film, countdown: countdownInWords(ahead) });
-  }
-
-  return waiting;
-}
-
-/**
- * How many days out, in words — the accent line the handoff draws under a film card.
- *
- * ── The day of release says *Today*, and does not say *In 0 days* ────────────────────
- *
- * Zero is the case worth writing a test for and the one an `In ${ahead} days` alone gets
- * wrong: the day a film you have been waiting a year for is finally out, the card would
- * read *In 0 days*. `Today` and `Tomorrow` are also the two words the headings directly
- * above this section already use for the same two days, so a reader scanning down the page
- * meets one vocabulary rather than two — and that shared vocabulary is most of why #252
- * puts this function in this file rather than beside the card.
- *
- * Past days are not this function's to answer. `awaitedFilms` has dropped them before it
- * calls, so there is no *Out now* or *2 days ago* branch here and there is not meant to be
- * one: a card that reached this with a negative number would be a card that should not
- * have been rendered, and inventing words for it would hide that.
- *
- * The plural is unconditional past one because the singular day is *Tomorrow* — `In 1 day`
- * is unreachable, which is the only reason this can get away without a plural rule.
- */
-/**
- * How far away a dated thing is, in the words a coming-up row prints: *Today*,
- * *Tomorrow*, *In 5 days*. Both arguments are calendar days (`YYYY-MM-DD`), and `today`
- * is the reader's own (`readerDay`), so two readers either side of midnight read their own.
+ * How far away a dated thing is, in words: *Today*, *Tomorrow*, *In 5 days* — what
+ * Tonight's preview and `episode-facts.ts` print. Both arguments are calendar days
+ * (`YYYY-MM-DD`), and `today` is the reader's own (`readerDay`), so two readers either side
+ * of midnight read their own.
  */
 export function daysUntilInWords(day: string, today: string): string {
   return countdownInWords(calendarDay(day) - calendarDay(today));
@@ -306,19 +242,7 @@ function countdownInWords(ahead: number): string {
 
 /**
  * One entry per **show**, not one per episode — the soonest thing coming, and how much
- * else is announced behind it.
- *
- * ── The bug this fixes ──────────────────────────────────────────────────────────────
- *
- * `listUpcomingEpisodes` returns every future-dated episode of every show you are
- * watching, and the surface drew a row for each. A show with a whole season announced —
- * an anime dropping weekly for three months — filled the entire screen with itself: nine
- * rows of *JoJo's Bizarre Adventure*, same poster, same name, differing only in a number
- * and a date.
- *
- * That is a list about episodes. This screen answers *what am I waiting for*, and the
- * answer is a show. So a show appears once, dated by the next episode of it, and the rest
- * of the season becomes a count.
+ * else is announced behind it. Tonight's preview of Coming up takes this.
  *
  * ── The soonest, and why no sorting happens here ────────────────────────────────────
  *
@@ -364,4 +288,157 @@ export function nextPerTitle<T extends { readonly libraryEntryId: string }>(
   }
 
   return [...byEntry.values()].map(({ next, more }) => ({ ...next, more }));
+}
+
+/** One show or film on one day: what Coming up draws one row from. */
+export interface TimelineRow {
+  /** One per entry and day, so it can key a list. */
+  readonly key: string;
+  readonly libraryEntryId: string;
+  readonly titleName: string;
+  readonly posterPath: string | null;
+  /** `YYYY-MM-DD`. */
+  readonly day: string;
+  /** `S2 E4`, `Season 3 starts`, `S2 E3 to E6`, `3 episodes` or `Film`. */
+  readonly what: string;
+  /** `today`, `tomorrow`, `in 5 days`, `in 2 weeks` or `in 3 months`. */
+  readonly when: string;
+  /** `Then 4 more this season`, on a show's last row, when the season has more dated. */
+  readonly follows: string | null;
+  readonly heading: { readonly key: string; readonly label: string };
+}
+
+type TimelineEpisode = Pick<
+  UpcomingEpisode,
+  "libraryEntryId" | "titleName" | "posterPath" | "seasonNo" | "episodeNo" | "airDate"
+>;
+
+/** A show has a row for each day it airs in this many, today included. */
+const EVERY_DAY_HORIZON = 7;
+
+/**
+ * The two dated reads and the reader's own day in, rows out: by date, then by name.
+ *
+ * `"each-day"` is Coming up: a show has a row for every day it airs in the next 7, today
+ * included, and one with nothing in those has one row, on its next date. `"once"` gives
+ * every show its next date alone. A film has one row either way.
+ *
+ * Both reads reach back before the server's day, so anything before `today` is dropped here.
+ * The episodes of one day are taken in the order they arrive, which is the read's: by season,
+ * then by episode.
+ */
+export function timelineRows(
+  episodes: readonly TimelineEpisode[],
+  films: readonly UpcomingFilm[],
+  today: string,
+  shows: "each-day" | "once",
+): readonly TimelineRow[] {
+  const now = calendarDay(today);
+  const ahead = (day: string) => calendarDay(day) - now;
+
+  const rows: TimelineRow[] = [];
+  const add = (
+    title: { libraryEntryId: string; titleName: string; posterPath: string | null },
+    day: string,
+    what: string,
+    follows: string | null,
+  ) =>
+    rows.push({
+      key: `${title.libraryEntryId}:${day}`,
+      libraryEntryId: title.libraryEntryId,
+      titleName: title.titleName,
+      posterPath: title.posterPath,
+      day,
+      what,
+      when: whenInWords(ahead(day)),
+      follows,
+      heading: headingFor(day, today),
+    });
+
+  const byShow = new Map<string, TimelineEpisode[]>();
+  for (const one of episodes) {
+    if (ahead(one.airDate) < 0) continue;
+    const show = byShow.get(one.libraryEntryId);
+    if (show) show.push(one);
+    else byShow.set(one.libraryEntryId, [one]);
+  }
+
+  for (const show of byShow.values()) {
+    const days = [...new Set(show.map((one) => one.airDate))].sort();
+    const soon =
+      shows === "once" ? [] : days.filter((day) => ahead(day) < EVERY_DAY_HORIZON);
+    const drawn = soon.length > 0 ? soon : days.slice(0, 1);
+
+    drawn.forEach((day, index) => {
+      const onDay = show.filter((one) => one.airDate === day);
+      const last = index === drawn.length - 1;
+      add(onDay[0], day, episodesInWords(onDay), last ? followsInWords(show, onDay) : null);
+    });
+  }
+
+  for (const one of films) {
+    if (ahead(one.releaseDate) >= 0) add(one, one.releaseDate, "Film", null);
+  }
+
+  return rows.sort(
+    (a, b) =>
+      calendarDay(a.day) - calendarDay(b.day) ||
+      a.titleName.localeCompare(b.titleName, "en", { sensitivity: "base" }) ||
+      a.key.localeCompare(b.key),
+  );
+}
+
+/** What one show has on one day. */
+function episodesInWords(onDay: readonly TimelineEpisode[]): string {
+  const { seasonNo, episodeNo } = onDay[0];
+  const count = onDay.length;
+  const oneSeason = onDay.every((one) => one.seasonNo === seasonNo);
+
+  if (oneSeason && episodeNo === 1) {
+    const starts = `Season ${seasonNo} starts`;
+    return count === 1 ? starts : `${starts}, ${count} episodes`;
+  }
+  if (count === 1) return episodeCode(seasonNo, episodeNo);
+  if (!oneSeason) return `${count} episodes`;
+
+  const first = episodeCode(seasonNo, episodeNo);
+  const lastNo = onDay[count - 1].episodeNo;
+  if (count === 2) return `${first} and E${lastNo}`;
+  const run = onDay.every((one, index) => one.episodeNo === episodeNo + index);
+  return run ? `${first} to E${lastNo}` : `${count} episodes`;
+}
+
+/** The dated episodes after this day, of the season of the day's last episode. */
+function followsInWords(
+  show: readonly TimelineEpisode[],
+  onDay: readonly TimelineEpisode[],
+): string | null {
+  const last = onDay[onDay.length - 1];
+  const after = show.filter(
+    (one) => one.seasonNo === last.seasonNo && one.airDate > last.airDate,
+  ).length;
+  return after > 0 ? `Then ${after} more this season` : null;
+}
+
+/** Days up to 13, weeks up to 59 days, then months of 30 days; weeks and months rounded. */
+function whenInWords(ahead: number): string {
+  if (ahead === 0) return "today";
+  if (ahead === 1) return "tomorrow";
+  if (ahead <= 13) return `in ${ahead} days`;
+  if (ahead <= 59) return `in ${Math.round(ahead / 7)} weeks`;
+  return `in ${Math.round(ahead / 30)} months`;
+}
+
+/** *Today*, *Tomorrow*, *Later this week*, *Next week*, then a month. Weeks start on Monday. */
+function headingFor(day: string, today: string): TimelineRow["heading"] {
+  const ahead = calendarDay(day) - calendarDay(today);
+  if (ahead === 0) return { key: "today", label: "Today" };
+  if (ahead === 1) return { key: "tomorrow", label: "Tomorrow" };
+
+  // Day 0 of `calendarDay` was a Thursday, three days after a Monday.
+  const toSunday = 6 - ((calendarDay(today) + 3) % 7);
+  if (ahead <= toSunday) return { key: "this-week", label: "Later this week" };
+  if (ahead <= toSunday + 7) return { key: "next-week", label: "Next week" };
+
+  return { key: day.slice(0, 7), label: inUtc(day, { month: "long", year: "numeric" }) };
 }

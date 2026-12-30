@@ -26,7 +26,7 @@ import {
   type UpNextPendingEntry,
   type UpNextRailEntry,
 } from "@/db/access";
-import { episodeCode, seasonCountInWords, startWithInWords } from "./episode-card-line";
+import { episodeCode, seasonCountInWords } from "./episode-card-line";
 import {
   finishesSomething,
   finishFactsFor,
@@ -48,7 +48,7 @@ import {
 } from "./up-next-mark";
 
 /**
- * One row of Tonight's *Also ready* — Charcoal, issue #400 (handoff §6, §8.1).
+ * One row of Tonight's *Keep watching* and *Been a while* — Charcoal, issue #400 (handoff §6, §8.1).
  *
  * `up-next-episode-card.tsx` is where this content was worked out and its rules still
  * hold: the code line, the one count, the label that names the episode in full, the title's
@@ -59,7 +59,7 @@ import {
  * `64px` (`68px` on a desktop), a `36` by `54` poster, the title at Row size, the code and
  * the episode's name on a Meta line under it, the tick at the end, a hairline between rows.
  * The UI overhaul's raised cards and the season bar on each poster go: the season's
- * progress is the featured episode's to show (`tonight-featured.tsx`), and a list of
+ * progress is the pick's card's to show (`tonight-featured.tsx`), and a list of
  * cards each carrying a bar was seven bars saying one thing each.
  *
  * ── The mark holds, then advances ────────────────────────────────────────────────────
@@ -80,10 +80,10 @@ import {
  *   (`lost`, `tick-rewind`), its stroke carrying on from where the drawing had got to.
  * - **A finished row leaves for its tab**: it closes (the rows below take its place by
  *   layout, on `smooth`) and a copy of its poster travels to Coming up or Library, whose
- *   icon nods (`poster-flight.ts`). A row that leaves only because it became the featured
- *   episode just closes.
+ *   icon nods (`poster-flight.ts`). A row that leaves only because it became the pick just
+ *   closes.
  *
- * ── The featured episode is not a row any more ───────────────────────────────────────
+ * ── The pick is not a row ─────────────────────────────────────────────────────────────
  *
  * Until Charcoal it was this component drawn wide (#362). It is `TonightFeatured` now, a
  * block of its own over its artwork, reading the same store through the same hook — so a
@@ -118,46 +118,6 @@ export function UpNextEpisodeRow({
   }
 
   return <MarkableRow ref={ref} entry={entry} aboveFold={aboveFold} />;
-}
-
-/**
- * One row of Tonight's **Not started** group — issue #551. The same row as *Also ready*'s, with
- * the line "Start with S01 · E02 · {name}" (the starting episode's own code) and no season count,
- * and the same mark ring.
- *
- * Marking records the show's starting episode and the row holds, then closes in place by the
- * existing close motion (`useNotStartedOnList` lets it go); the show is in Also ready on the
- * next read. No new motion.
- */
-export function UpNextNotStartedRow({
-  entry,
-  aboveFold = false,
-  ref,
-}: {
-  entry: UpNextEntry;
-  aboveFold?: boolean;
-  ref?: Ref<HTMLLIElement>;
-}) {
-  if (entry.queue.episodes.length === 0) {
-    return (
-      <RowBody
-        ref={ref}
-        entry={entry}
-        code={episodeCode(entry.seasonNo, entry.episodeNo)}
-        episodeName={entry.episodeName}
-        finish={null}
-        held={false}
-        picture={cardPicture(entry)}
-        progress={seasonProgress(entry, null, 0)}
-        aboveFold={aboveFold}
-        leavesFor={null}
-        startsHere
-        control={null}
-      />
-    );
-  }
-
-  return <MarkableRow ref={ref} entry={entry} aboveFold={aboveFold} startsHere />;
 }
 
 /**
@@ -214,14 +174,10 @@ export function pressWithPulse(entry: UpNextEntry, mark: UpNextMark): UpNextMark
 function MarkableRow({
   entry,
   aboveFold,
-  startsHere = false,
   ref,
 }: {
   entry: UpNextEntry;
   aboveFold: boolean;
-  /** A row of the Not started group (#551): it offers the show's starting episode only
-   *  (its earliest aired one, #603). */
-  startsHere?: boolean;
   ref?: Ref<HTMLLIElement>;
 }) {
   const mark = useUpNextMark(entry);
@@ -229,24 +185,16 @@ function MarkableRow({
   useHold(mark.held?.episodeId ?? null, mark.settle);
 
   const shown = shownFor(entry, mark);
-  /* A Not started row never rolls on to the next episode: it says where the show starts, and
-     once that is marked the row closes (`stillNotStarted`) rather than becoming a second
-     episode's row. */
-  const showing = startsHere ? entry.queue.episodes[0] : shown.showing;
+  const showing = shown.showing;
   const marked = shown.marked;
   const progress = seasonProgress(entry, showing, marked);
 
-  /* Spent and no longer holding: the list has already let this row go
-     (`useEntriesOnRail`), and this is the row as it closes — on its finish line, its tick
-     filled, on its way to the tab it now belongs to. A Not started row closes the same way
-     once its starting episode is marked and the hold is over, with no tab to travel to: the
-     show is in Also ready on the next read. */
-  const leaving = startsHere
-    ? mark.held === null && mark.episode?.episodeId !== showing.episodeId
-    : mark.finished && mark.held === null;
+  /* Spent and no longer holding: this is the row as it closes — on its finish line, its
+     tick filled, on its way to the tab it now belongs to. While another hold is on it
+     stands like that where it is (`tonight-screen.ts`). */
+  const leaving = mark.finished && mark.held === null;
   const recorded = mark.held ?? (leaving ? showing : null);
-  const line =
-    recorded === null || startsHere ? WATCHED : finishLine(finishFactsFor(entry, recorded));
+  const line = recorded === null ? WATCHED : finishLine(finishFactsFor(entry, recorded));
   const press = pressWithPulse(entry, mark);
   const draws = useDrawsMark(mark.held !== null || leaving);
   /* How far the held tick's stroke had got, for the rewind if its write is lost. */
@@ -270,8 +218,7 @@ function MarkableRow({
       picture={mark.picture}
       progress={progress}
       aboveFold={aboveFold}
-      leavesFor={leaving && !startsHere ? leavesFor(entry, showing) : null}
-      startsHere={startsHere}
+      leavesFor={leaving ? leavesFor(entry, showing) : null}
       swipe={swipe}
       control={
         mark.held !== null || leaving ? (
@@ -313,7 +260,6 @@ function RowBody({
   progress,
   aboveFold,
   leavesFor,
-  startsHere = false,
   swipe = null,
   control,
   ref,
@@ -333,9 +279,6 @@ function RowBody({
   /** The tab this row's poster travels to as it leaves, or `null` when it is not leaving
    *  for one. */
   leavesFor: DestinationHref | null;
-  /** A Not started row (#551): "Start with S01 · E01 · name" (the starting episode's own code),
-   *  and no season count. */
-  startsHere?: boolean;
   /** Swipe to mark's binding, on a row that can be marked (`useSwipeToMark`). */
   swipe?: SwipeBinding | null;
   control: React.ReactNode;
@@ -387,10 +330,7 @@ function RowBody({
               finish line in its place — so the row keeps its height and nothing else moves. */}
           <Roll
             rollKey={
-              finish ??
-              (startsHere
-                ? `start|${code}|${episodeName ?? ""}`
-                : `${code}|${episodeName ?? ""}|${progress.watched}/${progress.released}`)
+              finish ?? `${code}|${episodeName ?? ""}|${progress.watched}/${progress.released}`
             }
             className="mt-0.5 h-5"
           >
@@ -405,19 +345,13 @@ function RowBody({
                 {/* The code, then the episode's name where TMDB has one: an episode is
                     never referred to by number alone, and the code has said it once. */}
                 <span className="truncate text-dim">
-                  {startsHere
-                    ? startWithInWords(entry.seasonNo, entry.episodeNo, episodeName)
-                    : episodeName === null
-                      ? code
-                      : `${code} · ${episodeName}`}
+                  {episodeName === null ? code : `${code} · ${episodeName}`}
                 </span>
                 {/* `data-numeric` is the tabular-figures hook. The season's count, the same
-                    unit as the featured slot's "N of M". A Not started row carries none. */}
-                {startsHere ? null : (
-                  <span className="shrink-0 text-dim" data-numeric>
-                    {seasonCountInWords(progress)}
-                  </span>
-                )}
+                    unit as the featured slot's "N of M". */}
+                <span className="shrink-0 text-dim" data-numeric>
+                  {seasonCountInWords(progress)}
+                </span>
               </span>
             )}
           </Roll>
@@ -456,17 +390,24 @@ export function SwipeWash({ wash }: { readonly wash: SwipeBinding["wash"] }) {
 
 /**
  * Sends the row's poster to `leavesFor` the moment the row starts to leave the list —
- * `AnimatePresence` has let it go and is playing its exit. Once: an exit does not come
- * back. A row that leaves for no tab (`null`) — it became the featured episode — sends
- * nothing.
+ * `AnimatePresence` has let it go and is playing its exit. **Decided at that moment alone:**
+ * a row that leaves for no tab (`null`) — it became the pick — sends nothing later either,
+ * though its mark store can change while it is still closing, when the card is pressed.
  */
 export function useFlightOnLeave(
   within: React.RefObject<HTMLElement | null>,
   leavesFor: DestinationHref | null,
 ): void {
   const present = useIsPresent();
+  const left = useRef(false);
   useEffect(() => {
-    if (present || leavesFor === null) return;
+    if (present) {
+      left.current = false;
+      return;
+    }
+    if (left.current) return;
+    left.current = true;
+    if (leavesFor === null) return;
     const poster = within.current?.querySelector(".poster");
     if (poster) flyPosterToTab(poster, leavesFor);
   }, [present, leavesFor, within]);
@@ -475,11 +416,11 @@ export function useFlightOnLeave(
 /**
  * The tick. Built on `RECORDING_HIT_BOX` and `IN_FLIGHT` like every recording control
  * (#304), so it presses with the loudest register and cannot be pressed twice in flight.
- * The not-watched face (`RECORDING_GLYPH`): the Up next ring is the featured episode's.
+ * The not-watched face (`RECORDING_GLYPH`).
  */
 const CHECK_HIT_BOX = `${RECORDING_HIT_BOX} ${IN_FLIGHT}`;
 
-function MarkControl({
+export function MarkControl({
   titleName,
   mark,
   armed = false,

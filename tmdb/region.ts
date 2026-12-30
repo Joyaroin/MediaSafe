@@ -5,9 +5,8 @@
  * ── Why this is its own file rather than a constant in `tmdb/catalogue.ts` ──────────
  *
  * It was one, and that file is `server-only`: importing it from a client component throws
- * on import outside Next's own build. The provider card now prints the region above the
- * logos, and that card is client-rendered, so the constant had to live somewhere both
- * halves can see. Nothing here reads a row or opens a connection, so nothing here needs
+ * on import outside Next's own build. The screen that prints the region is
+ * client-rendered, so the constant had to live somewhere both halves can see. Nothing here reads a row or opens a connection, so nothing here needs
  * the sentinel.
  *
  * ── Why the screen says it at all ───────────────────────────────────────────────────
@@ -27,7 +26,7 @@
 export const WATCH_PROVIDER_REGION = "CA";
 
 /**
- * The same region as a word, for the eyebrow above the providers.
+ * The same region as a word.
  *
  * Written out rather than derived from the code with `Intl.DisplayNames`: there is exactly
  * one region, the API for turning codes into names varies by runtime and locale data, and

@@ -6,9 +6,17 @@
 | Whole Vitest suite | `npx vitest run`, through `heavy` | Once per batch, on the batch branch before it merges. Needs the local Docker Postgres and `.env` |
 | Browser | `npx playwright test tests/e2e/<file>.spec.ts`, 1 worker | Builder, only the specs touched. Needs Postgres and `.env`. Not in CI |
 
+- **Scratch databases.** A database test makes its own, `msrun_<random>_<the name its file
+  gives>` (`tests/support/scratch-database.ts`), so runs from several worktrees on one Postgres
+  don't share one. The files of a run still go one after another. A killed run leaves its
+  databases behind, and the next run to make one drops them. One that somebody is still connected
+  to, say from `psql`, is left, and each database made meanwhile waits about five seconds for
+  Postgres to refuse. `tests/fixtures/scratch-database/` holds the runs
+  `tests/scratch-database.test.ts` starts: ones that stay until killed, and one made to fail.
 - **Playwright's port.** `playwright.config.ts` uses `TEST_PORT` when it is set and 3100 when it
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
-  ports, or one tests the other's build.
+  ports, or one tests the other's build. For a browser run against shared local Valkey, set
+  `VALKEY_CACHE_PREFIX` to a run-specific prefix for the Next server.
 - **Screen changes in a browser.** `tests/e2e/support/view-transition.ts` stops a view
   transition's own clock at a chosen millisecond, so a slide or a fade is looked at without
   racing it. Screens slide below `lg:` alone, so a test of a slide sets a phone's viewport;
@@ -16,22 +24,96 @@
   and retries, scrolling as it does, so a test that stops a transition, or that cares where
   something is scrolled, presses through `page.mouse` once the target can be hit. A page just loaded
   fades in from its loading screen, so a press made through `page.mouse` after `goto` waits the
-  same way.
+  same way. Below `lg:` a press that grows a poster into its title page runs no view
+  transition, so a test of the poster morph sets a window from `lg:`.
+- **The title page holds still.** `tests/e2e/title-still.spec.ts` holds, answers and fails each
+  of a title page's three reads and reads places: nothing above the synopsis may move. Run it
+  after a change to what stands there. Where it holds a save, it picks it by what the save sends
+  (`libraryEntryId`), so a read made by a server action is not held with it.
 - **Many copies of one component on a page.** A browser spec can't render React itself, because
   Playwright's JSX isn't React's. `tests/e2e/support/season-rows.tsx` renders the season bar's
   server markup under `tsx`, and `up-next-season-progress.spec.ts` puts it into the running app's
   page, under its stylesheet.
+- **TMDB's live facts in a browser.** The server asks TMDB for a title page's synopsis, cast and
+  watch providers, so a browser route never sees the request. `playwright.config.ts` preloads
+  `tests/e2e/support/fake-tmdb.mjs` into the server it starts. It answers for a film or a show
+  whose id is 1,900,000,000 or more, and passes every other request on. A server started by hand,
+  which Playwright then reuses, needs the same `NODE_OPTIONS`, or tests that depend on the
+  stand-in's answers fail.
+  - **It answers** the details (name, year, synopsis, genres, poster and wide picture), the
+    credits, and where to watch with services, rent and buy. It has no episodes.
+  - **A test asks** with `test` from `tests/e2e/support/fake-title.ts` and its `tmdb` fixture.
+    Each call is a new title, so nothing cached for another test answers it:
+
+    ```ts
+    const show = tmdb({ genres: 5, synopsis: false, services: 0, rent: true, credits: "held" });
+    await seedShowWithSeason(userId, { episodes: 2, watched: [], tmdbId: show.tmdbId });
+    await page.goto(url, { waitUntil: "commit" });
+    await show.release("credits");
+    ```
+
+    A film takes `seedFilm`'s `tmdbId`. A title that isn't in the database needs no seeding:
+    open `/catalogue/film/<id>` or `/catalogue/show/<id>`.
+  - **What it holds:** `genres` 0 to 5, `services` 0 to 8, `synopsis`, `cast`, `crew` and
+    `backdrop` (`false` for none), `rent`, `buy`. What is left out is the full answer, with no
+    rent or buy.
+  - **What happens to a read** (`details`, `credits` or `providers`): answered, or `"held"`,
+    `"held then fails"`, `"fails once"`, `"fails"`, `"never"`. `asked("credits")` counts the
+    server's requests. `"held"` and `"held then fails"` wait for `release` however long that
+    takes, then answer or fail; `"never"` ends at the app's own 8 s limit, as a failed read. For a title that isn't in the database, `details` is what the whole
+    page is made from, so to hold or fail its synopsis alone, put the title in the database.
+  - **The test fails, in words,** when it ends with a held read never let go, or when it passed and
+    a read it chose to hold, fail or never answer was never asked for. What a test chose for the
+    answers to hold isn't checked: a page that never asked for them still passes.
+  - **While a read is held** the page never finishes loading, so `goto` waits for `"commit"`. While
+    the page streams, React can hold a hidden second copy of a section, with a `<main>` of its
+    own. So find a part by its role, inside `getByRole("main")` or not, which leaves the hidden
+    copy out, or add `.filter({ visible: true })`. `locator("main …")` and `getByText` find both.
+- **A hold by real touch.** `tests/e2e/gestures.spec.ts`, *a hold takes no press from the
+  finger that opened it*, sends touches with CDP's `Input.dispatchTouchEvent`, so Chromium makes
+  the lifted finger's `mousedown` and `click` itself. It sends no `contextmenu` for a long press:
+  the test of Android's dispatches one. `tests/refuse-this-press.test.ts` is the same rule with
+  no browser.
+- **The watch store at random.** `tests/watch-marks-random.test.ts` presses the real store and
+  compares it with a fake server that keeps rows (`tests/support/fake-watch-server.ts`). It needs no
+  database or browser. `WATCH_STORE_SEED=<n>` runs one seed. The test draws bulk marks, a second
+  one lost among them, requests that never reach the server, and saves that commit before their
+  answers are lost. It compares the alerts as well as the counts. The same file plays every short
+  order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode. It plays longer
+  ones after a lost mark that was pressed again and undone.
+- **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store against a small
+  server of its own, over `tonight-screen.ts`, with no database or browser.
+  `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the
+  page's clock stopped. `TONIGHT_SEED=<n>` runs one seed of either, and a failure prints its presses.
+- **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
+  `tests/e2e/gestures.spec.ts` saves the failure, pending retry, returned Undo, result after Undo,
+  and a newer press's bar at phone and desktop widths.
+- **Watch saves that lose their answer.** The random store test compares the last confirmed
+  rows for an episode until a later save answers for it. It checks the persisted watch count
+  even during that gap. The Postgres races in `tests/watch-idempotency.test.ts` hold one write
+  open while the other runs on another connection. In `tests/e2e/gestures.spec.ts`,
+  `WATCH_742_SCREENSHOTS` saves the focused cases at phone and desktop widths.
+- **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
+  and runs five seeded write sequences, comparing each answered press with a fresh tab.
+  With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open
+  and closed menu at 390 and 1360 pixels there.
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere
-  will do: `http://e2e@localhost:<port>/1`.
+  will do: `http://e2e@localhost:<port>/1`. A failed read on the server also needs `SENTRY_DSN`
+  when the server starts, or it has no id.
 - **CI** (`ci.yml`): typecheck, lint, build, route manifest, fixture archive, conversion mapping,
-  corners, cache handler, squawk, and the colour and timing rules (`tests/contrast.test.ts`,
-  `tests/motion-timing.test.ts`), which need no database. **It does not run the full suite, so the
+  corners, cache handler, squawk, the colour and timing rules (`tests/contrast.test.ts`,
+  `tests/motion-timing.test.ts`), which need no database, and the sign-in gate
+  (`tests/proxy.test.ts`), which needs none either. **It does not run the full suite, so the
   batch's own full run is the proof**, and its result goes on the batch PR. A builder runs the tests
   its ticket names or touches.
 - **TMDB.** The import tests in `tests/e2e/error-treatment.spec.ts` send a file to the server,
-  which looks each title up on TMDB. They need `TMDB_READ_ACCESS_TOKEN` in `.env`.
+  which looks each title up on TMDB, and the search and unowned-title tests in
+  `tests/e2e/signed-out.spec.ts` read from it. They need `TMDB_READ_ACCESS_TOKEN` in `.env`.
+  Specs that use the stand-in above (`tests/e2e/support/fake-title.ts`) need it set too, to any
+  value but an empty one: the server throws without it before it asks (`bearerToken` in
+  `tmdb/catalogue.ts`).
 - No test carries a timing or heavy-rendering tag.
 
 ## States to try a screen change in
@@ -44,11 +126,12 @@
 | State | What it caught in #638 | Already set up in `tests/e2e/` |
 |---|---|---|
 | A scrolled page, on both sides of a change | The app's back button made the screen jump (#685) | `navigation-motion.spec.ts`, *…leaves a scrolled screen where it was* |
-| A slow read, and a slow save | A blank loading screen (#685); a heading that faded in twice (#684) | Read: `holdComingUp` in `navigation-motion.spec.ts`. Save: `holdWrites` in `tonight-toss.spec.ts` |
+| A slow read, and a slow save | A blank loading screen (#685); a heading that faded in twice (#684) | Read: `holdComingUp` in `navigation-motion.spec.ts`; a title page's TMDB reads, `tmdb-stand-in.spec.ts`. Save: `holdWrites` in `tonight-toss.spec.ts` |
 | Keyboard focus, not only the mouse | A moving fill hid the words of other options (#672) | `selection-and-focus.spec.ts`, *the fill passes under the words of the options between* |
-| 1024 and 1280 wide, as well as 390 and 1360 | Coming up scrolled sideways by 2px (#677) | `selection-and-focus.spec.ts`, *Coming up's films never make the page scroll sideways* |
+| 1024 and 1280 wide, as well as 390 and 1360 | Coming up scrolled sideways by 2px (#677) | `selection-and-focus.spec.ts`, *Coming up's list never makes the page scroll sideways* |
+| A title whose text is taller than its poster, on a phone | The loading screen drew the poster 29px above the page, and a growing poster jumped (#699) | `poster-grow.spec.ts`, *…one place, and the copy never goes back* |
 | A finished, a dropped and a no-artwork title | A tick and a half-transparent poster that snapped at the landing (#686) | Film: `seedFilm` in `support/fixture-film.ts`. Show: `seedShowWithSeason` in `support/fixture-library.ts`. No artwork: `poster-grow.spec.ts` sets `posterPath: null` |
-| A long name with one very long word, and a browser font set larger or smaller | A word ran out of a dialog; a smaller font broke a size floor (#664) | Long word: `type.spec.ts`. No spec changes the browser's font size |
+| A long name with one very long word, and a browser font set larger or smaller | A word ran out of a dialog; a smaller font broke a size floor (#664) | Long word: `type.spec.ts`. A font set larger and smaller: `type.spec.ts`, *at 390 with the browser's font set larger and smaller*, which sets it through Chromium's DevTools protocol (`Page.setFontSizes`), so `rem` and `lg:` follow it. A larger one too: `title-place.spec.ts`, *the poster has one place…* |
 
 ## Heavy commands
 
