@@ -6,17 +6,21 @@ export interface ActionOffer {
   readonly episode?: string;
   readonly undoLabel?: string;
   /**
-   * Take back the watch this toast is about. Always the newest one — in the glossary's
-   * sense of *Undo* — and never *Unwatch*: this toast offers no way to remove every watch
-   * of the thing, only the one the press just made.
+   * For a single watch, take back the newest one, including when a tick found a watch
+   * already saved. A painted stroke takes back the rows written under its own key.
    */
   readonly undo: () => void;
+  readonly canRun?: () => boolean;
   /**
    * A second action beside Undo, when the write that raised the toast suggests one —
    * issue #357's *Also mark N earlier*, offered after marking an episode that has
    * unwatched episodes before it. Absent on every other toast.
    */
-  readonly also?: { readonly label: string; readonly run: () => void };
+  readonly also?: {
+    readonly count: () => number;
+    readonly subscribe: (onChange: () => void) => () => void;
+    readonly run: () => void;
+  };
   /**
    * The one sentence the toast says about the write — *Watched.* unless the write that
    * raised it says otherwise (issue #357's *Taken off a list.*). A plain sentence, never an

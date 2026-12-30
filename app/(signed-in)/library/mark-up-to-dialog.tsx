@@ -56,6 +56,7 @@ export function MarkUpToDialog({
   titleName,
   through,
   covered,
+  scope,
   onClosed,
 }: {
   readonly libraryEntryId: string;
@@ -63,6 +64,7 @@ export function MarkUpToDialog({
   readonly through: EpisodeDetail;
   /** What this press would record — never empty, per `coveredUpTo`. */
   readonly covered: readonly EpisodeDetail[];
+  readonly scope: readonly EpisodeDetail[];
   readonly onClosed: () => void;
 }) {
   const ref = useRef<HTMLDialogElement | null>(null);
@@ -79,12 +81,13 @@ export function MarkUpToDialog({
   const count = markUpToCount(covered);
 
   function confirm(): void {
+    if (watchMarks.painting()) return;
     // Closed first, then written: the strike behind this dialog is the feedback, and it
     // is already happening by the time the request leaves.
     ref.current?.close();
     void watchMarks.markUpTo(
       { libraryEntryId, episodeId: through.id },
-      covered.map((one) => ({ libraryEntryId, episodeId: one.id })),
+      scope.map((one) => ({ libraryEntryId, episodeId: one.id })),
       // What the toast says if this is lost. `LostWrite.episode` names *the affected
       // episode*; the affected thing here is a run of them, and the count is what makes
       // the loss legible — a toast naming one episode out of sixty-two would understate

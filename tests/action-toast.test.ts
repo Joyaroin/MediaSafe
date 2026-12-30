@@ -147,22 +147,22 @@ describe("a second action — issue #357", () => {
    * same toast, instead of a separate *mark up to* control on every row.
    */
   it("hands back the second action it was given, unchanged", () => {
-    const run = () => {};
+    const also = { count: () => 3, subscribe: () => () => {}, run: () => {} };
     const state = raiseAction("a", {
       title: "Severance",
       episode: "Season 2, Episode 4",
       undo: () => {},
-      also: { label: "Also mark 3 earlier", run },
+      also,
     });
 
-    expect(state.offer?.also).toEqual({ label: "Also mark 3 earlier", run });
+    expect(state.offer?.also).toBe(also);
   });
 
   it("draws the second action beside Undo, and only when there is one", () => {
     actionToasts.begin().show({
       title: "Severance",
       undo: () => {},
-      also: { label: "Also mark 3 earlier", run: () => {} },
+      also: { count: () => 3, subscribe: () => () => {}, run: () => {} },
     });
     const withAlso = renderToStaticMarkup(createElement(ActionToasts));
 

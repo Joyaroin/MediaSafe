@@ -7,6 +7,7 @@ import {
   ownedBy,
   recordWatch,
   undoMarkWatchedUpTo,
+  unwatch,
   type UserId,
 } from "@/db/access";
 import type { Transaction } from "@/db/client";
@@ -569,6 +570,23 @@ describe("undoMarkWatchedUpTo", () => {
       const outcome = await undoMarkWatchedUpTo(userId, { libraryEntryId: entryId, sourceKey }, tx);
 
       expect(outcome.removed).toBe(4);
+      expect(await watchedEpisodes(tx, userId, entryId)).toEqual([]);
+    }));
+
+  it("undoes the remaining stroke rows if its endpoint is gone", () =>
+    inTransaction(async (tx) => {
+      const userId = await seedUser(tx, "adham");
+      const { entryId, episodeIds } = await seedShow(tx, userId, TWO_SEASONS);
+      const upToEpisodeId = episodeIds["1-2"];
+      const sourceKey = await press(tx, userId, entryId, upToEpisodeId);
+      await unwatch(userId, { libraryEntryId: entryId, episodeId: upToEpisodeId }, tx);
+      await tx.delete(episode).where(eq(episode.id, upToEpisodeId));
+      expect(await watchedEpisodes(tx, userId, entryId)).toEqual(["1-1"]);
+
+      const outcome = await undoMarkWatchedUpTo(
+        userId, { libraryEntryId: entryId, sourceKey, upToEpisodeId }, tx,
+      );
+      expect(outcome).toEqual({ removed: 1, coveredEpisodeIds: [episodeIds["1-1"]] });
       expect(await watchedEpisodes(tx, userId, entryId)).toEqual([]);
     }));
 

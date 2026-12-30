@@ -49,7 +49,9 @@ export function recordWatch(
   libraryEntryId: string,
   episodeId: string,
   sourceKey: string,
+  onlyIfUnwatched = false,
 ): void {
+  if (onlyIfUnwatched && countOf(server, libraryEntryId, episodeId) > 0) return;
   insert(server, {
     libraryEntryId,
     episodeId,
@@ -76,6 +78,14 @@ export function unwatch(server: FakeServer, libraryEntryId: string, episodeId: s
 }
 
 /** Every regular episode up to and including the one named that has no watch. */
+export function episodesThrough(episodes: readonly FakeEpisode[], upToEpisodeId: string): string[] {
+  const through = episodes.find((one) => one.id === upToEpisodeId)!;
+  return episodes.filter((one) => one.seasonNo > 0 && (
+    one.seasonNo < through.seasonNo ||
+    (one.seasonNo === through.seasonNo && one.episodeNo <= through.episodeNo)
+  )).map((one) => one.id);
+}
+
 export function markWatchedUpTo(
   server: FakeServer,
   episodes: readonly FakeEpisode[],
@@ -83,21 +93,17 @@ export function markWatchedUpTo(
   upToEpisodeId: string,
   sourceKey: string,
 ): void {
-  const through = episodes.find((one) => one.id === upToEpisodeId)!;
   const watched = new Set(
     server.rows.filter((row) => row.libraryEntryId === libraryEntryId).map((row) => row.episodeId),
   );
   const at = (server.now += 1);
-  for (const one of episodes) {
-    const upTo =
-      one.seasonNo < through.seasonNo ||
-      (one.seasonNo === through.seasonNo && one.episodeNo <= through.episodeNo);
-    if (one.seasonNo <= 0 || !upTo || watched.has(one.id)) continue;
+  for (const episodeId of episodesThrough(episodes, upToEpisodeId)) {
+    if (watched.has(episodeId)) continue;
     insert(server, {
       libraryEntryId,
-      episodeId: one.id,
+      episodeId,
       source: "app",
-      sourceKey: `${sourceKey}:${one.id}`,
+      sourceKey: `${sourceKey}:${episodeId}`,
       watchedAt: at,
     });
   }

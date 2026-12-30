@@ -26,9 +26,6 @@ import * as fake from "./support/fake-watch-server";
  * `WATCH_STORE_SEED=<n>` runs that seed alone. A failure prints its presses.
  */
 
-// Off: hold back lost saves and the bulk marks covered by #742.
-const WITH_742_FAULTS = process.env.WATCH_STORE_742 === "1";
-
 const SEEDS = 500;
 const STEPS = 40;
 const TODAY = "2026-06-01";
@@ -59,21 +56,16 @@ function drawFrom(seed: number): Draw {
 interface Sent {
   readonly params: { readonly libraryEntryId: string };
   answer(outcome: TitleWriteOutcome): void;
-  neverArrives(): void;
+  drop(reason: string): void;
 }
 
 /** One save the store has asked for and not yet heard about. */
 interface Unanswered {
   readonly params: object;
   readonly title: string;
+  readonly covers: (server: fake.FakeServer) => readonly string[];
   write(server: fake.FakeServer): void;
-  readonly upTo?: Keyed;
-}
-
-interface Keyed {
-  /** `title|episode`. */
-  readonly at: string;
-  readonly sourceKey: string;
+  readonly allowedIncrease?: (watches: number) => number;
 }
 
 interface Press {
@@ -87,13 +79,15 @@ const key = (title: string, episode: string) => `${title}|${episode}`;
 /** Lets every promise a press or an answer set off run. */
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-function world(draw: Draw) {
+function world(draw: Draw, firstEpisodeWatched = false) {
   const server = fake.createServer();
   /** Saves not yet answered, in the order they were pressed. */
   let out: Unanswered[] = [];
   let sent: Sent[] = [];
-  /** Keys of saves that have landed: the store mints a new one for the next press. */
-  const landed = new Set<string>();
+  const confirmed = new Map<string, readonly fake.FakeWatch[]>();
+  const lostAnswers = new Set<string>();
+  let pressedMark: "tick" | "rewatch" | undefined;
+  const markIntents = new Map<string, "tick" | "rewatch">();
   /** Episodes a press has touched: from then on the store ignores a server read of them. */
   const written = new Set<string>();
   /** Episodes a newer read changed before any press on them. */
@@ -117,13 +111,14 @@ function world(draw: Draw) {
       for (let count = [0, 0, 0, 0, 1, 2][draw(6)]; count > 0; count -= 1) importWatch(title, id);
     }
   }
+  if (firstEpisodeWatched) importWatch("entry-a", "s1e1");
 
   function hold(params: Sent["params"]): Promise<TitleWriteOutcome> {
     return new Promise((resolve, reject) => {
       sent.push({
         params,
         answer: resolve,
-        neverArrives: () => reject(new Error("never reached the server")),
+        drop: (reason) => reject(new Error(reason)),
       });
     });
   }
@@ -140,31 +135,48 @@ function world(draw: Draw) {
   function noted<Params extends { readonly libraryEntryId: string }>(
     send: (params: Params) => Promise<TitleWriteOutcome>,
     write: (server: fake.FakeServer, params: Params) => void,
-    keys?: (params: Params) => Pick<Unanswered, "upTo">,
+    covered: (params: Params, server: fake.FakeServer) => readonly string[],
+    allowedIncrease?: (params: Params) => (before: number) => number,
   ) {
     return (params: Params) => {
       const title = params.libraryEntryId;
-      out.push({ params, title, write: (to) => write(to, params), ...keys?.(params) });
+      out.push({
+        params, title,
+        covers: (at) => covered(params, at),
+        write: (to) => write(to, params),
+        allowedIncrease: allowedIncrease?.(params),
+      });
       return send(params);
     };
   }
   const writer: WatchWriter = {
     record: noted(
       turns.record,
-      (to, p) => fake.recordWatch(to, p.libraryEntryId, p.episodeId!, p.sourceKey),
+      (to, p) => fake.recordWatch(to, p.libraryEntryId, p.episodeId!, p.sourceKey, p.onlyIfUnwatched),
+      (p) => [p.episodeId!],
+      (p) => {
+        const intent = markIntents.get(p.sourceKey) ?? pressedMark;
+        expect(intent, "a retry uses the key of a press").toBeDefined();
+        if (intent) markIntents.set(p.sourceKey, intent);
+        return (before) => intent === "rewatch" || before === 0 ? 1 : 0;
+      },
     ),
-    remove: noted(turns.remove, (to, p) => fake.unwatch(to, p.libraryEntryId, p.episodeId!)),
-    undo: noted(turns.undo, (to, p) => fake.undoWatch(to, p.libraryEntryId, p.episodeId!)),
+    remove: noted(turns.remove, (to, p) => fake.unwatch(to, p.libraryEntryId, p.episodeId!), (p) => [p.episodeId!]),
+    undo: noted(turns.undo, (to, p) => fake.undoWatch(to, p.libraryEntryId, p.episodeId!), (p) => [p.episodeId!]),
     recordUpTo: noted(
       turns.recordUpTo,
       (to, p) =>
         fake.markWatchedUpTo(to, EPISODES, p.libraryEntryId, p.upToEpisodeId, p.sourceKey),
-      (p) => ({
-        upTo: { at: key(p.libraryEntryId, p.upToEpisodeId), sourceKey: p.sourceKey },
-      }),
+      (p) => fake.episodesThrough(EPISODES, p.upToEpisodeId),
+      () => (before) => before === 0 ? 1 : 0,
     ),
-    undoUpTo: noted(turns.undoUpTo, (to, p) =>
-      fake.undoMarkWatchedUpTo(to, p.libraryEntryId, p.sourceKey),
+    undoUpTo: noted(
+      turns.undoUpTo,
+      (to, p) => fake.undoMarkWatchedUpTo(to, p.libraryEntryId, p.sourceKey),
+      (p, at) => p.upToEpisodeId === undefined
+        ? at.rows.filter((row) => row.libraryEntryId === p.libraryEntryId &&
+          row.source === "app" && row.sourceKey.startsWith(`${p.sourceKey}:`)).map((row) => row.episodeId)
+        : fake.episodesThrough(EPISODES, p.upToEpisodeId),
     ),
     setStopped: turns.setStopped,
   };
@@ -177,16 +189,17 @@ function world(draw: Draw) {
      asks for nothing yet: a stroke's *Undo* while the stroke is unanswered. It reaches the store,
      and this check, once that answer hands it what to take back, which is checked too. */
   let dropped: string | null = null;
-  let asked: { save: string; sourceKey: string; outcome: Promise<TitleWriteOutcome> }[] = [];
+  let asked: { save: string; outcome: Promise<TitleWriteOutcome> }[] = [];
   const heard = Object.fromEntries(
     Object.entries(writer).map(([save, send]) => [
       save,
       (params: Record<string, string>) => {
-        const of = params.episodeId ?? params.upToEpisodeId ?? params.sourceKey;
+        const of = save === "undoUpTo"
+          ? params.sourceKey
+          : params.episodeId ?? params.upToEpisodeId ?? params.sourceKey;
         const outcome = send(params as never);
         asked.push({
           save: `${save} ${key(params.libraryEntryId, of)}`,
-          sourceKey: params.sourceKey,
           outcome,
         });
         return outcome;
@@ -209,25 +222,16 @@ function world(draw: Draw) {
     return answer;
   }
 
-  /** Keys whose answer handed back an Undo: a second press with one is the same save, and has none. */
-  const handed = new Set<string>();
   const idOf = (one: WatchSubject) => key(one.libraryEntryId, one.episodeId!);
   const marks: typeof store = {
     ...store,
     mark: (on, ...rest) => saves(() => store.mark(on, ...rest), `record ${idOf(on)}`),
+    rewatch: (on, names) => saves(() => store.rewatch(on, names), `record ${idOf(on)}`),
     unwatch: (on, names) => saves(() => store.unwatch(on, names), `remove ${idOf(on)}`),
     undo: (on, names) => saves(() => store.undo(on, names), `undo ${idOf(on)}`),
     undoUpTo: (one, names) =>
       saves(() => store.undoUpTo(one, names), `undoUpTo ${key(one.libraryEntryId, one.sourceKey)}`),
-    async markUpTo(on, ...rest) {
-      const pressing = saves(() => store.markUpTo(on, ...rest), `recordUpTo ${idOf(on)}`);
-      const [save] = asked;
-      const landed = save?.outcome.then(({ ok }) => ok, () => false);
-      const press = await pressing;
-      if (press) handed.add(save.sourceKey);
-      else if ((await landed) && !handed.has(save.sourceKey)) dropped ??= `no Undo for ${idOf(on)}`;
-      return press;
-    },
+    markUpTo: (on, ...rest) => saves(() => store.markUpTo(on, ...rest), `recordUpTo ${idOf(on)}`),
   };
 
   const subject = (title: string, episode: string): WatchSubject => ({
@@ -235,10 +239,13 @@ function world(draw: Draw) {
     episodeId: episode,
   });
   const naming = (title: string, episode: string) => ({ title, episode });
+  const rowsFor = (title: string, episode: string, at = server) =>
+    at.rows.filter((row) => row.libraryEntryId === title && row.episodeId === episode);
 
   /** A surface showing this episode, rendered from a read of the server as it is now. */
   function read(title: string, episode: string) {
     const watches = fake.countOf(server, title, episode);
+    if (!written.has(key(title, episode))) confirmed.set(key(title, episode), rowsFor(title, episode));
     marks.subscribe(
       subject(title, episode),
       { watched: watches > 0, watches, phase: watches > 0 ? "settled" : "unwatched", pending: false },
@@ -270,7 +277,7 @@ function world(draw: Draw) {
   let latest = 0;
   let bar: {
     undo: () => void;
-    also?: { title: string; through: string; covered: readonly string[] };
+    also?: { title: string; through: string };
   } | null = null;
   function beginBar() {
     const press = (latest += 1);
@@ -293,59 +300,43 @@ function world(draw: Draw) {
   /** The fake's rows with every unanswered save written into them, in the order pressed. */
   function soon(): fake.FakeServer {
     const after = fake.copyOf(server);
+    after.rows = after.rows.filter((row) => !lostAnswers.has(key(row.libraryEntryId, row.episodeId)));
+    for (const at of lostAnswers) after.rows.push(...confirmed.get(at)!);
     for (const one of out) one.write(after);
     return after;
   }
 
-  /* What `main` gets wrong with no save lost, held back while the switch is off (#757). */
-
-  /**
-   * An *Also mark* that saves an episode its count left out, or a *watched up to* made while an earlier one
-   * on the same episode is unanswered, which shares its key, and that has something to save.
-   */
-  function faultyUpTo(title: string, through: string, covered: readonly string[], also = false): boolean {
-    const after = soon();
-    const before = after.rows.length;
-    fake.markWatchedUpTo(after, EPISODES, title, through, "trial");
-    const writes = after.rows.slice(before);
-    const shares = out.some(
-      (one) => one.upTo?.at === key(title, through) && !landed.has(one.upTo.sourceKey),
-    );
-    // Only *Also mark*'s count is from an earlier press. The others count as they are pressed.
-    const leftOut = also && writes.some((row) => !covered.includes(row.episodeId));
-    return leftOut || (shares && writes.length > 0);
-  }
-
-  function markUpTo(title: string, through: string, covered: readonly string[]) {
+  function markUpTo(title: string, through: string) {
     if (marks.saving(title)) seen.add("bulk mark while saving");
-    for (const episode of covered) touch(title, episode);
+    const scope = fake.episodesThrough(EPISODES, through);
+    for (const episode of scope) touch(title, episode);
     return marks.markUpTo(
       subject(title, through),
-      covered.map((episode) => subject(title, episode)),
+      scope.map((episode) => subject(title, episode)),
       naming(title, through),
     );
   }
 
   /** `use-watch-mark.ts`'s `attempt`. *Also mark* covers what was unwatched as it was pressed. */
   function tick(title: string, episode: EpisodeDetail) {
-    const earlier = (coveredUpTo(page(title), episode) ?? [])
-      .map((one) => one.id)
-      .filter((id) => id !== episode.id);
     touch(title, episode.id);
+    pressedMark = "tick";
     void marks.mark(subject(title, episode.id), naming(title, episode.id), () => {
       const press = beginBar();
       return () =>
         press.show({
           undo: () => void marks.undo(subject(title, episode.id), naming(title, episode.id)),
-          also: earlier.length === 0 ? undefined : { title, through: episode.id, covered: earlier },
+          also: { title, through: episode.id },
         });
     });
+    pressedMark = undefined;
   }
 
   /** A painted stroke and its Undo bar. */
-  function stroke(title: string, through: string, covered: readonly string[]) {
+  function stroke(title: string, through: string) {
     const offer = beginBar();
-    const pressing = markUpTo(title, through, covered);
+    const pressing = markUpTo(title, through);
+    const landed = asked[0]?.outcome.then(({ ok }) => ok, () => false);
     offer.show({
       undo: () =>
         void pressing.then((press) => {
@@ -354,8 +345,10 @@ function world(draw: Draw) {
           return marks.undoUpTo(press, naming(title, through));
         }),
     });
-    void pressing.then((press) => {
-      if (press === null) offer.dismiss();
+    void pressing.then(async (press) => {
+      if (press !== null) return;
+      offer.dismiss();
+      if (await landed) dropped ??= `no Undo for ${key(title, through)}`;
     });
   }
 
@@ -374,7 +367,9 @@ function world(draw: Draw) {
         if (view.watched) {
           add("rewatch", `rewatch ${at}`, () => {
             touch(title, episode.id);
-            void marks.mark(on, names);
+            pressedMark = "rewatch";
+            void marks.rewatch(on, names);
+            pressedMark = undefined;
           });
           add("unwatch", `unwatch ${at}`, () => {
             touch(title, episode.id);
@@ -404,12 +399,9 @@ function world(draw: Draw) {
       for (const season of SEASONS) {
         const target = seasonMarkTarget(live, season, TODAY);
         if (target !== null) {
-          const covered = target.covered.map((one) => one.id);
-          if (WITH_742_FAULTS || !faultyUpTo(title, target.through.id, covered)) {
-            add("mark season", `mark season ${season} of ${title}`, () => {
-              void markUpTo(title, target.through.id, covered);
-            });
-          }
+          add("mark season", `mark season ${season} of ${title}`, () => {
+            void markUpTo(title, target.through.id);
+          });
         }
 
         const rows = live.filter((one) => one.seasonNo === season);
@@ -417,12 +409,9 @@ function world(draw: Draw) {
         if (start < 0) continue;
         for (let to = start; to <= lastPaintable(rows, start, TODAY); to += 1) {
           const through = rows[to];
-          const covered = (coveredUpTo(live, through) ?? [through]).map((one) => one.id);
-          if (WITH_742_FAULTS || !faultyUpTo(title, through.id, covered)) {
-            add("stroke", `paint ${title} ${rows[start].id} to ${through.id}`, () =>
-              stroke(title, through.id, covered),
-            );
-          }
+          add("stroke", `paint ${title} ${rows[start].id} to ${through.id}`, () =>
+            stroke(title, through.id),
+          );
         }
       }
     }
@@ -433,11 +422,18 @@ function world(draw: Draw) {
         bar = null;
         undo();
       });
-      if (also && (WITH_742_FAULTS || !faultyUpTo(also.title, also.through, also.covered, true))) {
-        add("also mark", "also mark earlier", () => {
-          bar = null;
-          void markUpTo(also.title, also.through, also.covered);
-        });
+      if (also) {
+        const live = page(also.title);
+        const through = live.find((episode) => episode.id === also.through)!;
+        const earlier = (coveredUpTo(live, through) ?? [])
+          .filter((episode) => episode.id !== through.id)
+          .map((episode) => episode.id);
+        if (earlier.length > 0) {
+          add("also mark", "also mark earlier", () => {
+            bar = null;
+            void markUpTo(also.title, also.through);
+          });
+        }
       }
     }
 
@@ -455,6 +451,20 @@ function world(draw: Draw) {
   }
 
   /** Answers one title's oldest save; two titles answer in either order. */
+  function commit(save: Unanswered) {
+    const scope = save.covers(server);
+    const before = new Map(scope.map((id) => [id, fake.countOf(server, save.title, id)]));
+    save.write(server);
+    return scope.map((episodeId) => {
+      const rows = rowsFor(save.title, episodeId);
+      const prior = before.get(episodeId)!;
+      expect(rows.length).toBeLessThanOrEqual(prior + (save.allowedIncrease?.(prior) ?? 0));
+      const appKeys = rows.toSorted((one, other) => (one.watchedAt ?? -1) - (other.watchedAt ?? -1))
+        .map((row) => row.source === "app" ? row.sourceKey : null);
+      return { episodeId, watches: rows.length, appKeys };
+    });
+  }
+
   function answers(): Press[] {
     return sent.flatMap((request) => {
       const title = request.params.libraryEntryId;
@@ -469,21 +479,32 @@ function world(draw: Draw) {
         name: `answer ${title}`,
         run() {
           const save = take();
-          save.write(server);
-          if (save.upTo) landed.add(save.upTo.sourceKey);
-          request.answer({ ok: true, state: "watching", stateReadAt: (minted += 1) });
+          const episodeWatches = commit(save);
+          for (const { episodeId } of episodeWatches) {
+            const at = key(title, episodeId);
+            lostAnswers.delete(at);
+            confirmed.set(at, rowsFor(title, episodeId));
+          }
+          request.answer({ ok: true, state: "watching", stateReadAt: (minted += 1), episodeWatches });
         },
       };
-      if (!WITH_742_FAULTS) return [lands];
       const lost: Press = {
         kind: "lose",
         name: `lose ${title}'s save`,
         run() {
           take();
-          request.neverArrives();
+          request.drop("never reached the server");
         },
       };
-      return [lands, lands, lands, lost];
+      const answerLost: Press = {
+        kind: "answer lost",
+        name: `commit ${title}'s save and lose its answer`,
+        run() {
+          for (const { episodeId } of commit(take())) lostAnswers.add(key(title, episodeId));
+          request.drop("answer lost");
+        },
+      };
+      return [lands, lands, lands, lost, answerLost];
     });
   }
 
@@ -509,8 +530,19 @@ function world(draw: Draw) {
     wrong,
     seen,
     unanswered: () => out.length,
+    alerts: () => failures.get().length,
     titlesOut: () => sent.length,
+    count: (title: string, episode: string) => fake.countOf(server, title, episode),
+    bulk: (through: string) => markUpTo("entry-a", through),
   };
+}
+
+async function makePress(game: ReturnType<typeof world>, name: string, answer = false) {
+  const press = (answer ? game.answers() : game.presses()).find((one) => one.name === name);
+  expect(press, name).toBeDefined();
+  press!.run();
+  await flush();
+  expect(game.wrong(), name).toBeNull();
 }
 
 /** One seed: the presses it made, and what was wrong after the last of them. */
@@ -552,14 +584,102 @@ async function play(seed: number) {
 }
 
 describe("the watch store, pressed at random", () => {
+  it("counts once a tick lost after Mark season was pressed over it", async () => {
+    const game = world(() => 0);
+    await makePress(game, "tick entry-a s1e2");
+    await makePress(game, "mark season 1 of entry-a");
+    await makePress(game, "lose entry-a's save", true);
+    expect(game.count("entry-a", "s1e2")).toBe(0);
+    expect(game.unanswered()).toBe(1);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e2")).toBe(1);
+    expect(game.alerts()).toBe(0);
+  });
+
+  it("keeps a bulk mark's episode ticked when the Undo pressed before it answers", async () => {
+    const game = world(() => 0, true);
+    await makePress(game, "menu undo entry-a s1e1");
+    await makePress(game, "mark season 1 of entry-a");
+    expect(game.unanswered()).toBe(2);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(0);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(1);
+  });
+
+  it("a shared bulk key fills the episode an Unwatch removed between the two saves", async () => {
+    const game = world(() => 0);
+    await makePress(game, "mark season 1 of entry-a");
+    await makePress(game, "unwatch entry-a s1e1");
+    await makePress(game, "mark season 1 of entry-a");
+    expect(game.unanswered()).toBe(3);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(1);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(0);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(1);
+  });
+
+  it("a bulk answer fills a gap after a lost Rewatch and an Undo", async () => {
+    const game = world(() => 0, true);
+    await makePress(game, "rewatch entry-a s1e1");
+    await makePress(game, "lose entry-a's save", true);
+    await makePress(game, "menu undo entry-a s1e1");
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(0);
+    const bulk = game.bulk("s1e2");
+    await flush();
+    expect(game.wrong()).toBeNull();
+    await makePress(game, "answer entry-a", true);
+    await bulk;
+    expect(game.count("entry-a", "s1e1")).toBe(1);
+    expect(game.count("entry-a", "s1e2")).toBe(1);
+  });
+
+  it("a fresh bulk attempt covers the Unwatch after the first bulk save was lost", async () => {
+    const game = world(() => 0, true);
+    await makePress(game, "mark season 1 of entry-a");
+    await makePress(game, "lose entry-a's save", true);
+    expect(game.count("entry-a", "s1e2")).toBe(0);
+    await makePress(game, "unwatch entry-a s1e1");
+    await makePress(game, "mark season 1 of entry-a");
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(0);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(1);
+    expect(game.count("entry-a", "s1e2")).toBe(1);
+  });
+
+  it.each(["first", "second"] as const)(
+    "ticks once after two lost stroke replies when only the %s stroke committed",
+    async (committed) => {
+      const game = world(() => 0, true);
+      const act = (name: string, answer = false) => makePress(game, name, answer);
+
+      await act("paint entry-a s1e2 to s1e2");
+      await act(committed === "first" ? "commit entry-a's save and lose its answer" : "lose entry-a's save", true);
+      await act("paint entry-a s1e2 to s1e3");
+      await act(committed === "second" ? "commit entry-a's save and lose its answer" : "lose entry-a's save", true);
+      expect(game.count("entry-a", "s1e2")).toBe(1);
+      expect(game.count("entry-a", "s1e3")).toBe(committed === "first" ? 0 : 1);
+
+      await act("tick entry-a s1e2");
+      await act("answer entry-a", true);
+      expect(game.count("entry-a", "s1e2")).toBe(1);
+      await act("bar undo");
+      await act("answer entry-a", true);
+      expect(game.count("entry-a", "s1e2")).toBe(0);
+      expect(game.count("entry-a", "s1e3")).toBe(committed === "first" ? 0 : 1);
+    },
+  );
+
   it("shows what the server has, with the unanswered presses written into it", async () => {
     const only = process.env.WATCH_STORE_SEED;
     // A mistyped seed would otherwise run some other one, and pass.
     if (only) expect(only).toMatch(/^\d+$/);
     const seeds = only ? [Number(only)] : Array.from({ length: SEEDS }, (_, index) => index + 1);
-    console.log(
-      `Watch store seeds: ${seeds[0]} to ${seeds.at(-1)}${WITH_742_FAULTS ? ", with #742's faults" : ""}`,
-    );
+    console.log(`Watch store seeds: ${seeds[0]} to ${seeds.at(-1)}`);
 
     const failed = [];
     const seen = new Set<string>();
@@ -593,7 +713,9 @@ describe("the watch store, pressed at random", () => {
       "press after a newer read",
       "bulk mark while saving",
       "two titles saving",
-      ...(WITH_742_FAULTS ? ["lose", "try again"] : []),
+      "lose",
+      "answer lost",
+      "try again",
     ];
     expect(kinds.filter((kind) => !seen.has(kind))).toEqual([]);
   }, 60_000);
