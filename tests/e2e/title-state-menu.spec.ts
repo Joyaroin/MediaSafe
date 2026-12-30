@@ -14,7 +14,8 @@ const stateButton = (page: Page) =>
   content(page).getByRole("button").and(content(page).locator('[aria-haspopup="menu"]'));
 const menu = (page: Page) => content(page).getByRole("menu");
 const undo = (page: Page) => page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" });
-const failure = (page: Page) => page.getByRole("alert").filter({ hasText: "That did not save" });
+const failure = (page: Page) => page.getByRole("alert").filter({ hasText: "That did not save" })
+  .and(page.locator('[role="alert"]:not([data-leaving])'));
 const action = (request: Request) =>
   request.method() === "POST" && request.headers()["next-action"] !== undefined;
 
