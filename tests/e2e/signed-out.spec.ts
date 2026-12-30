@@ -787,7 +787,7 @@ test("a search with no cookie is a read, and says nothing", async ({ page }) => 
 });
 
 test("two quick presses with no cookie end on one sign-in page", async ({ page }) => {
-  await onSettings(page);
+  const userId = await onSettings(page);
   const actions = await holdActions(page);
   const signInPage = await holdSignIn(page);
   await watchPage(page, FAILURES);
@@ -811,6 +811,11 @@ test("two quick presses with no cookie end on one sign-in page", async ({ page }
   await signInPage.release();
 
   await expectQuietSignIn(page, { lost: true });
+  // Neither press ran its action: not the one posted to `/sign-in`, which the gate exempts.
+  const [account] = await withDb((db) =>
+    db.select().from(schema.user).where(eq(schema.user.id, userId)),
+  );
+  expect([account!.calendarFeedToken, account!.lastWatchedToken]).toEqual([null, null]);
   await page.reload();
   await expectSignIn(page);
   await expect(sentence(page)).toHaveCount(0);
