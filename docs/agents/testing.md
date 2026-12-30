@@ -17,6 +17,14 @@
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
   ports, or one tests the other's build. For a browser run against shared local Valkey, set
   `VALKEY_CACHE_PREFIX` to a run-specific prefix for the Next server.
+- **WebKit, Safari's engine.** `playwright.config.ts` has one project, Chromium, and no second
+  one: that would run every test twice. `npx playwright install webkit` installs WebKit, and a
+  test that needs it picks it itself, with `webkit.launch()`, then `browser.newContext` with
+  `...devices["Desktop Safari"]` (or a phone's) and `baseURL`. Playwright gives that context the
+  project's `use` wherever it isn't told otherwise, Chrome's user agent included, and the
+  signed-in session with it. Skip the test, saying why, where `webkit.executablePath()` isn't
+  there. The last test of `tests/e2e/dark-colours.spec.ts` is one to copy:
+  `npx playwright test tests/e2e/dark-colours.spec.ts -g WebKit`.
 - **Screen changes in a browser.** `tests/e2e/support/view-transition.ts` stops a view
   transition's own clock at a chosen millisecond, so a slide or a fade is looked at without
   racing it. Screens slide below `lg:` alone, so a test of a slide sets a phone's viewport;
