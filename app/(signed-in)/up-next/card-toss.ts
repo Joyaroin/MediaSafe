@@ -1,7 +1,7 @@
 /**
  * Tonight's finished pick, tossed aside (spec #638, section 7; #648).
  *
- * When the featured card's hold ends on a title with nothing left to watch, a copy of the
+ * When the last hold ends and the pick's title has nothing left to watch, a copy of the
  * card goes to the left, turning and fading, over the card React draws in its place, which
  * rises from behind it. The copy is plain DOM, as `app/poster-flight.ts`'s is: it has to
  * outlive the card, and the last title's card goes with the whole surface when the server's
@@ -101,9 +101,9 @@ export function fadesInAfterToss(): boolean {
 }
 
 /**
- * The fade has started to show, so it is spent: a toss is followed by one. The empty screen
- * can come later than that, from a slow write or a film marked since, and it just shows. One
- * that comes sooner, with the heading still waiting for the toss, waits in its turn.
+ * The fade has started to show, so it is spent: a toss is followed by one. The empty screen can
+ * come after the toss is over, from a slow save. Its sentence is then hidden for the fade's delay,
+ * the toss's own time, and fades in as it does behind a toss.
  */
 export function fadeStarted(): void {
   emptyOwed = null;

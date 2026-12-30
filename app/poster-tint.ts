@@ -156,34 +156,23 @@ export function titleScrimGradient(textTop: string): string {
 }
 
 /**
- * Tonight's two scrims — Charcoal, issue #400 (handoff §8.1, §10). The featured episode's
- * text sits over its artwork, so it gets the title page's treatment at Tonight's own
- * measures, and the white *Tonight* over the top of the artwork gets a scrim of its own.
+ * Tonight's scrim — Charcoal, issue #400 (handoff §8.1, §10). The pick's words sit over
+ * its artwork, so they get the title page's treatment at Tonight's own measures. The black
+ * scrim under the word *Tonight* went with that heading's place over the artwork (#766).
  *
  * - **The `ground` scrim** is measured from the top of the *Up next* label — the first
  *   line of the text block, which is anchored to the artwork's foot and grows downward.
  *   It is `atLabel` there, clear `fadeAbove` px above, and solid `solidBelow` px below.
  *   Every line under the label sits on more of it, so a title that wraps to two lines
  *   only ever moves text into more scrim.
- * - **The black scrim** is measured from the screen title: `top` at the artwork's top
- *   edge, `atTitleBottom` at the title's foot, gone `goneBelow` px further down. White
- *   is large text here, so its floor is 3:1.
  *
- * `phone` is everything below `xl:`; `desktop` is the two-column card from `xl:`. The
- * `ground` scrim never reaches up under the white title — `tests/e2e/up-next-featured.spec.ts`
- * measures that — because in the light theme `ground` is pale and white on it would fail.
+ * `phone` is everything below `xl:`; `desktop` is the card from `xl:`.
  */
 export const TONIGHT_SCRIM = {
   ground: {
     atLabel: 0.9,
     phone: { fadeAbove: 60, solidBelow: 110 },
     desktop: { fadeAbove: 215, solidBelow: 150 },
-  },
-  black: {
-    top: 0.5,
-    atTitleBottom: 0.45,
-    phone: { goneBelow: 40 },
-    desktop: { goneBelow: 75 },
   },
 } as const;
 
@@ -200,7 +189,7 @@ export function tonightScrimAlpha(offset: number, layout: TonightLayout): number
 }
 
 /**
- * The measures both scrims are drawn at, as custom properties for each layout. The
+ * The measures the scrim is drawn at, as custom properties for each layout. The
  * featured block carries these inline, and picks one layout's set per breakpoint with
  * `TONIGHT_SCRIM_LAYOUT` — so the px in the stylesheet are these numbers, not a copy.
  */
@@ -210,14 +199,13 @@ export function tonightScrimVars(): CSSProperties {
     const { fadeAbove, solidBelow } = TONIGHT_SCRIM.ground[layout];
     vars[`--tonight-fade-${layout}`] = `${fadeAbove}px`;
     vars[`--tonight-solid-${layout}`] = `${fadeAbove + solidBelow}px`;
-    vars[`--tonight-gone-${layout}`] = `${TONIGHT_SCRIM.black[layout].goneBelow}px`;
   }
   return vars as CSSProperties;
 }
 
 /** The phone set below `xl:`, the desktop set from it — the switch `tonightScrimVars` feeds. */
 export const TONIGHT_SCRIM_LAYOUT =
-  "[--tonight-fade:var(--tonight-fade-phone)] [--tonight-solid:var(--tonight-solid-phone)] [--tonight-gone:var(--tonight-gone-phone)] xl:[--tonight-fade:var(--tonight-fade-desktop)] xl:[--tonight-solid:var(--tonight-solid-desktop)] xl:[--tonight-gone:var(--tonight-gone-desktop)]";
+  "[--tonight-fade:var(--tonight-fade-phone)] [--tonight-solid:var(--tonight-solid-phone)] xl:[--tonight-fade:var(--tonight-fade-desktop)] xl:[--tonight-solid:var(--tonight-solid-desktop)]";
 
 /**
  * The `ground` scrim as the background of the text block's own wrapper, whose top padding
@@ -227,16 +215,6 @@ export const TONIGHT_SCRIM_LAYOUT =
 export function tonightScrimGradient(): string {
   const { atLabel } = TONIGHT_SCRIM.ground;
   return `linear-gradient(to bottom, transparent 0, color-mix(in oklab, var(--color-ground) ${round(atLabel * 100, 1)}%, transparent) var(--tonight-fade), var(--color-ground) var(--tonight-solid))`;
-}
-
-/**
- * The black scrim as the background of the screen title's own wrapper, whose bottom
- * padding is `--tonight-gone`: `top` at the wrapper's top (the artwork's top edge),
- * `atTitleBottom` where the title ends, clear at the wrapper's foot.
- */
-export function tonightTitleScrimGradient(): string {
-  const { top, atTitleBottom } = TONIGHT_SCRIM.black;
-  return `linear-gradient(to bottom, rgb(0 0 0 / ${round(top * 100, 1)}%) 0, rgb(0 0 0 / ${round(atTitleBottom * 100, 1)}%) calc(100% - var(--tonight-gone)), transparent 100%)`;
 }
 
 function round(value: number, places: number): number {

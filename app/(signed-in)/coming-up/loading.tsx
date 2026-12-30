@@ -3,29 +3,33 @@ import { ComingUpHeading } from "./coming-up-heading";
 import { NavTransition } from "../nav-transition";
 
 /**
- * Coming up, reading — its heading, one day heading and a screen of rows in the shape
- * `upcoming-row.tsx` draws (Charcoal §8.2), so the wait is the page it becomes
- * (`app/skeleton.tsx` has the reasoning). Six rows whatever the reader holds: the layout's
- * count, never the data's.
+ * Coming up, reading — its heading, one list heading and a screen of rows in the shape
+ * `ComingUpRow` draws, so the wait is the page it becomes (`app/skeleton.tsx` has the
+ * reasoning). Six rows whatever the reader holds: the layout's count, never the data's.
  */
 export default function ComingUpLoading() {
   return (
     <NavTransition>
       <main className="flex w-full flex-1 flex-col">
         <ComingUpHeading />
+        {/* The calendar buttons' shape goes here (#777). */}
+        {/* The next 7 days' shape goes here (#775). */}
         <div className="w-full lg:max-w-6xl">
           <SkeletonRegion className="gap-0 px-gutter lg:max-w-3xl">
-            <div className="flex items-baseline justify-between pt-3.5 pb-1.5">
+            <div className="pt-3.5 pb-1.5">
               <Block className="h-6 w-28" />
-              <Block className="h-3 w-16" />
             </div>
             <ul>
               {ROWS.map((width) => (
                 <li
                   key={width}
-                  className="flex h-16 items-center gap-3 not-last:border-b not-last:border-hair lg:h-[68px]"
+                  className="flex items-center gap-3 py-3 not-last:border-b not-last:border-hair"
                 >
-                  <PosterBlock className="w-9 shrink-0" />
+                  <span className="flex w-9 shrink-0 flex-col items-center gap-1.5">
+                    <Block className="h-5 w-6" />
+                    <Block className="h-3 w-7" />
+                  </span>
+                  <PosterBlock className="w-12 shrink-0" />
                   <span className="flex min-w-0 flex-1 flex-col gap-2">
                     <Block className={`h-4 ${width}`} />
                     <Block className="h-3 w-[34%]" />

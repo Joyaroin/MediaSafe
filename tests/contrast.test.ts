@@ -210,29 +210,6 @@ describe("the solid text button under a pointer", () => {
   });
 });
 
-/**
- * The word *Tonight* over the artwork is held to 3:1 on its scrim, the floor for large text
- * (`tests/poster-tint.test.ts`), so it has to stay large: 24px or more (#644). A size in
- * `rem` alone shrinks with the reader's own browser font size, so both of its sizes carry a
- * floor in `px`.
- */
-describe("Tonight over the artwork stays large text at any browser font size", () => {
-  const css = readFileSync(join(__dirname, "../app/globals.css"), "utf8").replace(
-    /\/\*[\s\S]*?\*\//g,
-    "",
-  );
-  const sizes = [...css.matchAll(/--text-tonight:\s*([^;]+);/g)].map((match) => match[1]);
-
-  it("has one size for the phone and one from `xl:`", () => {
-    expect(sizes).toHaveLength(2);
-  });
-
-  it.each(sizes)("%s is never under 24px", (size) => {
-    const floor = size.match(/^max\([\d.]+rem, ([\d.]+)px\)$/)?.[1];
-    expect(Number(floor)).toBeGreaterThanOrEqual(24);
-  });
-});
-
 describe("the gap between the two standards is real, not asserted past", () => {
   /**
    * The shipped pre-refit dark `--dim` is the worked example: 5.87:1 by WCAG 2 while

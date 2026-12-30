@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { LibraryStateGroupEntry, UpNextEntry, UpNextRails } from "@/db/access";
+import type { TonightFilm, TonightNotStartedShow, UpNextRails } from "@/db/access";
 import { TonightSurface } from "./tonight-surface";
 import { TonightEmptied, TonightHeading } from "./tonight-arrivals";
 import { UpNextNothing } from "./up-next-nothing";
@@ -27,16 +27,19 @@ import { UpNextNothing } from "./up-next-nothing";
  * into the route's `error.tsx`.
  */
 export async function UpNextWatching({
+  date,
   rails,
   films,
   notStarted,
   comingUp,
   readLibraryIsEmpty,
 }: {
+  /** The reader's own day in words, under the heading. */
+  date: string;
   rails: UpNextRails;
-  films: readonly LibraryStateGroupEntry[];
+  films: readonly TonightFilm[];
   /** Tonight's Not started shows (#551): a reader with only these has something to start. */
-  notStarted: readonly UpNextEntry[];
+  notStarted: readonly TonightNotStartedShow[];
   /** Coming up's next three rows, for the desktop's right column. */
   comingUp: ReactNode;
   /** Whether the library holds no title at all (#556), for the empty state's *Bring your
@@ -49,7 +52,7 @@ export async function UpNextWatching({
     return (
       <div className="pb-8 lg:px-10 lg:pt-8">
         <div className="px-gutter pt-5 lg:px-0 lg:pt-0">
-          <TonightHeading />
+          <TonightHeading date={date} />
         </div>
         <TonightEmptied>
           <UpNextNothing libraryEmpty={await readLibraryIsEmpty()} />
@@ -58,5 +61,13 @@ export async function UpNextWatching({
     );
   }
 
-  return <TonightSurface rails={rails} films={films} notStarted={notStarted} comingUp={comingUp} />;
+  return (
+    <TonightSurface
+      date={date}
+      rails={rails}
+      films={films}
+      notStarted={notStarted}
+      comingUp={comingUp}
+    />
+  );
 }

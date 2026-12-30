@@ -69,7 +69,9 @@ async function drag(page: Page, target: Locator, dx: number, dy: number) {
 test.describe("swipe a row to mark", () => {
   test("a swipe short of 40px records nothing, and the row does not move", async ({ page }) => {
     await page.goto("/up-next");
-    await expect(page.locator("[data-featured]")).toContainText(featuredShow.titleName);
+    await expect(page.locator("[data-featured]").filter({ visible: true })).toContainText(
+      featuredShow.titleName,
+    );
     const target = row(page, swiped);
     await expect(target).toBeVisible();
     const before = await target.boundingBox();
@@ -345,6 +347,40 @@ test.describe("paint to mark", () => {
     await expect(retry).toHaveCount(0);
     expect(await watchesOf(show, 2)).toBe(1);
     await watchScreens(page, "season-saved");
+    await matchesReload(page);
+  });
+
+  test("a lost Mark the rest raises its alert, and its Try again returns focus to main", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const first = await holdWrite(page, "upToEpisodeId");
+    await seasonMark(page).click();
+    await confirmMark(page).click();
+    await first.captured;
+    // Both pressed before the first is answered, so neither is sent until it is.
+    const rest = await holdWrite(page, "upToEpisodeId");
+    await episodeRow(page, 1).click({ button: "right" });
+    await page.getByRole("dialog").getByRole("button", { name: /^Unwatch/ }).click();
+    await seasonMark(page).click();
+    await confirmMark(page).click();
+    await first.release();
+    expect((await rest.captured).request().postData()).toContain('"upToEpisodeId"');
+    expect(await watchesOf(show, 1), "the Mark season and the Unwatch have landed").toBe(0);
+    expect(await watchesOf(show, 2)).toBe(1);
+    await expect(failed(page)).toHaveCount(0);
+    await rest.release("abort");
+
+    const retry = failed(page).getByRole("button", { name: "Try again" });
+    await expect(failed(page)).toHaveCount(1);
+    expect(await watchesOf(show, 1)).toBe(0);
+    await watchScreens(page, "lost-rest");
+    await retry.focus();
+    await expect(retry).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(failed(page)).toHaveCount(0);
+    await expect(page.getByRole("main")).toBeFocused();
+    expect(await watchesOf(show, 1)).toBe(1);
+    await watchScreens(page, "rest-saved");
     await matchesReload(page);
   });
 

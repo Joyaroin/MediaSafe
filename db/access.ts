@@ -1494,8 +1494,9 @@ export interface RecordWatchOutcome {
  *
  * `UNIQUE (user_id, source, source_key)` makes idempotency a property of the
  * statement: the same `sourceKey` twice is one row, `ON CONFLICT DO NOTHING`. A genuine
- * rewatch is a different key, minted by a different click, and is a second row — nothing
- * here tells the two apart by content, because content is not what identifies a watch.
+ * rewatch is a second row, under a key of its own — nothing here tells the two apart by
+ * content, because content is not what identifies a watch. A tick (`onlyIfUnwatched`) on
+ * an episode that has a watch writes nothing, under any key.
  *
  * `source` is hard-coded to `'app'` and is not a parameter. Import's is `'tvtracker'`,
  * permanently, and the distinction between recorded history and backfilled history is
@@ -1627,9 +1628,9 @@ export interface UnwatchOutcome {
  * 1,156 episodes that carry two or three rows, *Undo* was the
  * most destructive control in the application and the only one that looked harmless.
  *
- * This is the exact inverse of `recordWatch`: one press wrote one row, one undo removes
- * it, and an episode watched three times is an episode watched twice. The episode stays
- * struck afterwards, which is correct here and is precisely what made it wrong for
+ * One undo removes one row, and an episode watched three times is an episode watched
+ * twice. A tick that found the episode watched wrote no row, and its *Undo* takes the
+ * earlier watch. The episode stays struck afterwards, which is correct here and is precisely what made it wrong for
  * *Unwatch* — a reader undoing a misfire has not said they never saw the episode.
  *
  * ── `nulls last`, which is the whole reason this is `sql` and not `desc(...)` ─────────
@@ -1804,8 +1805,8 @@ export interface MarkWatchedUpToParams {
  * It is genuinely not knowable in advance from the browser — the reader's screen may be
  * older than the table — which is the same test `UnwatchOutcome`'s `removed` passes and
  * the reason that one exists. And like `removed`, it **stays off the wire**
- * (`watch-action.ts` answers with the title's state, never a count): a count on a surface is a
- * permanent exclusion, and the confirmation the reader was already shown is drawn from
+ * (`watch-action.ts` answers with the title's state and each episode's watches): a count on a
+ * surface is a permanent exclusion, and the confirmation the reader was already shown is drawn from
  * the episodes in front of them rather than from an answer that arrives after the write.
  */
 export interface MarkWatchedUpToOutcome {
@@ -3687,10 +3688,8 @@ export interface UpNextPendingEntry {
 /**
  * What Ongoing holds — an ordinary entry, or a title still waiting for its episodes.
  *
- * Only Ongoing is widened. *Coming back* is a caught-up show with a dated episode ahead of
- * it and *Old friends* is the cold tail of *watching*; a title whose episodes have not
- * arrived is neither of those things, and the spec puts it on Ongoing precisely so that the
- * rails stay three.
+ * Only Ongoing is widened. *Old friends* is the cold tail of *watching*, and a title whose
+ * episodes have not arrived is not that, so it is on Ongoing rather than in a group of its own.
  */
 export type UpNextRailEntry = UpNextEntry | UpNextPendingEntry;
 
@@ -3779,14 +3778,13 @@ function upNextOrder(lastWatchedAt: SQL.Aliased<string | null>): UpNextOrder {
 }
 
 /**
- * Up next's membership and order, built once and read three ways — the desktop page's
- * three rails (issue #137).
+ * Up next's membership and order, written once (issue #137). `listUpNextRails` reads it once
+ * and slices Tonight's two groups of shows from the answer.
  *
- * ── Why this is a builder and not three queries ───────────────────────────────────────
+ * ── Why this is a builder and not a query in its caller ───────────────────────────────
  *
- * `upNextOrder` is five terms in a cascade, and a rail that restated the `ORDER BY` would
- * be a fourth place for that sequence to be written down and a fourth place for it to
- * drift. **A wrong order does not throw.** It puts the wrong show at the top of the
+ * `upNextOrder` is five terms in a cascade, and a second read that restated the `ORDER BY`
+ * would be a second place for that sequence to be written down and to drift. **A wrong order does not throw.** It puts the wrong show at the top of the
  * surface opened every night, and the only person who could notice is the one assuming
  * the app is right.
  *
@@ -4107,13 +4105,11 @@ export const ONGOING_RAIL_SIZE = 12;
  * bounds it with a horizontal scroll, and `app/poster.tsx`'s `loading="lazy"` is what keeps
  * the artwork off the wire until a poster is scrolled towards.
  *
- * ── Two reads, in this order ──────────────────────────────────────────────────────────
+ * ── The reads, in this order ──────────────────────────────────────────────────────────
  *
- * Sequential rather than concurrent: an `Executor` can be a transaction, and a transaction
- * runs one statement at a time. They are two reads rather than one because they are two
- * memberships — the alternative is a single read of *watching or coming back* partitioned
- * in memory, which would need the state on every row and would put a third rule (*which
- * rail is this?*) somewhere other than in the predicate that defines it.
+ * The watching shows and the titles still waiting for their episodes, side by side: they are
+ * two memberships, and neither read takes the other's rows. Then the queues, which take the
+ * watching shows' entry ids.
  */
 /**
  * One episode a tile can mark, and the four facts it takes to mark it — issue #220.
@@ -4203,9 +4199,8 @@ export interface QueuedEpisode {
  * *Empty, and nothing more released* means one thing when the run **ran out under the
  * reader's thumb** — they marked the last released episode, and the card has done its job
  * and leaves the rail — and quite another when it **arrived empty from the server**, which
- * is every *coming back* entry: a caught-up show whose next episode airs on a date TMDB
- * has published. That card must stay, show the dated episode it is announcing, and offer
- * no control.
+ * only the fallback for a queue that was not found makes (`listUpNextRails` and
+ * `listNotStartedShows`). That card must stay and offer no control: nobody pressed anything.
  *
  * The two are told apart by *when*, not by the pair, and the distinguishing fact is the
  * server render: an empty run in the props is the second reading, an empty run reached by
@@ -4433,25 +4428,20 @@ async function queuesFromStarts(
 }
 
 /**
- * The three orderings, still three arrays — issue #137, and #250 did **not** collapse
- * them into one.
+ * What is being watched, in two groups kept apart: `ongoing`, then `oldFriends`, everything
+ * past its twelve.
  *
- * The phone concatenates them into a single next-episodes rail and the desktop draws them
- * as three, which is exactly why the read keeps them apart: the concatenation is a
- * rendering decision (`tonight-surface.tsx` joins the episode rails and `tonight-list.tsx`
- * joins the pending titles and films into the one phone order), and a
- * read that had already flattened them would put the *ongoing, then coming back, then old
- * friends* rule somewhere no surface could see it and the desktop could not undo.
+ * Tonight draws them as *Keep watching* and *Been a while* (`tonight-screen.ts`), on every
+ * screen size, so a read that flattened them would lose where one ends and the other starts.
  *
- * All three were the same shape from #250 until #272, which widened **Ongoing alone** to
- * hold a title whose episodes have not mirrored as well. Ongoing used to be the only one
- * carrying a queue, because it was the only group with a mark; it is now the only one
- * carrying two shapes, for the reason `UpNextRailEntry` gives.
+ * Every show in both carries a queue, because every one has a mark. `ongoing` alone also
+ * holds titles whose episodes have not mirrored yet (#272), for the reason `UpNextRailEntry`
+ * gives.
  */
 export interface UpNextRails {
   /**
-   * Pending titles first, then the twelve — issue #272. This is the one rail of the three
-   * that can hold either shape, and `isPendingEntry` is how a surface tells them apart.
+   * Pending titles first, then the twelve — issue #272. Of the two groups, this is the
+   * one that can hold either shape, and `isPendingEntry` is how a surface tells them apart.
    */
   readonly ongoing: readonly (TonightShow | UpNextPendingEntry)[];
   readonly oldFriends: readonly TonightShow[];
@@ -4536,17 +4526,15 @@ export async function listUpNextRails(
    * ── It is asked of every *watching* entry now, not of the first twelve ─────────────
    *
    * #220 needed a run for the Ongoing group alone, because Ongoing was the one group with
-   * a mark. #250's next-episodes rail is ongoing, coming back and old friends
-   * concatenated, and **every card on it carries the check** — so every card needs the run
-   * that lets it advance optimistically, and a queue read bounded to the first twelve
-   * would leave every cold show's check unable to move.
+   * a mark. Since #250 **every show in both groups carries the check** — so every one needs
+   * the run that lets it advance optimistically, and a queue read bounded to the first
+   * twelve would leave every old friend's check unable to move.
    *
    * **The cost, stated.** `ONGOING_RAIL_SIZE × (UP_NEXT_QUEUE_DEPTH + 1)` becomes
    * *watching* × the same, which on the committed library is 199 entries rather than 12 —
    * one query returning at most ~1000 narrow rows instead of ~60. It is one round trip
    * either way, the window function scans the same join, and it replaces the two reads
-   * (`listWatchlist`, `listAbandoned`) this ticket deletes. It runs on a desktop load too,
-   * for the reason `page.tsx` states at length: **the server does not know the viewport.**
+   * (`listWatchlist`, `listAbandoned`) #250 deleted.
    */
   const queues = await upNextQueues(
     userId,
@@ -4989,18 +4977,17 @@ export async function listUpcomingEpisodes(
 }
 
 /**
- * One card of Upcoming's second half — **a film you are waiting for** (issue #252).
+ * A row of Coming up's films — **a film you are waiting for** (issue #252).
  *
- * A poster, a name, the day it is released, and the days between here and there. Nothing
- * else: no runtime, because a film's runtime is a fact about watching it and this card is
- * about not being able to yet, and neither of the two facts the handoff draws beside the
- * date — see below.
+ * A poster, a name and the day it is released. Nothing else: no runtime, because a film's
+ * runtime is a fact about watching it and its row is about not being able to yet, and
+ * neither of the two facts the handoff draws beside the date — see below.
  *
  * ── `releaseDate` is not nullable here, for `UpcomingEpisode`'s exact reason ──────────
  *
  * `title.release_date` is a nullable column and an undated film is an ordinary thing for
  * the catalogue to hold — a film announced but not yet scheduled is the common case for
- * everything on a watchlist worth waiting for. It cannot reach this card: *waiting for* is
+ * everything on a watchlist worth waiting for. It cannot reach this row: *waiting for* is
  * a statement about a date, so the read's `is not null` is the whole reason this field is
  * a `string`, and the countdown downstream needs no branch for a row it can never be
  * handed. The cast below launders the null that predicate has already excluded; weaken the
@@ -5022,7 +5009,7 @@ export async function listUpcomingEpisodes(
  * left to be rediscovered as an omission.
  */
 export interface UpcomingFilm {
-  /** Where the card navigates — the film's own page beneath its library entry. */
+  /** Where the row navigates — the film's own page beneath its library entry. */
   readonly libraryEntryId: string;
   readonly titleName: string;
   /** `null` where the catalogue has no artwork. `app/poster.tsx` holds the measure. */
@@ -5038,22 +5025,18 @@ export interface UpcomingFilm {
  * ── The membership is three predicates and none of them is a slice ───────────────────
  *
  * **Standing at Watchlist**, **a film**, and **dated**. The first two are
- * `listWatchlistFilms`' own pair, held to deliberately rather than widened: this is the
- * dated half of the rail one page over, so a film that leaves the watchlist leaves both at
- * once and a reader paging sideways never finds the two disagreeing about what is on it.
- * `satisfies` on both string columns for that read's reason — a typo in either would be an
- * empty section rather than an error.
+ * `listWatchlistFilms`' own pair, held to deliberately rather than widened. `satisfies` on
+ * both string columns for that read's reason — a typo in either would be no films rather
+ * than an error.
  *
- * The third is what makes the section mean anything. A watchlist film TMDB has not dated
- * is not something you are *waiting for* on a page that counts down; it is on the films
- * rail, undated, where it belongs. It is excluded by a predicate rather than by a `null`
- * check downstream so that nothing has to decide what a card with no date would draw.
+ * The third is what makes them a list of dates. A watchlist film TMDB has not dated is not
+ * something you are *waiting for*. It is excluded by a predicate rather than by a `null`
+ * check downstream so that nothing has to decide what a row with no date would draw.
  *
- * Shows are out by `kind` and not by accident: a show's dates are its episodes' and they
- * are the section above this one. A show's own `release_date` is the day its *first*
- * episode went out, which for anything in a library is years in the past — a predicate on
- * it would be quietly right for the wrong reason, and wrong the day a reader watchlists a
- * series that has not premiered.
+ * Shows are out by `kind` and not by accident: a show's dates are its episodes'. A show's
+ * own `release_date` is the day its *first* episode went out, which for anything in a
+ * library is years in the past — a predicate on it would be quietly right for the wrong
+ * reason, and wrong the day a reader watchlists a series that has not premiered.
  *
  * ── The same day-wide window, for the same timezone reason ───────────────────────────
  *
@@ -5061,27 +5044,24 @@ export interface UpcomingFilm {
  * function's argument in full: no zone on earth is more than 24 hours from UTC, so a
  * window opening a day early is a superset of *today or later* for every reader at every
  * instant, and the narrowing to the reader's actual today happens once, in the reader's
- * zone, in `upcoming-grouping.ts` — the same module that writes the countdown, so the film
- * that is dropped and the words under the one beside it are decided against one day.
+ * zone, in `upcoming-grouping.ts`.
  *
  * It also keeps this read cacheable on `serverDay()` the way every clock-reading read here
  * is, which a window bucketed in the reader's zone would not be.
  *
  * ── Ordered by what is nearest, and not capped ───────────────────────────────────────
  *
- * By release date first, because *what is coming next* is the whole question the section
- * answers and the countdown under the first card is the smallest number on it. Then
- * `lower(name)` and the entry id, so two films released on one day have a stable order and
- * two identical loads give an identical section (`listWatchlistFilms`' expression, and its
- * note on why it is repeated rather than imported).
+ * By release date first, because *what is coming next* is the question. Then `lower(name)`
+ * and the entry id, so two films released on one day have a stable order and two identical
+ * loads give the same rows (`listWatchlistFilms`' expression, and its note on why it is
+ * repeated rather than imported).
  *
  * **No `LIMIT`**, for `listUpcomingEpisodes`' reason: the bound is a reader's own
- * watchlist, the section is a horizontal rail whose bound is the scroll, and a cap here
- * would be *showing 20 of 34* with the number filed off.
+ * watchlist, and a cap here would be *showing 20 of 34* with the number filed off.
  *
  * Unguarded, like every read in this file. A failure throws to the route's `error.tsx`,
  * which draws the read-failure treatment with a reference id — *nothing is coming* is
- * exactly as plausible a lie here as it is over the episodes above.
+ * exactly as plausible a lie here as it is over the episodes.
  */
 export async function listUpcomingFilms(
   userId: UserId,

@@ -22,7 +22,11 @@ const at = (file: string) => readFileSync(file, "utf8");
 const FEATURED = at("app/(signed-in)/up-next/tonight-featured.tsx");
 const ROW = at("app/(signed-in)/up-next/up-next-episode-row.tsx");
 const FILM = at("app/(signed-in)/up-next/film-row.tsx");
-const LIST = at("app/(signed-in)/up-next/tonight-list.tsx");
+/** Each list of episode rows on Tonight, and the films' rows. */
+const LISTS = ["tonight-list", "tonight-been-a-while", "tonight-not-started", "film-row"].map(
+  (name) => at(`app/(signed-in)/up-next/${name}.tsx`),
+);
+const FILM_MARK = at("app/(signed-in)/up-next/film-mark.ts");
 const CARD = at("app/(signed-in)/up-next/up-next-card.tsx");
 const SEASON_BAR = at("app/(signed-in)/up-next/season-bar.tsx");
 const FLIGHT = at("app/poster-flight.ts");
@@ -81,7 +85,7 @@ describe("motion changes what is drawn, never when a write is sent", () => {
     for (const source of [FEATURED, ROW]) {
       expect(source).not.toMatch(/markFromCard|watchMarks\.mark|fetch\(/);
     }
-    expect(FILM).toMatch(/holdOverWhile\(attempt\(\)\)/);
+    expect(FILM_MARK).toMatch(/holdOverWhile\(attempt\(\)\)/);
   });
 });
 
@@ -145,14 +149,18 @@ describe("the moments (handoff §11.2)", () => {
   });
 
   it("closes a leaving row by layout, the rows below taking its place", () => {
-    expect(LIST.match(/<AnimatePresence initial=\{false\} mode="popLayout">/g)).toHaveLength(2);
+    for (const list of LISTS) {
+      expect(list).toMatch(
+        /<AnimatePresence initial=\{false\} mode="popLayout" onExitComplete=\{section\.closed\}>/,
+      );
+    }
     for (const source of [ROW, FILM]) {
       expect(source).toMatch(/layout="position"\s+transition=\{smooth\}/);
     }
   });
 
   it("sends a finished row's poster to its tab, and a film's to Library", () => {
-    expect(ROW).toMatch(/leavesFor=\{leaving && !startsHere \? leavesFor\(entry, showing\) : null\}/);
+    expect(ROW).toMatch(/leavesFor=\{leaving \? leavesFor\(entry, showing\) : null\}/);
     expect(FILM).toMatch(/useFlightOnLeave\(link, leaving \? "\/library" : null\)/);
     for (const nav of ["app/tab-bar.tsx", "app/sidebar-nav.tsx"]) {
       expect(at(nav)).toContain("data-nav-icon={href}");

@@ -200,8 +200,8 @@ describe("the window is a day wider than the server's day", () => {
    * in Honolulu for whom the server's yesterday is still this evening is exactly the
    * reader a bare `>= current_date` would show an empty section to.
    *
-   * `awaitedFilms` narrows this to the reader's actual today, in their own zone, once. So
-   * yesterday's row **is** returned here and **is not** rendered there, and that split is
+   * `timelineRows` narrows this to the reader's actual today, once. So yesterday's row
+   * **is** returned here and **is not** drawn for a reader past it, and that split is
    * deliberate on both sides.
    */
   it("returns yesterday's release and drops the day before it", async () => {

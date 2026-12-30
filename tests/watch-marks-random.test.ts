@@ -21,7 +21,8 @@ import * as fake from "./support/fake-watch-server";
  * real one behind `inTurn`, and what the page offers is read through the page's own rules.
  *
  * What each episode should show is the fake's rows with the presses still unanswered written
- * into a copy of them, in the order they were made.
+ * into a copy of them, in the order they were made. Which alerts should be up is worked out from
+ * the same presses and the answers they got.
  *
  * `WATCH_STORE_SEED=<n>` runs that seed alone. A failure prints its presses.
  */
@@ -59,9 +60,17 @@ interface Sent {
   drop(reason: string): void;
 }
 
+type Save = "record" | "remove" | "undo" | "recordUpTo" | "undoUpTo";
+
 /** One save the store has asked for and not yet heard about. */
 interface Unanswered {
-  readonly params: object;
+  readonly save: Save;
+  readonly params: {
+    readonly sourceKey?: string;
+    readonly episodeId?: string | null;
+    readonly upToEpisodeId?: string;
+    readonly onlyIfUnwatched?: boolean;
+  };
   readonly title: string;
   readonly covers: (server: fake.FakeServer) => readonly string[];
   write(server: fake.FakeServer): void;
@@ -93,6 +102,25 @@ function world(draw: Draw, firstEpisodeWatched = false) {
   /** Episodes a newer read changed before any press on them. */
   const reread = new Set<string>();
   const seen = new Set<string>();
+
+  /* The alerts, as #789 has them. */
+  /** The keys of each episode's watches, as the last answer for it listed them. */
+  const listed = new Map<string, readonly (string | null)[]>();
+  /** Each key a mark has asked under. It has an alert once lost, until it is known to be saved. */
+  const asks = new Map<string, {
+    readonly at: string;
+    readonly tick: boolean;
+    lost: boolean;
+    saved: boolean;
+  }>();
+  /** Each bulk alert's episodes still without their watch, and the keys that would have been it. */
+  const bulkLost = new Map<string, Map<string, Set<string>>>();
+  /** Lost *Unwatch*es and *Undo*s, one alert each per episode. */
+  const removalLost = new Set<string>();
+  /** A stroke's lost *Undo* is an alert of its own, for good. */
+  const strokeUndoLost: string[] = [];
+  /** Keys a bulk save has landed under. */
+  const bulkLanded = new Set<string>();
 
   /* An import's watches, some of them undated. */
   let imported = 0;
@@ -132,7 +160,8 @@ function world(draw: Draw, firstEpisodeWatched = false) {
   });
 
   /** Notes each save as the store asks for it, ahead of `inTurn`'s queue. */
-  function noted<Params extends { readonly libraryEntryId: string }>(
+  function noted<Params extends { readonly libraryEntryId: string } & Unanswered["params"]>(
+    save: Save,
     send: (params: Params) => Promise<TitleWriteOutcome>,
     write: (server: fake.FakeServer, params: Params) => void,
     covered: (params: Params, server: fake.FakeServer) => readonly string[],
@@ -141,7 +170,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
     return (params: Params) => {
       const title = params.libraryEntryId;
       out.push({
-        params, title,
+        save, params, title,
         covers: (at) => covered(params, at),
         write: (to) => write(to, params),
         allowedIncrease: allowedIncrease?.(params),
@@ -151,19 +180,25 @@ function world(draw: Draw, firstEpisodeWatched = false) {
   }
   const writer: WatchWriter = {
     record: noted(
+      "record",
       turns.record,
       (to, p) => fake.recordWatch(to, p.libraryEntryId, p.episodeId!, p.sourceKey, p.onlyIfUnwatched),
       (p) => [p.episodeId!],
       (p) => {
+        const at = key(p.libraryEntryId, p.episodeId!);
+        if (!asks.has(p.sourceKey)) {
+          asks.set(p.sourceKey, { at, tick: p.onlyIfUnwatched === true, lost: false, saved: false });
+        }
         const intent = markIntents.get(p.sourceKey) ?? pressedMark;
         expect(intent, "a retry uses the key of a press").toBeDefined();
         if (intent) markIntents.set(p.sourceKey, intent);
         return (before) => intent === "rewatch" || before === 0 ? 1 : 0;
       },
     ),
-    remove: noted(turns.remove, (to, p) => fake.unwatch(to, p.libraryEntryId, p.episodeId!), (p) => [p.episodeId!]),
-    undo: noted(turns.undo, (to, p) => fake.undoWatch(to, p.libraryEntryId, p.episodeId!), (p) => [p.episodeId!]),
+    remove: noted("remove", turns.remove, (to, p) => fake.unwatch(to, p.libraryEntryId, p.episodeId!), (p) => [p.episodeId!]),
+    undo: noted("undo", turns.undo, (to, p) => fake.undoWatch(to, p.libraryEntryId, p.episodeId!), (p) => [p.episodeId!]),
     recordUpTo: noted(
+      "recordUpTo",
       turns.recordUpTo,
       (to, p) =>
         fake.markWatchedUpTo(to, EPISODES, p.libraryEntryId, p.upToEpisodeId, p.sourceKey),
@@ -171,6 +206,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
       () => (before) => before === 0 ? 1 : 0,
     ),
     undoUpTo: noted(
+      "undoUpTo",
       turns.undoUpTo,
       (to, p) => fake.undoMarkWatchedUpTo(to, p.libraryEntryId, p.sourceKey),
       (p, at) => p.upToEpisodeId === undefined
@@ -239,6 +275,11 @@ function world(draw: Draw, firstEpisodeWatched = false) {
     episodeId: episode,
   });
   const naming = (title: string, episode: string) => ({ title, episode });
+  /* Each kind of press is named apart, so an alert says which kind of save was lost. */
+  const unwatchNaming = (title: string, episode: string) => naming(title, `unwatch ${episode}`);
+  const undoNaming = (title: string, episode: string) => naming(title, `undo ${episode}`);
+  const bulkNaming = (title: string, through: string) => naming(title, `through ${through}`);
+  const strokeUndoNaming = (title: string, through: string) => naming(title, `stroke undo ${through}`);
   const rowsFor = (title: string, episode: string, at = server) =>
     at.rows.filter((row) => row.libraryEntryId === title && row.episodeId === episode);
 
@@ -272,6 +313,9 @@ function world(draw: Draw, firstEpisodeWatched = false) {
       }),
     );
   }
+
+  /** Which episode each stroke's key went up to, for its *Undo*'s name. */
+  const strokes = new Map<string, string>();
 
   /* The Undo bar: one slot, and the newest tick or stroke owns it. */
   let latest = 0;
@@ -313,7 +357,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
     return marks.markUpTo(
       subject(title, through),
       scope.map((episode) => subject(title, episode)),
-      naming(title, through),
+      bulkNaming(title, through),
     );
   }
 
@@ -325,7 +369,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
       const press = beginBar();
       return () =>
         press.show({
-          undo: () => void marks.undo(subject(title, episode.id), naming(title, episode.id)),
+          undo: () => void marks.undo(subject(title, episode.id), undoNaming(title, episode.id)),
           also: { title, through: episode.id },
         });
     });
@@ -342,7 +386,8 @@ function world(draw: Draw, firstEpisodeWatched = false) {
         void pressing.then((press) => {
           if (press === null) return undefined;
           seen.add("stroke undo");
-          return marks.undoUpTo(press, naming(title, through));
+          strokes.set(press.sourceKey, through);
+          return marks.undoUpTo(press, strokeUndoNaming(title, through));
         }),
     });
     void pressing.then(async (press) => {
@@ -373,11 +418,11 @@ function world(draw: Draw, firstEpisodeWatched = false) {
           });
           add("unwatch", `unwatch ${at}`, () => {
             touch(title, episode.id);
-            void marks.unwatch(on, names);
+            void marks.unwatch(on, unwatchNaming(title, episode.id));
           });
           add("menu undo", `menu undo ${at}`, () => {
             touch(title, episode.id);
-            void marks.undo(on, names);
+            void marks.undo(on, undoNaming(title, episode.id));
           });
         }
         add("read", `newer read of ${at}`, () => {
@@ -442,8 +487,9 @@ function world(draw: Draw, firstEpisodeWatched = false) {
       // The alert stays up while the save is tried again, so it can be pressed twice.
       const { retry } = failure;
       const of = key(failure.title, failure.episode!);
+      const through = failure.episode!.startsWith("through ");
       add("try again", `try again ${failure.title} ${failure.episode}`, () =>
-        saves(retry, ...["record", "recordUpTo"].map((save) => `${save} ${of}`)),
+        saves(retry, through ? `recordUpTo ${of.replace("through ", "")}` : `record ${of}`),
       );
     }
 
@@ -465,6 +511,109 @@ function world(draw: Draw, firstEpisodeWatched = false) {
     });
   }
 
+  const isOut = (sourceKey: string) => out.some((one) => one.params.sourceKey === sourceKey);
+  const removes = (one: Unanswered) => one.save !== "record" && one.save !== "recordUpTo";
+  const lists = (at: string, sourceKey: string) => listed.get(at)?.includes(sourceKey) ?? false;
+
+  /** A mark whose key the last answer listed is saved, once none of its attempts is still out. */
+  function settleListed() {
+    for (const [sourceKey, ask] of asks) {
+      if (ask.lost && !isOut(sourceKey) && lists(ask.at, sourceKey)) ask.saved = true;
+    }
+    for (const [through, missing] of bulkLost) {
+      for (const [episode, keys] of missing) {
+        const at = key(through.split("|")[0], episode);
+        if ([...keys].some((one) => lists(at, one))) missing.delete(episode);
+      }
+      if (missing.size === 0) {
+        bulkLost.delete(through);
+        seen.add("bulk alert taken down");
+      }
+    }
+  }
+
+  function saved(save: Unanswered, scope: readonly string[]) {
+    const { title, params } = save;
+    if (save.save === "record") asks.get(params.sourceKey!)!.saved = true;
+    if (save.save === "recordUpTo") {
+      bulkLanded.add(params.sourceKey!);
+      // A bulk save fills gaps: it saves a lost tick, and what a lost bulk press left out.
+      for (const episode of scope) {
+        for (const [sourceKey, ask] of asks) {
+          if (ask.at === key(title, episode) && ask.tick && ask.lost && !isOut(sourceKey)) ask.saved = true;
+        }
+        for (const [through, missing] of bulkLost) {
+          if (through.startsWith(`${title}|`)) missing.delete(episode);
+        }
+      }
+    }
+    if (save.save === "remove" || save.save === "undo") {
+      // #797: a repeated Undo takes another watch, so one that lands settles the lost one.
+      const none = fake.countOf(server, title, params.episodeId!) === 0;
+      for (const kind of ["remove", "undo"]) {
+        if (kind === save.save || none) removalLost.delete(`${key(title, params.episodeId!)}|${kind}`);
+      }
+    }
+    settleListed();
+  }
+
+  /** `save` is answered as lost, and is no longer in `out`. */
+  function lostSave(save: Unanswered, scope: readonly string[]) {
+    const { title, params } = save;
+    if (save.save === "record") {
+      const ask = asks.get(params.sourceKey!)!;
+      ask.lost = true;
+      // Saved by an earlier attempt, then taken away: this one was its only way back. Every other
+      // save of the title still out was pressed after it.
+      if (
+        ask.saved && !isOut(params.sourceKey!) && !lists(ask.at, params.sourceKey!) &&
+        !(ask.tick && fake.countOf(soon(), title, params.episodeId!) > 0) &&
+        !out.some((one) => one.title === title && removes(one) && one.covers(server).includes(params.episodeId!))
+      ) {
+        ask.saved = false;
+        seen.add("mark lost after its watch was taken away");
+      }
+    }
+    if (save.save === "remove" || save.save === "undo") {
+      removalLost.add(`${key(title, params.episodeId!)}|${save.save}`);
+    }
+    if (save.save === "undoUpTo") {
+      // Named by the store call above: the one part of the model that reads it back.
+      strokeUndoLost.push(key(title, strokes.get(params.sourceKey!)!));
+    }
+    if (save.save === "recordUpTo") {
+      if (bulkLanded.has(params.sourceKey!)) seen.add("lost second bulk press");
+      const expected = soon();
+      // Every other save of the title still out was pressed after this one.
+      const left = scope.filter((episode) =>
+        fake.countOf(expected, title, episode) === 0 &&
+        !out.some((one) => one.title === title && removes(one) && one.covers(server).includes(episode)));
+      if (left.length > 0) {
+        const through = key(title, params.upToEpisodeId!);
+        const missing = bulkLost.get(through) ?? new Map<string, Set<string>>();
+        for (const episode of left) {
+          missing.set(episode, (missing.get(episode) ?? new Set()).add(`${params.sourceKey}:${episode}`));
+        }
+        bulkLost.set(through, missing);
+        seen.add("bulk alert");
+      }
+    }
+    settleListed();
+  }
+
+  /** The alerts that should be up, by name. */
+  function alertsNow(): string[] {
+    return [
+      ...[...asks.values()].filter((ask) => ask.lost && !ask.saved).map((ask) => ask.at),
+      ...[...removalLost].map((one) => {
+        const [title, episode, kind] = one.split("|");
+        return key(title, `${kind === "remove" ? "unwatch" : "undo"} ${episode}`);
+      }),
+      ...[...bulkLost.keys()].map((through) => through.replace("|", "|through ")),
+      ...strokeUndoLost.map((one) => one.replace("|", "|stroke undo ")),
+    ].sort();
+  }
+
   function answers(): Press[] {
     return sent.flatMap((request) => {
       const title = request.params.libraryEntryId;
@@ -480,11 +629,13 @@ function world(draw: Draw, firstEpisodeWatched = false) {
         run() {
           const save = take();
           const episodeWatches = commit(save);
-          for (const { episodeId } of episodeWatches) {
+          for (const { episodeId, appKeys } of episodeWatches) {
             const at = key(title, episodeId);
             lostAnswers.delete(at);
             confirmed.set(at, rowsFor(title, episodeId));
+            listed.set(at, appKeys);
           }
+          saved(save, episodeWatches.map((one) => one.episodeId));
           request.answer({ ok: true, state: "watching", stateReadAt: (minted += 1), episodeWatches });
         },
       };
@@ -492,7 +643,8 @@ function world(draw: Draw, firstEpisodeWatched = false) {
         kind: "lose",
         name: `lose ${title}'s save`,
         run() {
-          take();
+          const save = take();
+          lostSave(save, save.covers(server));
           request.drop("never reached the server");
         },
       };
@@ -500,7 +652,10 @@ function world(draw: Draw, firstEpisodeWatched = false) {
         kind: "answer lost",
         name: `commit ${title}'s save and lose its answer`,
         run() {
-          for (const { episodeId } of commit(take())) lostAnswers.add(key(title, episodeId));
+          const save = take();
+          const scope = save.covers(server);
+          for (const { episodeId } of commit(save)) lostAnswers.add(key(title, episodeId));
+          lostSave(save, scope);
           request.drop("answer lost");
         },
       };
@@ -520,6 +675,11 @@ function world(draw: Draw, firstEpisodeWatched = false) {
           return `${title} ${id} shows ${view.watches} (watched: ${view.watched}), and should show ${watches}`;
         }
       }
+    }
+    const up = failures.get().map((one) => key(one.title, one.episode!)).sort();
+    const should = alertsNow();
+    if (up.join() !== should.join()) {
+      return `the alerts are [${up.join(", ")}], and should be [${should.join(", ")}]`;
     }
     return null;
   }
@@ -716,33 +876,42 @@ describe("the watch store, pressed at random", () => {
       "lose",
       "answer lost",
       "try again",
+      "lost second bulk press",
+      "bulk alert",
+      "bulk alert taken down",
+      "mark lost after its watch was taken away",
     ];
     expect(kinds.filter((kind) => !seen.has(kind))).toEqual([]);
   }, 60_000);
 });
 
 /**
- * Every order of *Rewatch*, *Undo*, *Unwatch* and *Try again* on one episode, not a sample.
+ * Every order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode, not a
+ * sample.
  *
- * Covered: 1, 2 and 3 watches to start with; a *Rewatch*, then more steps up to `ORDER_STEPS`,
- * at most `ORDER_PRESSES` of them presses. A step is a press the page offers, or the answer to
- * the oldest save, as `inTurn` sends them. An answer is saved, lost after saving, or never sent;
- * one that comes after a later press is late. *Try again* is tried on each alert that has one.
- * What is still out at the end is saved.
+ * Covered: 0 to 3 watches to start with; a *Rewatch*, or a *Mark season* from none, then more steps
+ * up to `ORDER_STEPS`, at most `ORDER_PRESSES` of them presses. A step is a press the page offers,
+ * or the answer to the oldest save, as `inTurn` sends them. An answer is saved, lost after saving,
+ * or never sent; one that comes after a later press is late. *Try again* is tried on each alert that
+ * has one. What is still out at the end is saved.
  * With no watch on screen the *Rewatch* is the row's tick, which the store tells by the count.
+ * *Mark season* is offered only then, over this episode alone.
  *
- * Not covered: strokes and bulk marks, a second episode, a double press of a tick (the seeds
- * above and `tests/watch-marks.test.ts` have those), and longer orders.
+ * Not covered: strokes, a second episode, a double press of a tick (the seeds above and
+ * `tests/watch-marks.test.ts` have those), and longer orders but for the ones in the second test.
  *
- * Each is compared with its presses done one at a time on a server of their own, where a press
- * is the same watch as the last one like it that isn't known to be saved, unless an *Undo* or
- * *Unwatch* not known to be lost was pressed between.
+ * The watches are compared with its presses done one at a time on a server of their own, where a
+ * press is the same watch as the last one like it that isn't known to be saved, unless an *Undo* or
+ * *Unwatch* not known to be lost was pressed between. The alerts are compared after each answer.
  */
 const ORDER_STEPS = 7;
 const ORDER_PRESSES = 4;
+const UNDONE_STEPS = 10;
+const UNDONE_PRESSES = 5;
 const ANSWERS = ["saved", "answer lost", "never sent"];
+const ONE_EPISODE = [{ id: "episode", seasonNo: 1, episodeNo: 1 }];
 
-async function playOrder(start: number, order: readonly string[]) {
+async function playOrder(start: number, order: readonly string[], most = ORDER_PRESSES) {
   const server = fake.createServer();
   const oneAtATime = fake.createServer();
   for (let count = 0; count < start; count += 1) {
@@ -752,9 +921,19 @@ async function playOrder(start: number, order: readonly string[]) {
   const on: WatchSubject = { libraryEntryId: "entry", episodeId: "episode" };
   const names = { title: "entry", episode: "episode" };
 
+  interface Watch {
+    readonly name: string;
+    readonly tick: boolean;
+    /** The keys the store has asked for it under. */
+    readonly keys: Set<string>;
+    saved: boolean;
+  }
   interface Made {
-    /** The watch a press asked for, or `null` for a removal. */
-    readonly watch: { readonly name: string; readonly tick: boolean; saved: boolean } | null;
+    /** The watch a press of this episode asked for. */
+    readonly watch?: Watch;
+    readonly removal?: "Undo" | "Unwatch";
+    /** For a *Mark season*: the key its watch would be stored under. */
+    bulkKey?: string;
     readonly apply: (to: fake.FakeServer) => void;
     fate: "out" | "saved" | "lost";
   }
@@ -769,31 +948,101 @@ async function playOrder(start: number, order: readonly string[]) {
   const failures = createWriteFailureStore();
   const store = createWatchMarks({
     writer: {
-      record: (p) =>
-        hold(() => fake.recordWatch(server, "entry", "episode", p.sourceKey, p.onlyIfUnwatched)),
+      record: (p) => {
+        pressed.watch!.keys.add(p.sourceKey);
+        return hold(() => fake.recordWatch(server, "entry", "episode", p.sourceKey, p.onlyIfUnwatched));
+      },
       undo: () => hold(() => fake.undoWatch(server, "entry", "episode")),
       remove: () => hold(() => fake.unwatch(server, "entry", "episode")),
-      recordUpTo: unused,
+      recordUpTo: (p) => {
+        pressed.bulkKey = `${p.sourceKey}:episode`;
+        return hold(() =>
+          fake.markWatchedUpTo(server, ONE_EPISODE, "entry", "episode", p.sourceKey));
+      },
       undoUpTo: unused,
       setStopped: unused,
     },
     failures,
     mintKey: () => `key-${(minted += 1)}`,
   });
-  store.subscribe(on, { watched: true, watches: start, phase: "settled", pending: false }, () => {});
+  store.subscribe(
+    on,
+    { watched: start > 0, watches: start, phase: start > 0 ? "settled" : "unwatched", pending: false },
+    () => {},
+  );
   const watches = () => store.read(on)!.watches;
   const alerts = () => failures.get().filter((one) => one.retry);
-  /** Which watch each alert is about. */
-  const lost = new Map<string, NonNullable<Made["watch"]>>();
+  /** What each alert with a *Try again* is about: a watch, or `null` for *Mark season*. */
+  const about = new Map<string, Watch | null>();
 
-  function press(watch: Made["watch"], apply: Made["apply"], run: () => void) {
-    pressed = { watch, apply, fate: "out" };
+  /* The model: what the server had at the last answered save, and which alerts should be up. */
+  let confirmed = fake.copyOf(server);
+  const lost = new Set<Watch>();
+  /** The keys of lost *Mark season*s, while its alert should be up. */
+  const bulkLost = new Set<string>();
+  const removalLost = new Set<"Undo" | "Unwatch">();
+  const listed = (sourceKey: string) => confirmed.rows.some((row) => row.sourceKey === sourceKey);
+  let secondBulkLost = false;
+  let lostAfterTaken = false;
+  let wrongAlerts: string | null = null;
+
+  function press(one: Omit<Made, "fate">, run: () => void) {
+    pressed = { ...one, fate: "out" };
     made.push(pressed);
     run();
   }
-  function pressMark(watch: NonNullable<Made["watch"]>, run: () => void) {
+  function pressMark(watch: Watch, run: () => void) {
     const { name, tick } = watch;
-    press(watch, (to) => fake.recordWatch(to, "entry", "episode", name, tick), run);
+    press({ watch, apply: (to) => fake.recordWatch(to, "entry", "episode", name, tick) }, run);
+  }
+  function pressBulk(run: () => void) {
+    const name = `bulk-${made.length}`;
+    press({ apply: (to) => fake.markWatchedUpTo(to, ONE_EPISODE, "entry", "episode", name) }, run);
+  }
+
+  function model(save: Made, saved: boolean) {
+    if (saved) {
+      if (save.watch) save.watch.saved = true;
+      if (save.bulkKey) {
+        bulkLost.clear();
+        for (const one of lost) if (one.tick && !out.some((o) => o.made.watch === one)) one.saved = true;
+      }
+      if (save.removal) {
+        // #797: a repeated Undo takes another watch, so one that lands settles the lost one.
+        removalLost.delete(save.removal);
+        if (server.rows.length === 0) removalLost.clear();
+      }
+    } else {
+      if (save.watch) {
+        lost.add(save.watch);
+        // Saved by an earlier attempt, then taken away: this one was its only way back.
+        const expected = fake.copyOf(confirmed);
+        for (const { made: later } of out) later.apply(expected);
+        if (
+          save.watch.saved && ![...save.watch.keys].some(listed) &&
+          !(save.watch.tick && expected.rows.length > 0) &&
+          !out.some(({ made: later }) => later.watch === save.watch || later.removal)
+        ) {
+          save.watch.saved = false;
+          lostAfterTaken = true;
+        }
+      }
+      if (save.removal) removalLost.add(save.removal);
+      if (save.bulkKey) {
+        if (made.some((one) => one !== save && one.bulkKey && made.indexOf(one) < made.indexOf(save))) {
+          secondBulkLost = true;
+        }
+        const expected = fake.copyOf(confirmed);
+        for (const { made: later } of out) later.apply(expected);
+        if (expected.rows.length === 0 && !out.some((one) => one.made.removal)) {
+          bulkLost.add(save.bulkKey);
+        }
+      }
+    }
+    for (const one of lost) {
+      if (!out.some((o) => o.made.watch === one) && [...one.keys].some(listed)) one.saved = true;
+    }
+    if ([...bulkLost].some(listed)) bulkLost.clear();
   }
 
   async function answer(how: string) {
@@ -804,31 +1053,46 @@ async function playOrder(start: number, order: readonly string[]) {
       save.made.apply(oneAtATime);
     }
     save.made.fate = how === "saved" ? "saved" : "lost";
-    if (how === "saved" && save.made.watch) save.made.watch.saved = true;
+    if (how === "saved") confirmed = fake.copyOf(server);
+    model(save.made, how === "saved");
     const appKeys = server.rows.map((row) => row.sourceKey);
     const before = new Set(alerts().map((one) => one.id));
     save.answer(how === "saved"
       ? { ok: true, state: "watching", stateReadAt: 1, episodeWatches: [{ episodeId: "episode", watches: appKeys.length, appKeys }] }
       : { ok: false, reference: null });
     await flush();
-    for (const { id } of alerts()) if (!before.has(id)) lost.set(id, save.made.watch!);
+    for (const { id } of alerts()) if (!before.has(id)) about.set(id, save.made.watch ?? null);
+
+    const up = failures.get().map((one) => one.episode!).sort().join();
+    const should = [
+      ...[...lost].filter((one) => !one.saved).map(() => "episode"),
+      ...(bulkLost.size > 0 ? ["bulk"] : []),
+      ...removalLost,
+    ].sort().join();
+    if (up !== should) wrongAlerts ??= `the alerts are [${up}], not [${should}]`;
     return how === "saved";
   }
 
   for (const step of order) {
     if (step === "Rewatch") {
       const tick = watches() === 0;
-      const since = made.slice(made.findLastIndex((one) => !one.watch && one.fate !== "lost") + 1);
+      const since = made.slice(made.findLastIndex((one) => one.removal && one.fate !== "lost") + 1);
       const same = since.findLast(({ watch }) => watch && !watch.saved && watch.tick === tick);
-      pressMark(same?.watch ?? { name: `watch-${made.length}`, tick, saved: false }, () =>
+      pressMark(same?.watch ?? { name: `watch-${made.length}`, tick, keys: new Set(), saved: false }, () =>
         void store.rewatch(on, names));
+    } else if (step === "Mark season") {
+      pressBulk(() => void store.markUpTo(on, [on], { title: "entry", episode: "bulk" }));
     } else if (step === "Undo") {
-      press(null, (to) => fake.undoWatch(to, "entry", "episode"), () => void store.undo(on, names));
+      press({ removal: "Undo", apply: (to) => fake.undoWatch(to, "entry", "episode") }, () =>
+        void store.undo(on, { title: "entry", episode: "Undo" }));
     } else if (step === "Unwatch") {
-      press(null, (to) => fake.unwatch(to, "entry", "episode"), () => void store.unwatch(on, names));
+      press({ removal: "Unwatch", apply: (to) => fake.unwatch(to, "entry", "episode") }, () =>
+        void store.unwatch(on, { title: "entry", episode: "Unwatch" }));
     } else if (step.startsWith("Try again")) {
       const alert = alerts()[Number(step.at(-1)) - 1];
-      pressMark(lost.get(alert.id)!, alert.retry!);
+      const watch = about.get(alert.id)!;
+      if (watch) pressMark(watch, alert.retry!);
+      else pressBulk(alert.retry!);
     } else {
       await answer(step);
     }
@@ -836,41 +1100,75 @@ async function playOrder(start: number, order: readonly string[]) {
 
   const next = [
     "Rewatch",
-    ...(watches() > 0 ? ["Undo", "Unwatch"] : []),
+    ...(watches() > 0 ? ["Undo", "Unwatch"] : ["Mark season"]),
     ...alerts().map((_, index) => `Try again ${index + 1}`),
-  ].filter(() => made.length < ORDER_PRESSES);
+  ].filter(() => made.length < most);
   if (out.length > 0) next.push(...ANSWERS);
 
   let lastSaved = order.at(-1) === "saved";
   while (out.length > 0) lastSaved = await answer("saved");
-  const got = { watches: server.rows.length, alerts: alerts().length };
-  const right = {
-    watches: oneAtATime.rows.length,
-    alerts: new Set(made.flatMap(({ watch }) => watch && !watch.saved ? [watch] : [])).size,
-  };
-  const wrong = got.watches !== right.watches || got.alerts !== right.alerts
-    ? `${JSON.stringify(got)}, not ${JSON.stringify(right)}`
-    // After a lost answer the page can't know what the server has.
-    : lastSaved && watches() !== got.watches ? `the screen shows ${watches()}, not ${got.watches}` : null;
-  return { next, wrong };
+  const wrong = server.rows.length !== oneAtATime.rows.length
+    ? `${server.rows.length} watches, not ${oneAtATime.rows.length}`
+    : wrongAlerts ??
+      // After a lost answer the page can't know what the server has.
+      (lastSaved && watches() !== server.rows.length
+        ? `the screen shows ${watches()}, not ${server.rows.length}`
+        : null);
+  return { next, wrong, secondBulkLost, lostAfterTaken };
 }
 
 describe("the watch store, pressed in every order", () => {
-  it.each([1, 2, 3])("ends as the presses done one at a time do, from %i watches", async (start) => {
+  it.each([0, 1, 2, 3])("ends as the presses done one at a time do, from %i watches", async (start) => {
     const failed: string[] = [];
-    let orders = [["Rewatch"]];
+    let orders = start === 0 ? [["Rewatch"], ["Mark season"]] : [["Rewatch"]];
     let played = 0;
+    let secondBulkLost = 0;
     for (let steps = 1; steps <= ORDER_STEPS; steps += 1) {
       const longer: string[][] = [];
       for (const order of orders) {
-        const { next, wrong } = await playOrder(start, order);
+        const game = await playOrder(start, order);
         played += 1;
-        if (wrong) failed.push(`${order.join(", ")}: ${wrong}`);
-        if (steps < ORDER_STEPS) for (const step of next) longer.push([...order, step]);
+        if (game.secondBulkLost) secondBulkLost += 1;
+        if (game.wrong) failed.push(`${order.join(", ")}: ${game.wrong}`);
+        if (steps < ORDER_STEPS) for (const step of game.next) longer.push([...order, step]);
       }
       orders = longer;
     }
-    console.log(`Watch store orders from ${start}: ${played}, ${failed.length} wrong`);
+    console.log(
+      `Watch store orders from ${start}: ${played}, ${secondBulkLost} with a second Mark season lost, ${failed.length} wrong`,
+    );
+    // The search reached the case it is here for: it takes four presses from none.
+    if (start === 0) expect(secondBulkLost).toBeGreaterThan(0);
+    expect(failed.slice(0, 5), `${failed.length} of ${played} orders end wrong`).toEqual([]);
+  }, 60_000);
+
+  /* A mark that is saved, taken away by an *Undo*, and then lost when it is tried again takes eight
+     steps, and ten with a *Mark season* among them. So these orders all open with its first four. */
+  it.each([0, 1])("ends right when a lost mark is pressed again and undone, from %i watches", async (start) => {
+    const failed: string[] = [];
+    let orders = [["Rewatch", "never sent", "Rewatch", "Undo"]];
+    let played = 0;
+    let lostAfterTaken = 0;
+    const lateSeason = ["Mark season", "Try again 1", "saved", "saved", "never sent", "never sent"];
+    let sawLateSeason = false;
+    for (let steps = 4; steps <= UNDONE_STEPS; steps += 1) {
+      const longer: string[][] = [];
+      for (const order of orders) {
+        const game = await playOrder(start, order, UNDONE_PRESSES);
+        played += 1;
+        if (game.lostAfterTaken) lostAfterTaken += 1;
+        if (order.slice(4).join() === lateSeason.join()) sawLateSeason = true;
+        if (game.wrong) failed.push(`${order.join(", ")}: ${game.wrong}`);
+        if (steps < UNDONE_STEPS) for (const step of game.next) longer.push([...order, step]);
+      }
+      orders = longer;
+    }
+    console.log(
+      `Watch store orders after an Undo from ${start}: ${played}, ${lostAfterTaken} with a mark lost after it was taken away, ${failed.length} wrong`,
+    );
+    expect(lostAfterTaken).toBeGreaterThan(0);
+    // *Mark season* is offered only while the episode shows unwatched.
+    expect(sawLateSeason).toBe(start === 0);
     expect(failed.slice(0, 5), `${failed.length} of ${played} orders end wrong`).toEqual([]);
   }, 60_000);
 });

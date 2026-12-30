@@ -1,145 +1,113 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 
-import {
-  isEpisodeEntry,
-  isPendingEntry,
-  type LibraryStateGroupEntry,
-  type UpNextEntry,
-  type UpNextRailEntry,
-} from "@/db/access";
-import { TonightFeatured } from "./tonight-featured";
-import { placeNotStarted } from "./not-started";
+import type { TonightFilm, TonightNotStartedShow, TonightShow, UpNextPendingEntry } from "@/db/access";
+import { TonightFilmRows } from "./film-row";
+import { TonightHeading, TonightNoPick } from "./tonight-arrivals";
+import { TonightBeenAWhile } from "./tonight-been-a-while";
+import { TonightCredit } from "./tonight-credit";
+import { TonightFeatured, TonightFeaturedFilm } from "./tonight-featured";
 import { TonightList } from "./tonight-list";
 import { TonightNotStarted } from "./tonight-not-started";
-import { useEntriesOnRail } from "./up-next-mark";
-import { TonightHeading } from "./tonight-arrivals";
+import { TonightPutAway } from "./tonight-put-away";
+import { showsOf } from "./tonight-screen";
+import { TonightTimeChoice } from "./tonight-time-choice";
+import { useTonightScreen } from "./use-tonight-screen";
 
 /**
- * Tonight, when there is anything on it — Charcoal, issue #400 (handoff §8.1).
+ * Tonight, when there is anything on it — issue #766, spec #722 §1. **The order of the
+ * screen is here**, and each part has a file of its own:
  *
- * ── The featured entry is the one it always was ──────────────────────────────────────
+ * 1. the heading and the reader's date (`tonight-arrivals.tsx`);
+ * 2. *How long have you got?* (`tonight-time-choice.tsx`, #771);
+ * 3. the pick's card (`tonight-featured.tsx`);
+ * 4. *Keep watching* (`tonight-list.tsx`);
+ * 5. *Been a while* (`tonight-been-a-while.tsx`);
+ * 6. films to watch (`film-row.tsx`) and shows not started (`tonight-not-started.tsx`), until
+ *    #767's shelf;
+ * 7. *Coming up* (`comingUp`, from `xl:` only until #776): its own column beside 2 to 6;
+ * 8. the put-away line (`tonight-put-away.tsx`, #772);
+ * 9. the JustWatch credit (`tonight-credit.tsx`, #773).
  *
- * The first Continue watching entry still standing: the read already orders Ongoing by
- * most recent watch (`listUpNextRails`), so this is a position and not a sort. Pending
- * titles are never featured, and an old friend never is either: once Ongoing is marked
- * empty, nothing is. This is the `featured` constant below (the rule the deleted
- * `up-next-episode-rail.tsx` held as `featuredId`, #400), moved here whole.
- *
- * ── The list is the phone's concatenation, without the featured entry ────────────────
- *
- * Pending, then Ongoing, then old friends, then films (`tonight-list.tsx`). The featured
- * entry is lifted out of it rather than drawn twice, and when it finishes it leaves the
- * store's surviving set (`useEntriesOnRail`), so the next Ongoing entry is featured and
- * leaves the list by the same rule.
- *
- * ── Not started, and the featured fallback — issue #551 ───────────────────────────────
- *
- * Shows with no watches get a group of their own under Also ready (`tonight-not-started.tsx`).
- * When nothing is in Continue watching on load, the first of them is the featured entry
- * instead and is left out of the group (`not-started.ts`). It is then featured like any other:
- * marking its starting episode moves the block to the next one.
- *
- * ── No featured entry ────────────────────────────────────────────────────────────────
- *
- * No artwork area at all: the screen title is a normal Screen heading and the list starts
- * under it. That is a library of old friends, pending titles and films, or one whose
- * Ongoing shows were all marked away since the page loaded — the last of those tossed
- * aside, with the heading fading in behind it (`card-toss.ts`, #648).
- *
- * ── The desktop ──────────────────────────────────────────────────────────────────────
- *
- * Between `lg:` and `xl:` it is the phone's single column, the featured block a rounded
- * card at least `480px` high. From `xl:` it is two columns: the featured card on the left
- * at the column's full height, and a `380px` column holding the list and `comingUp`. The
- * list keeps one place in the tree in every layout, so a change of featured entry never
- * remounts it — a row mid-hold keeps its hold.
+ * What each part holds is `tonight-screen.ts`'s answer, which stands still while any mark is
+ * held. The lists keep one place in the tree whatever the pick is, so a new pick never
+ * remounts them: a row mid-hold keeps its hold.
  */
 export function TonightSurface({
+  date,
   rails,
   films,
   notStarted,
   comingUp,
 }: {
+  /** The reader's own day in words. */
+  date: string;
   rails: {
-    readonly ongoing: readonly UpNextRailEntry[];
-    readonly oldFriends: readonly UpNextEntry[];
+    readonly ongoing: readonly (TonightShow | UpNextPendingEntry)[];
+    readonly oldFriends: readonly TonightShow[];
   };
-  films: readonly LibraryStateGroupEntry[];
+  films: readonly TonightFilm[];
   /** Shows with no watches, each with an aired episode to start from (its earliest aired
    *  episode, #603), newest added first (#540). */
-  notStarted: readonly UpNextEntry[];
-  /** The next three dated rows from Coming up, server-rendered; shown from `xl:`. */
+  notStarted: readonly TonightNotStartedShow[];
+  /** The next dated rows from Coming up, server-rendered; shown from `xl:`. */
   comingUp: ReactNode;
 }) {
-  const pending = useMemo(() => rails.ongoing.filter(isPendingEntry), [rails.ongoing]);
+  const data = useMemo(
+    () => ({ ongoing: rails.ongoing, oldFriends: rails.oldFriends, notStarted, films }),
+    [rails.ongoing, rails.oldFriends, notStarted, films],
+  );
+  const screen = useTonightScreen(data);
 
-  const continueWatching = useMemo(() => rails.ongoing.filter(isEpisodeEntry), [rails.ongoing]);
-
-  /* Asked once, at mount: the fallback is a decision of the load (`placeNotStarted`). */
-  const [nothingOnLoad] = useState(() => continueWatching.length === 0);
-  const placed = useMemo(
-    () => placeNotStarted(continueWatching, notStarted, nothingOnLoad),
-    [continueWatching, notStarted, nothingOnLoad],
+  const shows = useMemo(() => showsOf(data), [data]);
+  const rows = useMemo(
+    () =>
+      new Map<string, TonightShow | UpNextPendingEntry>([
+        ...data.ongoing.map((entry) => [entry.libraryEntryId, entry] as const),
+        ...shows,
+      ]),
+    [data.ongoing, shows],
+  );
+  const filmsById = useMemo(
+    () => new Map(data.films.map((film) => [film.libraryEntryId, film])),
+    [data.films],
   );
 
-  /* With nothing in Continue watching the first Not started show leads the list, so the store
-     and the featured rule below treat it as any featured entry: marking its starting episode
-     moves it on to the next one. */
-  const leading = useMemo(
-    () => (placed.featured === null ? continueWatching : [placed.featured]),
-    [placed.featured, continueWatching],
-  );
-
-  const entries = useMemo(
-    () => [...leading, ...rails.oldFriends],
-    [leading, rails.oldFriends],
-  );
-
-  const showing = useEntriesOnRail(entries);
-
-  const ongoingIds = useMemo(
-    () => new Set(leading.map((entry) => entry.libraryEntryId)),
-    [leading],
-  );
-  const head = showing[0];
-  const featured = head !== undefined && ongoingIds.has(head.libraryEntryId) ? head : null;
-  const listed = featured === null ? showing : showing.slice(1);
+  const keepWatching = screen.keepWatching.flatMap((id) => rows.get(id) ?? []);
+  const beenAWhile = screen.beenAWhile.flatMap((id) => shows.get(id) ?? []);
+  const pickedShow = screen.pick === null ? undefined : shows.get(screen.pick.libraryEntryId);
+  const pickedFilm = screen.pick === null ? undefined : filmsById.get(screen.pick.libraryEntryId);
 
   return (
-    <div
-      className={`pb-8 lg:px-10 lg:pt-8 ${
-        featured === null
-          ? ""
-          : "xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:grid-rows-[auto_1fr] xl:gap-x-10"
-      }`}
-    >
-      {featured === null ? (
-        <div className="px-gutter pt-5 lg:px-0 lg:pt-0">
-          <TonightHeading />
-        </div>
-      ) : (
-        <div className="xl:row-span-2">
-          {/* Keyed by entry: a different show featured is a different block, with no hold
-              of the last one's carried into it. */}
-          <TonightFeatured key={featured.libraryEntryId} entry={featured} />
-        </div>
-      )}
-
-      {/* One grid cell for both groups: the desktop's grid places its children, and a third
-          sibling would push Coming up a row down. */}
-      <div>
-        <TonightList
-          title={featured === null ? null : "Also ready"}
-          pending={pending}
-          entries={listed}
-          films={films}
-        />
-        <TonightNotStarted entries={placed.group} />
+    <div className="pb-8 lg:px-10 lg:pt-8">
+      <div className="px-gutter pt-5 pb-4 lg:px-0 lg:pt-0">
+        <TonightHeading date={date} />
       </div>
 
-      <div className="hidden xl:block">{comingUp}</div>
+      <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start xl:gap-x-10">
+        <div className="min-w-0">
+          <TonightTimeChoice />
+          {/* Keyed by entry: a different pick is a different card, with no hold of the last
+              one's carried into it. */}
+          {screen.pick !== null && pickedShow !== undefined ? (
+            <TonightFeatured key={pickedShow.libraryEntryId} entry={pickedShow} kind={screen.pick.kind} />
+          ) : pickedFilm !== undefined ? (
+            <TonightFeaturedFilm key={pickedFilm.libraryEntryId} film={pickedFilm} />
+          ) : (
+            <TonightNoPick />
+          )}
+          <TonightList entries={keepWatching} />
+          <TonightBeenAWhile entries={beenAWhile} above={keepWatching.length} />
+          <TonightFilmRows films={screen.filmRows.flatMap((id) => filmsById.get(id) ?? [])} />
+          <TonightNotStarted entries={screen.notStartedRows.flatMap((id) => shows.get(id) ?? [])} />
+        </div>
+
+        <div className="hidden xl:block">{comingUp}</div>
+      </div>
+
+      <TonightPutAway />
+      <TonightCredit />
     </div>
   );
 }

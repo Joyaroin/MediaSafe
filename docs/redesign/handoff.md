@@ -1,5 +1,24 @@
 # MediaSafe redesign: handoff spec
 
+## Replaced by #722
+
+[Spec #722](https://github.com/Joyaroin/MediaSafe/issues/722) replaces these parts of sections 8.1
+and 8.2, Tonight and Coming up. Where it and they differ, the spec wins; its visual reference is
+[`design/tonight/`](../../design/tonight/). Its sub-issues build it, so read the code for how much
+of it is there.
+
+- **The heading:** *Tonight* with the reader's date under it, above the card and no longer over its
+  artwork, with no black scrim.
+- **The pick:** one rule (`tonight-pick.ts`), a film included, not listed again below. A Not started
+  show is the pick as soon as nothing is being watched, not on the next load.
+- **The lists:** *Keep watching* shows every one of its titles, and *Been a while* has a heading of
+  its own. *Also ready* and its *See all N* are gone.
+- **Desktop:** from `xl:` the right column holds *Coming up* alone, and the lists are under the card.
+- **Coming up:** one list of episodes and films by date.
+- **Still to come from the spec:** the time choice, the card's new look, the rows' new look, the
+  shelf, *Not tonight*, Undo's place, where to watch, the next dates, and on Coming up the next 7
+  days and the calendar buttons.
+
 ## Replaced by #706
 
 [Spec #706](https://github.com/Joyaroin/MediaSafe/issues/706) replaces these parts of sections 8.6

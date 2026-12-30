@@ -66,8 +66,9 @@
     a read it chose to hold, fail or never answer was never asked for. What a test chose for the
     answers to hold isn't checked: a page that never asked for them still passes.
   - **While a read is held** the page never finishes loading, so `goto` waits for `"commit"`. While
-    the page streams, React can hold a hidden second copy of a section, so find its text inside
-    `main`.
+    the page streams, React can hold a hidden second copy of a section, with a `<main>` of its
+    own. So find a part by its role, inside `getByRole("main")` or not, which leaves the hidden
+    copy out, or add `.filter({ visible: true })`. `locator("main …")` and `getByText` find both.
 - **A hold by real touch.** `tests/e2e/gestures.spec.ts`, *a hold takes no press from the
   finger that opened it*, sends touches with CDP's `Input.dispatchTouchEvent`, so Chromium makes
   the lifted finger's `mousedown` and `click` itself. It sends no `contextmenu` for a long press:
@@ -75,8 +76,15 @@
   no browser.
 - **The watch store at random.** `tests/watch-marks-random.test.ts` presses the real store and
   compares it with a fake server that keeps rows (`tests/support/fake-watch-server.ts`). It needs no
-  database or browser. `WATCH_STORE_SEED=<n>` runs one seed. The test draws bulk marks, requests
-  that never reach the server, and saves that commit before their answers are lost.
+  database or browser. `WATCH_STORE_SEED=<n>` runs one seed. The test draws bulk marks, a second
+  one lost among them, requests that never reach the server, and saves that commit before their
+  answers are lost. It compares the alerts as well as the counts. The same file plays every short
+  order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode. It plays longer
+  ones after a lost mark that was pressed again and undone.
+- **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store against a small
+  server of its own, over `tonight-screen.ts`, with no database or browser.
+  `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the
+  page's clock stopped. `TONIGHT_SEED=<n>` runs one seed of either, and a failure prints its presses.
 - **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
   `tests/e2e/gestures.spec.ts` saves the failure, pending retry, returned Undo, result after Undo,
   and a newer press's bar at phone and desktop widths.
@@ -120,7 +128,7 @@
 | A scrolled page, on both sides of a change | The app's back button made the screen jump (#685) | `navigation-motion.spec.ts`, *…leaves a scrolled screen where it was* |
 | A slow read, and a slow save | A blank loading screen (#685); a heading that faded in twice (#684) | Read: `holdComingUp` in `navigation-motion.spec.ts`; a title page's TMDB reads, `tmdb-stand-in.spec.ts`. Save: `holdWrites` in `tonight-toss.spec.ts` |
 | Keyboard focus, not only the mouse | A moving fill hid the words of other options (#672) | `selection-and-focus.spec.ts`, *the fill passes under the words of the options between* |
-| 1024 and 1280 wide, as well as 390 and 1360 | Coming up scrolled sideways by 2px (#677) | `selection-and-focus.spec.ts`, *Coming up's films never make the page scroll sideways* |
+| 1024 and 1280 wide, as well as 390 and 1360 | Coming up scrolled sideways by 2px (#677) | `selection-and-focus.spec.ts`, *Coming up's list never makes the page scroll sideways* |
 | A title whose text is taller than its poster, on a phone | The loading screen drew the poster 29px above the page, and a growing poster jumped (#699) | `poster-grow.spec.ts`, *…one place, and the copy never goes back* |
 | A finished, a dropped and a no-artwork title | A tick and a half-transparent poster that snapped at the landing (#686) | Film: `seedFilm` in `support/fixture-film.ts`. Show: `seedShowWithSeason` in `support/fixture-library.ts`. No artwork: `poster-grow.spec.ts` sets `posterPath: null` |
 | A long name with one very long word, and a browser font set larger or smaller | A word ran out of a dialog; a smaller font broke a size floor (#664) | Long word: `type.spec.ts`. A font set larger and smaller: `type.spec.ts`, *at 390 with the browser's font set larger and smaller*, which sets it through Chromium's DevTools protocol (`Page.setFontSizes`), so `rem` and `lg:` follow it. A larger one too: `title-place.spec.ts`, *the poster has one place…* |

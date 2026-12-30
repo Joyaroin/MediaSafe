@@ -42,7 +42,7 @@ test.beforeAll(async () => {
 
 test.use({ storageState: path.join(__dirname, ".auth", "up-next-motion-session.json") });
 
-const featured = (page: Page) => page.locator("[data-featured]");
+const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
 const row = (page: Page, show: SeededTitle) =>
   page.locator("li", { has: page.getByRole("link", { name: new RegExp(show.titleName) }) });
 /** The face a line is set in: the first family of its stack, and whether it is slanted. */
@@ -104,7 +104,13 @@ test("finishing the season sets the line sans and upright and joins the segments
 }) => {
   await page.goto("/up-next");
   const segments = featured(page).getByRole("img", { name: /episodes this season watched/ });
-  const segmentsAt = () => segments.evaluate((element) => element.getBoundingClientRect().top);
+  /* Within the card: a press may scroll the page to bring the button into view. */
+  const segmentsAt = () =>
+    segments.evaluate(
+      (element) =>
+        element.getBoundingClientRect().top -
+        element.closest("[data-featured]")!.getBoundingClientRect().top,
+    );
   const before = await segmentsAt();
 
   await featured(page).getByRole("button", { name: markEpisode(featuredShow, 3) }).click();
