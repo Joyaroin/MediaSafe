@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import { actionToasts } from "@/app/(signed-in)/library/action-toast-store";
 import {
@@ -37,6 +37,12 @@ export function useTakeOff({
   ) => void;
 }): (title: ListDetailTitleRow) => void {
   const lost = useRef(new Map<string, WriteFailureHandle>());
+  const removing = useRef(new Set<string>());
+  const latestOrder = useRef(order);
+
+  useLayoutEffect(() => {
+    latestOrder.current = order;
+  }, [order]);
 
   function raiseLost(title: ListDetailTitleRow, reference: string | null, retry: () => void) {
     if (lost.current.get(title.titleId)?.standing()) return;
@@ -48,19 +54,25 @@ export function useTakeOff({
     lost.current.delete(title.titleId);
   }
 
-  async function takeOff(title: ListDetailTitleRow) {
-    const position = order.findIndex((one) => one.titleId === title.titleId) + 1;
-    setOrder((current) => renumbered(current.filter((one) => one.titleId !== title.titleId)));
+  /** `cameOff` is a retry's: where the attempt that was lost took the title from. The order
+   *  held here stops being kept once the reader leaves the list, and may not have it back. */
+  async function takeOff(title: ListDetailTitleRow, cameOff = 0) {
+    const { titleId } = title;
+    const position = latestOrder.current.findIndex((one) => one.titleId === titleId) + 1 || cameOff;
+    if (position === 0 || removing.current.has(titleId)) return;
+    const press = actionToasts.begin();
 
-    const outcome = await attemptRemove(listId, title.titleId);
+    removing.current.add(titleId);
+    setOrder((current) => renumbered(current.filter((one) => one.titleId !== titleId)));
+    const outcome = await attemptRemove(listId, titleId).finally(() => removing.current.delete(titleId));
     if (!outcome.ok) {
       setOrder((current) => renumbered(inserted(current, title, position)));
-      raiseLost(title, outcome.reference, () => void takeOff(title));
+      raiseLost(title, outcome.reference, () => void takeOff(title, position));
       return;
     }
 
     settleLost(title);
-    actionToasts.raise({
+    press.show({
       title: title.name,
       message: `Taken off ${listName}.`,
       undo: () => void putBack(title, position),

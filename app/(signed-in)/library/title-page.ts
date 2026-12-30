@@ -1,6 +1,6 @@
 import type { EpisodeDetail, LibraryState } from "@/db/access";
 import type { TitleKind } from "@/tmdb/mirror";
-import { seasonHeading } from "./season-grouping";
+import { episodeCode } from "@/app/(signed-in)/up-next/episode-card-line";
 
 /**
  * The title page's rules — issue #357 — as functions of what the page already holds.
@@ -46,19 +46,9 @@ export function titlePrimaryAction(title: {
 
   return {
     kind: "mark-episode",
-    label: `Mark ${shortEpisodeCode(title.nextEpisode.seasonNo, title.nextEpisode.episodeNo)} watched`,
+    label: `Mark ${episodeCode(title.nextEpisode.seasonNo, title.nextEpisode.episodeNo)} watched`,
     episode: title.nextEpisode,
   };
-}
-
-/**
- * *S1 E2* — the title page's button names its episode the way Charcoal §8.6 writes it,
- * unpadded and without the dot, because the button shares a `390px` row with two `48px`
- * squares and *Mark S01 · E02 watched* broke onto two lines there. The specials keep their
- * word (`seasonHeading`): *Specials E3*. Tonight's cards still read `episodeCode`.
- */
-function shortEpisodeCode(seasonNo: number, episodeNo: number): string {
-  return seasonNo === 0 ? `${seasonHeading(0)} E${episodeNo}` : `S${seasonNo} E${episodeNo}`;
 }
 
 /** Season, then episode — the order a show is watched in. */
@@ -99,6 +89,22 @@ export function nextToWatch(
   );
 
   return candidate !== undefined && hasAired(candidate, today) ? candidate : null;
+}
+
+/**
+ * The episodes with *Up next* where these ticks put it: the regular episode after the furthest
+ * one watched, or nowhere when nothing is watched or nothing follows. It is
+ * `library_entry_up_next`'s own rule (`db/views.ts`), so over ticks the server agrees with it
+ * says what the server's next read will.
+ */
+export function withUpNext(episodes: readonly EpisodeDetail[]): readonly EpisodeDetail[] {
+  const regular = episodes.filter((one) => one.seasonNo > 0).sort(inOrder);
+  const furthest = regular.findLastIndex((one) => one.watched);
+  const next = furthest < 0 ? undefined : regular[furthest + 1]?.id;
+
+  return episodes.map((one) =>
+    one.upNext === (one.id === next) ? one : { ...one, upNext: one.id === next },
+  );
 }
 
 /**

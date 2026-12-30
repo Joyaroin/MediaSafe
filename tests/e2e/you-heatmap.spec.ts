@@ -183,15 +183,15 @@ test.describe("a day grouped by title", () => {
     // Named by its visible line, found by that name, closed, and its episodes unlisted.
     const group = page.getByRole("button", { name: `${name("C")} · 3 episodes · seasons 1–2` });
     await expect(group).toHaveAttribute("aria-expanded", "false");
-    await expect(page.getByText("S01 · E01 · Episode 1-1")).toHaveCount(0);
+    await expect(page.getByText("S1 E1 · Episode 1-1")).toHaveCount(0);
 
     await group.click();
     await expect(group).toHaveAttribute("aria-expanded", "true");
     const episodes = page.locator(`#day-title-${await groupEntryId(group)} li`);
     await expect(episodes).toHaveText([
-      "S01 · E01 · Episode 1-1",
-      "S01 · E02 · Episode 1-2",
-      "S02 · E01 · Episode 2-1",
+      "S1 E1 · Episode 1-1",
+      "S1 E2 · Episode 1-2",
+      "S2 E1 · Episode 2-1",
     ]);
 
     await expect(page.getByRole("button", { name: name("F"), exact: false })).toHaveCount(0);
