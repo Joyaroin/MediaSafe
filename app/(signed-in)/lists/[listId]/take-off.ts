@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { actionToasts } from "@/app/(signed-in)/library/action-toast-store";
 import {
@@ -13,7 +13,8 @@ import type { ListDetailTitleRow } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
-import { attemptReorder } from "./reorderable-title-list";
+import { createListOrder, type ListOrder } from "./list-order";
+import { attemptReorder } from "./reorder";
 
 /**
  * Taking a title off a list — issue #357; there was no way to before. Shared by both of
@@ -22,27 +23,30 @@ import { attemptReorder } from "./reorderable-title-list";
  * Optimistic: the row goes on the press and the rows after it close up. A lost write puts
  * it back and raises the write-failure toast (one per title, never one per attempt); a
  * landed one raises the action toast, whose Undo puts the title back where it was.
+ * `list-order.ts` keeps what is on screen.
  */
-export function useTakeOff({
-  listId,
-  listName,
-  order,
-  setOrder,
-}: {
-  readonly listId: string;
-  readonly listName: string;
-  readonly order: readonly ListDetailTitleRow[];
-  readonly setOrder: (
-    next: readonly ListDetailTitleRow[] | ((current: readonly ListDetailTitleRow[]) => readonly ListDetailTitleRow[]),
-  ) => void;
-}): (title: ListDetailTitleRow) => void {
+export function useTakeOff(
+  props: {
+    readonly listId: string;
+    readonly listName: string;
+  } & (
+    | {
+        /** The list's order, shared with its other writes. */
+        readonly list: ListOrder;
+      }
+    | {
+        /** With no `list`, this hook is the only writer and keeps the order itself. */
+        readonly order: readonly ListDetailTitleRow[];
+        readonly setOrder: Dispatch<SetStateAction<readonly ListDetailTitleRow[]>>;
+      }
+  ),
+): (title: ListDetailTitleRow) => void {
+  const { listId, listName } = props;
+  const [list] = useState(() =>
+    "list" in props ? props.list : createListOrder(props.order, props.setOrder),
+  );
   const lost = useRef(new Map<string, WriteFailureHandle>());
   const removing = useRef(new Set<string>());
-  const latestOrder = useRef(order);
-
-  useLayoutEffect(() => {
-    latestOrder.current = order;
-  }, [order]);
 
   function raiseLost(title: ListDetailTitleRow, reference: string | null, retry: () => void) {
     if (lost.current.get(title.titleId)?.standing()) return;
@@ -54,19 +58,20 @@ export function useTakeOff({
     lost.current.delete(title.titleId);
   }
 
-  /** `cameOff` is a retry's: where the attempt that was lost took the title from. The order
-   *  held here stops being kept once the reader leaves the list, and may not have it back. */
+  /** `cameOff` is a retry's: where the attempt that was lost took the title from, for when
+   *  the order held here no longer has it. */
   async function takeOff(title: ListDetailTitleRow, cameOff = 0) {
     const { titleId } = title;
-    const position = latestOrder.current.findIndex((one) => one.titleId === titleId) + 1 || cameOff;
+    const position = list.shown().findIndex((one) => one.titleId === titleId) + 1 || cameOff;
     if (position === 0 || removing.current.has(titleId)) return;
     const press = actionToasts.begin();
 
     removing.current.add(titleId);
-    setOrder((current) => renumbered(current.filter((one) => one.titleId !== titleId)));
+    const answer = list.send({ kind: "take-off", titleId });
     const outcome = await attemptRemove(listId, titleId).finally(() => removing.current.delete(titleId));
+    // Where the server had it, which a move lost on the way here may not have been.
+    const had = answer(outcome.ok) || position;
     if (!outcome.ok) {
-      setOrder((current) => renumbered(inserted(current, title, position)));
       raiseLost(title, outcome.reference, () => void takeOff(title, position));
       return;
     }
@@ -75,30 +80,31 @@ export function useTakeOff({
     press.show({
       title: title.name,
       message: `Taken off ${listName}.`,
-      undo: () => void putBack(title, position),
+      undo: () => void putBack(title, had),
     });
   }
 
   /** Undo: the title goes back in at the position it came off. */
   async function putBack(title: ListDetailTitleRow, position: number) {
-    setOrder((current) => renumbered(inserted(current, title, position)));
+    const move = { kind: "move", titleId: title.titleId, position } as const;
+    const add = list.send({ kind: "add", title });
+    const ahead = list.send(move);
 
     const added = await attemptAdd(listId, title.titleId);
+    // The move is not sent yet. It goes below, behind whatever was sent since the add.
+    ahead(false);
+    add(added.ok);
     if (!added.ok) {
-      // Nothing landed, so the row comes back off the screen.
-      setOrder((current) => renumbered(current.filter((one) => one.titleId !== title.titleId)));
       raiseLost(title, added.reference, () => void putBack(title, position));
       return;
     }
 
-    // The title is back on the list — at its end, which is where an add lands. Only the
-    // move to its old place is left, and a lost move must not take the row off a screen
-    // whose list still holds it: the row goes to the end, where the server has it.
+    // The title is back on the list — at its end, which is where an add lands. A lost move
+    // leaves it there, where the server has it.
+    const answer = list.send(move);
     const placed = await attemptReorder(listId, title.titleId, position);
+    answer(placed.ok);
     if (!placed.ok) {
-      setOrder((current) =>
-        renumbered([...current.filter((one) => one.titleId !== title.titleId), title]),
-      );
       raiseLost(title, placed.reference, () => void moveBack(title, position));
       return;
     }
@@ -110,28 +116,11 @@ export function useTakeOff({
   async function moveBack(title: ListDetailTitleRow, position: number) {
     const placed = await attemptReorder(listId, title.titleId, position);
     if (!placed.ok) return raiseLost(title, placed.reference, () => void moveBack(title, position));
-    setOrder((current) => renumbered(inserted(current, title, position)));
+    list.landed({ kind: "move", titleId: title.titleId, position });
     settleLost(title);
   }
 
   return (title) => void takeOff(title);
-}
-
-/** `title` at `position` (1-based), wherever it was before. */
-function inserted(
-  titles: readonly ListDetailTitleRow[],
-  title: ListDetailTitleRow,
-  position: number,
-): ListDetailTitleRow[] {
-  const copy = titles.filter((one) => one.titleId !== title.titleId);
-  copy.splice(Math.min(position - 1, copy.length), 0, title);
-  return copy;
-}
-
-/** Positions renumbered `1..length` in the order given, so a printed number and what is
- *  persisted never disagree. */
-function renumbered(titles: readonly ListDetailTitleRow[]): ListDetailTitleRow[] {
-  return titles.map((one, index) => ({ ...one, position: index + 1 }));
 }
 
 async function attemptRemove(
