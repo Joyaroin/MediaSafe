@@ -190,7 +190,7 @@
 }
 
 /* ── The title page hero recedes as you scroll — issue #369 ──────────────────────────
-   The band (backdrop and tint) fades and draws up, and the poster shrinks toward the
+   The band (backdrop and tint) fades, and the poster shrinks toward the
    title beside it, over the first `280px` of scroll, so the episodes get the screen. The
    title and the actions keep their size: the head shrinks out of the way, it does not
    leave.
@@ -223,7 +223,6 @@
     }
     .hero-recede-band {
       animation-name: hero-band-recede;
-      transform-origin: top;
     }
     .hero-recede-poster {
       animation-name: hero-poster-recede;
@@ -233,10 +232,11 @@
   }
 }
 
+/* It only fades: the scrim over it is the words' box's and stays where it is (issue #709), so
+   a band that was squashed would show its foot through the scrim. */
 @keyframes hero-band-recede {
   to {
     opacity: 0;
-    transform: scaleY(0.6);
   }
 }
 
@@ -2484,7 +2484,9 @@ html[data-poster-growing] [data-title-poster] .poster {
 
 /* A group of its own, raised with the title posters' above the screens' and below the phone
    bar's 100, so a screen's fade goes on under the copy and not over it. Only the live copy is
-   drawn: a second, older picture of it would be a second poster. */
+   drawn: a second, older picture of it would be a second poster. On a phone no view
+   transition runs under the copy (`app/screen-change.ts`), so there the copy's group is
+   never made. */
 ::view-transition-group(poster-grow),
 ::view-transition-group(*.poster) {
   z-index: 1;

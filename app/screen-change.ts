@@ -14,11 +14,29 @@ import { screenChange, type ScreenChange } from "./nav-route";
  * A walk through history is different. React renders a `popstate` at once, with no view
  * transition, so the app's own back button starts one itself (`walkBack`). The browser's
  * back and forward start none, and never slide.
+ *
+ * On a phone, a poster growing into its title page is the only movement (issue #699): the
+ * screens under it change with no view transition (`holdScreensStill`).
  */
 
 /** Whether screens slide in a window of this width. */
 function slides(): boolean {
   return window.matchMedia("(width < 64rem)").matches;
+}
+
+/**
+ * Where screens slide, takes view transitions away until the returned function is called,
+ * and answers `null` elsewhere. React and `walkBack` both treat a document with no
+ * `startViewTransition` as a browser that has none, and put the new screen there at once.
+ */
+export function holdScreensStill(): (() => void) | null {
+  if (!slides()) return null;
+
+  const page: { startViewTransition?: unknown } = document;
+  page.startViewTransition = undefined;
+  return () => {
+    delete page.startViewTransition;
+  };
 }
 
 /** A navigation by a link or the router has started: `url` is where it goes. */

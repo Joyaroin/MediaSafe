@@ -50,7 +50,7 @@ export async function TitleDetailBody({
   return (
     <>
       {/* Three streamed sections, three nodes: the synopsis renders in the hero under the
-          actions, Where to watch below the episodes, the cast last. They were two nodes
+          actions, after Where to watch, and the cast last. They were two nodes
           until the synopsis moved — `programme-note-content.tsx` has the argument, and
           nothing about the streaming itself changed. */}
       <TitleDetailView
