@@ -4746,10 +4746,7 @@ export async function listNotStartedShows(
  * episode card prints a count.
  *
  * Extends `LibraryStateGroupEntry` (#138's shape) with the runtime the handoff's film card
- * draws. The provider line that card also draws is **not** here: a watch provider is a
- * borrowed live fact fetched per title (`live-title-facts.tsx`), and a rail of them would
- * be one catalogue request per card — the exact cost #246 moved the episode still into the
- * mirror to avoid.
+ * draws.
  */
 export interface LibraryStateGroupEntry {
   readonly libraryEntryId: string;
