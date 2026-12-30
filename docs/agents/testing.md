@@ -18,6 +18,10 @@
   fades in from its loading screen, so a press made through `page.mouse` after `goto` waits the
   same way. Below `lg:` a press that grows a poster into its title page runs no view
   transition, so a test of the poster morph sets a window from `lg:`.
+- **The title page holds still.** `tests/e2e/title-still.spec.ts` holds, answers and fails each
+  of a title page's three reads and reads places: nothing above the synopsis may move. Run it
+  after a change to what stands there. Where it holds a save, it picks it by what the save sends
+  (`libraryEntryId`), so a read made by a server action is not held with it.
 - **Many copies of one component on a page.** A browser spec can't render React itself, because
   Playwright's JSX isn't React's. `tests/e2e/support/season-rows.tsx` renders the season bar's
   server markup under `tsx`, and `up-next-season-progress.spec.ts` puts it into the running app's
@@ -56,10 +60,6 @@
   - **While a read is held** the page never finishes loading, so `goto` waits for `"commit"`. While
     the page streams, React can hold a hidden second copy of a section, so find its text inside
     `main`.
-- **The title page holds still.** `tests/e2e/title-still.spec.ts` holds, answers and fails each
-  of a title page's three reads and reads places: nothing above the synopsis may move. Run it
-  after a change to what stands there. Where it holds a save, it picks it by what the save sends
-  (`libraryEntryId`), so a read made by a server action is not held with it.
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere
