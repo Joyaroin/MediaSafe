@@ -74,6 +74,10 @@ import type { TitleKind } from "@/tmdb/mirror";
  *    (`asUserId`, `ownedBy`) is a helper rather than a query. A synchronous exported
  *    *write* would slip past, and would also be a thing that could not touch the database.
  *
+ * In the shared cache, an answer whose read began before one of its tags was cleared
+ * is never served after the clear. A read that was already in flight can finish, and
+ * the next lookup recomputes the answer. The ordering lives in `cache-handler.mjs`.
+ *
  * ── Nothing caches or busts outside `cache/` ─────────────────────────────────────────
  *
  * `eslint.config.mjs` restricts `next/cache` to this directory, in the same register as

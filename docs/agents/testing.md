@@ -8,7 +8,8 @@
 
 - **Playwright's port.** `playwright.config.ts` uses `TEST_PORT` when it is set and 3100 when it
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
-  ports, or one tests the other's build.
+  ports, or one tests the other's build. For a browser run against shared local Valkey, set
+  `VALKEY_CACHE_PREFIX` to a run-specific prefix for the Next server.
 - **Screen changes in a browser.** `tests/e2e/support/view-transition.ts` stops a view
   transition's own clock at a chosen millisecond, so a slide or a fade is looked at without
   racing it. Screens slide below `lg:` alone, so a test of a slide sets a phone's viewport;
