@@ -156,65 +156,88 @@ export function titleScrimGradient(textTop: string): string {
 }
 
 /**
- * Tonight's scrim — Charcoal, issue #400 (handoff §8.1, §10). The pick's words sit over
- * its artwork, so they get the title page's treatment at Tonight's own measures. The black
- * scrim under the word *Tonight* went with that heading's place over the artwork (#766).
+ * The pick's shade — spec #722 §3 (#768). The card's words sit over the title's picture, so
+ * they never sit on it bare. All of it is in `ground`, which on the card is the dark
+ * theme's in both themes (`.dark-colours`).
  *
- * - **The `ground` scrim** is measured from the top of the *Up next* label — the first
- *   line of the text block, which is anchored to the artwork's foot and grows downward.
- *   It is `atLabel` there, clear `fadeAbove` px above, and solid `solidBelow` px below.
- *   Every line under the label sits on more of it, so a title that wraps to two lines
- *   only ever moves text into more scrim.
+ * - **Below `lg:`** the words are as wide as the card and the scrim is their own background,
+ *   measured from the top of the label: clear `fadeAbove` px above it, `atLabel` there and
+ *   solid `solidBelow` px below. A longer name only moves the lines under it into more of it.
+ * - **From `lg:`** the words keep to the left `words` of the card, and the shade comes from
+ *   two sides, so the picture stays clear on the right: `left` by the share of the card's
+ *   width, and `foot` by the px above the card's foot.
  *
- * `phone` is everything below `xl:`; `desktop` is the card from `xl:`.
+ * `tests/contrast.test.ts` composites these numbers over pure white and pure black pictures.
  */
 export const TONIGHT_SCRIM = {
-  ground: {
-    atLabel: 0.9,
-    phone: { fadeAbove: 60, solidBelow: 110 },
-    desktop: { fadeAbove: 215, solidBelow: 150 },
+  below: { atLabel: 0.9, fadeAbove: 60, solidBelow: 110 },
+  wide: {
+    words: 0.6,
+    left: [
+      [0, 0.86],
+      [0.6, 0.52],
+      [1, 0],
+    ],
+    foot: [
+      [0, 0.78],
+      [150, 0.55],
+      [230, 0.35],
+      [330, 0],
+    ],
   },
 } as const;
 
-export type TonightLayout = "phone" | "desktop";
-
-/** The `ground` scrim's alpha at a px offset from the *Up next* label's top. */
-export function tonightScrimAlpha(offset: number, layout: TonightLayout): number {
-  const { atLabel } = TONIGHT_SCRIM.ground;
-  const { fadeAbove, solidBelow } = TONIGHT_SCRIM.ground[layout];
+/** The scrim below `lg:`: its alpha at a px offset from the label's top. */
+export function tonightScrimAlpha(offset: number): number {
+  const { atLabel, fadeAbove, solidBelow } = TONIGHT_SCRIM.below;
   if (offset <= -fadeAbove) return 0;
   if (offset <= 0) return (atLabel * (offset + fadeAbove)) / fadeAbove;
   if (offset >= solidBelow) return 1;
   return atLabel + ((1 - atLabel) * offset) / solidBelow;
 }
 
-/**
- * The measures the scrim is drawn at, as custom properties for each layout. The
- * featured block carries these inline, and picks one layout's set per breakpoint with
- * `TONIGHT_SCRIM_LAYOUT` — so the px in the stylesheet are these numbers, not a copy.
- */
-export function tonightScrimVars(): CSSProperties {
-  const vars: Record<string, string> = {};
-  for (const layout of ["phone", "desktop"] as const) {
-    const { fadeAbove, solidBelow } = TONIGHT_SCRIM.ground[layout];
-    vars[`--tonight-fade-${layout}`] = `${fadeAbove}px`;
-    vars[`--tonight-solid-${layout}`] = `${fadeAbove + solidBelow}px`;
+/** A gradient's alpha at `at`, held past its last stop, as CSS paints it. */
+function alphaAt(stops: readonly (readonly [number, number])[], at: number): number {
+  for (let i = 1; i < stops.length; i += 1) {
+    const [from, start] = stops[i - 1]!;
+    const [to, end] = stops[i]!;
+    if (at <= to) return start + ((end - start) * Math.max(0, at - from)) / (to - from);
   }
-  return vars as CSSProperties;
+  return stops[stops.length - 1]![1];
 }
 
-/** The phone set below `xl:`, the desktop set from it — the switch `tonightScrimVars` feeds. */
-export const TONIGHT_SCRIM_LAYOUT =
-  "[--tonight-fade:var(--tonight-fade-phone)] [--tonight-solid:var(--tonight-solid-phone)] xl:[--tonight-fade:var(--tonight-fade-desktop)] xl:[--tonight-solid:var(--tonight-solid-desktop)]";
+/** The shade from `lg:`, both sides composited: `across` the card from its left edge, 0 to 1,
+ *  and `up` px above its foot. */
+export function tonightShadeAlpha(across: number, up: number): number {
+  const { left, foot } = TONIGHT_SCRIM.wide;
+  return 1 - (1 - alphaAt(left, across)) * (1 - alphaAt(foot, up));
+}
+
+const groundAt = (alpha: number) =>
+  `color-mix(in oklab, var(--color-ground) ${round(alpha * 100, 1)}%, transparent)`;
+
+/** The shade from `lg:`, as two layers of a CSS background. */
+export function tonightShadeGradient(): string {
+  const { left, foot } = TONIGHT_SCRIM.wide;
+  const stops = (of: readonly (readonly [number, number])[], unit: (at: number) => string) =>
+    of.map(([at, alpha]) => `${groundAt(alpha)} ${unit(at)}`).join(", ");
+  return [
+    `linear-gradient(to right, ${stops(left, (at) => `${round(at * 100, 1)}%`)})`,
+    `linear-gradient(to top, ${stops(foot, (at) => `${at}px`)})`,
+  ].join(", ");
+}
 
 /**
- * The `ground` scrim as the background of the text block's own wrapper, whose top padding
- * is `--tonight-fade`: clear at the wrapper's top, `atLabel` where the label starts, solid
- * at `--tonight-solid` — so it is measured from the text however tall the block is.
+ * The scrim below `lg:`, as the custom properties the words' box reads: its top padding,
+ * which is the scrim's fade, and the gradient itself. Properties rather than a
+ * `background-image` of its own, so that from `lg:` the box simply doesn't use them.
  */
-export function tonightScrimGradient(): string {
-  const { atLabel } = TONIGHT_SCRIM.ground;
-  return `linear-gradient(to bottom, transparent 0, color-mix(in oklab, var(--color-ground) ${round(atLabel * 100, 1)}%, transparent) var(--tonight-fade), var(--color-ground) var(--tonight-solid))`;
+export function tonightScrimVars(): CSSProperties {
+  const { atLabel, fadeAbove, solidBelow } = TONIGHT_SCRIM.below;
+  return {
+    "--tonight-fade": `${fadeAbove}px`,
+    "--tonight-scrim": `linear-gradient(to bottom, transparent 0, ${groundAt(atLabel)} var(--tonight-fade), var(--color-ground) ${fadeAbove + solidBelow}px)`,
+  } as CSSProperties;
 }
 
 function round(value: number, places: number): number {

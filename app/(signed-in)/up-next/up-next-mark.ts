@@ -285,9 +285,8 @@ export function readUpNextMark(
  * also what grows into the title page's poster (`app/poster-flight.ts`), so the two have to
  * be one picture at one shape.
  *
- * The mirrored `still_path` (#246) is untouched in the data. The compact row never reads it. `"still"` is
- * `featuredPicture`'s below — issue #362's featured card is wide, so a still fits its frame
- * rather than being squeezed into a poster's.
+ * The mirrored `still_path` (#246) is untouched in the data. No card or row on Tonight draws
+ * it: the pick's card has the title's wide picture since #768.
  *
  * ── What is left: the poster, or nothing ─────────────────────────────────────────────
  *
@@ -295,7 +294,6 @@ export function readUpNextMark(
  * goes in it, which is the rule for missing artwork, unchanged by this ticket.
  */
 export type CardPicture =
-  | { readonly kind: "still"; readonly path: string }
   | { readonly kind: "poster"; readonly path: string }
   | { readonly kind: "none" };
 
@@ -320,23 +318,6 @@ export type CardPicture =
 export function cardPicture(entry: Pick<UpNextEntry, "posterPath">): CardPicture {
   if (entry.posterPath !== null) return { kind: "poster", path: entry.posterPath };
   return { kind: "none" };
-}
-
-/**
- * What the featured card puts in its frame — issue #362: the still of the episode it is
- * showing, then the title's poster, then nothing. The card is wide, so the still is the
- * natural picture; the poster stands in where TMDB has no still, rather than a blank frame.
- *
- * `shown` is the episode on the card — it moves with the mark, so the still does too.
- * `null` is a card whose run arrived empty, which falls back to the head episode's still.
- */
-export function featuredPicture(
-  entry: Pick<UpNextEntry, "posterPath" | "stillPath">,
-  shown: QueuedEpisode | null,
-): CardPicture {
-  const still = shown === null ? entry.stillPath : shown.stillPath;
-  if (still !== null) return { kind: "still", path: still };
-  return cardPicture(entry);
 }
 
 /** Watched against aired, in the shape `PosterProgressBar` takes. */
