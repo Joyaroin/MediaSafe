@@ -27,12 +27,12 @@ import { watchMarks } from "./watch-marks";
  *
  * ── Rewatch is back, and it is the same write the check makes ────────────────────────
  *
- * `watchMarks.rewatch` on an already-watched episode, which mints a fresh key and writes a
- * second `watch` row — a rewatch, in exactly the domain's sense. Nothing about the data
- * model changed to allow this; the button was deleted and the rows never stopped existing.
+ * `watchMarks.rewatch` on an already-watched episode, which writes a second `watch` row —
+ * a rewatch, in exactly the domain's sense. Nothing about the data model changed to allow
+ * this; the button was deleted and the rows never stopped existing. An earlier *Rewatch*
+ * not known to be saved has its key used again, unless a removal was pressed since.
  *
- * It is `attempt` rather than a new store call because it *is* the mark: the row's own
- * optimistic appearance, the same idempotency key discipline, the same lost-write toast.
+ * It *is* the mark: the row's own optimistic appearance, the same idempotency key discipline, the same lost-write toast.
  * The tick draws again, which is right — a watch was recorded.
  *
  * ── One dialog, not one per row ──────────────────────────────────────────────────────

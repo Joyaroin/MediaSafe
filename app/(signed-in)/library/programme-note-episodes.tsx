@@ -393,11 +393,9 @@ function SeasonList({
  *
  * ── Idempotency, one key per outstanding write ───────────────────────────────────────
  *
- * The key names the write, not the press: minted when none is outstanding, reused by every
- * route back to that same write, and cleared only when one of them lands. #88 held one for
- * the life of the row, which was correct while a row could only be marked once. See
- * `watch-marks.ts`'s `mark` for why neither that nor one-per-press is correct once a watch
- * can be taken back.
+ * The key names the write, not the press: `watch-marks.ts`'s top docblock says when one is
+ * made. #88 held one for the life of the row, which was correct while a row could only be
+ * marked once.
  *
  * **The key is no longer this row's, and neither is the rest of the state** — issue #103,
  * fixing the desktop TONIGHT row (`up-next-grid.tsx`, deleted by issue #136) once sitting

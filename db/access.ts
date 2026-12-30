@@ -1494,8 +1494,9 @@ export interface RecordWatchOutcome {
  *
  * `UNIQUE (user_id, source, source_key)` makes idempotency a property of the
  * statement: the same `sourceKey` twice is one row, `ON CONFLICT DO NOTHING`. A genuine
- * rewatch is a different key, minted by a different click, and is a second row — nothing
- * here tells the two apart by content, because content is not what identifies a watch.
+ * rewatch is a second row, under a key of its own — nothing here tells the two apart by
+ * content, because content is not what identifies a watch. A tick (`onlyIfUnwatched`) on
+ * an episode that has a watch writes nothing, under any key.
  *
  * `source` is hard-coded to `'app'` and is not a parameter. Import's is `'tvtracker'`,
  * permanently, and the distinction between recorded history and backfilled history is
@@ -1627,9 +1628,9 @@ export interface UnwatchOutcome {
  * 1,156 episodes that carry two or three rows, *Undo* was the
  * most destructive control in the application and the only one that looked harmless.
  *
- * This is the exact inverse of `recordWatch`: one press wrote one row, one undo removes
- * it, and an episode watched three times is an episode watched twice. The episode stays
- * struck afterwards, which is correct here and is precisely what made it wrong for
+ * One undo removes one row, and an episode watched three times is an episode watched
+ * twice. A tick that found the episode watched wrote no row, and its *Undo* takes the
+ * earlier watch. The episode stays struck afterwards, which is correct here and is precisely what made it wrong for
  * *Unwatch* — a reader undoing a misfire has not said they never saw the episode.
  *
  * ── `nulls last`, which is the whole reason this is `sql` and not `desc(...)` ─────────
@@ -1804,8 +1805,8 @@ export interface MarkWatchedUpToParams {
  * It is genuinely not knowable in advance from the browser — the reader's screen may be
  * older than the table — which is the same test `UnwatchOutcome`'s `removed` passes and
  * the reason that one exists. And like `removed`, it **stays off the wire**
- * (`watch-action.ts` answers with the title's state, never a count): a count on a surface is a
- * permanent exclusion, and the confirmation the reader was already shown is drawn from
+ * (`watch-action.ts` answers with the title's state and each episode's watches): a count on a
+ * surface is a permanent exclusion, and the confirmation the reader was already shown is drawn from
  * the episodes in front of them rather than from an answer that arrives after the write.
  */
 export interface MarkWatchedUpToOutcome {

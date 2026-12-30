@@ -348,6 +348,40 @@ test.describe("paint to mark", () => {
     await matchesReload(page);
   });
 
+  test("a lost Mark the rest raises its alert, and its Try again returns focus to main", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const first = await holdWrite(page, "upToEpisodeId");
+    await seasonMark(page).click();
+    await confirmMark(page).click();
+    await first.captured;
+    // Both pressed before the first is answered, so neither is sent until it is.
+    const rest = await holdWrite(page, "upToEpisodeId");
+    await tick(page, 1).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Unwatch/ }).click();
+    await seasonMark(page).click();
+    await confirmMark(page).click();
+    await first.release();
+    expect((await rest.captured).request().postData()).toContain('"upToEpisodeId"');
+    expect(await watchesOf(show, 1), "the Mark season and the Unwatch have landed").toBe(0);
+    expect(await watchesOf(show, 2)).toBe(1);
+    await expect(failed(page)).toHaveCount(0);
+    await rest.release("abort");
+
+    const retry = failed(page).getByRole("button", { name: "Try again" });
+    await expect(failed(page)).toHaveCount(1);
+    expect(await watchesOf(show, 1)).toBe(0);
+    await watchScreens(page, "lost-rest");
+    await retry.focus();
+    await expect(retry).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(failed(page)).toHaveCount(0);
+    await expect(page.getByRole("main")).toBeFocused();
+    expect(await watchesOf(show, 1)).toBe(1);
+    await watchScreens(page, "rest-saved");
+    await matchesReload(page);
+  });
+
   test("a season save covers a pending tick that its confirmation did not count", async ({ page }) => {
     const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
     await page.goto(`/titles/${show.libraryEntryId}`);

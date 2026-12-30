@@ -72,6 +72,7 @@ import {
  * after it: then it follows the removal as a separate write. *Try again* sends its own write
  * again, which is then the last one pressed. The earlier write keeps its own key and still
  * counts when it lands. The menu's *Rewatch* shares an earlier *Rewatch*'s key, never a tick's.
+ * A second tick also joins one still saving, whatever its kind.
  *
  * ── Why the whole appearance is shared, not only the key ─────────────────────────────
  *
@@ -315,7 +316,26 @@ interface WatchWrite {
   saved: boolean;
   raised: WriteFailureHandle | null;
   readonly landed: (() => void)[];
+  /** Set on a bulk press's write of one episode, which no tick joins: tells that press's alert
+   *  the episode has its watch. */
+  readonly filled?: () => void;
 }
+
+/** One `markUpTo` press's own state, kept by the episode pressed. */
+interface UpToWrite {
+  /** The key the next press sends, until a press under it lands. */
+  key: string | null;
+  /** The alert, and the episodes still without the watch a lost press would have given them. */
+  lost: {
+    readonly raised: WriteFailureHandle;
+    readonly missing: Set<Mark>;
+    /** *Try again*: the newest lost press, under its own key. */
+    again(): void;
+  } | null;
+  retryLanded?: (press: UpToPress) => void;
+}
+
+type Removal = "unwatch" | "undo";
 
 function appendWatch(before: EpisodeWatches, sourceKey: string): EpisodeWatches {
   if (before.appKeys?.includes(sourceKey)) return before;
@@ -329,16 +349,17 @@ interface Mark {
    * `read()` that built a fresh object each call would re-render for ever.
    */
   view: WatchMarkView;
-  /** This episode's own marks not known to be saved, and its removals not known to be lost, in
-   *  the order they were last pressed. What a new mark can join is read from it. */
+  /** This episode's marks not known to be saved, its own and the bulk presses over it, and its
+   *  removals not known to be lost, in the order they were last pressed. What a new mark can join
+   *  and whether a lost bulk press left it undone are read from it. */
   pressed: (WatchWrite | Change)[];
   /** The one rule for the count: the page shows the last answered one, plus what the presses
    *  still out would change. A press that lands moves `answered`; a lost one only leaves `out`. */
   answered: EpisodeWatches;
   /** What each unanswered attempt would change, in the order it was pressed. */
   out: Change[];
-  /** A watch landing cannot settle a lost removal. */
-  lostRemoval: WriteFailureHandle | null;
+  /** A watch landing cannot settle a lost removal, and each removal has its own alert. */
+  lostRemoval: Partial<Record<Removal, WriteFailureHandle>>;
   /**
    * Whether this store has ever written to this episode. Not the same question as
    * *is something outstanding* — a write that landed leaves nothing outstanding and is
@@ -352,8 +373,7 @@ interface Mark {
    * mark can therefore have a key with no attempt in flight.
    *
    * A count and not a flag, because two routes back to one write can be outstanding at
-   * once (`mark`'s own docblock): the first to answer must not report the episode idle
-   * while the second is still out.
+   * once: the first to answer must not report the episode idle while the second is still out.
    */
   inFlight: number;
   listeners: Set<() => void>;
@@ -394,14 +414,7 @@ export function createWatchMarks({
    * The outstanding *watched up to here* press against each episode it was pressed on —
    * issue #196. The covered episodes hold their individual appearances.
    */
-  const upToWrites = new Map<
-    string,
-    {
-      key: string | null;
-      raised: WriteFailureHandle | null;
-      retryLanded?: (press: UpToPress) => void;
-    }
-  >();
+  const upToWrites = new Map<string, UpToWrite>();
   /** How many of each title's saves are unanswered. A title with none has no entry. */
   const unanswered = new Map<string, number>();
   let painting = false;
@@ -495,7 +508,7 @@ export function createWatchMarks({
       pressed: [],
       answered: { watches: initial.watches },
       out: [],
-      lostRemoval: null,
+      lostRemoval: {},
       written: false,
       inFlight: 0,
       listeners: new Set(),
@@ -546,8 +559,24 @@ export function createWatchMarks({
     one.out = one.out.filter((other) => other !== change);
     // A lost removal removed nothing, so it no longer stands between two marks.
     if (!landed) one.pressed = one.pressed.filter((other) => other !== change);
-    if (reading) one.answered = reading;
+    if (reading) take(one, reading);
     else if (landed) one.answered = change(one.answered);
+  }
+
+  /** Whether the last answer for the episode listed this write's key. */
+  function listed(one: Mark, write: WatchWrite): boolean {
+    return one.answered.appKeys?.includes(write.sourceKey) ?? false;
+  }
+
+  /** Any answer that lists a lost mark's key says it was saved, whatever was pressed. A write
+   *  still out is left to its own answer, which a second tick can still join. */
+  function take(one: Mark, reading: EpisodeWatchReading): void {
+    one.answered = reading;
+    for (const write of one.pressed) {
+      if (typeof write !== "function" && write.inFlight === 0 && listed(one, write)) {
+        resolveMark(one, write);
+      }
+    }
   }
 
   function resolveMark(one: Mark, write: WatchWrite): void {
@@ -555,9 +584,11 @@ export function createWatchMarks({
     one.pressed = one.pressed.filter((other) => other !== write);
     write.raised?.resolve();
     write.raised = null;
+    write.filled?.();
   }
 
-  /** A bulk save fills gaps only: it saves a lost tick, never a lost *Rewatch*. */
+  /** A bulk save fills gaps only: it saves a lost tick and what a lost bulk press left out, never
+   *  a lost *Rewatch*. */
   function resolveLostTicks(one: Mark): void {
     for (const lost of one.pressed) {
       if (typeof lost === "function") continue;
@@ -570,10 +601,11 @@ export function createWatchMarks({
     const last = one.pressed.findLast(
       (other) =>
         typeof other === "function" ||
-        other.onlyIfUnwatched === onlyIfUnwatched ||
-        // A second press of a tick still saving finds the row watched. It is that tick again,
-        // unless it came from the menu.
-        (other.inFlight > 0 && !fromWatchMenu),
+        (!other.filled &&
+          (other.onlyIfUnwatched === onlyIfUnwatched ||
+            // A second press of a tick still saving finds the row watched. It is that tick
+            // again, unless it came from the menu.
+            (other.inFlight > 0 && !fromWatchMenu))),
     );
     return typeof last === "object" ? last : null;
   }
@@ -640,6 +672,11 @@ export function createWatchMarks({
     }
     answer(one, change, false);
     show(one, stillPending(one), "settled");
+    // Another save's answer may have listed the key while this attempt was out.
+    if (write.inFlight === 0 && listed(one, write)) {
+      resolveMark(one, write);
+      return;
+    }
     write.raised = raiseLost(write.raised, {
       title: naming.title,
       episode: naming.episode,
@@ -688,14 +725,27 @@ export function createWatchMarks({
     one.inFlight -= 1;
     answer(one, noneLeft, outcome.ok, outcome.ok ? outcome.episodeWatches?.[0] : undefined);
     show(one, stillPending(one));
+    removalAnswered(one, "unwatch", naming, outcome);
+  }
 
+  /** A landed removal settles its own kind's lost one, and the other's only when it leaves no
+   *  watch to remove. */
+  function removalAnswered(
+    one: Mark,
+    removal: Removal,
+    naming: WatchNaming,
+    outcome: TitleWriteOutcome,
+  ): void {
     if (outcome.ok) {
-      one.lostRemoval?.resolve();
-      one.lostRemoval = null;
+      for (const kind of ["unwatch", "undo"] as const) {
+        if (kind !== removal && one.answered.watches > 0) continue;
+        one.lostRemoval[kind]?.resolve();
+        delete one.lostRemoval[kind];
+      }
       return;
     }
 
-    one.lostRemoval = raiseLost(one.lostRemoval, {
+    one.lostRemoval[removal] = raiseLost(one.lostRemoval[removal], {
       title: naming.title,
       episode: naming.episode,
       reference: outcome.reference,
@@ -739,18 +789,7 @@ export function createWatchMarks({
     one.inFlight -= 1;
     answer(one, oneFewer, outcome.ok, outcome.ok ? outcome.episodeWatches?.[0] : undefined);
     show(one, stillPending(one));
-
-    if (outcome.ok) {
-      one.lostRemoval?.resolve();
-      one.lostRemoval = null;
-      return;
-    }
-
-    one.lostRemoval = raiseLost(one.lostRemoval, {
-      title: naming.title,
-      episode: naming.episode,
-      reference: outcome.reference,
-    });
+    removalAnswered(one, "undo", naming, outcome);
   }
 
   /**
@@ -768,11 +807,9 @@ export function createWatchMarks({
    * ── One key, and its own map ─────────────────────────────────────────────────────
    *
    * The key names the press and is reused by the toast's *Try again*, exactly as `mark`'s
-   * is. It is **not** kept on any episode's `Mark`, because it is not any episode's: the
-   * pressed row may not even be in the set (a gap behind a watched row is the case), and
-   * an episode carrying two writes' keys in one field is two writes that would take each
-   * other's toast down. `upToWrites` is that separate home, keyed by the episode
-   * pressed.
+   * is. `upToWrites` holds it, keyed by the episode pressed, which may not even be in the
+   * set (a gap behind a watched row is the case). Each covered episode's `pressed` holds
+   * its own share, under the key its row is stored with.
    *
    * ── Rows arrive settled, and nothing draws ───────────────────────────────────────
    *
@@ -787,12 +824,20 @@ export function createWatchMarks({
    * (`markWatchedUpTo`), so there is exactly one thing that can be lost and exactly
    * one thing to say about it. `raise()` is called once, here, and the per-episode marks
    * are rolled back without raising any of their own.
+   *
+   * ── When a lost press says so ────────────────────────────────────────────────────
+   *
+   * When an episode it covered shows unwatched, the presses still out counted, and no *Undo*
+   * or *Unwatch* of it was pressed after this one. The alert goes once each such episode has
+   * its watch: a later bulk save covered it, or an answer listed the lost press's row.
    */
   async function markUpTo(
     through: WatchSubject,
     covered: readonly WatchSubject[],
     naming: WatchNaming,
     onRetry?: () => (press: UpToPress) => void,
+    /** *Try again*'s: the lost press's own key. */
+    sentKey?: string,
   ): Promise<UpToPress | null> {
     if (painting) return null;
     // Before anything is marked, not after. A film has no episode list and so no control
@@ -807,28 +852,35 @@ export function createWatchMarks({
     }
 
     const id = idOf(through);
-    const write = upToWrites.get(id) ?? { key: null, raised: null };
+    const write = upToWrites.get(id) ?? { key: null, lost: null };
     upToWrites.set(id, write);
 
-    write.key ??= mintKey();
-    const sourceKey = write.key;
+    const sourceKey = sentKey ?? (write.key ??= mintKey());
     const attemptedRetry = write.retryLanded;
 
     // Every covered row, optimistically watched and settled.
     const marked = covered.map((subject) => {
       const one = ensure(subject, UNSEEN);
+      const share: WatchWrite = {
+        sourceKey: `${sourceKey}:${subject.episodeId}`,
+        onlyIfUnwatched: true,
+        inFlight: 1,
+        saved: false,
+        raised: null,
+        landed: [],
+        filled: () => filled(write, one),
+      };
       const atLeastOne: Change = (before) =>
-        before.watches > 0 ? before : appendWatch(before, `${sourceKey}:${subject.episodeId}`);
+        before.watches > 0 ? before : appendWatch(before, share.sourceKey);
+      one.pressed.push(share);
       press(one, atLeastOne, one.view.watched ? one.view.phase : "settled", one.view.pending || !one.view.watched);
-      return { one, atLeastOne };
+      return { one, atLeastOne, share };
     });
 
     const outcome = await send(through.libraryEntryId, "mark-watched-up-to", () =>
       writer.recordUpTo({ libraryEntryId: through.libraryEntryId, upToEpisodeId, sourceKey }),
     );
 
-    // A shared key can fill a new gap on its second attempt.
-    const news = write.key === sourceKey;
     const readings = new Map<Mark, EpisodeWatchReading>();
     if (outcome.ok) {
       for (const reading of outcome.episodeWatches ?? []) {
@@ -838,24 +890,26 @@ export function createWatchMarks({
       }
     }
     for (const [one, reading] of readings) {
-      one.answered = reading;
+      take(one, reading);
       resolveLostTicks(one);
     }
-    for (const { one, atLeastOne } of marked) {
-      answer(one, atLeastOne, news && outcome.ok, readings.get(one));
-      if (news && outcome.ok && !outcome.episodeWatches) resolveLostTicks(one);
+    const left: Mark[] = [];
+    for (const { one, atLeastOne, share } of marked) {
+      share.inFlight = 0;
+      answer(one, atLeastOne, outcome.ok, readings.get(one));
+      if (outcome.ok && !outcome.episodeWatches) resolveLostTicks(one);
       show(one, stillPending(one));
       readings.delete(one);
+      if (!outcome.ok && leftUndone(one, share)) left.push(one);
+      // Saved, or nothing to say about it: either way it is no longer a press to settle.
+      else one.pressed = one.pressed.filter((other) => other !== share);
     }
     for (const one of readings.keys()) show(one, stillPending(one));
-    if (!news) return null;
 
     if (outcome.ok) {
-      write.key = null;
-      if (write.raised) {
-        write.raised.resolve();
-        write.raised = null;
-      }
+      if (write.key === sourceKey) write.key = null;
+      write.lost?.raised.resolve();
+      write.lost = null;
       const press = {
         libraryEntryId: through.libraryEntryId,
         sourceKey,
@@ -871,18 +925,39 @@ export function createWatchMarks({
     }
 
     if (write.retryLanded === attemptedRetry) delete write.retryLanded;
+    if (left.length === 0) return null;
     // One toast per lost write, not one per attempt — and here, not one per episode.
-    write.raised = raiseLost(write.raised, {
-      title: naming.title,
-      episode: naming.episode,
-      reference: outcome.reference,
-      retry() {
-        if (write.key !== sourceKey || painting) return;
+    const standing = write.lost?.raised.standing() ? write.lost : null;
+    write.lost = {
+      raised: raiseLost(standing?.raised, {
+        title: naming.title,
+        episode: naming.episode,
+        reference: outcome.reference,
+        retry() {
+          if (!painting) write.lost?.again();
+        },
+      }),
+      missing: new Set([...(standing?.missing ?? []), ...left]),
+      again() {
         write.retryLanded = onRetry?.();
-        void markUpTo(through, covered, naming, onRetry);
+        void markUpTo(through, covered, naming, onRetry, sourceKey);
       },
-    });
+    };
     return null;
+  }
+
+  /** Whether a lost bulk press is why this episode shows unwatched, and nothing since took it back. */
+  function leftUndone(one: Mark, share: WatchWrite): boolean {
+    const since = one.pressed.slice(one.pressed.indexOf(share) + 1);
+    return !one.view.watched && !since.some((other) => typeof other === "function");
+  }
+
+  /** An episode a lost bulk press left out has its watch: the alert goes with the last one. */
+  function filled(write: UpToWrite, one: Mark): void {
+    write.lost?.missing.delete(one);
+    if (write.lost?.missing.size !== 0) return;
+    write.lost.raised.resolve();
+    write.lost = null;
   }
 
   async function markStroke(
@@ -957,7 +1032,7 @@ export function createWatchMarks({
     for (const [episodeId, reading] of byEpisode) {
       const one = ensure({ libraryEntryId: stroke.libraryEntryId, episodeId }, UNSEEN);
       one.written = true;
-      one.answered = reading;
+      take(one, reading);
       show(one, stillPending(one));
     }
     if (outcome.ok) return;
@@ -1035,7 +1110,7 @@ export function createWatchMarks({
     rewatch: (subject, naming) => mark(subject, naming, undefined, true),
     unwatch,
     undo,
-    markUpTo,
+    markUpTo: (through, covered, naming) => markUpTo(through, covered, naming),
     markStroke,
     undoUpTo,
 
