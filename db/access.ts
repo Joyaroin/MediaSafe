@@ -6065,8 +6065,8 @@ export interface AddToListOutcome {
  * with itself. A plain append does not need that deferral — it only needs the read of
  * the current maximum and the insert to happen together, which is what the transaction
  * below is for. `coalesce(max(position), 0) + 1` is deterministic for an empty list (the
- * first title lands at `1`) and never touches a row already there, which is the acceptance
- * criterion this exists to meet: *existing positions do not shuffle*.
+ * first title lands at `1`), and an add with no place never touches a row already there,
+ * which is the acceptance criterion this exists to meet: *existing positions do not shuffle*.
  *
  * ── A place, which only a take-off's Undo sends — issue #782 ──────────────────────────
  *
