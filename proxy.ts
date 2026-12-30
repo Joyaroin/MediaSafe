@@ -58,7 +58,7 @@ import { carriesSessionCookie } from "@/lib/session-cookie";
  * looks up itself and answers 404 without (`app/api/calendar/[feed]/route.ts`).
  */
 export function proxy(request: NextRequest): NextResponse {
-  if (carriesSessionCookie(request) || request.method) return NextResponse.next();
+  if (carriesSessionCookie(request)) return NextResponse.next();
 
   /**
    * A Server Action is answered here, in the form Next's router reads as a redirect (issue
