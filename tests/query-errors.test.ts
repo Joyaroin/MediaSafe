@@ -307,6 +307,40 @@ describe("a query Postgres never answered", () => {
     expectNoneOf(thrown, [value]);
   });
 
+  /** A statement whose session ends itself, and the sleep is where Postgres notices. */
+  const cutsItsConnection = (value: string) =>
+    sql`select pg_terminate_backend(pg_backend_pid()), pg_sleep(60), ${value}::text`;
+
+  it("on its own, with its connection cut midway, holds no value", async () => {
+    const value = madeUp();
+    const pool = createPool(testDatabase.connectionString());
+
+    const thrown = await thrownBy(() => drizzle(pool).execute(cutsItsConnection(value)));
+
+    expect(queryError(thrown).cause.code).toBe("57P01");
+    expectNoneOf(thrown, [value]);
+    await pool.end();
+  });
+
+  it("in a transaction, with its connection cut midway, holds no value", async () => {
+    const value = madeUp();
+    const pool = createPool(testDatabase.connectionString());
+    // Drizzle leaves a transaction's client with no listener, so its `error` would be
+    // uncaught: that is the other thing a reader of the log gets.
+    const raised = new Promise((resolve) =>
+      pool.on("connect", (client) => client.on("error", resolve)),
+    );
+
+    const thrown = await thrownBy(() =>
+      drizzle(pool).transaction(async (tx) => tx.execute(cutsItsConnection(value))),
+    );
+
+    // The `rollback` fails too, and is what comes out.
+    expect(queryError(thrown).query).toContain("rollback");
+    expectNoneOf([thrown, await raised], [value]);
+    await pool.end();
+  });
+
   // Not by way of a query: after a value the driver can't serialise, the next query fails
   // too, on another pool.
   it("that failed in the driver loses the driver's words, unless they are its own", () => {
