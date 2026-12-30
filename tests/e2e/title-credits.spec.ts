@@ -119,11 +119,27 @@ const layoutTop = (locator: Locator) =>
     return top;
   });
 
-/** The line's height, and how far under its top the progress starts. */
-async function shape(page: Page): Promise<{ tall: number; under: number }> {
+/** The words in the line that are set on more than one line, and how many rows of services. */
+const wrapped = (page: Page) =>
+  line(page).evaluate((el) => {
+    const texts: string[] = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
+      if (tops.size > 1) texts.push(node.textContent!);
+    }
+    const rows = new Set([...el.querySelectorAll("li")].map((li) => li.offsetTop)).size;
+    return { texts, rows: Math.max(rows, 1) };
+  });
+
+/** The line's height and whether it wraps, and how far under its top the progress starts. */
+async function shape(page: Page) {
   return {
     tall: await line(page).evaluate((el: HTMLElement) => el.offsetHeight),
     under: (await layoutTop(progress(page))) - (await layoutTop(line(page))),
+    ...(await wrapped(page)),
   };
 }
 
@@ -462,7 +478,14 @@ async function everyWidth(page: Page, under: number[], state: string): Promise<v
     await page.setViewportSize({ width, height: width < 1024 ? 844 : 900 });
     const now = await shape(page);
     under[at] ??= now.under;
-    expect({ state, width, ...now }).toEqual({ state, width, tall: 44, under: under[at] });
+    expect({ state, width, ...now }).toEqual({
+      state,
+      width,
+      tall: 44,
+      under: under[at],
+      texts: [],
+      rows: 1,
+    });
     await neverSideways(page);
   }
 }
@@ -551,7 +574,7 @@ test("a line that does not fit scrolls by touch and by keyboard", async ({ page,
   await line(page).evaluate((el) => el.scrollTo({ left: 0, behavior: "instant" }));
   await expect.poll(across).toBe(0);
   // Tab from the control before it, as a reader reaches it.
-  await page.getByRole("button", { name: "More actions" }).focus();
+  await page.getByLabel("More actions").focus();
   await page.keyboard.press("Tab");
   await expect(line(page)).toBeFocused();
   await page.keyboard.press("ArrowRight");
@@ -634,11 +657,29 @@ test("a Try again whose request is lost shows the failed line again, and can be 
   await expect(service(page, "Netflix")).toBeVisible(WAIT);
 });
 
+/** Keeps the body of every answer the page's own code is given to a POST. */
+const keepAnswers = (page: Page) =>
+  page.addInitScript(() => {
+    const kept: string[] = [];
+    const real = window.fetch;
+    Object.assign(window, {
+      kept,
+      fetch: async (...args: Parameters<typeof fetch>) => {
+        const response = await real(...args);
+        if (args[1]?.method === "POST") void response.clone().text().then((body) => kept.push(body));
+        return response;
+      },
+    });
+  });
+const answers = (page: Page) =>
+  page.evaluate(() => (window as unknown as { kept: string[] }).kept.join(""));
+
 test("a Try again that is never answered ends in the failed line, whatever lands later", async ({
   page,
   tmdb,
 }) => {
   await artwork(page);
+  await keepAnswers(page);
   await page.goto(await show(tmdb, { providers: "fails once" }));
   await expect(tryAgain(page)).toBeVisible(WAIT);
   await ready(tryAgain(page));
@@ -655,10 +696,10 @@ test("a Try again that is never answered ends in the failed line, whatever lands
   expect(await places(page)).toEqual(before);
 
   // The answer lands after all, and the line stays as it said.
-  const landed = page.waitForResponse((response) => response.request().method() === "POST");
   await held[0]!.continue();
-  await (await landed).finished();
-  await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
+  await expect.poll(() => answers(page), WAIT).toContain("Netflix");
+  // And past what React would draw of it.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 200))));
   await expect(tryAgain(page)).toBeVisible();
   await expect(service(page, "Netflix")).toHaveCount(0);
 
