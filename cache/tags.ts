@@ -437,6 +437,8 @@ export const UNCACHED_READS = {
     "The search screen's already-added check, read against a set of keys that changes per query. The key would be the query, so the hit rate is the odds of the same reader searching the same thing twice.",
   listStoppedShows:
     "You's Shows you stopped: the account's abandoned shows, a handful of rows on the library_entry user index. Its one write, Start again, re-renders You from the action's own response, and an uncached read is the one that cannot hand back the tile the reader just took off the rail.",
+  readEpisodeWatches:
+    "Read in a watch write's own transaction, so its answer carries the counts that write left (issue #742). A cached count could be the one from before the write.",
   readTitleState:
     "Read in a watch, stop or pick-up's own transaction, and again when that write's answer was lost (issue #713). Both want the state as the database has it at that instant; a cached one could be the state from before the write.",
   resolveSeedUserId:
