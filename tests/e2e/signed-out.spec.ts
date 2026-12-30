@@ -752,8 +752,9 @@ async function pressWithNoCookie(
   await page.context().clearCookies();
   const answer = answered(page);
   await press();
-  expect((await answer).headers()["x-action-redirect"]).toBe("/sign-in;push");
   await expectQuietSignIn(page, { lost });
+  // It was the press's action that was answered, and by a redirect to sign-in.
+  expect((await answer).headers()["x-action-redirect"]).toBe("/sign-in;push");
   // A fresh load, so focus starts at the top of it.
   expect(
     await page.evaluate(() => ({
