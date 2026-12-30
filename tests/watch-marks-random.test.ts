@@ -183,7 +183,67 @@ function world(draw: Draw, firstEpisodeWatched = false) {
 
   let minted = 0;
   const failures = createWriteFailureStore();
-  const marks = createWatchMarks({ writer, failures, mintKey: () => `key-${(minted += 1)}` });
+
+  /* A press the store drops changes neither the screen nor what it should show. So each press
+     that must save is checked as it is made: it asks for its own save, and no other. One rightly
+     asks for nothing yet: a stroke's *Undo* while the stroke is unanswered. It reaches the store,
+     and this check, once that answer hands it what to take back, which is checked too. */
+  let dropped: string | null = null;
+  let asked: { save: string; sourceKey: string; outcome: Promise<TitleWriteOutcome> }[] = [];
+  const heard = Object.fromEntries(
+    Object.entries(writer).map(([save, send]) => [
+      save,
+      (params: Record<string, string>) => {
+        const of = save === "undoUpTo"
+          ? params.sourceKey
+          : params.episodeId ?? params.upToEpisodeId ?? params.sourceKey;
+        const outcome = send(params as never);
+        asked.push({
+          save: `${save} ${key(params.libraryEntryId, of)}`,
+          sourceKey: params.sourceKey,
+          outcome,
+        });
+        return outcome;
+      },
+    ]),
+  ) as unknown as WatchWriter;
+  const store = createWatchMarks({
+    writer: heard,
+    failures,
+    mintKey: () => `key-${(minted += 1)}`,
+  });
+
+  function saves<Answer>(press: () => Answer, ...oneOf: string[]): Answer {
+    asked = [];
+    const answer = press();
+    const got = asked.map((one) => one.save);
+    if (got.length !== 1 || !oneOf.includes(got[0])) {
+      dropped ??= `a press that must save "${oneOf.join('" or "')}" saved ${JSON.stringify(got)}`;
+    }
+    return answer;
+  }
+
+  /** Keys whose answer handed back an Undo: a second press with one is the same save, and has none. */
+  const handed = new Set<string>();
+  const idOf = (one: WatchSubject) => key(one.libraryEntryId, one.episodeId!);
+  const marks: typeof store = {
+    ...store,
+    mark: (on, ...rest) => saves(() => store.mark(on, ...rest), `record ${idOf(on)}`),
+    unwatch: (on, names) => saves(() => store.unwatch(on, names), `remove ${idOf(on)}`),
+    undo: (on, names) => saves(() => store.undo(on, names), `undo ${idOf(on)}`),
+    undoUpTo: (one, names) =>
+      saves(() => store.undoUpTo(one, names), `undoUpTo ${key(one.libraryEntryId, one.sourceKey)}`),
+    async markUpTo(on, ...rest) {
+      const pressing = saves(() => store.markUpTo(on, ...rest), `recordUpTo ${idOf(on)}`);
+      const [save] = asked;
+      if (!save) return pressing;
+      const landed = save.outcome.then(({ ok }) => ok, () => false);
+      const press = await pressing;
+      if (press) handed.add(save.sourceKey);
+      else if ((await landed) && !handed.has(save.sourceKey)) dropped ??= `no Undo for ${idOf(on)}`;
+      return press;
+    },
+  };
 
   const subject = (title: string, episode: string): WatchSubject => ({
     libraryEntryId: title,
@@ -388,7 +448,11 @@ function world(draw: Draw, firstEpisodeWatched = false) {
     for (const failure of failures.get()) {
       if (!failure.retry) continue;
       // The alert stays up while the save is tried again, so it can be pressed twice.
-      add("try again", `try again ${failure.title} ${failure.episode}`, failure.retry);
+      const { retry } = failure;
+      const of = key(failure.title, failure.episode!);
+      add("try again", `try again ${failure.title} ${failure.episode}`, () =>
+        saves(retry, ...["record", "recordUpTo"].map((save) => `${save} ${of}`)),
+      );
     }
 
     return list;
@@ -454,6 +518,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
 
   /** The first episode that shows something else than it should, in words. */
   function wrong(): string | null {
+    if (dropped !== null) return dropped;
     const expected = soon();
     for (const title of TITLES) {
       for (const { id } of EPISODES) {

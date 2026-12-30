@@ -59,6 +59,26 @@ const MAX_REQUEST_LOOKUPS = 1024;
 // mark beyond the Date range for those pods while leaving the revision readable here.
 const ORDERED_STALE_PREFIX = "9000000000000000.";
 
+// A clear made by an older version has no place in the order, so nothing can be stored
+// against it. The first script to meet one gives it the next place: later than every read
+// already begun, whose store is still refused, and no later than the reads after it. For
+// a script whose KEYS are the epoch, the revision, the entry, then each tag's two keys.
+const ORDER_OLD_CLEARS = `
+  local prefix = '${ORDERED_STALE_PREFIX}'
+  local ordered
+  for i = 4, #KEYS, 2 do
+    local stale = redis.call('GET', KEYS[i])
+    if redis.call('EXISTS', KEYS[i + 1]) == 1 or (stale and string.sub(stale, 1, #prefix) ~= prefix) then
+      if not ordered then
+        redis.call('INCR', KEYS[2])
+        ordered = prefix .. redis.call('GET', KEYS[2])
+      end
+      redis.call('SET', KEYS[i], ordered, 'EX', ${TAG_TTL_SECONDS})
+      redis.call('DEL', KEYS[i + 1])
+    end
+  end
+`;
+
 // One Valkey round trip both reads the cache and observes the last clear. The epoch
 // makes a Valkey reset invalidate proofs that are still in flight in a pod.
 const LOOKUP = `
@@ -67,6 +87,7 @@ const LOOKUP = `
     epoch = ARGV[1]
     redis.call('SET', KEYS[1], epoch)
   end
+  ${ORDER_OLD_CLEARS}
   return {epoch, redis.call('GET', KEYS[2]) or '0', redis.call('GET', KEYS[3])}
 `;
 
@@ -83,17 +104,15 @@ const CLEAR = `
 
 const STORE = `
   if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-  local prefix = '${ORDERED_STALE_PREFIX}'
-  for i = 3, #KEYS, 2 do
+  ${ORDER_OLD_CLEARS}
+  for i = 4, #KEYS, 2 do
     local stale = redis.call('GET', KEYS[i])
-    if redis.call('EXISTS', KEYS[i + 1]) == 1 then return 0 end
     if stale then
-      if string.sub(stale, 1, #prefix) ~= prefix then return 0 end
       local cleared = tonumber(string.sub(stale, #prefix + 1))
       if not cleared or cleared > tonumber(ARGV[2]) then return 0 end
     end
   end
-  redis.call('SET', KEYS[2], ARGV[3], 'EX', ARGV[4])
+  redis.call('SET', KEYS[3], ARGV[3], 'EX', ARGV[4])
   return 1
 `;
 
@@ -197,10 +216,12 @@ export function createCacheHandler({ url, prefix = "mediasafe:", report = report
         try {
           const [epoch, revision, raw] = /** @type {[string, string, string | null]} */ (
             await client.eval(LOOKUP, {
-              keys: [epochKey, revisionKey, entryKey(key)],
+              keys: [epochKey, revisionKey, entryKey(key), ...new Set(lookup.tags.flatMap(tagKeys))],
               arguments: [randomUUID()],
             })
           );
+          // Before the entry is read, so that one that can't be read is replaced.
+          lookup.order = { epoch, revision };
           let entry = null;
           if (raw !== null) {
             const cached = /** @type {StoredEntry} */ (deserialize(raw));
@@ -217,7 +238,6 @@ export function createCacheHandler({ url, prefix = "mediasafe:", report = report
               }
             }
           }
-          lookup.order = { epoch, revision };
           if (ctx?.fetchIdx === undefined && entry) lookup.hit = entry.value;
           return entry && { lastModified: entry.lastModified, value: entry.value };
         } catch (error) {
@@ -249,7 +269,7 @@ export function createCacheHandler({ url, prefix = "mediasafe:", report = report
           /** @type {StoredEntry} */
           const entry = { ...lookup.order, lastModified: Date.now(), tags, value: data };
           await client.eval(STORE, {
-            keys: [epochKey, entryKey(key), ...checks.flatMap(tagKeys)],
+            keys: [epochKey, revisionKey, entryKey(key), ...checks.flatMap(tagKeys)],
             arguments: [entry.epoch, entry.revision, serialize(entry), String(ENTRY_TTL_SECONDS)],
           });
         } catch (error) {

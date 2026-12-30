@@ -114,11 +114,22 @@ const undo = async () => {
   await settle();
 };
 
-beforeEach(() => {
+function clear() {
   held.length = 0;
   for (const failure of writeFailures.get()) writeFailures.dismiss(failure.id);
   actionToasts.begin();
-});
+}
+beforeEach(clear);
+
+/** Nothing out, no alert and no bar, and the seed's own draws. */
+function startOver(seed: number) {
+  clear();
+  let state = seed;
+  return (below: number) => {
+    state = (state * 48271) % 2147483647;
+    return state % below;
+  };
+}
 
 describe("a lost move's alert", () => {
   it("is one per title: a second title's loss raises its own while the first's stands", async () => {
@@ -182,6 +193,72 @@ describe("a lost move's alert", () => {
     page.move("Heat", 3);
     await answer("land");
     expect(alerts()).toEqual([]);
+  });
+});
+
+describe("a lost take-off's alert", () => {
+  /** Taken off, put back, and taken off again while the add is out. */
+  async function takenOffTwice() {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Heat");
+    await answer("land");
+    await undo();
+    page.takeOff("Heat");
+    await answer("land"); // the add
+    return page;
+  }
+
+  it("stands when the move of an Undo pressed before it lands, and its Try again takes the title off", async () => {
+    const page = await takenOffTwice();
+    await answer("lose"); // the second take-off
+    expect(alerts()).toEqual(["Heat"]);
+    await answer("land"); // the Undo's move
+    expect(alerts()).toEqual(["Heat"]);
+    expect(page.shown()).toEqual(["Heat", "Ronin", "Fargo"]);
+
+    await tryAgain("Heat");
+    expect(held.map((one) => one.sent)).toEqual(["remove Heat"]);
+    await answer("land");
+    expect(alerts()).toEqual([]);
+    expect(page.shown()).toEqual(["Ronin", "Fargo"]);
+  });
+
+  it("stands when that move is lost too, and still takes the title off", async () => {
+    await takenOffTwice();
+    await answer("lose");
+    await answer("lose");
+
+    expect(alerts()).toEqual(["Heat"]);
+    await tryAgain("Heat");
+    expect(held.map((one) => one.sent)).toEqual(["remove Heat"]);
+  });
+
+  it("replaces the alert of an Undo lost before it", async () => {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Heat");
+    await answer("land");
+    await undo();
+    await answer("land"); // the add
+    await answer("lose"); // the move back
+    const [older] = writeFailures.get();
+    page.takeOff("Heat");
+    await answer("lose");
+
+    expect(alerts()).toEqual(["Heat"]);
+    expect(writeFailures.get()[0].id).not.toBe(older.id);
+    await tryAgain("Heat");
+    expect(held.map((one) => one.sent)).toEqual(["remove Heat"]);
+  });
+
+  it("is not raised a second time when Try again is lost", async () => {
+    const page = open("Heat", "Ronin");
+    page.takeOff("Heat");
+    await answer("lose");
+    const [first] = writeFailures.get();
+    await tryAgain("Heat");
+    await answer("lose");
+
+    expect(writeFailures.get().map((one) => one.id)).toEqual([first.id]);
   });
 });
 
@@ -284,6 +361,56 @@ describe("once every answer is in, the order on screen is the server's", () => {
     expect(page.shown()).toEqual(wire.server);
   });
 
+  it("undoes a second take-off to where the reader had moved the title since the first Undo", async () => {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Heat");
+    await answer("land");
+    await undo();
+    page.move("Heat", 3);
+    page.takeOff("Heat");
+    while (held.length > 0) await answer("land");
+    await undo();
+    while (held.length > 0) await answer("land");
+
+    expect(wire.server).toEqual(["Ronin", "Fargo", "Heat"]);
+    expect(page.shown()).toEqual(wire.server);
+  });
+
+  it("undoes a third take-off to the title's place, after the first Undo's move was answered", async () => {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Heat");
+    await answer("land");
+    await undo();
+    page.takeOff("Heat");
+    await answer("land"); // the add
+    await answer("land"); // the second take-off
+    await undo();
+    await answer("land"); // the first Undo's move, refused: the title is off
+    page.takeOff("Heat");
+    while (held.length > 0) await answer("land");
+    await undo();
+    while (held.length > 0) await answer("land");
+
+    expect(wire.server).toEqual(["Heat", "Ronin", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+  });
+
+  it("undoes a second take-off to the first Undo's place, though another title's move shifted it", async () => {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Heat");
+    await answer("land");
+    await undo();
+    page.move("Fargo", 1);
+    expect(page.shown()).toEqual(["Fargo", "Heat", "Ronin"]);
+    page.takeOff("Heat");
+    while (held.length > 0) await answer("land");
+    await undo();
+    while (held.length > 0) await answer("land");
+
+    expect(wire.server).toEqual(["Heat", "Fargo", "Ronin"]);
+    expect(page.shown()).toEqual(wire.server);
+  });
+
   it("leaves a title at the end when its move back is lost, and its Try again moves it", async () => {
     const page = open("Heat", "Ronin", "Fargo");
     page.takeOff("Heat");
@@ -368,17 +495,121 @@ describe("once every answer is in, the order on screen is the server's", () => {
     expect(page.shown()).toEqual(wire.server);
   });
 
+  it("puts every title where the presses say, in any order of take-off, move and Undo", async () => {
+    const reached = { again: 0, undone: 0, moved: 0 };
+    for (let seed = 1; seed <= 500; seed += 1) {
+      const random = startOver(seed);
+      const page = open("Heat", "Ronin", "Fargo", "Alien");
+      // Each press done at once and whole, to a list of its own.
+      const said = ["Heat", "Ronin", "Fargo", "Alien"];
+      const cameOff = new Map<string, number>();
+      let busy = "";
+
+      for (let step = 0; step < 30; step += 1) {
+        // One title at a time: an Undo's move is sent behind another title's, and says so.
+        if (held.length === 0) busy = "";
+        const name = busy || said[random(said.length)];
+        const at = said.indexOf(name);
+        const roll = random(6);
+        if (roll <= 1 && at !== -1) {
+          if (held.length > 0) reached.again += 1;
+          page.takeOff(name);
+          cameOff.set(name, at);
+          said.splice(at, 1);
+          busy = name;
+        } else if (roll === 2 && at !== -1) {
+          const to = random(said.length);
+          page.move(name, to + 1);
+          said.splice(at, 1);
+          said.splice(to, 0, name);
+          busy = name;
+          reached.moved += 1;
+        } else if (roll === 3 && actionToasts.get().offer && (!busy || at === -1)) {
+          const off = actionToasts.get().offer!.title!;
+          if (busy && off !== busy) continue;
+          await undo();
+          said.splice(cameOff.get(off)!, 0, off);
+          busy = off;
+          reached.undone += 1;
+        } else if (held.length > 0) {
+          await answer("land");
+        }
+        expect(page.shown(), `seed ${seed}, step ${step}`).toEqual(said);
+      }
+      while (held.length > 0) await answer("land");
+
+      expect(wire.server, `seed ${seed}`).toEqual(said);
+      expect(page.shown(), `seed ${seed}`).toEqual(said);
+      expect(alerts(), `seed ${seed}`).toEqual([]);
+    }
+    for (const [what, times] of Object.entries(reached)) expect(times, what).toBeGreaterThan(100);
+  });
+
+  it("says every lost write of a title it still holds, until a later press or the reader answers it", async () => {
+    let lost = 0;
+    for (let seed = 1; seed <= 500; seed += 1) {
+      const random = startOver(seed);
+      const page = open("Heat", "Ronin", "Fargo");
+      const titleOf = (request: Request) => request.sent.split(" ")[1];
+      /** The press each write out belongs to, and each title's newest. */
+      const pressOf = new Map<Request, number>();
+      const newest = new Map<string, number>();
+      /** Titles whose newest press was lost, with its alert not yet answered. */
+      const unsaved = new Set<string>();
+      let press = 0;
+      const pressing = async (name: string, act: () => unknown) => {
+        const before = held.length;
+        await act();
+        if (held.length === before) return;
+        newest.set(name, (press += 1));
+        unsaved.delete(name);
+        pressOf.set(held.at(-1)!, press);
+      };
+
+      for (let step = 0; step < 60; step += 1) {
+        const names = page.shown();
+        const name = names[random(names.length)];
+        const roll = random(8);
+        if (roll <= 1 && names.length > 0) await pressing(name, () => page.takeOff(name));
+        else if (roll === 2 && names.length > 0) {
+          await pressing(name, () => page.move(name, 1 + random(names.length)));
+        } else if (roll === 3 && actionToasts.get().offer) {
+          await pressing(actionToasts.get().offer!.title!, undo);
+        } else if (roll === 4 && alerts().length > 0) {
+          const again = alerts()[random(alerts().length)];
+          await pressing(again, () => tryAgain(again));
+        } else if (roll === 5 && alerts().length > 0) {
+          const failure = writeFailures.get()[random(alerts().length)];
+          writeFailures.dismiss(failure.id);
+          if (!alerts().includes(failure.title)) unsaved.delete(failure.title);
+        } else if (held.length > 0) {
+          const request = held[0];
+          const title = titleOf(request);
+          const of = pressOf.get(request)!;
+          const out = held.length;
+          const lose = random(2) === 0;
+          await answer(lose ? "lose" : "land");
+          // The Undo's move goes out as its add is answered, and is the same press.
+          if (held.length === out) pressOf.set(held.at(-1)!, of);
+          const moot = request.sent.startsWith("move") && !wire.server.includes(title);
+          if (lose && !moot) {
+            lost += 1;
+            expect(alerts(), `seed ${seed}, step ${step}: ${request.sent}`).toContain(title);
+            if (of === newest.get(title)) unsaved.add(title);
+          }
+        }
+        for (const title of unsaved) {
+          expect(alerts(), `seed ${seed}, step ${step}: ${title}`).toContain(title);
+        }
+      }
+    }
+    expect(lost).toBeGreaterThan(1000);
+  });
+
   it("holds after any mix of moves, losses, retries, take-offs and undos", async () => {
     const reached = { lost: 0, retried: 0, takenOff: 0, putBack: 0, overlapped: 0 };
     for (let seed = 1; seed <= 300; seed += 1) {
-      held.length = 0;
-      for (const failure of writeFailures.get()) writeFailures.dismiss(failure.id);
-      actionToasts.begin();
-      let state = seed;
-      const random = (below: number) => {
-        state = (state * 48271) % 2147483647;
-        return state % below;
-      };
+      const random = startOver(seed);
       const page = open("Heat", "Ronin", "Fargo", "Alien", "Brazil");
 
       for (let step = 0; step < 40; step += 1) {

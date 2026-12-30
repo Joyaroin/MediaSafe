@@ -45,18 +45,39 @@ export function useTakeOff(
   const [list] = useState(() =>
     "list" in props ? props.list : createListOrder(props.order, props.setOrder),
   );
-  const lost = useRef(new Map<string, WriteFailureHandle>());
+  const lost = useRef(new Map<string, { handle: WriteFailureHandle; press: Press }>());
   const removing = useRef(new Set<string>());
-  /** The titles an Undo is putting back now, and the place each is going to. */
-  const returning = useRef(new Map<string, number>());
+  const presses = useRef(0);
 
-  function raiseLost(title: ListDetailTitleRow, reference: string | null, retry: () => void) {
-    if (lost.current.get(title.titleId)?.standing()) return;
-    lost.current.set(title.titleId, writeFailures.raise({ title: title.name, reference, retry }));
+  function pressed(does: Press["does"]): Press {
+    return { number: (presses.current += 1), does };
   }
 
-  function settleLost(title: ListDetailTitleRow) {
-    lost.current.get(title.titleId)?.resolve();
+  /* One alert per title, and it is the newest press's. An Undo's move is sent after its add
+     is answered, so it can be answered after a take-off pressed since: neither its landing
+     nor its loss may take that press's alert down. */
+
+  function raiseLost(
+    title: ListDetailTitleRow,
+    press: Press,
+    reference: string | null,
+    retry: () => void,
+  ) {
+    const raised = lost.current.get(title.titleId);
+    if (raised?.handle.standing()) {
+      if (raised.press.number > press.number || raised.press.does === press.does) return;
+      raised.handle.resolve();
+    }
+    lost.current.set(title.titleId, {
+      press,
+      handle: writeFailures.raise({ title: title.name, reference, retry }),
+    });
+  }
+
+  function settleLost(title: ListDetailTitleRow, press: Press) {
+    const raised = lost.current.get(title.titleId);
+    if (!raised || raised.press.number > press.number) return;
+    raised.handle.resolve();
     lost.current.delete(title.titleId);
   }
 
@@ -66,9 +87,12 @@ export function useTakeOff(
     const { titleId } = title;
     const position = list.shown().findIndex((one) => one.titleId === titleId) + 1 || cameOff;
     if (position === 0 || removing.current.has(titleId)) return;
-    const press = actionToasts.begin();
-    // Taken off again before it was back: the place it is going to is the one it came off.
-    const goingTo = returning.current.get(titleId);
+    const press = pressed("take off");
+    const bar = actionToasts.begin();
+    // Taken off again before it was back, and not moved by the reader since: the place an
+    // Undo is sending it to is the one it came off.
+    const move = list.moving(titleId);
+    const goingTo = move?.back ? move.position : undefined;
 
     removing.current.add(titleId);
     const answer = list.send({ kind: "take-off", titleId });
@@ -76,12 +100,12 @@ export function useTakeOff(
     // Where the server had it, which a move lost on the way here may not have been.
     const had = answer(outcome.ok) || position;
     if (!outcome.ok) {
-      raiseLost(title, outcome.reference, () => void takeOff(title, position));
+      raiseLost(title, press, outcome.reference, () => void takeOff(title, position));
       return;
     }
 
-    settleLost(title);
-    press.show({
+    settleLost(title, press);
+    bar.show({
       title: title.name,
       message: `Taken off ${listName}.`,
       undo: () => void putBack(title, goingTo ?? had),
@@ -90,12 +114,8 @@ export function useTakeOff(
 
   /** Undo: the title goes back in at the position it came off. */
   async function putBack(title: ListDetailTitleRow, position: number) {
-    returning.current.set(title.titleId, position);
-    await addBack(title, position).finally(() => returning.current.delete(title.titleId));
-  }
-
-  async function addBack(title: ListDetailTitleRow, position: number) {
-    const move = { kind: "move", titleId: title.titleId, position } as const;
+    const press = pressed("put back");
+    const move = { kind: "move", titleId: title.titleId, position, back: true } as const;
     const add = list.send({ kind: "add", title });
     const ahead = list.send(move);
 
@@ -104,13 +124,13 @@ export function useTakeOff(
     ahead(false);
     add(added.ok);
     if (!added.ok) {
-      raiseLost(title, added.reference, () => void putBack(title, position));
+      raiseLost(title, press, added.reference, () => void putBack(title, position));
       return;
     }
 
     // The reader has moved it since Undo. Their move was sent first, and this one would
     // override it.
-    if (list.moving(title.titleId)) return settleLost(title);
+    if (list.moving(title.titleId)) return settleLost(title, press);
 
     // The title is back on the list — at its end, which is where an add lands. A lost move
     // leaves it there, where the server has it.
@@ -119,22 +139,29 @@ export function useTakeOff(
     const held = answer(placed.ok);
     if (!placed.ok) {
       // Taken off again while the add was out, it has no place to lose.
-      if (held) raiseLost(title, placed.reference, () => void moveBack(title, position));
+      if (held) raiseLost(title, press, placed.reference, () => void moveBack(title, position));
       return;
     }
 
-    settleLost(title);
+    settleLost(title, press);
   }
 
   /** The retry for a put-back whose add landed and whose move did not. */
   async function moveBack(title: ListDetailTitleRow, position: number) {
+    const press = pressed("put back");
     const placed = await attemptReorder(listId, title.titleId, position);
-    if (!placed.ok) return raiseLost(title, placed.reference, () => void moveBack(title, position));
+    if (!placed.ok) return raiseLost(title, press, placed.reference, () => void moveBack(title, position));
     list.landed({ kind: "move", titleId: title.titleId, position });
-    settleLost(title);
+    settleLost(title, press);
   }
 
   return (title) => void takeOff(title);
+}
+
+/** A press on a title, numbered in the order made, and what losing it leaves undone. */
+interface Press {
+  readonly number: number;
+  readonly does: "take off" | "put back";
 }
 
 async function attemptRemove(

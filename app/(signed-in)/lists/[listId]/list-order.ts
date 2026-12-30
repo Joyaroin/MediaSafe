@@ -17,8 +17,16 @@ import type { ListDetailTitleRow } from "@/db/access";
  * taking a title off and putting it back (`take-off.ts`).
  */
 
+export interface ListMove {
+  readonly kind: "move";
+  readonly titleId: string;
+  readonly position: number;
+  /** An Undo's, sending the title back to where it came off: the reader did not choose it. */
+  readonly back?: true;
+}
+
 export type ListChange =
-  | { readonly kind: "move"; readonly titleId: string; readonly position: number }
+  | ListMove
   | { readonly kind: "take-off"; readonly titleId: string }
   | { readonly kind: "add"; readonly title: ListDetailTitleRow };
 
@@ -30,8 +38,8 @@ export interface ListOrder {
    * with the place the server had the title before this write, `0` if it did not hold it.
    */
   send(change: ListChange): (landed: boolean) => number;
-  /** Whether a move of this title is still out. */
-  moving(titleId: string): boolean;
+  /** The newest move of this title still out, if one is. */
+  moving(titleId: string): ListMove | undefined;
   /** A write that was not shown while it was out, and landed. */
   landed(change: ListChange): void;
   /**
@@ -55,7 +63,11 @@ export function createListOrder(
   return {
     shown,
 
-    moving: (titleId) => out.some(({ change }) => change.kind === "move" && change.titleId === titleId),
+    moving: (titleId) =>
+      out
+        .map(({ change }) => change)
+        .filter((change) => change.kind === "move")
+        .findLast((change) => change.titleId === titleId),
 
     send(change) {
       const write = { change };
