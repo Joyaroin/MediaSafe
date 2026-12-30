@@ -60,6 +60,11 @@
   - **While a read is held** the page never finishes loading, so `goto` waits for `"commit"`. While
     the page streams, React can hold a hidden second copy of a section, so find its text inside
     `main`.
+- **A hold by real touch.** `tests/e2e/gestures.spec.ts`, *a hold takes no press from the
+  finger that opened it*, sends touches with CDP's `Input.dispatchTouchEvent`, so Chromium makes
+  the lifted finger's `mousedown` and `click` itself. It sends no `contextmenu` for a long press:
+  the test of Android's dispatches one. `tests/refuse-this-press.test.ts` is the same rule with
+  no browser.
 - **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
   and runs five seeded write sequences, comparing each answered press with a fresh tab.
   With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open
@@ -78,6 +83,9 @@
 - **TMDB.** The import tests in `tests/e2e/error-treatment.spec.ts` send a file to the server,
   which looks each title up on TMDB, and the search and unowned-title tests in
   `tests/e2e/signed-out.spec.ts` read from it. They need `TMDB_READ_ACCESS_TOKEN` in `.env`.
+  Specs that use the stand-in above (`tests/e2e/support/fake-title.ts`) need it set too, to any
+  value but an empty one: the server throws without it before it asks (`bearerToken` in
+  `tmdb/catalogue.ts`).
 - No test carries a timing or heavy-rendering tag.
 
 ## States to try a screen change in

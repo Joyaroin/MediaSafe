@@ -835,7 +835,11 @@ describe("the press has a trigger, and there is one of it", () => {
       /addEventListener\(\s*"pointerdown"/.test(codeOf(file)),
     );
 
-    expect(listening).toEqual([ROOT_CLIENT_COMPONENT]);
+    // The other one marks no press: it is on only after a hold has opened something, to
+    // hear the next press start (`refuseThisPress`, issue #731).
+    expect(listening.sort()).toEqual(
+      [ROOT_CLIENT_COMPONENT, "app/(signed-in)/library/use-hold-to-select.ts"].sort(),
+    );
   });
 
   /** The root layout renders `<html>` and holds the metadata. It stays a server component,

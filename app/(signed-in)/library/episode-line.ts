@@ -39,8 +39,8 @@ export const EPISODE_NUMBER = "bill-title w-6 shrink-0 text-bill-md leading-none
 /** The same numeral in `text` — the one episode that is up next. */
 export const EPISODE_NUMBER_UP_NEXT = "bill-title w-6 shrink-0 text-bill-md leading-none text-text";
 
-/** The name's cell, `16/500` (Control). `min-w-0` and the clamp inside it keep a long name
- *  from pushing the trailing slot off the row. */
+/** The name's cell, `16/500` (Control). `min-w-0` keeps a long name from pushing the trailing
+ *  slot off the row. */
 export const EPISODE_NAME_CELL = "min-w-0 flex-1 text-bill-xs font-medium";
 
 /** The date and length under an episode's name (`episodeFactsLine`). */

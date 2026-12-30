@@ -111,7 +111,7 @@ export function EpisodeRow({
             named it yet — not a licence to print the number a second time in its place. */}
         <span className={EPISODE_NAME_CELL}>
           <span
-            className={`block line-clamp-2 break-words ${
+            className={`block break-words ${
               nameClass ?? (upNext ? "font-semibold" : "")
             }`}
           >

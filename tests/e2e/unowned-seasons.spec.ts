@@ -5,6 +5,7 @@ import { readerDay } from "@/app/(signed-in)/up-next/upcoming-grouping";
 import * as schema from "@/db/schema";
 
 import { signIn, withDb } from "./support/ended-session";
+import { expectFourLineNameShownWhole } from "./support/episode-name";
 import { test } from "./support/fake-title";
 
 /**
@@ -23,6 +24,9 @@ const rows = (page: Page) => episodes(page).getByRole("listitem");
 const heading = (page: Page) => episodes(page).getByRole("heading", { level: 3 });
 
 const LONG_WORD = "Supercalifragilisticexpialidociousnessandthensomemoreofit";
+/** Four lines at 390, where a row with no tick leaves the name more room. */
+const FOUR_LINE_NAME =
+  "The One Where Everybody Finds Out and Nobody Says Anything About It Until the Very End of the Longest Night Anyone in the Building";
 
 interface Episode {
   readonly seasonNo: number;
@@ -75,6 +79,21 @@ async function paintOf(button: Locator) {
       fill: fill === null ? null : getComputedStyle(fill).backgroundColor,
     };
   });
+}
+
+/** `paintOf`, once nothing in the button is still fading. */
+async function settledPaintOf(button: Locator) {
+  await expect
+    .poll(
+      () =>
+        button.evaluate(
+          (element) => element.getAnimations({ subtree: true }).filter((one) => one.playState !== "finished").length,
+        ),
+      // Only stops a hang.
+      { timeout: 20_000 },
+    )
+    .toBe(0);
+  return paintOf(button);
 }
 
 /** Nothing the page sends while this runs may be a write. */
@@ -154,8 +173,8 @@ test("by keyboard, and the picked button is told apart as on an added title's pa
 
   // Off the buttons, so neither is painted with a hover.
   await page.mouse.move(0, 0);
-  const picked = await paintOf(chip(page, "Season 1"));
-  const other = await paintOf(chip(page, "Season 2"));
+  const picked = await settledPaintOf(chip(page, "Season 1"));
+  const other = await settledPaintOf(chip(page, "Season 2"));
   expect(picked.fill).not.toBeNull();
   expect(other.fill).toBeNull();
   expect(picked.words).not.toBe(other.words);
@@ -228,10 +247,12 @@ for (const width of [390, 1024, 1360]) {
     const inDays = (days: number) =>
       new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
     const show = tmdb();
+    const long = "The One Where Everybody Finds Out, and Then Some";
     await seedShow(show.tmdbId, [
       { seasonNo: 1, episodeNo: 1, name: LONG_WORD, airDate: "2025-02-06", runtimeMins: 154 },
       // Five days off by any zone's day, give or take one: its words are what is measured.
-      { seasonNo: 1, episodeNo: 2, name: "The One Where Everybody Finds Out, and Then Some", airDate: inDays(5) },
+      { seasonNo: 1, episodeNo: 2, name: long, airDate: inDays(5) },
+      { seasonNo: 1, episodeNo: 3, name: FOUR_LINE_NAME, airDate: "2025-02-06", runtimeMins: 54 },
     ]);
     await page.goto(`/catalogue/show/${show.tmdbId}`);
     await expect(rows(page).first()).toContainText("6 Feb 2025 · 2 h 34 min");
@@ -243,20 +264,27 @@ for (const width of [390, 1024, 1360]) {
     // Under 700 wide the word needs two lines; wider it may take one.
     if (width < 700) expect(word.height).toBeGreaterThan(30);
 
+    const name = await rows(page).nth(1).getByText(long, { exact: true }).elementHandle();
     const fit = await rows(page)
       .nth(1)
       .getByText(/^In \d days$/)
-      .evaluate((words) => {
+      .evaluate((words, name) => {
         const item = words.closest("li")!;
-        const name = item.querySelector(".line-clamp-2")!;
         const box = words.getBoundingClientRect();
         return {
           lines: words.getClientRects().length,
           clear: box.left >= name.getBoundingClientRect().right,
           inside: box.right <= item.getBoundingClientRect().right,
         };
-      });
+      }, name!);
     expect(fit).toEqual({ lines: 1, clear: true, inside: true });
+
+    // Wider than a phone the same name takes fewer lines.
+    if (width === 390) {
+      const tall = rows(page).filter({ hasText: FOUR_LINE_NAME });
+      await expectFourLineNameShownWhole(tall, FOUR_LINE_NAME, "6 Feb 2025 · 54 min");
+      await expect(tall.getByRole("button")).toHaveCount(0);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
