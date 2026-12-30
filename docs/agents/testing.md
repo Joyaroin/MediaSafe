@@ -50,7 +50,8 @@
     limit, as a failed read. For a title that isn't in the database, `details` is what the whole
     page is made from, so to hold or fail its synopsis alone, put the title in the database.
   - **The test fails, in words,** when it ends with a held read never let go, or when it passed and
-    something it chose for a read was never asked for.
+    a read it chose to hold, fail or never answer was never asked for. What a test chose for the
+    answers to hold isn't checked: a page that never asked for them still passes.
   - **While a read is held** the page never finishes loading, so `goto` waits for `"commit"`. While
     the page streams, React can hold a hidden second copy of a section, so find its text inside
     `main`.

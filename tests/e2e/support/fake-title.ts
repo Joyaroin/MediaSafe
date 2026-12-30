@@ -110,8 +110,8 @@ export function standIn() {
 
   /**
    * Forgets the test's titles, which lets go of anything still held, and then throws if a
-   * held read was never let go, or if a test that passed chose something for a read the
-   * server never asked for.
+   * held read was never let go, or if, in a test that passed, a read it chose to hold, fail
+   * or never answer was never asked for. What the answers hold is not checked.
    */
   function end({ passed }: { readonly passed: boolean }): void {
     over = true;
