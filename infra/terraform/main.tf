@@ -17,6 +17,7 @@ locals {
     staging = "staging.${var.domain}"
     argocd  = "argocd.${var.domain}"
     lab     = "lab.${var.domain}" # the portfolio, deployed from Forgejo
+    d4c     = "d4c.${var.domain}" # the resume builder, deployed from Forgejo
   }
 }
 
