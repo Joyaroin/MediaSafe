@@ -554,9 +554,10 @@ test("two writes lost at once say it once", async ({ page }) => {
   const second = await actions.next();
   const failed = answered(page);
   await second.continue();
-  // It fails while sign-in is still loading, in the document that would raise its toast. The
-  // page can't be asked while its next load is held, so the watcher is given time to tell.
-  await (await failed).finished();
+  // It fails while sign-in is still loading, in the document that would raise its toast. Next
+  // refuses the answer on its headers and never reads its body, so it is not waited for to end.
+  // The page can't be asked while its next load is held: the watcher is given time to tell.
+  await failed;
   await page.waitForTimeout(500);
   await signInPage.release();
 
