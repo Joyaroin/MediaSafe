@@ -11,7 +11,7 @@ import {
   type TonightScreen,
 } from "@/app/(signed-in)/up-next/tonight-screen";
 import { markFromCard, readUpNextMark, undoFromCard } from "@/app/(signed-in)/up-next/up-next-mark";
-import type { TonightFilm, TonightNotStartedShow, TonightShow } from "@/db/access";
+import type { TonightFilm, TonightNotStartedShow } from "@/db/access";
 import { createWriteFailureStore } from "@/errors/write-failure";
 
 /**

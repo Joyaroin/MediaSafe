@@ -51,7 +51,7 @@ export function remainingInWords(remainingAfter: number): string | null {
 
 /**
  * `1 of 10 this season` — how far through its season the episode on a Tonight row is, in the
- * unit the featured slot prints (`tonight-featured.tsx`, `seasonProgress`). `watched` is what
+ * unit the pick's card prints (`tonight-featured.tsx`, `seasonProgress`). `watched` is what
  * is watched *before* the episode on show, so the first episode of a new season reads
  * `0 of 8 this season` and a season's last one reads `9 of 10 this season`.
  *

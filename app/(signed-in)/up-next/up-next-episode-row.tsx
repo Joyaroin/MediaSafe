@@ -59,7 +59,7 @@ import {
  * `64px` (`68px` on a desktop), a `36` by `54` poster, the title at Row size, the code and
  * the episode's name on a Meta line under it, the tick at the end, a hairline between rows.
  * The UI overhaul's raised cards and the season bar on each poster go: the season's
- * progress is the featured episode's to show (`tonight-featured.tsx`), and a list of
+ * progress is the pick's card's to show (`tonight-featured.tsx`), and a list of
  * cards each carrying a bar was seven bars saying one thing each.
  *
  * ── The mark holds, then advances ────────────────────────────────────────────────────
@@ -83,7 +83,7 @@ import {
  *   icon nods (`poster-flight.ts`). A row that leaves only because it became the pick just
  *   closes.
  *
- * ── The featured episode is not a row any more ───────────────────────────────────────
+ * ── The pick is not a row ─────────────────────────────────────────────────────────────
  *
  * Until Charcoal it was this component drawn wide (#362). It is `TonightFeatured` now, a
  * block of its own over its artwork, reading the same store through the same hook — so a
@@ -391,7 +391,7 @@ export function SwipeWash({ wash }: { readonly wash: SwipeBinding["wash"] }) {
 /**
  * Sends the row's poster to `leavesFor` the moment the row starts to leave the list —
  * `AnimatePresence` has let it go and is playing its exit. Once: an exit does not come
- * back. A row that leaves for no tab (`null`) — it became the featured episode — sends
+ * back. A row that leaves for no tab (`null`) — it became the pick — sends
  * nothing.
  */
 export function useFlightOnLeave(
@@ -409,7 +409,7 @@ export function useFlightOnLeave(
 /**
  * The tick. Built on `RECORDING_HIT_BOX` and `IN_FLIGHT` like every recording control
  * (#304), so it presses with the loudest register and cannot be pressed twice in flight.
- * The not-watched face (`RECORDING_GLYPH`): the Up next ring is the featured episode's.
+ * The not-watched face (`RECORDING_GLYPH`).
  */
 const CHECK_HIT_BOX = `${RECORDING_HIT_BOX} ${IN_FLIGHT}`;
 
