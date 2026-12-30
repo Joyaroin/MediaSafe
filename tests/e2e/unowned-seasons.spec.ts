@@ -81,6 +81,21 @@ async function paintOf(button: Locator) {
   });
 }
 
+/** `paintOf`, once nothing in the button is still fading. */
+async function settledPaintOf(button: Locator) {
+  await expect
+    .poll(
+      () =>
+        button.evaluate(
+          (element) => element.getAnimations({ subtree: true }).filter((one) => one.playState !== "finished").length,
+        ),
+      // Only stops a hang.
+      { timeout: 20_000 },
+    )
+    .toBe(0);
+  return paintOf(button);
+}
+
 /** Nothing the page sends while this runs may be a write. */
 function watchForWrites(page: Page): string[] {
   const sent: string[] = [];
@@ -158,8 +173,8 @@ test("by keyboard, and the picked button is told apart as on an added title's pa
 
   // Off the buttons, so neither is painted with a hover.
   await page.mouse.move(0, 0);
-  const picked = await paintOf(chip(page, "Season 1"));
-  const other = await paintOf(chip(page, "Season 2"));
+  const picked = await settledPaintOf(chip(page, "Season 1"));
+  const other = await settledPaintOf(chip(page, "Season 2"));
   expect(picked.fill).not.toBeNull();
   expect(other.fill).toBeNull();
   expect(picked.words).not.toBe(other.words);
