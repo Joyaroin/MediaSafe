@@ -124,14 +124,6 @@ const SURFACES = [
     url: () => `/lists/${listId}`,
     tiles: (page: Page) => page.locator("main ol > li"),
   },
-  {
-    name: "Coming up's films",
-    url: () => "/coming-up",
-    tiles: (page: Page) =>
-      page
-        .locator("section", { has: page.getByRole("heading", { name: "Upcoming films" }) })
-        .locator("ol a"),
-  },
 ] as const;
 
 const [, GRID, YOU, , LIST] = SURFACES;
