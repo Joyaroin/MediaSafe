@@ -398,6 +398,13 @@ describe("a season and its rows", () => {
     expect(markup.match(/>(Tomorrow|In \d+ days)</)?.[1] ?? null).toBe(words);
     expect(markup.includes('aria-label="Mark Season 1, Episode 1')).toBe(tick);
   });
+
+  it("keeps a watched episode's mark, the way to take it back, however far off its date", () => {
+    const markup = episodes([episode({ watched: true, airDate: "2026-09-24" })]);
+
+    expect(markup).toContain("Winter Is Coming, watched. Change this watch");
+    expect(markup).not.toContain("Tomorrow");
+  });
 });
 
 /**
