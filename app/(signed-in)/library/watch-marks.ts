@@ -316,7 +316,7 @@ interface WatchWrite {
   saved: boolean;
   raised: WriteFailureHandle | null;
   readonly landed: (() => void)[];
-  /** Set on a bulk press's write of one episode, which no tick joins: tells that press's alert
+  /** Set on a bulk press's write of one episode, which no mark joins: tells that press's alert
    *  the episode has its watch. */
   readonly filled?: () => void;
 }
