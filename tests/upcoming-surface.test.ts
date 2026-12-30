@@ -180,7 +180,7 @@ describe("rows under their days — Charcoal §8.2", () => {
     expect(soon).toContain('d="M9 6l6 6-6 6"');
 
     const later = render([episodeOn("2026-12-01", { episodeName: null })]);
-    expect(later).toContain(">S02 · E04 · 1 Dec</p>");
+    expect(later).toContain(">S2 E4 · 1 Dec</p>");
     expect(later).toMatch(/>In 99 days<\/span>/);
     expect(later).not.toContain('d="M9 6l6 6-6 6"');
   });
@@ -275,11 +275,11 @@ describe("a row that is missing something", () => {
   it("does not number an unnamed episode twice", () => {
     const markup = render([episodeOn(TODAY, { episodeName: null })]);
 
-    // The visible line is the code and nothing after it — no `S02 · E04 · Episode 4`, and
+    // The visible line is the code and nothing after it — no `S2 E4 · Episode 4`, and
     // no bare `4` standing in for a name TMDB has not published.
-    expect(markup).toContain(">S02 · E04</p>");
+    expect(markup).toContain(">S2 E4</p>");
     // And what a screen reader hears says the code once, then when.
-    expect(markup).toContain('aria-label="Severance — S02 · E04 — Today"');
+    expect(markup).toContain('aria-label="Severance — S2 E4 — Today"');
   });
 
   /** The name is off the Meta line, which the boards set as code and count alone — most of
@@ -287,8 +287,8 @@ describe("a row that is missing something", () => {
   it("names the episode to a screen reader, and not on the Meta line", () => {
     const markup = render([episodeOn(TODAY)]);
 
-    expect(markup).toContain('aria-label="Severance — S02 · E04, Woe&#x27;s Hollow — Today"');
-    expect(markup).toContain(">S02 · E04</p>");
+    expect(markup).toContain('aria-label="Severance — S2 E4, Woe&#x27;s Hollow — Today"');
+    expect(markup).toContain(">S2 E4</p>");
   });
 
   it("counts what else of the show is announced", () => {
@@ -300,7 +300,7 @@ describe("a row that is missing something", () => {
       episodeOn("2026-08-31", { libraryEntryId: "one-show" }),
       episodeOn("2026-09-07", { libraryEntryId: "one-show" }),
     ]);
-    expect(show).toContain(">S02 · E04 · +2 remaining</p>");
+    expect(show).toContain(">S2 E4 · +2 remaining</p>");
   });
 });
 

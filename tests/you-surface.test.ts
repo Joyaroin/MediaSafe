@@ -273,7 +273,7 @@ describe("the lists, shows and films rails — issue #248", () => {
       films: [titleEntry({ releaseYear: 2021, runtimeMins: 104 })],
     });
 
-    expect(markup).toContain("2021 · 104 min");
+    expect(markup).toContain("2021 · 1 h 44 min");
     expect(markup).toContain(">2019<");
     expect(markup).not.toContain("2019 · 45 min");
   });

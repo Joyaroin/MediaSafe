@@ -50,7 +50,7 @@ function event(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
   return {
     uid: "episode-x@mediasafe",
     date: "2026-10-12",
-    summary: "Show — S01 · E01",
+    summary: "Show — S1 E1",
     description: null,
     url: "https://example.test/titles/entry",
     ...overrides,
@@ -65,7 +65,7 @@ describe("calendarEvents", () => {
       {
         uid: "episode-11111111-1111-4111-8111-111111111111@mediasafe",
         date: "2026-10-12",
-        summary: "Severance — S02 · E05",
+        summary: "Severance — S2 E5",
         description: "Trojan's Horse",
         url: "https://staging.mediasafe.space/titles/entry-show",
       },
@@ -113,7 +113,7 @@ describe("calendarEvents", () => {
     };
 
     expect(calendarEvents(special, "https://x.test")[0].summary).toBe(
-      "Severance — Specials · E03",
+      "Severance — Specials E3",
     );
   });
 });
@@ -146,7 +146,7 @@ describe("serializeCalendar", () => {
       "DTSTAMP:20261010T083015Z",
       "DTSTART;VALUE=DATE:20261012",
       "DTEND;VALUE=DATE:20261013",
-      "SUMMARY:Severance — S02 · E05",
+      "SUMMARY:Severance — S2 E5",
       "DESCRIPTION:Trojan's Horse",
       "URL:https://x.test/titles/entry-show",
       "TRANSP:TRANSPARENT",
@@ -182,7 +182,7 @@ describe("serializeCalendar", () => {
 
   it("folds lines over 75 octets without splitting a character's bytes", () => {
     const longName = "進撃の巨人".repeat(12);
-    const ics = serializeCalendar([event({ summary: `${longName} — S01 · E01` })], NOW);
+    const ics = serializeCalendar([event({ summary: `${longName} — S1 E1` })], NOW);
     const encoder = new TextEncoder();
 
     for (const physical of ics.split("\r\n")) {
@@ -190,7 +190,7 @@ describe("serializeCalendar", () => {
       // A split inside a multi-byte character would surface as U+FFFD on decode.
       expect(physical).not.toContain("�");
     }
-    expect(logicalLines(ics)).toContain(`SUMMARY:${longName} — S01 · E01`);
+    expect(logicalLines(ics)).toContain(`SUMMARY:${longName} — S1 E1`);
   });
 });
 

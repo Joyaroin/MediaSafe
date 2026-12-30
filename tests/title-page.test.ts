@@ -74,6 +74,14 @@ describe("the main button", () => {
     ).toEqual({ kind: "mark-episode", label: "Mark S2 E3 watched", episode: next });
   });
 
+  it("names a special by its word on the button", () => {
+    const next = episode({ seasonNo: 0, episodeNo: 3 });
+
+    expect(
+      titlePrimaryAction({ owned: true, kind: "show", state: "watching", nextEpisode: next }),
+    ).toMatchObject({ label: "Mark Specials E3 watched" });
+  });
+
   it("offers nothing for a show with no episode left to watch", () => {
     expect(
       titlePrimaryAction({ owned: true, kind: "show", state: "caught_up", nextEpisode: null }),
