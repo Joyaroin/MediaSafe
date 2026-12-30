@@ -11,6 +11,7 @@ import { HOLD_MS } from "@/app/(signed-in)/library/use-hold-to-select";
 import { signIn, withDb } from "./support/ended-session";
 import { seedFixtureSession } from "./support/fixture-session";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
+import { seedFilm } from "./support/fixture-film";
 import { toStorageState } from "./support/storage-state";
 
 /**
@@ -777,5 +778,489 @@ test.describe("paint to mark", () => {
     await expect(tick(page, 2)).toHaveCount(0);
     await expect(bar(page)).toContainText(painted.titleName);
     await expect(bar(page)).toContainText("Watched.");
+  });
+});
+
+/**
+ * Issue #731 — what a hold opens takes no press from the finger that opened it
+ * (`use-hold-to-select.ts`). Real touch, sent through Chromium's DevTools protocol, so the
+ * browser itself makes the `mousedown` and `click` a lifted finger makes. Each test is its
+ * own account.
+ */
+test.describe("a hold takes no press from the finger that opened it", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  type Point = { readonly x: number; readonly y: number };
+
+  async function finger(page: Page) {
+    const client = await page.context().newCDPSession(page);
+    const send = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", at?: Point) =>
+      client.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
+    return {
+      down: (at: Point) => send("touchStart", at),
+      move: (at: Point) => send("touchMove", at),
+      up: () => send("touchEnd"),
+      lost: () => send("touchCancel"),
+      /** A second finger lands while the first, `down` at `at`, stays. */
+      second: (at: Point, other: Point) =>
+        client.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [at, other],
+        }),
+      async tap(target: Locator) {
+        const box = (await target.boundingBox())!;
+        await send("touchStart", { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+        await send("touchEnd");
+      },
+    };
+  }
+
+  /** Every click from here on, so a test can see that the browser made one and what became
+   *  of it. Added before any hold, so it runs before the app's own refusal. */
+  const watchClicks = (page: Page) =>
+    page.evaluate(() => {
+      const seen: Event[] = [];
+      (window as unknown as { __clicks: Event[] }).__clicks = seen;
+      window.addEventListener("click", (event) => seen.push(event), true);
+    });
+  const clicks = (page: Page) =>
+    page.evaluate(() => {
+      const seen = (window as unknown as { __clicks: Event[] }).__clicks.splice(0);
+      return seen.map((event) => (event.defaultPrevented ? "refused" : "taken"));
+    });
+  /** Waits for the lifted finger's click, which proves the browser made one. */
+  async function refusedOne(page: Page) {
+    const made: string[] = [];
+    await expect.poll(async () => made.push(...(await clicks(page)))).toBeGreaterThan(0);
+    expect.soft(made).toEqual(["refused"]);
+  }
+
+  const dialog = (page: Page) => page.locator("dialog[open]");
+  const item = (page: Page, name: string) => dialog(page).getByRole("button", { name });
+  /** The dialog has finished arriving, so what is under a point is what will stay there. */
+  async function arrived(page: Page) {
+    await expect(dialog(page)).toBeVisible();
+    await dialog(page).evaluate((element) =>
+      Promise.all(element.getAnimations().map((animation) => animation.finished)),
+    );
+  }
+  const under = (page: Page, at: Point) =>
+    page.evaluate(({ x, y }) => {
+      const element = document.elementFromPoint(x, y)!;
+      return (element.closest("button")?.innerText ?? element.tagName).split("\n")[0]!;
+    }, at);
+
+  const watches = (show: SeededTitle) =>
+    withDb(async (db) => {
+      const rows = await db
+        .select({ id: schema.watch.id })
+        .from(schema.watch)
+        .where(eq(schema.watch.libraryEntryId, show.libraryEntryId));
+      return rows.length;
+    });
+
+  const everyEpisode = Array.from({ length: 12 }, (_, index) => index + 1);
+  const watchedRow = (page: Page) =>
+    page.getByRole("main").getByRole("button", { name: /Change this watch/ }).first();
+
+  async function openShow(page: Page, watched: readonly number[] = everyEpisode) {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 12, watched });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
+    await watchClicks(page);
+    const saves: Request[] = [];
+    page.on("request", (request) => {
+      if (isAction(request)) saves.push(request);
+    });
+    return { show, saves };
+  }
+
+  /** The point of the first watched episode's row, scrolled to `y`, left of its tick. */
+  async function rowAt(page: Page, y: number): Promise<Point> {
+    const tick = watchedRow(page);
+    await tick.evaluate((element, y) => {
+      const box = element.getBoundingClientRect();
+      window.scrollBy({ top: box.top + box.height / 2 - y, behavior: "instant" });
+    }, y);
+    const box = (await tick.boundingBox())!;
+    expect(Math.abs(box.y + box.height / 2 - y)).toBeLessThan(2);
+    const at = { x: box.x - 120, y };
+    expect(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)!.closest("li"), at))
+      .toBe(true);
+    return at;
+  }
+
+  test("an episode's menu: the lift presses nothing at any height, and the next tap works", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const { show, saves } = await openShow(page);
+    const touch = await finger(page);
+    const lifted: string[] = [];
+
+    for (const y of [150, 250, 300, 350, 400, 450, 500, 550, 600, 650]) {
+      const at = await rowAt(page, y);
+      await touch.down(at);
+      await arrived(page);
+      const there = await under(page, at);
+      lifted.push(there);
+      await touch.up();
+      await refusedOne(page);
+      await expect.soft(dialog(page), `the menu, lifting over ${there} at ${y}`).toHaveCount(1);
+      // The browser's own `mousedown` would take the focus to what is under the finger.
+      await expect.soft(item(page, "Rewatch"), `focus, lifting at ${y}`).toBeFocused();
+      if ((await dialog(page).count()) === 0) continue;
+      await touch.tap(item(page, "Cancel"));
+      await expect(dialog(page)).toHaveCount(0);
+      expect(await clicks(page)).toEqual(["taken"]);
+    }
+
+    console.log(`Under the finger: ${lifted.join(", ")}`);
+    for (const name of ["Rewatch", "Undo", "Unwatch"]) expect.soft(lifted).toContain(name);
+    expect(saves).toHaveLength(0);
+    expect(await watches(show)).toBe(12);
+
+    // The next tap on an item that was under a finger acts, first time.
+    await touch.down(await rowAt(page, 350));
+    await arrived(page);
+    await touch.up();
+    await refusedOne(page);
+    const saved = page.waitForResponse((response) => isAction(response.request()));
+    await touch.tap(item(page, "Rewatch"));
+    await saved;
+    await expect(dialog(page)).toHaveCount(0);
+    expect(saves).toHaveLength(1);
+    expect(await watches(show)).toBe(13);
+  });
+
+  test("a finger that slides before it lifts presses nothing", async ({ page }) => {
+    const { show, saves } = await openShow(page);
+    const touch = await finger(page);
+
+    // After a small slide the browser still makes a click.
+    let at = await rowAt(page, 500);
+    await touch.down(at);
+    await arrived(page);
+    await touch.move({ x: at.x + 6, y: at.y + 6 });
+    await touch.up();
+    await refusedOne(page);
+    await expect(dialog(page)).toHaveCount(1);
+    await touch.tap(item(page, "Cancel"));
+    await expect(dialog(page)).toHaveCount(0);
+
+    // A long one is not: whatever the browser makes of it, the next tap is taken.
+    at = await rowAt(page, 500);
+    await touch.down(at);
+    await arrived(page);
+    await page.evaluate(() => {
+      window.addEventListener(
+        "touchmove",
+        (event) => (document.documentElement.dataset.slidTo = String(event.touches[0]!.clientY)),
+        true,
+      );
+    });
+    for (const dy of [20, 60, 140]) await touch.move({ x: at.x, y: at.y - dy });
+    await expect(page.locator("html")).toHaveAttribute("data-slid-to", String(at.y - 140));
+    await touch.up();
+    await expect(dialog(page)).toHaveCount(1);
+    await clicks(page);
+    await touch.tap(item(page, "Cancel"));
+    await expect(dialog(page)).toHaveCount(0);
+    expect(saves).toHaveLength(0);
+    expect(await watches(show)).toBe(12);
+  });
+
+  test("a lift that is never seen leaves the next tap working", async ({ page }) => {
+    await openShow(page);
+    const touch = await finger(page);
+
+    await touch.down(await rowAt(page, 500));
+    await arrived(page);
+    // `pointercancel`, as for a finger taken away by the system: no click ever comes.
+    await touch.lost();
+    await expect(dialog(page)).toHaveCount(1);
+    expect(await clicks(page)).toEqual([]);
+    await touch.tap(item(page, "Cancel"));
+    await expect(dialog(page)).toHaveCount(0);
+    expect(await clicks(page)).toEqual(["taken"]);
+  });
+
+  test("a second finger landing is not the next press: the first one's lift is still refused", async ({
+    page,
+  }) => {
+    await openShow(page);
+    const touch = await finger(page);
+    const first = await rowAt(page, 500);
+
+    await touch.down(first);
+    await arrived(page);
+    await page.evaluate(() => {
+      const landed: boolean[] = ((window as unknown as { __landed: boolean[] }).__landed = []);
+      window.addEventListener("pointerdown", (event) => landed.push(event.isPrimary), true);
+    });
+    await touch.second(first, { x: 10, y: 10 });
+    // One new pointer, and not the first of a new press.
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __landed: boolean[] }).__landed))
+      .toEqual([false]);
+    // This browser makes no click after two fingers, so the one another may make is sent here.
+    await item(page, "Cancel").evaluate((button) =>
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })),
+    );
+    expect(await clicks(page)).toEqual(["refused"]);
+    await expect(dialog(page)).toHaveCount(1);
+  });
+
+  for (const key of ["Enter", "Space"]) {
+    test(`${key} presses the menu's focused item while the finger is still down`, async ({
+      page,
+    }) => {
+      const { show, saves } = await openShow(page);
+      const touch = await finger(page);
+
+      await touch.down(await rowAt(page, 500));
+      await arrived(page);
+      await expect(item(page, "Rewatch")).toBeFocused();
+      const saved = page.waitForResponse((response) => isAction(response.request()));
+      await page.keyboard.press(key);
+      await saved;
+      await expect(dialog(page)).toHaveCount(0);
+      expect(await clicks(page)).toEqual(["taken"]);
+      // The finger's own click is still to come, and is still refused.
+      await touch.up();
+      await refusedOne(page);
+      await expect(dialog(page)).toHaveCount(0);
+      expect(saves).toHaveLength(1);
+      expect(await watches(show)).toBe(13);
+    });
+  }
+
+  test("after a hold, Escape and Cancel close the menu and a press outside does not", async ({
+    page,
+  }) => {
+    await openShow(page);
+    const touch = await finger(page);
+
+    for (const way of ["Escape", "Cancel"]) {
+      await touch.down(await rowAt(page, 400));
+      await arrived(page);
+      await touch.up();
+      await refusedOne(page);
+      // As before this ticket: these menus have no light dismiss.
+      await page.touchscreen.tap(10, 10);
+      await expect.poll(() => clicks(page)).toEqual(["taken"]);
+      await expect(dialog(page)).toHaveCount(1);
+      if (way === "Escape") await page.keyboard.press("Escape");
+      else await touch.tap(item(page, "Cancel"));
+      await expect(dialog(page)).toHaveCount(0);
+    }
+  });
+
+  test("the browser's own long press, which opens the menu as a right-click does, takes none either", async ({
+    page,
+  }) => {
+    const { show, saves } = await openShow(page);
+    const touch = await finger(page);
+    const at = await rowAt(page, 500);
+    // The hold's own time never comes, so what opens the menu is the `contextmenu` alone, as
+    // Android sends one for a long press. This browser sends none.
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 1_000);
+
+    await touch.down(at);
+    await page.evaluate(({ x, y }) => {
+      document.elementFromPoint(x, y)!.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+    }, at);
+    await arrived(page);
+    await touch.up();
+    await refusedOne(page);
+    await expect(dialog(page)).toHaveCount(1);
+    await touch.tap(item(page, "Cancel"));
+    await expect(dialog(page)).toHaveCount(0);
+    expect(saves).toHaveLength(0);
+    expect(await watches(show)).toBe(12);
+  });
+
+  test("painting: a still finger's lift marks the one episode and presses nothing that arrives", async ({
+    page,
+  }) => {
+    // With no drawing, the watched tick that opens the menu is there as soon as the finger is up.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const { show, saves } = await openShow(page, [1]);
+    const touch = await finger(page);
+    const tick = page
+      .getByRole("region", { name: "Episodes" })
+      .getByRole("button", { name: "Mark Season 1, Episode 2 — Fixture Episode 2 watched" });
+    await tick.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const box = (await tick.boundingBox())!;
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+    await touch.down(at);
+    await expect(tick).toHaveAttribute("data-painting", "");
+    const saved = page.waitForResponse((response) => isAction(response.request()));
+    await touch.up();
+    await saved;
+    await expect(tick).toHaveCount(0);
+    // A tick that opens the menu has arrived under the finger.
+    expect(
+      await page.evaluate(
+        ({ x, y }) => document.elementFromPoint(x, y)!.closest("button")?.getAttribute("aria-haspopup"),
+        at,
+      ),
+    ).toBe("dialog");
+    // This browser sends the page no click from this finger.
+    expect(await clicks(page)).not.toContain("taken");
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator("[data-undo-bar]")).toHaveCount(1);
+    expect(saves).toHaveLength(1);
+    expect(await watches(show)).toBe(2);
+  });
+
+  test("painting: a stroke's finger leaves no press behind, and its Undo takes the first tap", async ({
+    page,
+  }) => {
+    const { show, saves } = await openShow(page, [1]);
+    const touch = await finger(page);
+    const rows = page.getByRole("region", { name: "Episodes" });
+    const tick = rows.getByRole("button", {
+      name: "Mark Season 1, Episode 2 — Fixture Episode 2 watched",
+    });
+    await tick.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const box = (await tick.boundingBox())!;
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const last = (await rows.locator("li", { hasText: "Fixture Episode 4" }).boundingBox())!;
+
+    await touch.down(at);
+    await expect(tick).toHaveAttribute("data-painting", "");
+    const saved = page.waitForResponse((response) => isAction(response.request()));
+    for (const step of [0.25, 0.5, 0.75, 1]) {
+      await touch.move({ x: at.x, y: at.y + step * (last.y + last.height / 2 - at.y) });
+    }
+    await touch.up();
+    await saved;
+    expect(await watches(show)).toBe(4);
+    await clicks(page);
+
+    const undone = page.waitForResponse((response) => isAction(response.request()));
+    await touch.tap(page.locator("[data-undo-bar]").getByRole("button", { name: /^Undo/ }));
+    await undone;
+    expect(await clicks(page)).toEqual(["taken"]);
+    expect(saves).toHaveLength(2);
+    expect(await watches(show)).toBe(1);
+  });
+
+  test("a mouse: right-click and a held button open the menu, and its items take the first click", async ({
+    page,
+  }) => {
+    const { show, saves } = await openShow(page);
+    const at = await rowAt(page, 500);
+
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await arrived(page);
+    await item(page, "Cancel").click();
+    await expect(dialog(page)).toHaveCount(0);
+
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await arrived(page);
+    await page.mouse.up();
+    await expect(dialog(page)).toHaveCount(1);
+    const saved = page.waitForResponse((response) => isAction(response.request()));
+    await item(page, "Rewatch").click();
+    await saved;
+    expect(saves).toHaveLength(1);
+    expect(await watches(show)).toBe(13);
+  });
+
+  test.describe("choosing titles, where the action bar floats over the grid", () => {
+    // From `lg:` the bar is a box over the bottom right of the grid, not the tab bar's place.
+    test.use({ viewport: { width: 1366, height: 1024 }, isMobile: false });
+
+    for (const button of ["Done", "Add to list"]) {
+      test(`lifting over ${button} presses nothing, and the next tap on it works`, async ({
+        page,
+      }) => {
+        const userId = await signIn(page);
+        for (let film = 0; film < 24; film += 1) await seedFilm(userId);
+        await page.goto("/library?view=film&section=to-watch");
+        const cells = page.getByRole("button", { name: /E2E Fixture Film/ });
+        await expect(cells).toHaveCount(24);
+        await page.waitForLoadState("networkidle");
+        await watchClicks(page);
+        const touch = await finger(page);
+        const chosen = page.getByRole("status").filter({ hasText: /\d+ selected/ });
+        const target = page.getByRole("button", { name: button, exact: true });
+
+        // Where the bar's button will be, read from the bar itself, opened by a mouse's hold.
+        await cells.first().hover();
+        await page.mouse.down();
+        await expect(cells.first()).toHaveAttribute("aria-pressed", "true");
+        // Let go away from the cell, so no click reaches it.
+        await page.mouse.move(2, 2);
+        await page.mouse.up();
+        await expect(target).toBeVisible();
+        await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+        const box = (await target.boundingBox())!;
+        const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        await page.getByRole("button", { name: "Done", exact: true }).click();
+        await expect(chosen).toHaveCount(0);
+        await clicks(page);
+
+        // A title under that point.
+        const column = await cells.evaluateAll(
+          (all, x) =>
+            all.findLastIndex((cell) => {
+              const box = cell.getBoundingClientRect();
+              return box.left <= x && box.right > x;
+            }),
+          at.x,
+        );
+        const cell = cells.nth(column);
+        await cell.evaluate((element, y) => {
+          const box = element.getBoundingClientRect();
+          window.scrollBy({ top: box.top + box.height / 2 - y, behavior: "instant" });
+        }, at.y);
+        expect(
+          await cell.evaluate((element, { x, y }) => element.contains(document.elementFromPoint(x, y)), at),
+        ).toBe(true);
+
+        await touch.down(at);
+        await expect(cell).toHaveAttribute("aria-pressed", "true");
+        await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+        expect(await under(page, at)).toBe(button);
+        await touch.up();
+        await refusedOne(page);
+        await expect(chosen).toHaveText("1 selected");
+        await expect(dialog(page)).toHaveCount(0);
+
+        await touch.tap(target);
+        if (button === "Done") await expect(chosen).toHaveCount(0);
+        else await expect(dialog(page)).toHaveCount(1);
+      });
+    }
+  });
+
+  test("choosing titles: the held cell's own lift does not take it out again", async ({ page }) => {
+    const userId = await signIn(page);
+    for (let film = 0; film < 3; film += 1) await seedFilm(userId);
+    await page.goto("/library?view=film&section=to-watch");
+    const cells = page.getByRole("button", { name: /E2E Fixture Film/ });
+    await expect(cells).toHaveCount(3);
+    await page.waitForLoadState("networkidle");
+    await watchClicks(page);
+    const touch = await finger(page);
+    const cell = cells.first();
+    const box = (await cell.boundingBox())!;
+
+    await touch.down({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    await expect(cell).toHaveAttribute("aria-pressed", "true");
+    await touch.up();
+    await refusedOne(page);
+    await expect(cell).toHaveAttribute("aria-pressed", "true");
+    // The keyboard's press on it is its own, and takes it out.
+    await cell.press("Enter");
+    await expect(cells.first()).not.toHaveAttribute("aria-pressed", "true");
   });
 });
