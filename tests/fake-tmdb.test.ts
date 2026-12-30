@@ -119,9 +119,10 @@ describe("what a test chooses", () => {
     for (const genres of [0, 1, 5] as const) {
       expect((await body(film(tmdb.title({ genres })))).genres).toHaveLength(genres);
     }
-    const bare = tmdb.title({ synopsis: false, crew: false, backdrop: false });
+    const bare = tmdb.title({ synopsis: false, cast: false, crew: false, backdrop: false });
     expect(synopsisFrom(await body(show(bare)))).toBeNull();
     expect(crewFrom(await body(show(bare, "/credits")))).toEqual([]);
+    expect(castFrom(await body(show(bare, "/credits")))).toEqual([]);
     expect((await body(show(bare))).backdrop_path).toBeNull();
 
     const full = tmdb.title();

@@ -2,13 +2,14 @@ import { Suspense } from "react";
 
 import type { UserId } from "@/db/access";
 import type { TitleKind } from "@/tmdb/mirror";
-import { readCastAndCrew, readSynopsis, readWatchProviders } from "./live-facts";
+import { readCastAndCrew, readSynopsis, readWhereToWatch } from "./live-facts";
 import {
   CastAndCrewFactSection,
   LiveFactPlaceholder,
   SynopsisFactSection,
   WatchProvidersFactSection,
 } from "./live-title-facts";
+import { WhereToWatchLine } from "./title-credits";
 
 /**
  * The title pages' live facts — **Server Components**, issue #218's answer for the
@@ -93,7 +94,7 @@ export function WatchProvidersStreamed({
   return (
     <Suspense
       key={`providers:${kind}:${tmdbId}`}
-      fallback={<LiveFactPlaceholder heading="Where to watch" />}
+      fallback={<WhereToWatchLine phase={{ kind: "loading" }} />}
     >
       <WatchProvidersBoundary userId={userId} kind={kind} tmdbId={tmdbId} />
     </Suspense>
@@ -151,7 +152,7 @@ async function SynopsisBoundary({
 }
 
 async function WatchProvidersBoundary({ userId, kind, tmdbId }: BoundaryProps) {
-  const initial = await readWatchProviders(userId, kind, tmdbId);
+  const initial = await readWhereToWatch(userId, kind, tmdbId);
   return <WatchProvidersFactSection kind={kind} tmdbId={tmdbId} initial={initial} />;
 }
 

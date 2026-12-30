@@ -55,6 +55,8 @@ export interface TmdbWatchProviderRegionPayload {
   flatrate?: TmdbWatchProviderPayload[];
   free?: TmdbWatchProviderPayload[];
   ads?: TmdbWatchProviderPayload[];
+  rent?: TmdbWatchProviderPayload[];
+  buy?: TmdbWatchProviderPayload[];
 }
 
 export interface TmdbWatchProvidersPayload {
@@ -203,7 +205,8 @@ function onePerService(providers: readonly WatchProvider[]): readonly WatchProvi
  * Where this title can be **streamed**, in one region. The glossary: *"a
  * service a title can be streamed on"* — so this reads `flatrate`, `free` and `ads`
  * (TMDB's three subscription-shaped buckets) and never `buy` or `rent`, which are a
- * transaction MediaSafe has no record of and no view onto.
+ * transaction MediaSafe has no record of and no view onto. `whereToWatchFrom` says only
+ * whether there is one.
  *
  * `region` is an ISO 3166-1 country code — TMDB keys `results` by one. There is no
  * region on `user` today (MediaSafe is single-account), so the caller supplies a fixed
@@ -235,4 +238,22 @@ export function watchProvidersFrom(
   }
 
   return onePerService(providers);
+}
+
+/** What the title page's *Where to watch* line is drawn from. */
+export interface WhereToWatch {
+  readonly services: readonly WatchProvider[];
+  /** TMDB lists it to rent or to buy in the region. No shop is named and no price kept. */
+  readonly rentOrBuy: boolean;
+}
+
+export function whereToWatchFrom(
+  payload: TmdbWatchProvidersPayload,
+  region: string,
+): WhereToWatch {
+  const forRegion = payload.results?.[region];
+  return {
+    services: watchProvidersFrom(payload, region),
+    rentOrBuy: (forRegion?.rent?.length ?? 0) > 0 || (forRegion?.buy?.length ?? 0) > 0,
+  };
 }

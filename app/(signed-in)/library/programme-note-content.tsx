@@ -8,6 +8,7 @@ import { stateLabel } from "./library-state";
 import { ProgrammeNoteEpisodes } from "./programme-note-episodes";
 import { seasonWatchProgress } from "./progress-remaining";
 import { TitleActions } from "./title-actions";
+import { WatchCredit } from "./title-credits";
 import { TitleHero } from "./title-hero";
 import { titlePageMetaLine } from "./title-meta-line";
 import { nextToWatch } from "./title-page";
@@ -136,7 +137,10 @@ export function ProgrammeNoteContent({
           </section>
         ) : null}
 
-        <div className="flex min-w-0 flex-col gap-2">{cast}</div>
+        <div className="flex min-w-0 flex-col gap-2">
+          {cast}
+          <WatchCredit />
+        </div>
       </div>
     </div>
   );

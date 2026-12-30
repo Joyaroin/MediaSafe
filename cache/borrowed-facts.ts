@@ -10,11 +10,11 @@ import {
   recommendationsFor,
   titleCastAndCrew,
   titleSynopsis,
-  titleWatchProviders,
+  titleWhereToWatch,
   trendingThisWeek,
   type CastAndCrew,
 } from "@/tmdb/catalogue";
-import type { WatchProvider } from "@/tmdb/live-facts";
+import type { WhereToWatch } from "@/tmdb/live-facts";
 import type { CatalogueKey, CatalogueResult, TitleKind } from "@/tmdb/mirror";
 
 /**
@@ -198,7 +198,7 @@ const BORROWED_FACT_WINDOW_SECONDS = 6 * 60 * 60;
  *
  * ── The account in the key is not ceremony ───────────────────────────────────────────
  *
- * These three are the same answer for every reader **today**. `titleWatchProviders` is one
+ * These three are the same answer for every reader **today**. `titleWhereToWatch` is one
  * line away from not being: `WATCH_PROVIDER_REGION` in `tmdb/catalogue.ts` is a fixed
  * constant with its own note saying it becomes a per-user setting the day `user` grows a
  * region. An entry keyed without an account is the thing that would quietly serve a
@@ -288,14 +288,19 @@ export function cachedTitleCastAndCrew(
   return read(kind, tmdbId);
 }
 
-/** The providers one — the fact whose key the account is least ceremonial on, for the
- *  reason `cachedTitleSynopsis`'s last paragraph gives. */
-export function cachedTitleWatchProviders(
+/**
+ * Where to watch — the fact whose key the account is least ceremonial on, for the reason
+ * `cachedTitleSynopsis`'s last paragraph gives.
+ *
+ * The key's name is not the one the bare list of services was kept under, `titleWatchProviders`:
+ * the cache outlives a release, and that list read as this answer would say something false.
+ */
+export function cachedTitleWhereToWatch(
   userId: UserId,
   kind: TitleKind,
   tmdbId: number,
-): Promise<readonly WatchProvider[]> {
-  const read = unstable_cache(titleWatchProviders, ["titleWatchProviders", userId], {
+): Promise<WhereToWatch> {
+  const read = unstable_cache(titleWhereToWatch, ["titleWhereToWatch", userId], {
     tags: [borrowedTagFor(kind, tmdbId)],
     revalidate: BORROWED_FACT_WINDOW_SECONDS,
   });

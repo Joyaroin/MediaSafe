@@ -21,6 +21,8 @@ much of it is there.
 - **Under the main button:** where to watch on one line, then progress, then the synopsis with up to
   three genres. From `lg:` they line up with the poster's left edge. Where to watch is no longer a
   section after the synopsis, and its JustWatch credit moves under the cast.
+- **Cast:** headed *Cast* when there is no crew to name. A film's faces stay a row at every width,
+  wrapping from `lg:`.
 - **Seasons and episodes:** each season's button says how far you are, and each episode says when it
   aired and how long it is. A title you haven't added shows seasons the same way, without the counts.
 - **The up next episode** has a coral line, and the words "Up next" are for screen readers only.
