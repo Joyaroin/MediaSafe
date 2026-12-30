@@ -15,7 +15,7 @@ import { actionToasts } from "./action-toast-store";
 import { episodeCount, strokeSummary } from "./paint-to-mark";
 import { usePaintToMark } from "./use-paint-to-mark";
 import { PROGRAMME_NOTE_SECTION } from "./programme-note-section";
-import { HOLD_MS, HOLDABLE, useHoldGesture } from "./use-hold-to-select";
+import { HOLD_MS, HOLDABLE, refuseThisPress, useHoldGesture } from "./use-hold-to-select";
 import { WatchMenu } from "./watch-menu";
 import { SeasonChips } from "./season-chips";
 import { defaultSeason, episodeFullName, groupBySeason } from "./season-grouping";
@@ -538,7 +538,10 @@ function EpisodeLine({
 
   function openMenu(event: React.MouseEvent): void {
     event.preventDefault();
-    if (watched) onOpenMenu(episode);
+    if (!watched) return;
+    // A phone's own long press comes through here, and can come before the hold's time.
+    refuseThisPress();
+    onOpenMenu(episode);
   }
 
   // Up next is the row's own state now, not a chip on its number (Charcoal §8.6): raised,
@@ -568,11 +571,7 @@ function EpisodeLine({
           upNext={episode.upNext}
           filled={painted}
           paint={paint}
-          onClick={() => {
-            // A landed hold is a stroke, and its release's click is not also a tap.
-            if (paint?.hold.consumeSwallowedClick()) return;
-            attempt();
-          }}
+          onClick={attempt}
           disabled={pending}
         />
       ) : phase === "marking" ? (

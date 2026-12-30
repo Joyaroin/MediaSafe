@@ -122,11 +122,7 @@ export function usePaintToMark({
     handlers: {
       ...hold.handlers,
       onPointerDown(event) {
-        if (!startsNow()) {
-          // The last stroke's click may never have come, and must not swallow this tap's.
-          hold.consumeSwallowedClick();
-          return;
-        }
+        if (!startsNow()) return;
         pointer.current = { id: event.pointerId, element: event.currentTarget as HTMLElement };
         hold.handlers.onPointerDown(event);
       },
