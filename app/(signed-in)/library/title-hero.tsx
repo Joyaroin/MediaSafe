@@ -81,11 +81,7 @@ export function TitleHero({
   libraryEntryId?: string;
   meta: string | null;
   /** Where the title stands — owned titles only. */
-  status?: {
-    readonly label: string;
-    /** A line under the label, when the state needs one — *Dropped* says how it clears. */
-    readonly note?: string;
-  } | null;
+  status?: ReactNode;
   /** The main button, then the secondary ones. */
   actions: ReactNode;
   /** A streamed live fact, under the actions. */
@@ -140,7 +136,7 @@ export function TitleHero({
               </p>
             )}
 
-            {status === null || status === undefined ? null : <HeroState {...status} />}
+            {status}
           </div>
         </div>
       </div>
@@ -202,20 +198,6 @@ function HeroName({ name }: { name: string }) {
     <h1 className="bill-title -mt-[0.1em] -mb-[0.08em] line-clamp-3 self-stretch break-words pt-[0.1em] pb-[0.08em] text-bill-xl text-text hyphens-auto lg:line-clamp-2">
       {name}
     </h1>
-  );
-}
-
-/**
- * The state (Charcoal §6): the Label register in `text`, never a colour — the word is the
- * state, and nothing presses it. It sits under the name and the line, where the scrim
- * reaches the small-text floor, so it has no backing of its own.
- */
-function HeroState({ label, note }: { label: string; note?: string }) {
-  return (
-    <>
-      <p className="label-line py-1 text-text">{label}</p>
-      {note === undefined ? null : <p className="text-meta text-dim">{note}</p>}
-    </>
   );
 }
 

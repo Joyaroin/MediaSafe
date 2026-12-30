@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { ProgrammeNoteEpisodes } from "@/app/(signed-in)/library/programme-note-episodes";
+import { HeroState } from "@/app/(signed-in)/library/title-actions";
 import { TitleHero } from "@/app/(signed-in)/library/title-hero";
 import type { EpisodeDetail } from "@/db/access";
 
@@ -364,7 +365,13 @@ describe("the title page's head", () => {
         posterPath: "/poster.jpg",
         posterColour: "#2b6f8f",
         meta: "Series · 2022",
-        status: { label: "Watching" },
+        status: createElement(HeroState, {
+          libraryEntryId: "entry",
+          titleName: "Severance",
+          kind: "show",
+          state: "watching",
+          saving: false,
+        }),
         actions: part("The actions"),
         whereToWatch: part("Where it is"),
         progress: { watched: 3, total: 10, seasonNo: 2 },
@@ -396,21 +403,46 @@ describe("the title page's head", () => {
     expect(at).toEqual([...at].sort((a, b) => a - b));
   });
 
-  it("keeps a dropped title's line about how it clears, under its state", () => {
-    const [state, note, actions] = positions(
-      hero({ status: { label: "Dropped", note: "Watching it again clears this." } }),
-      [">Dropped<", ">Watching it again clears this.<", "The actions"],
-    );
+  it.each([
+    ["show", "watching", "Watching", ["Stop watching"]],
+    ["show", "caught_up", "Waiting for new episodes", ["Stop watching"]],
+    ["show", "watchlist", "Not started", []],
+    ["show", "finished", "Finished", []],
+    ["show", "abandoned", "Dropped", ["Pick it up again"]],
+    ["film", "abandoned", "Dropped", []],
+    ["film", "finished", "Watched", ["Mark as not watched"]],
+    ["film", "watchlist", "To watch", []],
+  ] as const)("renders the %s menu for %s", (kind, state, label, actions) => {
+    const markup = hero({
+      status: createElement(HeroState, {
+        libraryEntryId: "entry",
+        titleName: "Severance",
+        kind,
+        state,
+        saving: false,
+      }),
+    });
+    const menuStart = markup.indexOf('role="menu"');
+    expect(menuStart).toBeGreaterThan(0);
+    const trigger = markup.slice(0, menuStart);
+    expect(trigger).toContain('aria-haspopup="menu"');
+    expect(trigger).toContain(`>${label}<`);
+    expect(trigger).not.toContain("Watching it again clears this.");
 
-    expect(state).toBeLessThan(note!);
-    expect(note).toBeLessThan(actions!);
+    const menu = markup.slice(menuStart, markup.indexOf("The actions"));
+    expect(menu).toContain("/titles/entry/remove");
+    expect(menu).toContain(">Remove from library<");
+    expect(menu.match(/role="menuitem"/g)).toHaveLength(actions.length + 1);
+    for (const action of actions) expect(menu).toContain(`>${action}<`);
+    if (state === "abandoned") expect(menu).toContain("Watching it again clears this.");
+    else expect(menu).not.toContain("Watching it again clears this.");
   });
 
   it("draws no progress for a film, and no state for a title you haven't added", () => {
     const markup = hero({ meta: "Film · 1994", status: null, progress: null });
 
     expect(markup).not.toContain("progress-fill");
-    expect(markup).not.toContain(">Watching<");
+    expect(markup).not.toContain('aria-haspopup="menu"');
     positions(markup, [">Severance</h1>", ">Film · 1994<", "The actions", "The synopsis"]);
   });
 

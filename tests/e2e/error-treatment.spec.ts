@@ -121,8 +121,8 @@ test("a lost write raises one toast with all three cues and a solid Try again", 
   await page.goto(`/titles/${show.libraryEntryId}`);
   await dropActions(page);
 
-  await page.getByLabel("More actions").filter({ visible: true }).click();
-  await page.getByRole("button", { name: "Give up on this show" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Watching", exact: true }).click();
+  await page.getByRole("main").getByRole("menuitem", { name: "Stop watching" }).click();
 
   const toast = page.getByRole("alert").filter({ hasText: "That did not save" });
   await expect(toast).toBeVisible();
@@ -366,9 +366,9 @@ test("the title menu's Remove has a danger icon, and its page's button keeps tex
   page,
 }) => {
   await page.goto(`/titles/${show.libraryEntryId}`);
-  await page.getByLabel("More actions").filter({ visible: true }).click();
+  await page.getByRole("main").getByRole("button", { name: "Watching", exact: true }).click();
 
-  const item = page.getByRole("link", { name: /Remove .* from your library/ });
+  const item = page.getByRole("main").getByRole("menuitem", { name: /Remove .* from your library/ });
   await expect(item).toHaveCSS("color", await token(item, "text"));
   await expect(item.locator("svg")).toHaveCSS("fill", await token(item, "danger"));
 
@@ -1144,6 +1144,8 @@ test("Also mark 2 earlier from Undo marks both gaps and survives a reload", asyn
   const bar = page.locator("[data-undo-bar]");
   const also = bar.getByRole("button", { name: "Also mark 2 earlier" });
   await expect(also).toBeVisible();
+  const main = page.getByRole("main");
+  await expect(main.getByRole("button", { name: "Watching", exact: true })).toBeVisible();
 
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
@@ -1161,7 +1163,10 @@ test("Also mark 2 earlier from Undo marks both gaps and survives a reload", asyn
   release();
   await expect(watched(2)).toBeEnabled();
   await expect(watched(3)).toBeEnabled();
+  const caughtUp = main.getByRole("button", { name: "Waiting for new episodes", exact: true });
+  await expect(caughtUp).toBeVisible();
   await page.reload();
+  await expect(caughtUp).toBeVisible();
   await expect(watched(2)).toBeEnabled();
   await expect(watched(3)).toBeEnabled();
 });

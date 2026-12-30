@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  * `tests/remove-from-library.test.ts` holds what the write does to the database. This file
  * holds the things about the surface that would fail **silently** rather than on sight:
  *
- *  1. **It is on title detail and nowhere else** — in the head's ⋯ menu. It was also a
+ *  1. **It is on title detail and nowhere else** — in the head's state menu. It was also a
  *     section at the foot of the page until the UI overhaul deleted that copy
  *     (`remove-control.tsx`); one door to the confirmation is enough. A tile, a rail, a
  *     grid cell or a swipe gaining it is the ticket's own named failure — an irreversible
@@ -36,7 +36,7 @@ function sourceFiles(directory: string): string[] {
 
 describe("giving up and removing, which must not read as the same thing", () => {
   it("promises the opposite of what the library tile promises", () => {
-    expect(sourceAt("app/(signed-in)/library/programme-note-content.tsx")).toContain(
+    expect(sourceAt("app/(signed-in)/library/title-actions.tsx")).toContain(
       "Watching it again clears this",
     );
 
@@ -47,7 +47,7 @@ describe("giving up and removing, which must not read as the same thing", () => 
 });
 
 describe("where the remove entry appears", () => {
-  it("is linked from the title's ⋯ menu and from nothing else", () => {
+  it("is linked from the title's state menu and from nothing else", () => {
     const linkers = sourceFiles(path.join(REPOSITORY_ROOT, "app"))
       .filter((file) => !/\/remove\//.test(file))
       .filter((file) => /\/remove`/.test(readFileSync(file, "utf8")))

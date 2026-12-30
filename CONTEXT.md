@@ -50,7 +50,7 @@ A show in the reader's library with no watches that isn't Dropped.
 _Avoid_: Watchlist (for a show), New. "Watchlist" stays the database state.
 
 **Waiting for new episodes**:
-The Library section, and the state tag, for a show that is caught up: every aired episode is
+The Library section and title-page state, for a show that is caught up: every aired episode is
 watched and more are expected. The database value stays `caught_up`. A caught-up show whose
 next episode has a date is also *Coming back*; the section is the state, *Coming back* is the
 schedule.

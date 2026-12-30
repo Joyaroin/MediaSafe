@@ -55,6 +55,10 @@
   - **While a read is held** the page never finishes loading, so `goto` waits for `"commit"`. While
     the page streams, React can hold a hidden second copy of a section, so find its text inside
     `main`.
+- **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
+  and runs five seeded write sequences, comparing each answered press with a fresh tab.
+  With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open
+  and closed menu at 390 and 1360 pixels there.
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere

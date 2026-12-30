@@ -2609,6 +2609,8 @@ export async function rateTitle(
 export interface TitleFootprint {
   /** The title's own name, so the confirmation can say which title it is about. */
   readonly name: string;
+  readonly kind: TitleKind;
+  readonly state: LibraryState;
   readonly watches: number;
   /** `null` where the title is unrated — the confirmation says nothing about a rating. */
   readonly rating: number | null;
@@ -2622,14 +2624,17 @@ export async function titleFootprint(
   const [row] = await executor
     .select({
       name: title.name,
+      kind: title.kind,
+      state: libraryEntryState.state,
       rating: libraryEntry.rating,
       watches: sql<number>`count(${watch.id})`.mapWith(Number),
     })
     .from(libraryEntry)
     .innerJoin(title, eq(title.id, libraryEntry.titleId))
+    .innerJoin(libraryEntryState, eq(libraryEntryState.libraryEntryId, libraryEntry.id))
     .leftJoin(watch, eq(watch.libraryEntryId, libraryEntry.id))
     .where(and(ownedBy(userId, libraryEntry), eq(libraryEntry.id, libraryEntryId)))
-    .groupBy(libraryEntry.id, libraryEntry.rating, title.name);
+    .groupBy(libraryEntry.id, libraryEntry.rating, title.name, title.kind, libraryEntryState.state);
 
   if (!row) {
     throw new Error(
@@ -2637,7 +2642,7 @@ export async function titleFootprint(
     );
   }
 
-  return { name: row.name, watches: row.watches, rating: row.rating };
+  return { ...row, kind: kindFrom(row.kind), state: stateFrom(row.state) };
 }
 
 /**

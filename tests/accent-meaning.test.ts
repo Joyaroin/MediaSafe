@@ -80,6 +80,10 @@ describe("the live edge is retired — Charcoal's sweep, issue #409", () => {
     expect(Object.keys(declared)).not.toContain("LIVE_EDGE_OF_THE_RECORD");
   });
 
+  it("uses How far you are for the Watching dot", () => {
+    expect(source("app/(signed-in)/library/title-actions.tsx")).toContain("HOW_FAR_YOU_ARE.fill");
+  });
+
   it("leaves the Watching label as words alone, painted by the surface that prints it", () => {
     expect(stateLabel("show", "watching")).toBe("Watching");
     expect(source("app/(signed-in)/library/library-state.ts")).not.toContain("accent-meaning");

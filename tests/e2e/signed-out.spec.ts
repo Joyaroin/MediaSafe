@@ -109,22 +109,22 @@ async function onTitle(page: Page, { abandoned = false } = {}) {
   return { userId, show };
 }
 
-const moreActions = (page: Page) =>
-  page.getByLabel("More actions").filter({ visible: true }).click();
+const openState = (page: Page, name = "Watching") =>
+  page.getByRole("main").getByRole("button", { name, exact: true }).click();
 
-test("Give up on this show", async ({ page }) => {
+test("Stop watching", async ({ page }) => {
   const { userId } = await onTitle(page);
-  await moreActions(page);
+  await openState(page);
   await pressSignedOut(page, userId, () =>
-    page.getByRole("button", { name: "Give up on this show" }).click(),
+    page.getByRole("main").getByRole("menuitem", { name: "Stop watching" }).click(),
   );
 });
 
-test("Resume watching", async ({ page }) => {
+test("Pick it up again", async ({ page }) => {
   const { userId } = await onTitle(page, { abandoned: true });
-  await moreActions(page);
+  await openState(page, "Dropped");
   await pressSignedOut(page, userId, () =>
-    page.getByRole("button", { name: "Resume watching" }).click(),
+    page.getByRole("main").getByRole("menuitem", { name: "Pick it up again" }).click(),
   );
 });
 
@@ -659,8 +659,8 @@ test("a mark answered once sign-in is on screen does not make a later drop a sig
   await expect(page).toHaveURL(new RegExp(`/titles/${show.libraryEntryId}`));
   await page.unrouteAll();
   await onActions(page, (route) => route.abort("failed"));
-  await moreActions(page);
-  await page.getByRole("button", { name: "Give up on this show" }).click();
+  await openState(page);
+  await page.getByRole("main").getByRole("menuitem", { name: "Stop watching" }).click();
 
   await expect(page.getByRole("alert").filter({ hasText: "That did not save" })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/titles/${show.libraryEntryId}`));
