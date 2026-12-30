@@ -78,8 +78,8 @@
   - **fails:** `route.fulfill({ status: 500 })` for an error answer, or `route.abort()` for a
     request that gets none.
 
-  A request no route catches reaches the app, which reads TMDB, so for a made-up title the
-  stand-in above answers it and its `providers` fates apply.
+  A request no route catches reaches the app, which reads TMDB, so for a made-up title in the
+  reader's library the stand-in above answers it and its `providers` fates apply.
 - **A hold by real touch.** `tests/e2e/gestures.spec.ts`, *a hold takes no press from the
   finger that opened it*, sends touches with CDP's `Input.dispatchTouchEvent`, so Chromium makes
   the lifted finger's `mousedown` and `click` itself. It sends no `contextmenu` for a long press:

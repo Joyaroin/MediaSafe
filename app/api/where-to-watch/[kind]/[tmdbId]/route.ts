@@ -32,7 +32,10 @@ export interface TitleWhereToWatch {
   readonly rentOrBuy: boolean;
 }
 
-/** Neither the browser nor Cloudflare keeps any answer of this route. */
+/**
+ * What keeps the browser and Cloudflare from storing an answer, on every one this file
+ * returns. The 500 Next writes for a thrown read has no `Cache-Control`.
+ */
 const HEADERS = { "Cache-Control": "private, no-store" };
 
 const bare = (status: number) => new Response(null, { status, headers: HEADERS });
