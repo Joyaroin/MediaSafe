@@ -155,6 +155,15 @@ describe("Up next — a region boundary, not a whole surface", () => {
     expect(part("rows")).toContain("className={ROW}");
   });
 
+  /** A failed read has no reader's time zone, so it can say no date (#766). */
+  it("gives the failed screen the heading without a date", () => {
+    const failed = readFileSync(
+      path.join(process.cwd(), "app", "(signed-in)", "up-next", "error.tsx"),
+      "utf8",
+    );
+    expect(failed).toContain("<UpNextHeading />");
+  });
+
   /** The pager's two labels went with it (issue #399); a skeleton of them would promise a
    *  control the page no longer draws. */
   it("draws no pager labels", () => {

@@ -342,6 +342,48 @@ describe("what is where", () => {
   });
 });
 
+describe("a film marked from the card", () => {
+  const TWO: [string, number, number, number][] = [["film", 0, 0, 0], ["other", 0, 0, 0]];
+
+  it("stays through its hold, and leaves when the hold ends, answered or not", async () => {
+    const app = page(library(TWO));
+    await app.mark("film");
+    expect(app.screen.pick?.libraryEntryId).toBe("film");
+
+    app.endHold("film");
+    expect(app.sent).toHaveLength(1);
+    expect(app.screen.pick?.libraryEntryId).toBe("other");
+
+    await app.answer(0);
+    app.land();
+    expect(app.screen.pick?.libraryEntryId).toBe("other");
+  });
+
+  for (const when of ["during its hold", "after its hold"]) {
+    it(`is the pick again when the save is lost ${when}`, async () => {
+      const app = page(library(TWO));
+      await app.mark("film");
+      if (when === "after its hold") app.endHold("film");
+
+      await app.answer(0, false);
+
+      expect(app.screen.pick?.libraryEntryId).toBe("film");
+      expect(app.screen.filmRows).toEqual(["other"]);
+      expect(heldMarks(app.data, app.marks, app.screen)).toBe(0);
+    });
+  }
+
+  it("is drawn by a screen that mounts in the middle of its hold", async () => {
+    const app = page(library(TWO));
+    await app.mark("film");
+
+    const mounted = tonightScreen(app.data, app.marks, null);
+
+    expect(mounted.pick?.libraryEntryId).toBe("film");
+    expect(heldMarks(app.data, app.marks, mounted)).toBe(1);
+  });
+});
+
 describe("two holds that overlap", () => {
   const BEFORE = places(page(library(SHAPE)).screen);
   /** `done` finished and `last` finished, both on the card and a row. */
