@@ -801,6 +801,12 @@ test.describe("a hold takes no press from the finger that opened it", () => {
       move: (at: Point) => send("touchMove", at),
       up: () => send("touchEnd"),
       lost: () => send("touchCancel"),
+      /** A second finger lands while the first, `down` at `at`, stays. */
+      second: (at: Point, other: Point) =>
+        client.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [at, { ...other, id: 1 }],
+        }),
       async tap(target: Locator) {
         const box = (await target.boundingBox())!;
         await send("touchStart", { x: box.x + box.width / 2, y: box.y + box.height / 2 });
@@ -984,23 +990,19 @@ test.describe("a hold takes no press from the finger that opened it", () => {
   }) => {
     await openShow(page);
     const touch = await finger(page);
-    const client = await page.context().newCDPSession(page);
     const first = await rowAt(page, 500);
 
     await touch.down(first);
     await arrived(page);
     await page.evaluate(() => {
-      window.addEventListener(
-        "pointerdown",
-        (event) => (document.documentElement.dataset.second = String(!event.isPrimary)),
-        true,
-      );
+      const landed: boolean[] = ((window as unknown as { __landed: boolean[] }).__landed = []);
+      window.addEventListener("pointerdown", (event) => landed.push(event.isPrimary), true);
     });
-    await client.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ ...first, id: 0 }, { x: 10, y: 10, id: 1 }],
-    });
-    await expect(page.locator("html")).toHaveAttribute("data-second", "true");
+    await touch.second(first, { x: 10, y: 10 });
+    // One new pointer, and not the first of a new press.
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __landed: boolean[] }).__landed))
+      .toEqual([false]);
     // This browser makes no click after two fingers, so the one another may make is sent here.
     await item(page, "Cancel").evaluate((button) =>
       button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })),
