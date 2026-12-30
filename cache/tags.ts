@@ -659,18 +659,17 @@ export function cachedUpcomingEpisodes(
 }
 
 /**
- * Upcoming's films (#252) — the second half of the second page, beside the episodes and
- * under the same `up-next` tag.
+ * Coming up's films (#252), beside the episodes and under the same `up-next` tag.
  *
  * The tag is shared with `cachedWatchlistFilms` deliberately, and that is the property
  * worth naming: these are the *same watchlist*, read twice at different widths, and every
  * write that can move a title on or off it — add, remove, a state change — busts both at
- * once inside its own action. A fact of its own here would be a section still counting
- * down to a film the reader had removed a page earlier.
+ * once inside its own action. A fact of its own here would be a list still counting down
+ * to a film the reader had removed a page earlier.
  *
  * **The rows are cached; the countdown is not, and must not be.** What this returns is a
  * window a day wider than the server's own day (`listUpcomingFilms` argues why), the same
- * set of rows for every reader of this account whatever hour it is. *In 12 days* is then
+ * set of rows for every reader of this account whatever hour it is. *in 12 days* is then
  * written per request against the reader's zone in `upcoming-grouping.ts` — caching those
  * words would be caching a number that decrements at a midnight this key does not know
  * about.

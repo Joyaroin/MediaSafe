@@ -4989,18 +4989,17 @@ export async function listUpcomingEpisodes(
 }
 
 /**
- * One card of Upcoming's second half — **a film you are waiting for** (issue #252).
+ * A row of Coming up's films — **a film you are waiting for** (issue #252).
  *
- * A poster, a name, the day it is released, and the days between here and there. Nothing
- * else: no runtime, because a film's runtime is a fact about watching it and this card is
- * about not being able to yet, and neither of the two facts the handoff draws beside the
- * date — see below.
+ * A poster, a name and the day it is released. Nothing else: no runtime, because a film's
+ * runtime is a fact about watching it and its row is about not being able to yet, and
+ * neither of the two facts the handoff draws beside the date — see below.
  *
  * ── `releaseDate` is not nullable here, for `UpcomingEpisode`'s exact reason ──────────
  *
  * `title.release_date` is a nullable column and an undated film is an ordinary thing for
  * the catalogue to hold — a film announced but not yet scheduled is the common case for
- * everything on a watchlist worth waiting for. It cannot reach this card: *waiting for* is
+ * everything on a watchlist worth waiting for. It cannot reach this row: *waiting for* is
  * a statement about a date, so the read's `is not null` is the whole reason this field is
  * a `string`, and the countdown downstream needs no branch for a row it can never be
  * handed. The cast below launders the null that predicate has already excluded; weaken the
@@ -5022,7 +5021,7 @@ export async function listUpcomingEpisodes(
  * left to be rediscovered as an omission.
  */
 export interface UpcomingFilm {
-  /** Where the card navigates — the film's own page beneath its library entry. */
+  /** Where the row navigates — the film's own page beneath its library entry. */
   readonly libraryEntryId: string;
   readonly titleName: string;
   /** `null` where the catalogue has no artwork. `app/poster.tsx` holds the measure. */
@@ -5038,22 +5037,18 @@ export interface UpcomingFilm {
  * ── The membership is three predicates and none of them is a slice ───────────────────
  *
  * **Standing at Watchlist**, **a film**, and **dated**. The first two are
- * `listWatchlistFilms`' own pair, held to deliberately rather than widened: this is the
- * dated half of the rail one page over, so a film that leaves the watchlist leaves both at
- * once and a reader paging sideways never finds the two disagreeing about what is on it.
- * `satisfies` on both string columns for that read's reason — a typo in either would be an
- * empty section rather than an error.
+ * `listWatchlistFilms`' own pair, held to deliberately rather than widened. `satisfies` on
+ * both string columns for that read's reason — a typo in either would be no films rather
+ * than an error.
  *
- * The third is what makes the section mean anything. A watchlist film TMDB has not dated
- * is not something you are *waiting for* on a page that counts down; it is on the films
- * rail, undated, where it belongs. It is excluded by a predicate rather than by a `null`
- * check downstream so that nothing has to decide what a card with no date would draw.
+ * The third is what makes them a list of dates. A watchlist film TMDB has not dated is not
+ * something you are *waiting for*. It is excluded by a predicate rather than by a `null`
+ * check downstream so that nothing has to decide what a row with no date would draw.
  *
- * Shows are out by `kind` and not by accident: a show's dates are its episodes' and they
- * are the section above this one. A show's own `release_date` is the day its *first*
- * episode went out, which for anything in a library is years in the past — a predicate on
- * it would be quietly right for the wrong reason, and wrong the day a reader watchlists a
- * series that has not premiered.
+ * Shows are out by `kind` and not by accident: a show's dates are its episodes'. A show's
+ * own `release_date` is the day its *first* episode went out, which for anything in a
+ * library is years in the past — a predicate on it would be quietly right for the wrong
+ * reason, and wrong the day a reader watchlists a series that has not premiered.
  *
  * ── The same day-wide window, for the same timezone reason ───────────────────────────
  *
@@ -5061,27 +5056,24 @@ export interface UpcomingFilm {
  * function's argument in full: no zone on earth is more than 24 hours from UTC, so a
  * window opening a day early is a superset of *today or later* for every reader at every
  * instant, and the narrowing to the reader's actual today happens once, in the reader's
- * zone, in `upcoming-grouping.ts` — the same module that writes the countdown, so the film
- * that is dropped and the words under the one beside it are decided against one day.
+ * zone, in `upcoming-grouping.ts`.
  *
  * It also keeps this read cacheable on `serverDay()` the way every clock-reading read here
  * is, which a window bucketed in the reader's zone would not be.
  *
  * ── Ordered by what is nearest, and not capped ───────────────────────────────────────
  *
- * By release date first, because *what is coming next* is the whole question the section
- * answers and the countdown under the first card is the smallest number on it. Then
- * `lower(name)` and the entry id, so two films released on one day have a stable order and
- * two identical loads give an identical section (`listWatchlistFilms`' expression, and its
- * note on why it is repeated rather than imported).
+ * By release date first, because *what is coming next* is the question. Then `lower(name)`
+ * and the entry id, so two films released on one day have a stable order and two identical
+ * loads give the same rows (`listWatchlistFilms`' expression, and its note on why it is
+ * repeated rather than imported).
  *
  * **No `LIMIT`**, for `listUpcomingEpisodes`' reason: the bound is a reader's own
- * watchlist, the section is a horizontal rail whose bound is the scroll, and a cap here
- * would be *showing 20 of 34* with the number filed off.
+ * watchlist, and a cap here would be *showing 20 of 34* with the number filed off.
  *
  * Unguarded, like every read in this file. A failure throws to the route's `error.tsx`,
  * which draws the read-failure treatment with a reference id — *nothing is coming* is
- * exactly as plausible a lie here as it is over the episodes above.
+ * exactly as plausible a lie here as it is over the episodes.
  */
 export async function listUpcomingFilms(
   userId: UserId,

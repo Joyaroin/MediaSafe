@@ -101,18 +101,10 @@ export async function seedWatchingShow(userId: string): Promise<SeededTitle> {
 
 /**
  * Seeds `count` films on the watchlist, each dated a day further into the future than the
- * last — the "Upcoming films" rail's own membership (`db/access.ts`'s `listUpcomingFilms`:
- * *standing at Watchlist, a film, and a release date not before yesterday*). A library
- * entry with no `watch` row is watchlist by construction (`db/views.ts`'s
- * `library_entry_state`), so this writes no fourth table — a title, and a library entry,
- * and nothing else.
- *
- * ── Why a whole rail's worth, rather than one film ────────────────────────────────────
- *
- * Issue #323's browser spec is the one caller: it has to scroll the rail horizontally to
- * prove a re-press puts it back at its start, and one card has nowhere to scroll to. Six
- * `138px` cards plus the track's `12px` gaps overflow a `500px` phone viewport, with room
- * to spare.
+ * last — Coming up's films (`db/access.ts`'s `listUpcomingFilms`: *standing at Watchlist, a
+ * film, and a release date not before yesterday*). A library entry with no `watch` row is
+ * watchlist by construction (`db/views.ts`'s `library_entry_state`), so this writes no
+ * fourth table — a title, and a library entry, and nothing else.
  */
 export async function seedWatchlistFilms(
   userId: string,
