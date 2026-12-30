@@ -6037,6 +6037,24 @@ export async function deleteList(
   }
 }
 
+/**
+ * Holds the list's row until the transaction ends, as `lockWatchEntry` holds an entry's, so
+ * writes to one list's places take turns: each reads them only once the one before it has
+ * committed. A list that is not this account's, or is not there, is not held, and each write
+ * answers for it as it would have.
+ *
+ * The account's row comes first. An insert checks it, and deleting the account holds it
+ * before it reaches the lists: taken the other way round, the two deadlock.
+ */
+async function lockList(userId: UserId, listId: string, tx: Executor): Promise<void> {
+  await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("key share");
+  await tx
+    .select({ id: list.id })
+    .from(list)
+    .where(and(ownedBy(userId, list), eq(list.id, listId)))
+    .for("no key update");
+}
+
 /** Whether the add created a membership, or found one already there — `AddOutcome`'s own
  *  shape, for the reason its docblock gives: nothing here reads a position back, the same
  *  way nothing reads a library entry id back from `addTitleToLibrary`. A caller wanting a
@@ -6068,11 +6086,12 @@ export interface AddToListOutcome {
  *
  * `db/tables.ts`'s own docblock: `UNIQUE (list_id, position) DEFERRABLE INITIALLY
  * DEFERRED`, built for a whole reorder to commit as one transaction without colliding
- * with itself. A plain append does not need that deferral — it only needs the read of
- * the current maximum and the insert to happen together, which is what the transaction
- * below is for. `coalesce(max(position), 0) + 1` is deterministic for an empty list (the
- * first title lands at `1`), and an add with no place never touches a row already there,
- * which is the acceptance criterion this exists to meet: *existing positions do not shuffle*.
+ * with itself. A plain append does not need that deferral — it only needs no other write
+ * to the list between the read of the current maximum and the insert, which is what the
+ * transaction and `lockList` below are for. `coalesce(max(position), 0) + 1` is
+ * deterministic for an empty list (the first title lands at `1`), and an add with no place
+ * never touches a row already there, which is the acceptance criterion this exists to meet:
+ * *existing positions do not shuffle*.
  *
  * ── A place, which only a take-off's Undo sends — issue #782 ──────────────────────────
  *
@@ -6094,6 +6113,8 @@ export async function addTitleToList(
   }
 
   return executor.transaction(async (tx) => {
+    await lockList(userId, listId, tx);
+
     const [{ next }] = await tx
       .select({
         next: sql<number>`coalesce(max(${listMembership.position}), 0) + 1`.mapWith(Number),
@@ -6149,9 +6170,8 @@ export interface AddTitlesToListOutcome {
  * Because a loop cannot promise the thing the ticket is built on: *the whole set lands
  * with sequential positions or none of it does.* `addTitleToList` computes its own next
  * position per call, so six sequential calls are six transactions — four can commit and
- * two can fail, and the reader is left to work out which — and six parallel ones race
- * `UNIQUE (list_id, position)` against each other. One transaction makes partial success
- * structurally impossible, which is what lets `bulk-selection.ts` raise **one** toast for
+ * two can fail, and the reader is left to work out which. One transaction makes partial
+ * success structurally impossible, which is what lets `bulk-selection.ts` raise **one** toast for
  * a lost add rather than one per title.
  *
  * ── Already-in-the-list titles are read, not conflicted away ─────────────────────────
@@ -6169,10 +6189,9 @@ export interface AddTitlesToListOutcome {
  * criterion *titles already in the chosen list are not duplicated*: they are not written
  * at all, rather than written and swallowed.
  *
- * The insert deliberately carries **no** `onConflictDoNothing` after that. Having just
- * read which rows are missing, a conflict can only mean a concurrent writer took one of
- * these positions or memberships — and the honest answer to that is the whole transaction
- * rolling back and the reader being told, not a silent hole in the sequence.
+ * The insert deliberately carries **no** `onConflictDoNothing` after that. A conflict there
+ * is answered by the whole transaction rolling back and the reader being told, not by a
+ * silent hole in the sequence.
  *
  * ── Ownership, enforced by the foreign key ───────────────────────────────────────────
  *
@@ -6194,6 +6213,8 @@ export async function addTitlesToList(
   if (titleIds.length === 0) return { added: 0 };
 
   return executor.transaction(async (tx) => {
+    await lockList(userId, listId, tx);
+
     const present = await tx
       .select({ titleId: listMembership.titleId })
       .from(listMembership)
@@ -6394,7 +6415,7 @@ export async function getListDetail(
  * argument, so `1-count` is checked here rather than trusted from the drag that produced
  * it.
  *
- * Three statements rather than the one round trip `rateTitle` and `deleteList` manage —
+ * More than the one round trip `rateTitle` and `deleteList` manage —
  * the shift below has to know every row's current position before it can decide which
  * ones move, and that is not a fact an `UPDATE ... RETURNING` on the moved row alone can
  * answer.
@@ -6425,6 +6446,8 @@ export async function reorderListMembership(
   executor: Executor = getDb(),
 ): Promise<void> {
   await executor.transaction(async (tx) => {
+    await lockList(userId, listId, tx);
+
     const rows = await tx
       .select({ titleId: listMembership.titleId, position: listMembership.position })
       .from(listMembership)
@@ -6499,6 +6522,8 @@ export async function removeTitleFromList(
   executor: Executor = getDb(),
 ): Promise<RemoveFromListOutcome> {
   return executor.transaction(async (tx) => {
+    await lockList(userId, listId, tx);
+
     const [removed] = await tx
       .delete(listMembership)
       .where(

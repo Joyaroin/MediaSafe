@@ -371,6 +371,38 @@ describe("Undo, which is one write — issue #782", () => {
     expect(page.shown()).toEqual(wire.server);
   });
 
+  it("goes back where it was after another title's take-off was lost", async () => {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Heat");
+    await answer("lose");
+    page.takeOff("Fargo");
+    await answer("land");
+    await undo();
+    page.move("Heat", 3);
+    while (held.length > 0) await answer("land");
+
+    expect(wire.server).toEqual(["Ronin", "Fargo", "Heat"]);
+    expect(page.shown()).toEqual(wire.server);
+  });
+
+  it("goes back first when the take-off of a title above it, pressed during another Undo, was lost", async () => {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.takeOff("Ronin");
+    await answer("land");
+    await undo();
+    page.takeOff("Heat");
+    page.takeOff("Ronin");
+    await answer("land"); // the add
+    await answer("lose"); // Heat's take-off
+    await answer("land"); // Ronin's
+    await undo();
+    await answer("land");
+
+    expect(wire.server).toEqual(["Heat", "Ronin", "Fargo"]);
+    expect(page.shown()).toEqual(wire.server);
+    expect(alerts()).toEqual(["Heat"]);
+  });
+
   it("of a list's last title leaves no alert when another is taken off before it is answered", async () => {
     const page = open("Heat", "Ronin", "Fargo");
     page.takeOff("Fargo");

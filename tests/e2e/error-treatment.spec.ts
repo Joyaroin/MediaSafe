@@ -1345,6 +1345,22 @@ test("Undo puts a title back first with one write", async ({ page }) => {
   await expectAsReloaded(page, ["Heat", "Ronin", "Fargo"]);
 });
 
+test("an Undo that was lost puts the title back first from Try again", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  await page.getByRole("button", { name: "Take Heat off this list" }).click();
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo"]);
+  await onActions(page, (route, nth) => (nth === 1 ? neverArrives(route) : route.fallback()));
+  await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).press("Enter");
+  const alert = lostAlerts(page);
+  await expect(alert).toContainText("Heat");
+  await expect.poll(() => onScreen(page)).toEqual(["Ronin", "Fargo"]);
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(alert).toHaveCount(0);
+
+  await expect.poll(() => inDatabase(listId)).toEqual(["Heat", "Ronin", "Fargo"]);
+  await expectAsReloaded(page, ["Heat", "Ronin", "Fargo"]);
+});
+
 test("a move the server did and never answered is put right by the next that lands", async ({ page }) => {
   const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
   await onActions(page, (route, nth) => (nth === 1 ? answerLost(route) : route.fallback()));
