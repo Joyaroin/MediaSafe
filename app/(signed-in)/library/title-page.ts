@@ -108,7 +108,7 @@ export function withUpNext(episodes: readonly EpisodeDetail[]): readonly Episode
 }
 
 /**
- * What *Mark season watched* records for `seasonNo`: every aired, unwatched regular
+ * What *Mark season* records for `seasonNo`: every aired, unwatched regular
  * episode up to and including the season's last aired one — earlier seasons' gaps
  * included, because it is the same write as marking up to that episode, and the confirm
  * step says how many it will record. `null` when there is nothing to record: the season is
@@ -132,16 +132,35 @@ export function seasonMarkTarget(
   return seasonHasWork ? { through, covered } : null;
 }
 
-/** The regular seasons whose every episode is watched — the ones whose chip carries a tick. */
-export function finishedSeasons(episodes: readonly EpisodeDetail[]): ReadonlySet<number> {
-  const unfinished = new Set<number>();
-  const seen = new Set<number>();
+/** One season's ticks, over every episode it lists, aired or not. */
+export interface SeasonCount {
+  readonly watched: number;
+  readonly total: number;
+}
+
+/** How far you are in every season, Specials (season 0) included. */
+export function seasonCounts(
+  episodes: readonly EpisodeDetail[],
+): ReadonlyMap<number, SeasonCount> {
+  const counts = new Map<number, SeasonCount>();
 
   for (const one of episodes) {
-    if (one.seasonNo <= 0) continue;
-    seen.add(one.seasonNo);
-    if (!one.watched) unfinished.add(one.seasonNo);
+    const { watched, total } = counts.get(one.seasonNo) ?? { watched: 0, total: 0 };
+    counts.set(one.seasonNo, { watched: watched + (one.watched ? 1 : 0), total: total + 1 });
   }
 
-  return new Set([...seen].filter((seasonNo) => !unfinished.has(seasonNo)));
+  return counts;
+}
+
+/**
+ * What a season's button says about its count — nothing when none is watched, *3/10* when
+ * some are, *done* when all are — and what a screen reader hears in its place.
+ */
+export function seasonCountWords({
+  watched,
+  total,
+}: SeasonCount): { readonly shown: string; readonly spoken: string } | null {
+  if (watched === 0) return null;
+  if (watched === total) return { shown: "done", spoken: "watched" };
+  return { shown: `${watched}/${total}`, spoken: `${watched} of ${total} watched` };
 }

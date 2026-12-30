@@ -124,7 +124,7 @@ function markBox(): SlotItem {
  * **There are two widths, not seven.** Everything the slot holds is now a box: the mark
  * in `RECORDING_HIT_BOX`'s `44px` square — accent check, settled check, or undo arrow,
  * all three the same box. *Watched up to here* no longer sits beside it: issue #357 moved
- * that write to *Mark season watched* and the toast after a mark. No
+ * that write to *Mark season* and the toast after a mark. No
  * state carries text, which is why the `GLYPH` width table this file used to open with is
  * gone rather than trimmed: nothing left in this slot has a typeface.
  *

@@ -23,6 +23,7 @@ much of it is there.
   section after the synopsis, and its JustWatch credit moves under the cast.
 - **Seasons and episodes:** each season's button says how far you are, and each episode says when it
   aired and how long it is. A title you haven't added shows seasons the same way, without the counts.
+  The season is headed by its name, with *Mark season*, or *Mark the rest*, beside it.
 - **The up next episode** has a coral line, and the words "Up next" are for screen readers only.
 - **An episode that hasn't aired** shows *Tomorrow*, or *In 5 days* for 2 to 14 days, where the tick
   would be, and nothing there when it is further off. Its date is under its name.
