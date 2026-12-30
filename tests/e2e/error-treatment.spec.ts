@@ -1310,6 +1310,18 @@ test("a drag by touch moves the row, and it stays", async ({ page }) => {
   await expectAsReloaded(page, ["Ronin", "Fargo", "Heat"]);
 });
 
+test("Undo brings back the only title of a list it left empty", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat"]);
+  await page.getByRole("button", { name: "Take Heat off this list" }).click();
+  // The page has been read again, with nothing on the list, before Undo is pressed.
+  await expect(handles(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "List", exact: true })).toHaveCount(0);
+  await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => inDatabase(listId)).toEqual(["Heat"]);
+  await expectAsReloaded(page, ["Heat"]);
+  await expect(lostAlerts(page)).toHaveCount(0);
+});
+
 test("a move the server did and never answered is put right by the next that lands", async ({ page }) => {
   const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
   await onActions(page, (route, nth) => (nth === 1 ? answerLost(route) : route.fallback()));
