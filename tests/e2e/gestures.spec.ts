@@ -632,14 +632,14 @@ test.describe("paint to mark", () => {
     await expect(bar(page)).toHaveCount(0);
     await expect(tick(page, 2)).toHaveCount(0);
     await expect(tick(page, 3)).toHaveCount(0);
-    return { retry, retryRequest, sourceKey: params.sourceKey };
+    return { retry, retryRequest, sourceKey: params.sourceKey, upToEpisodeId: params.upToEpisodeId };
   }
 
   test("Try again for a painted stroke offers its own Undo and matches a reload", async ({ page }) => {
     const show = await seedShowWithSeason(await signIn(page), {
       name: "Painted show", episodes: 8, watched: [1],
     });
-    const { retry, sourceKey } = await dropStrokeAndHoldRetry(page, show, true);
+    const { retry, sourceKey, upToEpisodeId } = await dropStrokeAndHoldRetry(page, show, true);
     await saveStrokeScreens(page, "saving", failed(page));
     await retry.release();
     await expect(failed(page)).toHaveCount(0);
@@ -654,7 +654,9 @@ test.describe("paint to mark", () => {
     await expect(undo).toBeFocused();
     await page.keyboard.press("Enter");
     const undoRequest = (await undone.captured).request();
-    expect(JSON.parse(undoRequest.postData()!)[0]).toEqual({ libraryEntryId: show.libraryEntryId, sourceKey });
+    expect(JSON.parse(undoRequest.postData()!)[0]).toEqual({
+      libraryEntryId: show.libraryEntryId, sourceKey, upToEpisodeId,
+    });
     await expect(bar(page)).toHaveCount(0);
     await expect(page.getByRole("main")).toBeFocused();
     const answered = page.waitForResponse((response) => response.request() === undoRequest);
