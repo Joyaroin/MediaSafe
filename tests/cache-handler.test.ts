@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { createClient } from "redis";
+import { createClient, type RedisClientType } from "redis";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { createCacheHandler } from "../cache-handler.mjs";
@@ -54,6 +54,17 @@ async function twoPods() {
   open.push(a, b);
   await Promise.all([a.connected, b.connected]);
   return { a, b, prefix, reports };
+}
+
+/** A connection of the test's own, to write what an older version would and read what is kept. */
+async function withValkey<T>(act: (client: RedisClientType) => Promise<T>): Promise<T> {
+  const client: RedisClientType = createClient({ url: VALKEY_URL });
+  await client.connect();
+  try {
+    return await act(client);
+  } finally {
+    client.destroy();
+  }
 }
 
 /** What `unstable_cache` writes: a FETCH entry whose body is the JSON of the result. */
@@ -193,6 +204,119 @@ describe("the shared cache across two pods", () => {
     },
   );
 
+  /* What the handler before this one wrote for a clear, with and without a profile. */
+  const OLD_CLEARS = [
+    { kind: "stale", marks: { stale: -3_600_000 } },
+    { kind: "expired now", marks: { expired: -3_600_000 } },
+    { kind: "stale, expired later", marks: { stale: -3_600_000, expired: 31_536_000_000 } },
+  ] as const;
+
+  async function clearAsOldPod(
+    prefix: string,
+    tag: string,
+    marks: { readonly stale?: number; readonly expired?: number },
+  ) {
+    await withValkey(async (client) => {
+      for (const [kind, from] of Object.entries(marks)) {
+        await client.set(`${prefix}tag:${kind}:${tag}`, String(Date.now() + from), { EX: 172_800 });
+      }
+    });
+  }
+
+  describe.each(OLD_CLEARS)("a tag an older version cleared ($kind)", ({ marks }) => {
+    it.each(["tag", "soft tag"] as const)("is cached again from the next read (%s)", async (as) => {
+      const { a, b, prefix } = await twoPods();
+      const read = as === "tag" ? READ : { ...READ, tags: [], softTags: [TAG] };
+      await clearAsOldPod(prefix, TAG, marks);
+
+      const reader = a.request();
+      const entry = fetchEntry(["dune"]);
+      expect(await reader.get("k", read)).toBeNull();
+      await reader.set("k", entry, read);
+
+      expect((await b.request().get("k", read))?.value).toEqual(entry);
+      expect((await a.request().get("k", read))?.value).toEqual(entry);
+    });
+
+    it("is cached again when only the answer names it, one read later", async () => {
+      const { a, b, prefix } = await twoPods();
+      await clearAsOldPod(prefix, TAG, marks);
+      const page = { kind: "APP_PAGE", html: "<p>hi</p>", headers: { "x-next-cache-tags": TAG } };
+
+      for (const pod of [a, b]) {
+        const reader = pod.request();
+        expect(await reader.get("page")).toBeNull();
+        await reader.set("page", page);
+      }
+
+      expect((await a.request().get("page"))?.value).toEqual(page);
+    });
+
+    it.each([
+      { replacedBy: "a read", late: "after" },
+      { replacedBy: "a read", late: "before" },
+      { replacedBy: "a store", late: "after" },
+      { replacedBy: "a clear", late: "after" },
+      { replacedBy: "a clear", late: "before" },
+    ] as const)(
+      "refuses a fill begun before it, stored $late $replacedBy replaces the mark",
+      async ({ replacedBy, late }) => {
+        const { a, b, prefix } = await twoPods();
+        const old = fetchEntry(["before the clear"]);
+        // The order has begun, as it has on any running site.
+        await b.revalidateTag("library:user-2");
+        const reader = a.request();
+        expect(await reader.get("k", READ)).toBeNull();
+        const unseen = b.request();
+        expect(await unseen.get("other")).toBeNull();
+        await clearAsOldPod(prefix, TAG, marks);
+
+        if (late === "before") await reader.set("k", old, READ);
+        const other = b.request();
+        if (replacedBy === "a read") await other.get("k", READ);
+        if (replacedBy === "a store") await unseen.set("other", old, { tags: [TAG] });
+        if (replacedBy === "a clear") await b.revalidateTag(TAG);
+        if (late === "after") await reader.set("k", old, READ);
+
+        expect(await b.request().get("k", READ)).toBeNull();
+        expect(await a.request().get("k", READ)).toBeNull();
+      },
+    );
+
+    it("still drops what was stored before it, once a read of another key has replaced the mark", async () => {
+      const { a, b, prefix } = await twoPods();
+      await b.revalidateTag("library:user-2");
+      const reader = a.request();
+      expect(await reader.get("k", READ)).toBeNull();
+      await reader.set("k", fetchEntry(["before the clear"]), READ);
+      await clearAsOldPod(prefix, TAG, marks);
+
+      await b.request().get("another key", READ);
+
+      expect(await a.request().get("k", READ)).toBeNull();
+    });
+  });
+
+  it("keeps an entry for a day at most, and a clear's mark for longer than any entry", async () => {
+    const { a, b, prefix } = await twoPods();
+    const reader = a.request();
+    await reader.get("k", READ);
+    await reader.set("k", fetchEntry(["dune"]), READ);
+    await b.revalidateTag(TAG);
+    await clearAsOldPod(prefix, "library:user-2", { stale: 0 });
+    await withValkey((client) => client.expire(`${prefix}tag:stale:library:user-2`, 60));
+    await b.request().get("k", { ...READ, tags: ["library:user-2"] });
+
+    await withValkey(async (client) => {
+      const entry = await client.ttl(`${prefix}ordered:entry:k`);
+      expect(entry).toBeGreaterThan(0);
+      expect(entry).toBeLessThanOrEqual(86_400);
+      // The mark of a clear, and one that replaced an older version's.
+      expect(await client.ttl(`${prefix}tag:stale:${TAG}`)).toBeGreaterThan(86_400);
+      expect(await client.ttl(`${prefix}tag:stale:library:user-2`)).toBeGreaterThan(86_400);
+    });
+  });
+
   it("honours a bust on a soft tag the reader passes", async () => {
     const { a, b } = await twoPods();
     const reader = a.request();
@@ -319,7 +443,8 @@ describe("the shared cache across two pods", () => {
     const reader = a.request();
     const entry = fetchEntry(["dune"]);
     try {
-      await client.set(rawKey, "corrupt JSON");
+      // Valkey refuses to read it as an entry, so the lookup itself fails.
+      await client.lPush(rawKey, "not an entry");
       expect(await reader.get("k", READ)).toBeNull();
       expect(reports).toContain("get");
       await client.del(rawKey);
@@ -334,6 +459,21 @@ describe("the shared cache across two pods", () => {
     } finally {
       client.destroy();
     }
+  });
+
+  it.each(["corrupt JSON", "{}"])("reports an entry it can't read (%s), and replaces it", async (raw) => {
+    const { a, b, prefix, reports } = await twoPods();
+    const reader = a.request();
+    expect(await reader.get("k", READ)).toBeNull();
+    await reader.set("k", fetchEntry(["dune"]), READ);
+    await withValkey((client) => client.set(`${prefix}ordered:entry:k`, raw));
+
+    const next = b.request();
+    const entry = fetchEntry(["arrakis"]);
+    expect(await next.get("k", READ)).toBeNull();
+    expect(reports).toEqual(["get"]);
+    await next.set("k", entry, READ);
+    expect((await a.request().get("k", READ))?.value).toEqual(entry);
   });
 
   it("keeps surviving callbacks from overwriting entries after a Valkey reset", async () => {
