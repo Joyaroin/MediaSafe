@@ -56,8 +56,8 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
 - **Opening a title:** a pressed poster grows into the title page's, from Library, You, Tonight's
   rows and Coming up, in place of section 2's poster morph. Lists, Search and the featured card
   only fade, and with reduced motion nothing grows. A trial until Adham has seen it (#647). Below
-  `lg:` nothing else moves while it grows, and the title page's poster and text line up at the top,
-  where the loading screen draws them (#699).
+  `lg:` nothing else moves while it grows, and the title page's poster sits where the loading screen
+  draws it (#699).
 - **Type:** Instrument Sans everywhere, in place of Instrument Serif titles and the italic serif
   finish line. Headings, screen titles and numerals are weight 650 at 0.8 of the sizes below, and
   the word *Tonight* over the artwork is never under 24px (#644).
@@ -317,7 +317,7 @@ All sizes are in the reference HTML. This table says what each one is and which 
 | Not yet armed | `hair` fill, `dim` text, not-allowed cursor | `NOT_YET_ARMED` |
 | Segmented control | `raised` container, `--radius-5`, 4px padding; segments 44px high, `--radius-4`; selected is outlined. Compact form (the Icons / List control): 36px segments in a 44px container, each segment's hit area stretched to the container's height. On a card or dialog the container is `ground` with a 1px `hair` inset | `library-view.ts` callers, `list-view-control.tsx`, `theme-control.tsx` |
 | Chip | 36px pill, `raised` fill, `dim` text; selected is outlined, `text`, weight 600. Rows of chips scroll sideways | `library/chip.tsx`, `season-chips.tsx` (Library no longer has a chip row; §8.4) |
-| State tag ("Watching" on a title page) | Not a chip and not pressable: Label text in `text`, under the name and its line, on the scrim with no backing of its own (#709) | the title hero |
+| State tag ("Watching" on a title page) | A button that opens the state menu (#713), not a chip: a dot (coral while Watching, `dim` otherwise), the state in 14px semibold `text` and a chevron, under the name and its line, on the scrim with no backing of its own (#709). It takes a quiet fill on hover and while the menu is open | `HeroState` in `library/title-actions.tsx` |
 | Tick | 26px circle. Not watched: 1.5px `dim` ring and glyph. Up next: the same in `text`. Watched: `text` fill, `ground` glyph | `watch-mark-motion.tsx`, `checkmark-icon.tsx` |
 | Row | 64px high (68 on desktop), 36 by 54 poster, Row title, Meta line, trailing control, hairline between rows | `up-next-episode-row.tsx`, `upcoming-row.tsx` |
 | Poster cell | 2:3 poster, name (14/500), state line (12, `dim`). Progress is a 3px white bar along the poster's bottom edge. Finished adds a 24px filled tick badge top left. Dropped draws the poster at 50%, the name in `dim`, and no bar. The same on phone and desktop | `library-entry-cell.tsx`, `poster-progress-bar.tsx` |
