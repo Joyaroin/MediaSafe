@@ -56,7 +56,9 @@ const ready = (button: Locator) =>
     .toBe(true);
 
 for (const kind of ["film", "show"] as const) {
-  const synopsis = (page: Page) => page.getByText(`A ${kind} the fixture made up.`);
+  // In `main`: while the page streams, React holds a second, hidden copy outside it.
+  const synopsis = (page: Page) =>
+    page.getByRole("main").getByText(`A ${kind} the fixture made up.`);
 
   test(`${kind}: each held read arrives when it is let go, and only that one`, async ({
     page,

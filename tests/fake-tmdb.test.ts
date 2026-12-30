@@ -4,6 +4,8 @@
  * what it passes on goes to the real TMDB, and because a test can't watch itself fail.
  */
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -212,17 +214,29 @@ describe("the end of a test", () => {
   it("says which held read was never let go, lets it go, and leaves the next test alone", async () => {
     const title = tmdb.title({ providers: "held" });
     const request = ask(film(title, "/watch/providers"));
+    const state = watch(request);
     await vi.waitFor(() => expect(title.asked("providers")).toBe(1));
 
     expect(() => tmdb.end({ passed: true })).toThrow(
       `The providers read of title ${title.tmdbId} was held back and never let go`,
     );
+    // Let go by the end of the test, with nobody releasing it.
+    await vi.waitFor(() => expect(state.answered).toBe(true), { timeout: 4_000 });
     expect((await request).status).toBe(200);
 
     tmdb = standIn();
     const next = tmdb.title({ providers: "fails once" });
     expect((await ask(film(next, "/watch/providers"))).status).toBe(500);
     expect(() => tmdb.end({ passed: true })).not.toThrow();
+  });
+
+  it("leaves nothing behind for a release still waiting", async () => {
+    const title = tmdb.title({ details: "held" });
+    const release = title.release("details");
+    expect(() => tmdb.end({ passed: false })).toThrow("held back and never let go");
+
+    await release;
+    expect(existsSync(path.join(__dirname, "e2e", ".tmdb", `${title.tmdbId}.json`))).toBe(false);
   });
 
   it("says so for a test that failed as well", () => {

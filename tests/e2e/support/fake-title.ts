@@ -21,8 +21,8 @@ import { test as base } from "@playwright/test";
 const FAKE_IDS = 1_900_000_000;
 const DIRECTORY = path.join(__dirname, "..", ".tmdb");
 
-/** Only stops a hang. */
-const HANG_MS = 30_000;
+/** Only stops a hang. Under a test's own limit, so that `release` says what hung. */
+const HANG_MS = 20_000;
 
 /**
  * The three reads of a title: `details` is its synopsis (and, for a title that isn't in
@@ -69,6 +69,7 @@ function asked(tmdbId: number, read: Read): number {
 /** One test's titles. `end` is what the `tmdb` fixture does when the test is over. */
 export function standIn() {
   const made: { tmdbId: number; choices: Choices; released: Read[] }[] = [];
+  let over = false;
 
   /** Whole or not at all: the server may be reading it. */
   function write({ tmdbId, choices, released }: (typeof made)[number]): void {
@@ -92,6 +93,8 @@ export function standIn() {
         }
         const giveUp = Date.now() + HANG_MS;
         while (asked(one.tmdbId, read) === 0) {
+          // The test ended while this waited: there is nothing left to let go.
+          if (over) return;
           if (Date.now() > giveUp) {
             throw new Error(
               `The server never asked for the ${read} read of title ${one.tmdbId}, so there is nothing to let go.`,
@@ -111,6 +114,7 @@ export function standIn() {
    * server never asked for.
    */
   function end({ passed }: { readonly passed: boolean }): void {
+    over = true;
     const wrong: string[] = [];
     for (const { tmdbId, choices, released } of made.splice(0)) {
       for (const read of READS) {

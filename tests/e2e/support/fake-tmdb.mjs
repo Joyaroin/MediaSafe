@@ -6,7 +6,7 @@
  * A film or a show whose id is `FAKE_IDS` or more is made up. A test says what its own
  * answers hold, and what happens to each read, with `fake-title.ts`: it writes
  * `.tmdb/<id>.json`, which is read here on every request. With no such file the answers
- * are full ones. Each request for an id with a file is noted in `.tmdb/<id>.asked`.
+ * are full ones. Each read of an id with a file is noted in `.tmdb/<id>.asked`.
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -96,7 +96,6 @@ function providers(choices) {
   if (flatrate.length > 0) region.flatrate = flatrate;
   if (choices.rent) region.rent = RENT;
   if (choices.buy) region.buy = BUY;
-  // TMDB leaves out a region it has nothing for.
   return { results: Object.keys(region).length > 0 ? { CA: region } : {} };
 }
 

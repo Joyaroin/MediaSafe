@@ -172,7 +172,7 @@ export async function seedShowWithSeason(
   }: {
     readonly episodes: number;
     readonly watched: readonly number[];
-    /** A title the TMDB stand-in was asked for (`fake-title.ts`). */
+    /** A made-up title of the TMDB stand-in's (`fake-title.ts`). */
     readonly tmdbId?: number;
     /** The reader dropped it (`library_entry.abandoned_at`) — issue #551's exclusion. */
     readonly abandoned?: boolean;
