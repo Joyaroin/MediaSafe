@@ -294,6 +294,21 @@ describe("once every answer is in, the order on screen is the server's", () => {
     expect(alerts()).toEqual(["Heat"]);
   });
 
+  it("shows no move to a place the list no longer has, while Try again is out", async () => {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.move("Heat", 3);
+    await answer("lose");
+    page.takeOff("Fargo");
+    await answer("land");
+
+    await tryAgain("Heat");
+    expect(page.shown()).toEqual(["Heat", "Ronin"]);
+    await answer("land"); // the server refuses the place
+
+    expect(page.shown()).toEqual(wire.server);
+    expect(alerts()).toEqual(["Heat"]);
+  });
+
   it("takes the page's own read over a move the server did and never answered", async () => {
     const page = open("Heat", "Ronin", "Fargo");
     page.move("Heat", 3);
