@@ -6,6 +6,7 @@ import { CheckmarkIcon } from "./checkmark-icon";
 import { stateLabel } from "./library-state";
 import { SelectableEntry } from "./selectable-entry";
 import { SelectionCheckBadge } from "./selection-check-badge";
+import { episodeCode } from "@/app/(signed-in)/up-next/episode-card-line";
 
 /**
  * One programme entry — the bill's grid cell, and the only thing 472 of them are made of.
@@ -191,7 +192,7 @@ export function LibraryEntryCell({
 /** The line under the name — *S1 E2 up next* while watching, else the state's own word. */
 export function stateLine(entry: Pick<LibraryEntryRow, "kind" | "state" | "upNext">): string {
   if (entry.state === "watching" && entry.upNext !== null) {
-    return `S${entry.upNext.seasonNo} E${entry.upNext.episodeNo} up next`;
+    return `${episodeCode(entry.upNext.seasonNo, entry.upNext.episodeNo)} up next`;
   }
   return stateLabel(entry.kind, entry.state);
 }

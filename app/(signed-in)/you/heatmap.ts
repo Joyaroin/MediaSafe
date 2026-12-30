@@ -28,7 +28,7 @@ export interface HeatmapWatch {
   readonly key: string;
   readonly libraryEntryId: string;
   readonly titleName: string;
-  /** `"S01 · E04 · Name"`, the code alone for an unnamed episode, or `"Film"`. */
+  /** `"S1 E4 · Name"`, the code alone for an unnamed episode, or `"Film"`. */
   readonly what: string;
   /** `null` for a film's watch. Kept so a day's watches can be grouped by title. */
   readonly seasonNo: number | null;
