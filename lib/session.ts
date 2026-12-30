@@ -103,10 +103,8 @@ export async function currentUserId(): Promise<UserId | null> {
   if (!session) return null;
 
   /**
-   * The one honest cast in the codebase. `UserId` is branded so it cannot be confused
-   * with the entry ids, watch ids and source keys the next build steps fill the app
-   * with, and this is the single place a real one is minted — from an id Better Auth
-   * just resolved from a session, and from nothing else.
+   * `UserId` is branded so it cannot be confused with entry ids, watch ids and source
+   * keys. This one is minted from an id Better Auth just resolved from a session.
    */
   return asUserId(session.user.id);
 }
