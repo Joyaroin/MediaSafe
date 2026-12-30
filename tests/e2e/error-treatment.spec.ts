@@ -994,6 +994,7 @@ test("Undo clears the desktop selection bar and restores keyboard focus on expir
   await primary.click();
   await page.getByRole("link", { name: /in Watching, see all/i }).click();
   const cell = page.getByRole("button", { name: new RegExp(show.titleName) });
+  await expect(cell).toHaveClass(/\bselect-none\b/);
   await cell.click({ trial: true });
   await expect(cell).toBeVisible();
   const cellBox = (await cell.boundingBox())!;

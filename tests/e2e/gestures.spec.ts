@@ -187,7 +187,6 @@ test.describe("paint to mark", () => {
       async release(outcome: "continue" | "abort" = "continue") {
         await captured;
         resume(outcome);
-        await page.unroute("**/*", hold);
       },
     };
   }
