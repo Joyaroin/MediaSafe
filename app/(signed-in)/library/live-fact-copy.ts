@@ -17,8 +17,7 @@
  * The second half is the part that earns its place: it tells the reader the **blast
  * radius**, so that a page with one dead section is not read as a page that half-arrived.
  */
-export const LIVE_FACT_FAILURE =
-  "This did not load. Nothing else on this page did either — the rest of it is not affected.";
+export const LIVE_FACT_FAILURE = "This did not load. The rest of the page is fine.";
 
 /** The same, on the *Where to watch* line, which has room for a few words. It never reads as
  *  *not streaming*: that is an answer, and there was none. */

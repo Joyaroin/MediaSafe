@@ -7,6 +7,7 @@ import { readerDay } from "@/app/(signed-in)/up-next/upcoming-grouping";
 import * as schema from "@/db/schema";
 
 import { signIn, withDb } from "./support/ended-session";
+import { expectNameShownWhole, FOUR_LINE_NAME } from "./support/episode-name";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 
 /**
@@ -376,7 +377,7 @@ test("with a large font a season's heading and its button stay on the screen", a
 const LONG_NAME = "The One Where Everybody Finds Out";
 const LONG_WORD = "Supercalifragilisticexpialidociousnessandthensomemoreofit";
 
-test("on a phone, two-line names, dates and In 14 days fit beside a 44px tick", async ({ page }) => {
+test("on a phone, long names, dates and In 14 days fit beside a 44px tick", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const userId = await signIn(page);
   // A zone where it is about noon, so no midnight passes while this runs.
@@ -385,7 +386,7 @@ test("on a phone, two-line names, dates and In 14 days fit beside a 44px tick", 
   const today = readerDay(zone, new Date());
   const inDays = (days: number) =>
     new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-  const show = await seedShowWithSeason(userId, { episodes: 6, watched: [] });
+  const show = await seedShowWithSeason(userId, { episodes: 7, watched: [] });
   await withDb(async (db) => {
     await db.update(schema.user).set({ timezone: zone }).where(eq(schema.user.id, userId));
     const rows = await db
@@ -404,6 +405,7 @@ test("on a phone, two-line names, dates and In 14 days fit beside a 44px tick", 
     await set(4, { name: "Next day", airDate: inDays(1) });
     await set(5, { name: `${LONG_NAME}, Again`, airDate: inDays(14), runtimeMins: 54 });
     await set(6, { name: "Far off", airDate: inDays(15) });
+    await set(7, { name: FOUR_LINE_NAME, airDate: "2025-02-06", runtimeMins: 54 });
   });
 
   await page.goto(`/titles/${show.libraryEntryId}`);
@@ -414,15 +416,15 @@ test("on a phone, two-line names, dates and In 14 days fit beside a 44px tick", 
     await expect(row(page, name).getByRole("button")).toHaveCount(0);
   }
 
-  for (const name of ["6 Feb 2025", LONG_WORD, "Today"]) {
-    const box = (await row(page, name).getByRole("button").boundingBox())!;
+  for (const name of [LONG_NAME, LONG_WORD, "Today", FOUR_LINE_NAME]) {
+    const box = (await row(page, name).first().getByRole("button").boundingBox())!;
     expect([box.width, box.height], name).toEqual([44, 44]);
   }
 
   const tag = row(page, "Again").getByText("In 14 days", { exact: true });
-  const fit = await tag.evaluate((words) => {
+  const again = await row(page, "Again").getByText(`${LONG_NAME}, Again`, { exact: true }).elementHandle();
+  const fit = await tag.evaluate((words, name) => {
     const item = words.closest("li")!;
-    const name = [...item.querySelectorAll("span")].find((one) => one.className.includes("line-clamp-2"))!;
     const box = words.getBoundingClientRect();
     return {
       nameLines: Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)),
@@ -430,8 +432,15 @@ test("on a phone, two-line names, dates and In 14 days fit beside a 44px tick", 
       clear: box.left >= name.getBoundingClientRect().right,
       inside: box.right <= item.getBoundingClientRect().right,
     };
-  });
+  }, again!);
   expect(fit).toEqual({ nameLines: 2, tagLines: 1, clear: true, inside: true });
+
+  const long = row(page, FOUR_LINE_NAME);
+  await expectNameShownWhole(long, "6 Feb 2025 · 54 min");
+  // The tick stays beside the middle of the row, however tall the name makes it.
+  const around = (await long.boundingBox())!;
+  const beside = (await long.getByRole("button").boundingBox())!;
+  expect(Math.abs(beside.y + beside.height / 2 - (around.y + around.height / 2))).toBeLessThan(1);
 
   // The long word is broken onto the second line, not cut off at the side.
   const word = await row(page, LONG_WORD)
