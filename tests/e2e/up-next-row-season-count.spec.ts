@@ -52,7 +52,7 @@ test("a Tonight row counts the season, moves it on a mark and back on Undo", asy
   await expect(page.locator("[data-featured]")).not.toContainText(row.titleName);
 
   await expect(rowOf(page)).toBeVisible();
-  await expect(rowOf(page)).toContainText("S01 · E03 · Fixture Episode 3");
+  await expect(rowOf(page)).toContainText("S1 E3 · Fixture Episode 3");
   await expect(rowOf(page)).toContainText("2 of 6 this season");
   await expect(rowOf(page)).not.toContainText("remaining");
 

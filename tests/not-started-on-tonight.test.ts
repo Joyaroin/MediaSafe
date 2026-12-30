@@ -173,11 +173,11 @@ describe("a Not started row's life", () => {
 
 describe("the line", () => {
   it("reads Start with the code and the episode's name, and no season count", () => {
-    expect(startWithInWords(1, 1, "Pilot")).toBe("Start with S01 · E01 · Pilot");
+    expect(startWithInWords(1, 1, "Pilot")).toBe("Start with S1 E1 · Pilot");
     expect(startWithInWords(1, 1, "Pilot")).not.toMatch(/this season|remaining/);
   });
 
   it("reads without a name when TMDB has none", () => {
-    expect(startWithInWords(2, 1, null)).toBe("Start with S02 · E01");
+    expect(startWithInWords(2, 1, null)).toBe("Start with S2 E1");
   });
 });

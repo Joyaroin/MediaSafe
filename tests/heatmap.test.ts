@@ -131,7 +131,7 @@ describe("bucketing, in the reader's zone", () => {
     );
 
     expect(heatmap.days.at(-1)?.watches.map((one) => one.what)).toEqual([
-      "S01 · E02 · Half Loop",
+      "S1 E2 · Half Loop",
       "Film",
     ]);
   });
@@ -328,7 +328,7 @@ describe("a day grouped by title", () => {
       ),
     );
 
-    expect(group.episodes.map((one) => one.what)).toEqual(["S01 · E02", "S01 · E10", "S02 · E01"]);
+    expect(group.episodes.map((one) => one.what)).toEqual(["S1 E2", "S1 E10", "S2 E1"]);
   });
 
   it("writes season ranges in words", () => {
