@@ -357,7 +357,7 @@ test.describe("paint to mark", () => {
     await first.captured;
     // Both pressed before the first is answered, so neither is sent until it is.
     const rest = await holdWrite(page, "upToEpisodeId");
-    await tick(page, 1).click();
+    await episodeRow(page, 1).click({ button: "right" });
     await page.getByRole("dialog").getByRole("button", { name: /^Unwatch/ }).click();
     await seasonMark(page).click();
     await confirmMark(page).click();
