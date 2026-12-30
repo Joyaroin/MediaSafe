@@ -847,6 +847,7 @@ export function createWatchMarks({
       before.strokeKey === stroke.sourceKey ? { watches: before.watches - 1 } : before;
 
     for (const one of rows) {
+      if (one.recording?.inFlight) one.recording = null;
       one.inFlight += 1;
       press(one, withoutStroke, "settled");
     }

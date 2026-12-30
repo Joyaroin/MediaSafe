@@ -1106,6 +1106,39 @@ describe("taking back a press through several episodes", () => {
     expect(rows.map((row) => row.view()?.pending)).toEqual([false, false, false]);
   });
 
+  it("counts Rewatches on either side of a pending stroke Undo as separate watches", async () => {
+    const h = await landedPress();
+    const subject = COVERED[0];
+    const { libraryEntryId, episodeId } = subject;
+    const server = fake.createServer();
+    const episodes = COVERED.map((one, index) => ({ id: one.episodeId!, seasonNo: 1, episodeNo: index + 1 }));
+    fake.markWatchedUpTo(server, episodes, libraryEntryId, THROUGH.episodeId!, h.press!.sourceKey);
+
+    const first = h.marks.mark(subject, NAMING);
+    expect(h.rows[0].view()).toMatchObject({ watches: 2, pending: true });
+    const undoing = h.marks.undoUpTo(h.press!, THROUGH_NAMING);
+    expect(h.rows[0].view()).toMatchObject({ watched: true, watches: 1, pending: true });
+    const second = h.marks.mark(subject, NAMING);
+    const optimistic = h.rows[0].view();
+    expect(h.recorded).toHaveLength(2);
+    expect(h.undoneUpTo).toEqual([{ libraryEntryId, sourceKey: h.press!.sourceKey }]);
+
+    fake.recordWatch(server, libraryEntryId, episodeId!, h.recorded[0]);
+    h.answerRecord[0](SAVED);
+    await first;
+    fake.undoMarkWatchedUpTo(server, libraryEntryId, h.press!.sourceKey);
+    h.answerUndoUpTo[0](SAVED);
+    await undoing;
+    fake.recordWatch(server, libraryEntryId, episodeId!, h.recorded[1]);
+    h.answerRecord[1](SAVED);
+    await second;
+
+    const saved = fake.countOf(server, libraryEntryId, episodeId!);
+    expect(saved, "the server must keep both Rewatches").toBe(2);
+    expect(optimistic).toMatchObject({ watched: true, watches: saved, pending: true });
+    expect(h.rows[0].view()).toMatchObject({ watched: true, watches: saved, pending: false });
+  });
+
   it("puts every row back to watched and raises one toast, with no Try again, if it is lost", async () => {
     const { marks, rows, press, answerUndoUpTo, failures } = await landedPress();
 
