@@ -5624,6 +5624,11 @@ export interface UnownedEpisodeDetail {
   readonly episodeNo: number;
   /** `null` where TMDB has not named it. Never falls back to a bare number. */
   readonly name: string | null;
+  /** `YYYY-MM-DD`, or `null` where TMDB has none. Absent from a copy cached before issue
+   *  #717. */
+  readonly airDate: string | null;
+  /** `null` where TMDB has none. Absent from a copy cached before issue #717. */
+  readonly runtimeMins: number | null;
 }
 
 /**
@@ -5764,6 +5769,8 @@ export async function findUnownedTitleDetail(
       seasonNo: episode.seasonNo,
       episodeNo: episode.episodeNo,
       name: episode.name,
+      airDate: episode.airDate,
+      runtimeMins: episode.runtimeMins,
     })
     .from(episode)
     .where(eq(episode.titleId, row.titleId))

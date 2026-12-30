@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { UnownedEpisodes } from "@/app/(signed-in)/catalogue/[kind]/[tmdbId]/unowned-episodes";
+import { ProgrammeNoteEpisodes } from "@/app/(signed-in)/library/programme-note-episodes";
 import type { UnownedEpisodeDetail } from "@/db/access";
 
 /**
@@ -15,11 +16,11 @@ import type { UnownedEpisodeDetail } from "@/db/access";
  * two things about the glass that would fail **silently** rather than on sight, which is
  * the line drawn around what earns a test:
  *
- *  1. **The episode list carries no progress and no control.** It is the one component on
- *     this page that renders per-episode rows, and it is therefore the one that would
- *     start drawing a mark, a rewatch or an *Up next* chip if it were ever pointed back at
- *     the owned component. The rendered markup is checked for the absence, not the
- *     component's props — a reader of this page sees markup.
+ *  1. **The episode list carries no progress and nothing that records.** It draws the
+ *     added title's season buttons and row (issue #717), so it is the one component on this
+ *     page that would start drawing a mark, a count or an *Up next* row if either were given
+ *     more than an unowned title has. The rendered markup is checked for the absence, not
+ *     the component's props — a reader of this page sees markup.
  *  2. **The route imports none of the owned controls.** *No remove, no unwatch, no watch
  *     mark* is a fact about the repository rather than about any one render, so it is
  *     checked as one — the shape `tests/remove-from-library-control.test.ts` established
@@ -28,10 +29,10 @@ import type { UnownedEpisodeDetail } from "@/db/access";
  *     they are no longer in the list below — see its own comment for why a name that no
  *     longer exists is worse than useless there.
  *
- * `UnownedEpisodes` imports two pure modules and nothing else — no action, no
- * `server-only` — which is what makes it renderable here at all. `tests/programme-note.test.ts`
- * explains that boundary, and it is why the page itself is exercised by hand rather than
- * faked around `tmdb/catalogue.ts`.
+ * `UnownedEpisodes` imports no action and nothing `server-only`, which is what makes it
+ * renderable here at all. `tests/programme-note.test.ts` explains that boundary, and it is
+ * why the page itself is exercised in a browser (`tests/e2e/unowned-seasons.spec.ts`)
+ * rather than faked around `tmdb/catalogue.ts`.
  */
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, "..");
@@ -43,12 +44,30 @@ function episode(overrides: Partial<UnownedEpisodeDetail> = {}): UnownedEpisodeD
     seasonNo: 1,
     episodeNo: 1,
     name: "Winter Is Coming",
+    airDate: null,
+    runtimeMins: null,
     ...overrides,
   };
 }
 
+const TODAY = "2026-09-23";
+
 const render = (episodes: UnownedEpisodeDetail[], kind: "film" | "show" = "show") =>
-  renderToStaticMarkup(createElement(UnownedEpisodes, { kind, episodes }));
+  renderToStaticMarkup(
+    createElement(UnownedEpisodes, { kind, episodes, titleKey: `${kind}:1`, today: TODAY }),
+  );
+
+/** A day `days` after `TODAY`. */
+const inDays = (days: number) =>
+  new Date(Date.parse(`${TODAY}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+const buttonsIn = (markup: string) => markup.match(/<button[\s\S]*?<\/button>/g) ?? [];
+const rowsIn = (markup: string) => markup.match(/<li[\s\S]*?<\/li>/g) ?? [];
+const textOf = (markup: string) => markup.replace(/<[^>]*>/g, "");
+
+/** The season buttons, as what each says and whether it is the picked one. */
+const seasonButtons = (markup: string) =>
+  buttonsIn(markup).map((button) => [textOf(button), /aria-pressed="true"/.test(button)]);
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -86,17 +105,36 @@ describe("the unowned episode list", () => {
     expect(markup).not.toMatch(/>\s*S\d+\s*E\d+\s*</);
   });
 
-  it("groups seasons under the same headings the owned list uses", () => {
+  it("gives several seasons a button each, Specials last, and opens on the first regular one", () => {
     const markup = render([
-      episode({ id: "s0", seasonNo: 0, episodeNo: 1, name: "A Christmas one" }),
-      episode({ id: "s1", seasonNo: 1, episodeNo: 1, name: "Pilot" }),
+      episode({ id: "s0", seasonNo: 0, name: "A Christmas one" }),
+      episode({ id: "s1", seasonNo: 1, name: "Pilot" }),
+      episode({ id: "s2", seasonNo: 2, name: "Second Wind" }),
     ]);
 
-    // Season 0 is *Specials* on both surfaces — one word with one meaning
-    // (`season-grouping.ts`).
-    expect(markup).toContain("Specials");
-    expect(markup).toContain("Season 1");
+    expect(seasonButtons(markup)).toEqual([
+      ["Season 1", true],
+      ["Season 2", false],
+      ["Specials", false],
+    ]);
+    expect(markup).toMatch(/<h3[^>]*>Season 1<\/h3>/);
+    expect(rowsIn(markup).map(textOf)).toEqual(["1Pilot"]);
+  });
+
+  it("gives one season its button too", () => {
+    const markup = render([episode()]);
+
+    expect(seasonButtons(markup)).toEqual([["Season 1", true]]);
+    expect(rowsIn(markup)).toHaveLength(1);
+  });
+
+  it("opens on Specials when there is nothing else", () => {
+    const markup = render([episode({ seasonNo: 0, name: "A Christmas one" })]);
+
+    expect(seasonButtons(markup)).toEqual([["Specials", true]]);
+    expect(markup).toMatch(/<h3[^>]*>Specials<\/h3>/);
     expect(markup).not.toContain("Season 0");
+    expect(rowsIn(markup).map(textOf)).toEqual(["1A Christmas one"]);
   });
 
   it("says a show has no episode data rather than rendering an empty season", () => {
@@ -104,6 +142,7 @@ describe("the unowned episode list", () => {
 
     expect(markup).toContain("No episode data yet.");
     expect(markup).not.toContain("Season");
+    expect(markup).not.toMatch(/<button|<h3|<ol/);
   });
 
   it("renders nothing at all for a film", () => {
@@ -114,20 +153,102 @@ describe("the unowned episode list", () => {
     expect(render([], "film")).toBe("");
   });
 
-  it("offers no control, and states no progress", () => {
+  it("says each episode's date and length, with whichever is known", () => {
+    const rows = rowsIn(
+      render([
+        episode({ id: "1", episodeNo: 1, name: "Both", airDate: "2025-02-06", runtimeMins: 54 }),
+        episode({ id: "2", episodeNo: 2, name: "Date", airDate: "2026-02-06" }),
+        episode({ id: "3", episodeNo: 3, name: "Length", runtimeMins: 154 }),
+        episode({ id: "4", episodeNo: 4, name: "Neither" }),
+      ]),
+    ).map(textOf);
+
+    expect(rows).toEqual([
+      "1Both6 Feb 2025 · 54 min",
+      "2Date6 Feb",
+      "3Length2 h 34 min",
+      "4Neither",
+    ]);
+  });
+
+  it("says how soon an unaired episode airs, for two weeks, by the day it is given", () => {
+    const rows = rowsIn(
+      render(
+        [0, 1, 5, 14, 15].map((days) =>
+          episode({ id: `${days}`, episodeNo: days, name: "N", airDate: inDays(days) }),
+        ),
+      ),
+    ).map((row) => textOf(row).match(/Tomorrow|In \d+ days/)?.[0] ?? null);
+
+    expect(rows).toEqual([null, "Tomorrow", "In 5 days", "In 14 days", null]);
+  });
+
+  /**
+   * The read is cached for six hours and its copy outlives a release. One made before issue
+   * #717 has neither field, which the type cannot say.
+   */
+  it("shows a copy cached without dates and lengths as names alone", () => {
+    const cached = JSON.parse(
+      JSON.stringify([
+        { id: "1", seasonNo: 1, episodeNo: 1, name: "Pilot" },
+        { id: "2", seasonNo: 1, episodeNo: 2, name: "The Second" },
+      ]),
+    ) as UnownedEpisodeDetail[];
+    const markup = render(cached);
+
+    expect(rowsIn(markup).map(textOf)).toEqual(["1Pilot", "2The Second"]);
+    // No empty line under a name, either.
+    expect(markup).not.toContain("text-meta");
+    expect(markup).not.toMatch(/NaN|Invalid|undefined/);
+  });
+
+  it("offers nothing but the season buttons, and states no progress", () => {
     const markup = render([
-      episode({ id: "one", episodeNo: 1 }),
-      episode({ id: "two", episodeNo: 2 }),
+      episode({ id: "one", episodeNo: 1, airDate: inDays(-30) }),
+      episode({ id: "two", episodeNo: 2, airDate: inDays(1) }),
+      episode({ id: "three", seasonNo: 2, episodeNo: 1 }),
     ]);
 
-    // Every word the owned row can put in its trailing slot, and the element that would
-    // carry any of them. Nothing here should tell a reader anything about a show they have
-    // never watched — including that they have not watched it. The recording control
-    // itself is icon-only since issue #217 and has no word to check for; the `<button>`
-    // assertion below is what rules it (and any control) out structurally instead.
-    expect(markup).not.toMatch(/<button|<form|<input/);
-    expect(markup).not.toMatch(/Rewatch|Unwatch|Watched|Up next/);
-    expect(markup).not.toMatch(/accent|signal/);
+    // Every button is a season's, and says only the season: no count, no *done*.
+    expect(seasonButtons(markup)).toEqual([
+      ["Season 1", true],
+      ["Season 2", false],
+    ]);
+    expect(markup).not.toMatch(/<form|<input|<a /);
+    for (const row of rowsIn(markup)) expect(row).not.toMatch(/<button|aria-label|role=/);
+    expect(textOf(markup)).not.toMatch(/Mark|Rewatch|Unwatch|Watched|Up next|done/i);
+    // Nor a hold or a watch menu, which answer a press the markup has no element for.
+    expect(markup).not.toMatch(/select-none|data-holding|aria-haspopup/);
+  });
+
+  it("draws the added title's own row, with nothing in the tick's place", () => {
+    const list = [
+      episode({ id: "far", episodeNo: 1, airDate: inDays(40), runtimeMins: 54 }),
+      episode({ id: "soon", episodeNo: 2, airDate: inDays(3) }),
+    ];
+    const added = renderToStaticMarkup(
+      createElement(ProgrammeNoteEpisodes, {
+        kind: "show",
+        episodes: list.map((one) => ({
+          ...one,
+          stillPath: null,
+          watched: false,
+          watches: 0,
+          upNext: false,
+        })),
+        episodesPending: false,
+        libraryEntryId: "entry-1",
+        titleName: "Show",
+        today: TODAY,
+      }),
+    );
+
+    // *In 3 days* stands where the added row has it. A row with nothing to say there has no
+    // slot for it, where the added row keeps an empty one.
+    expect(rowsIn(render(list))[1]).toBe(rowsIn(added)[1]);
+    expect(rowsIn(render(list))[0]).toBe(
+      rowsIn(added)[0]!.replace(/<span class="flex w-20 [^"]*"><\/span>/, ""),
+    );
   });
 });
 

@@ -24,8 +24,9 @@ much of it is there.
 - **Cast:** headed *Cast* when there is no crew to name. A film's faces stay a row at every width,
   wrapping from `lg:`.
 - **Seasons and episodes:** each season's button says how far you are, and each episode says when it
-  aired and how long it is. A title you haven't added shows seasons the same way, without the counts.
-  The season is headed by its name, with *Mark season*, or *Mark the rest*, beside it.
+  aired and how long it is. The season is headed by its name, with *Mark season*, or *Mark the rest*,
+  beside it. A title you haven't added shows its seasons and episodes the same way, with nothing to
+  mark: no counts, no ticks, no *Mark season*, no up next line and no watch menu.
 - **The up next episode** has a coral line, and the words "Up next" are for screen readers only.
 - **An episode that hasn't aired** shows *Tomorrow*, or *In 5 days* for 2 to 14 days, where the tick
   would be, and nothing there when it is further off. Its date is under its name.
