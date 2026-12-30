@@ -413,6 +413,90 @@ describe("a lost write, across surfaces", () => {
   });
 });
 
+/**
+ * *Undo* takes one watch off the count the page has, and the episode is watched only if any
+ * are left: the server's own rule (`undoWatch`), so the page says what a reload would.
+ */
+describe("an Undo is one watch fewer", () => {
+  const seen = (watches: number): WatchMarkView => ({
+    watched: watches > 0,
+    watches,
+    phase: watches > 0 ? "settled" : "unwatched",
+    pending: false,
+  });
+  const LOST = { ok: false, reference: "ref-1" } as const;
+
+  it.each([1, 2, 3])("on an episode untouched since the page opened, with %i", async (watches) => {
+    const { marks, answerRemoveOne, surface } = harness();
+    const row = surface(EPISODE, seen(watches));
+    const undoing = marks.undo(EPISODE, NAMING);
+    expect(row.view()).toEqual({ ...seen(watches - 1), pending: true });
+    answerRemoveOne[0](SAVED);
+    await undoing;
+    expect(row.view()).toEqual(seen(watches - 1));
+  });
+
+  it("goes back to what the row said when it is lost", async () => {
+    const { marks, answerRemoveOne, surface } = harness();
+    const row = surface(EPISODE, seen(2));
+    const undoing = marks.undo(EPISODE, NAMING);
+    answerRemoveOne[0](LOST);
+    await undoing;
+    expect(row.view()).toEqual(seen(2));
+  });
+
+  it("twice over a rewatch, from two watches to none", async () => {
+    const { marks, answerRecord, answerRemoveOne, surface } = harness();
+    const row = surface(EPISODE, seen(1));
+    const rewatch = marks.mark(EPISODE, NAMING);
+    answerRecord[0](SAVED);
+    await rewatch;
+    for (const left of [1, 0]) {
+      const undoing = marks.undo(EPISODE, NAMING);
+      answerRemoveOne.shift()!(SAVED);
+      await undoing;
+      expect(row.view()).toEqual(seen(left));
+    }
+  });
+
+  it("after every watch was removed, leaves the row unwatched, landed or lost", async () => {
+    for (const answer of [SAVED, LOST]) {
+      const { marks, answerRemove, answerRemoveOne, surface } = harness();
+      const row = surface(EPISODE, seen(1));
+      const unwatching = marks.unwatch(EPISODE, NAMING);
+      answerRemove[0](SAVED);
+      await unwatching;
+      // The bar of an earlier mark can still be up, and its *Undo* has nothing left to take.
+      const undoing = marks.undo(EPISODE, NAMING);
+      answerRemoveOne[0](answer);
+      await undoing;
+      expect(row.view()).toEqual(seen(0));
+    }
+  });
+
+  it.each([
+    ["both land", [SAVED, SAVED]],
+    ["the first is lost", [LOST, SAVED]],
+    ["the second is lost", [SAVED, LOST]],
+  ] as const)("counts one watch for two attempts at one save (%s)", async (_, answers) => {
+    for (const before of [0, 1]) {
+      const { marks, answerRecord, answerRemoveOne, surface } = harness();
+      const row = surface(EPISODE, seen(before));
+      const attempts = [marks.mark(EPISODE, NAMING), marks.mark(EPISODE, NAMING)];
+      for (const [index, attempt] of attempts.entries()) {
+        answerRecord[index](answers[index]);
+        await attempt;
+      }
+      expect(row.view()).toMatchObject({ watched: true, watches: before + 1 });
+
+      const undoing = marks.undo(EPISODE, NAMING);
+      answerRemoveOne[0](SAVED);
+      await undoing;
+      expect(row.view()).toEqual(seen(before));
+    }
+  });
+});
+
 describe("a surface arriving with its own server read", () => {
   it("lets the newer read win while nothing has written to the episode", () => {
     const { surface } = harness();
