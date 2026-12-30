@@ -207,20 +207,29 @@ const DIALOGS = [
 
 for (const [device, size] of SIZES) {
   const surfaces = [
-    { name: "Tonight's featured title", path: () => "/up-next", heading: "#tonight-featured-title" },
+    {
+      name: "Tonight's featured title",
+      path: () => "/up-next",
+      heading: (main: Locator) => main.locator("#tonight-featured-title"),
+    },
     {
       name: "a title's page",
       path: () => `/titles/${featured.libraryEntryId}`,
-      heading: "main h1",
+      heading: (main: Locator) => main.getByRole("heading", { level: 1 }),
     },
-    { name: "a section heading", path: () => "/up-next", heading: "#tonight-list-title" },
+    {
+      name: "a section heading",
+      path: () => "/up-next",
+      heading: (main: Locator) => main.locator("#tonight-list-title"),
+    },
   ];
 
   for (const surface of surfaces) {
     test(`${surface.name} keeps its letters off what is under it, ${device}`, async ({ page }) => {
       await page.setViewportSize(size);
       await page.goto(surface.path());
-      const heading = page.locator(surface.heading);
+      /* By its role: React's hidden copy of a page still arriving has a `<main>` too. */
+      const heading = surface.heading(page.getByRole("main"));
       await expect(heading).toBeVisible();
 
       for (const name of NAMES) {
@@ -308,7 +317,7 @@ const SWEPT = [
   "Mindhunter: Homecoming Four",
   "Spider-Man: Homecoming",
   "WOMAN MAMMOTH",
-  /* Words Chromium's own hyphenation splits at this size though they fit on a line. */
+  /* Words Chromium's hyphenation or line balancing splits, at some width, though they fit. */
   "The Unfortunate Mindhunter Investigation",
   "the international representation committee",
   "Преступление и наказание",
