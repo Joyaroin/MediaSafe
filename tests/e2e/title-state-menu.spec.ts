@@ -346,10 +346,20 @@ for (const seed of [713, 714, 715, 716, 717]) {
       for (const { tab, title, route, press, lose } of [requests[first], requests[1 - first]]) {
         console.log(`${title.titleName}: ${press}${lose ? " (lost)" : ""}`);
         if (lose) {
+          const rejected = tab.waitForEvent("requestfailed", (request) => request === route.request);
           await route.abort();
-          await expect(failure(tab)).toBeVisible();
-          await failure(tab).getByRole("button", { name: "Dismiss" }).press("Enter");
-          await expect(failure(tab)).toBeHidden();
+          await rejected;
+          // A repeated lost mark keeps the same key and may have no active toast after Dismiss.
+          await stateButton(tab).click();
+          await expect(menu(tab).getByRole("menuitem", { name: /Remove/ })).toBeEnabled();
+          await tab.keyboard.press("Escape");
+          await expect(menu(tab)).toBeHidden();
+          while (await failure(tab).count()) {
+            const toast = failure(tab).first();
+            const count = await failure(tab).count();
+            await toast.getByRole("button", { name: "Dismiss" }).press("Enter");
+            await expect(failure(tab)).toHaveCount(count - 1);
+          }
         } else {
           await allow(tab, route);
         }
