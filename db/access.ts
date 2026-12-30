@@ -3586,10 +3586,10 @@ export interface UpNextEntry {
    * The run of released episodes this card can mark without another read — issue #220,
    * widened from the Ongoing group to every next-episodes card by #250.
    *
-   * **Empty is a fact and not a gap.** A card whose next episode has not aired gets an
-   * empty run by construction, which is what makes it the *unreleased episode, no toggle*
-   * state rather than a card missing a control. `listUpNextRails` is where that is
-   * arranged, and `up-next-episode-card.tsx` is where it is read.
+   * **Empty is a fact and not a gap**: a card with nothing to mark, which stays and offers
+   * no control. `UpNextQueue` says when one arrives. `stillOnRail` (`up-next-mark.ts`) keeps
+   * it, and `up-next-episode-row.tsx`, `tonight-not-started-row.tsx` and
+   * `tonight-featured.tsx` draw it without the control.
    */
   readonly queue: UpNextQueue;
 }
@@ -4174,24 +4174,26 @@ export interface QueuedEpisode {
  * | empty | `false` | see below — the answer depends on when it went empty |
  * | empty | `true` | stays, with no control, until the next load refills the run |
  *
- * The last row is the cap showing through, and it is reachable only by marking
- * `UP_NEXT_QUEUE_DEPTH` episodes of one show from one card without this page being loaded
- * again in between. It renders as a card that is momentarily not markable rather than as a
- * card that claims a show is finished, which is the direction this has to fail in.
+ * The last row is the cap showing through, reached by marking `UP_NEXT_QUEUE_DEPTH`
+ * episodes of one show from one card without this page being loaded again in between. It is
+ * also the fallback for a queue that was not found (`listUpNextRails` and
+ * `listNotStartedShows`), which sets `more: true`. Either renders as a card that is
+ * momentarily not markable rather than as a card that claims a show is finished, which is
+ * the direction this has to fail in.
  *
  * ── The middle row got a second reading in #250, and the two must not be conflated ───
  *
  * *Empty, and nothing more released* means one thing when the run **ran out under the
  * reader's thumb** — they marked the last released episode, and the card has done its job
  * and leaves the rail — and quite another when it **arrived empty from the server**, which
- * only the fallback for a queue that was not found makes (`listUpNextRails` and
- * `listNotStartedShows`). That card must stay and offer no control: nobody pressed anything.
+ * takes a title that changed between the read of the entries and the read of their queues.
+ * That card must stay and offer no control: nobody pressed anything.
  *
  * The two are told apart by *when*, not by the pair, and the distinguishing fact is the
  * server render: an empty run in the props is the second reading, an empty run reached by
- * marking is the first. `up-next-episode-card.tsx` is where that split is made, and it is
- * made there rather than by a fourth field here because it is a fact about the render and
- * not about the show.
+ * marking is the first. `stillOnRail` (`up-next-mark.ts`) is where that split is made, and
+ * it is made there rather than by another field here because it is a fact about the render
+ * and not about the show.
  */
 export interface UpNextQueue {
   readonly episodes: readonly QueuedEpisode[];
