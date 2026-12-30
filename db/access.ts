@@ -2479,9 +2479,7 @@ export async function abandonTitles(
  * connection — nested as a savepoint when `executor` is already a transaction, exactly as
  * `recordWatch` relies on.
  */
-export interface UnabandonOutcome {
-  readonly state: LibraryState;
-}
+export type UnabandonOutcome = TitleStateReading;
 
 export async function unabandonTitle(
   userId: UserId,
@@ -2501,12 +2499,7 @@ export async function unabandonTitle(
       );
     }
 
-    const [state] = await tx
-      .select({ state: libraryEntryState.state })
-      .from(libraryEntryState)
-      .where(eq(libraryEntryState.libraryEntryId, libraryEntryId));
-
-    return { state: stateFrom(state.state) };
+    return readTitleState(userId, libraryEntryId, tx);
   });
 }
 
@@ -3469,6 +3462,47 @@ function stateFrom(value: string): LibraryState {
     throw new Error(`library_entry_state returned an unknown state: ${value}`);
   }
   return known;
+}
+
+/** Compare view reads from the same database, including cached pages. */
+const titleStateReadAt = sql<number>`(extract(epoch from statement_timestamp()) * 1000000)::bigint`
+  .mapWith(Number);
+
+export interface TitleStateReading {
+  readonly state: LibraryState;
+  readonly stateReadAt: number;
+}
+
+export async function readTitleState(
+  userId: UserId,
+  libraryEntryId: string,
+  executor: Executor = getDb(),
+): Promise<TitleStateReading> {
+  const [row] = await executor
+    .select({ state: libraryEntryState.state, stateReadAt: titleStateReadAt })
+    .from(libraryEntryState)
+    .where(and(
+      eq(libraryEntryState.userId, userId),
+      eq(libraryEntryState.libraryEntryId, libraryEntryId),
+    ));
+
+  if (!row) throw new Error(`Library entry ${libraryEntryId} was not found in this account's library.`);
+  return { ...row, state: stateFrom(row.state) };
+}
+
+export type TitleStateMutation = (userId: UserId, executor: Executor) => Promise<unknown>;
+
+/** The state read shares the write's transaction so it cannot fail after the write commits. */
+export async function writeWithTitleState(
+  userId: UserId,
+  libraryEntryId: string,
+  write: TitleStateMutation,
+  executor: Executor = getDb(),
+): Promise<TitleStateReading> {
+  return executor.transaction(async (tx) => {
+    await write(userId, tx);
+    return readTitleState(userId, libraryEntryId, tx);
+  });
 }
 
 /**
@@ -5366,6 +5400,8 @@ export interface TitleDetailRow {
   /** Films only; `null` for shows. */
   readonly runtimeMins: number | null;
   readonly state: LibraryState;
+  /** Older cached title details do not carry the time of their state read. */
+  readonly stateReadAt?: number;
   /**
    * Your rating, `null` until you have given one — issue #113. It is on this row and on
    * no other read in this file, which is most of what makes *nothing reads a rating in
@@ -5452,6 +5488,7 @@ export async function getTitleDetail(
       posterColour: title.posterColour,
       runtimeMins: title.runtimeMins,
       state: libraryEntryState.state,
+      stateReadAt: titleStateReadAt,
       rating: libraryEntry.rating,
       episodesMirroredAt: title.episodesMirroredAt,
     })
@@ -5530,6 +5567,7 @@ export async function getTitleDetail(
     posterColour: row.posterColour,
     runtimeMins: row.runtimeMins,
     state: stateFrom(row.state),
+    stateReadAt: row.stateReadAt,
     rating: row.rating,
     episodesPending: kind === "show" && row.episodesMirroredAt === null,
     episodes: episodeRows.map((one) => ({

@@ -303,6 +303,7 @@ describe("the writes a store makes", () => {
           undo: reject,
           recordUpTo: reject,
           undoUpTo: reject,
+          setStopped: reject,
         },
         failures,
         mintKey: () => "key",

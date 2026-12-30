@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type {
-  MarkWatchedUpToActionOutcome,
-  UnwatchActionOutcome,
-  WatchActionOutcome,
-} from "@/app/(signed-in)/library/watch-action";
+import type { TitleWriteOutcome } from "@/app/(signed-in)/library/watch-action";
 import {
   createWatchMarks,
   inTurn,
@@ -46,6 +42,8 @@ import { createWriteFailureStore } from "@/errors/write-failure";
  * still in flight* a thing a test can express at all.
  */
 
+const SAVED = { ok: true, state: "watching", stateReadAt: 1 } as const;
+
 const EPISODE: WatchSubject = { libraryEntryId: "entry-1", episodeId: "episode-1" };
 const NAMING = { title: "Better Call Saul", episode: "Season 1, Episode 2 — Mijo" };
 
@@ -68,8 +66,8 @@ const WATCHED: WatchMarkView = {
 function harness() {
   /** Every `sourceKey` the writer was handed, in order — the file's central assertion. */
   const recorded: string[] = [];
-  const answerRecord: Array<(outcome: WatchActionOutcome) => void> = [];
-  const answerRemove: Array<(outcome: UnwatchActionOutcome) => void> = [];
+  const answerRecord: Array<(outcome: TitleWriteOutcome) => void> = [];
+  const answerRemove: Array<(outcome: TitleWriteOutcome) => void> = [];
   /** Every *watched up to here* press the writer was handed — issue #196. */
   const upTo: Array<{
     readonly libraryEntryId: string;
@@ -77,12 +75,12 @@ function harness() {
     readonly sourceKey: string;
   }> = [];
   const answerUpTo: Array<
-    (outcome: MarkWatchedUpToActionOutcome) => void
+    (outcome: TitleWriteOutcome) => void
   > = [];
-  const answerUndo: Array<(outcome: UnwatchActionOutcome) => void> = [];
+  const answerUndo: Array<(outcome: TitleWriteOutcome) => void> = [];
   /** Every stroke Undo the writer was handed — issue #408. */
   const undoneUpTo: Array<{ readonly libraryEntryId: string; readonly sourceKey: string }> = [];
-  const answerUndoUpTo: Array<(outcome: UnwatchActionOutcome) => void> = [];
+  const answerUndoUpTo: Array<(outcome: TitleWriteOutcome) => void> = [];
   let minted = 0;
 
   const failures = createWriteFailureStore();
@@ -108,6 +106,9 @@ function harness() {
       undoUpTo(params) {
         undoneUpTo.push(params);
         return new Promise((resolve) => answerUndoUpTo.push(resolve));
+      },
+      async setStopped() {
+        throw new Error("Unexpected Stop or Pick up press");
       },
     },
     failures,
@@ -168,8 +169,8 @@ describe("one outstanding write per episode", () => {
 
     expect(recorded).toEqual(["key-1", "key-1"]);
 
-    answerRecord[0]({ ok: true });
-    answerRecord[1]({ ok: true });
+    answerRecord[0](SAVED);
+    answerRecord[1](SAVED);
     await Promise.all([fromTheRow, fromTheNote]);
 
     // Two presses, two requests, one key — so one row, per `tests/watch-idempotency.test.ts`.
@@ -192,7 +193,7 @@ describe("one outstanding write per episode", () => {
     // The failure did not clear it: the write is still outstanding, whatever route comes
     // back to it next.
     const again = marks.mark(EPISODE, NAMING);
-    answerRecord[1]({ ok: true });
+    answerRecord[1](SAVED);
     await again;
 
     expect(recorded).toEqual(["key-1", "key-1"]);
@@ -203,13 +204,13 @@ describe("one outstanding write per episode", () => {
     surface(EPISODE);
 
     const first = marks.mark(EPISODE, NAMING);
-    answerRecord[0]({ ok: true });
+    answerRecord[0](SAVED);
     await first;
 
     // A different gesture entirely — nothing is outstanding by now, so this is a watch of
     // its own and must be a second row. 1,156 of these are already in the library.
     const rewatch = marks.mark(EPISODE, NAMING);
-    answerRecord[1]({ ok: true });
+    answerRecord[1](SAVED);
     await rewatch;
 
     expect(recorded).toEqual(["key-1", "key-2"]);
@@ -231,7 +232,7 @@ describe("one outstanding write per episode", () => {
       marks.mark(otherEpisode, NAMING),
       marks.mark(film, { title: "Heat" }),
     ];
-    answerRecord.forEach((answer) => answer({ ok: true }));
+    answerRecord.forEach((answer) => answer(SAVED));
     await Promise.all(marking);
 
     expect(recorded).toEqual(["key-1", "key-2", "key-3"]);
@@ -291,7 +292,7 @@ describe("a lost write, across surfaces", () => {
     const retry = onlyToast(failures)?.retry;
     expect(retry).toBeTypeOf("function");
     retry?.();
-    answerRecord[1]({ ok: true });
+    answerRecord[1](SAVED);
     // The retry is fire-and-forget from the toast's side, so let its promise drain.
     await Promise.resolve();
     await Promise.resolve();
@@ -319,7 +320,7 @@ describe("a lost write, across surfaces", () => {
     const fromTheRow = marks.mark(EPISODE, NAMING);
     expect(recorded).toEqual(["key-1", "key-1", "key-1"]);
 
-    answerRecord[1]({ ok: true });
+    answerRecord[1](SAVED);
     await fromTheToast;
 
     // The duplicate now fails, after the write it named has already landed. Reading that
@@ -348,7 +349,7 @@ describe("a lost write, across surfaces", () => {
     expect(row.view()).toEqual(UNWATCHED);
 
     // And the one still on the wire settles it when it lands.
-    answerRecord[1]({ ok: true });
+    answerRecord[1](SAVED);
     await second;
     expect(failures.get()).toHaveLength(0);
     expect(row.view()).toMatchObject({ watched: true, pending: false });
@@ -363,7 +364,7 @@ describe("a lost write, across surfaces", () => {
     // Struck off before the server has answered — the optimistic half.
     expect(row.view()).toMatchObject({ watched: false, pending: true });
 
-    answerRemove[0]({ ok: true });
+    answerRemove[0](SAVED);
     await unwatching;
 
     // #89 read `watched` and `unwatchable` back off the wire here, because an imported
@@ -403,7 +404,7 @@ describe("a lost write, across surfaces", () => {
     expect(onlyToast(failures)?.retry).toBeUndefined();
 
     const rewatch = marks.mark(EPISODE, NAMING);
-    answerRecord[0]({ ok: true });
+    answerRecord[0](SAVED);
     await rewatch;
 
     // The unwatch is still lost, and there is now one more watch than the reader asked
@@ -429,7 +430,7 @@ describe("a surface arriving with its own server read", () => {
     const note = surface(EPISODE);
 
     const marking = marks.mark(EPISODE, NAMING);
-    answerRecord[0]({ ok: true });
+    answerRecord[0](SAVED);
     await marking;
     marks.settle(EPISODE);
 
@@ -459,7 +460,7 @@ describe("settling", () => {
     const note = surface(EPISODE);
 
     const marking = marks.mark(EPISODE, NAMING);
-    answerRecord[0]({ ok: true });
+    answerRecord[0](SAVED);
     await marking;
     expect(row.view()).toMatchObject({ phase: "marking" });
 
@@ -568,7 +569,7 @@ describe("marking watched up to an episode", () => {
     const { marks, upTo, answerUpTo } = harness();
 
     const press = marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
-    answerUpTo[0]({ ok: true });
+    answerUpTo[0](SAVED);
     await press;
 
     expect(upTo).toEqual([
@@ -587,7 +588,7 @@ describe("marking watched up to an episode", () => {
     const press = marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
     // Already settled while the write is on its way, which is when a tick would draw.
     expect(rows.map((row) => row.view()?.phase)).toEqual(["settled", "settled", "settled"]);
-    answerUpTo[0]({ ok: true });
+    answerUpTo[0](SAVED);
     await press;
 
     for (const row of rows) {
@@ -637,7 +638,7 @@ describe("marking watched up to an episode", () => {
     await press;
 
     onlyToast(failures)?.retry?.();
-    answerUpTo[1]({ ok: true });
+    answerUpTo[1](SAVED);
     // The retry is a fresh promise inside the toast's closure; a turn of the loop is what
     // lets it finish before the assertions below read the result.
     await Promise.resolve();
@@ -653,11 +654,11 @@ describe("marking watched up to an episode", () => {
     const { marks, upTo, answerUpTo } = harness();
 
     const first = marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
-    answerUpTo[0]({ ok: true });
+    answerUpTo[0](SAVED);
     await first;
 
     const second = marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
-    answerUpTo[1]({ ok: true });
+    answerUpTo[1](SAVED);
     await second;
 
     expect(upTo.map((one) => one.sourceKey)).toEqual(["key-1", "key-2"]);
@@ -673,7 +674,7 @@ describe("marking watched up to an episode", () => {
     const single = marks.mark(own, NAMING);
     const press = marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
 
-    answerUpTo[0]({ ok: true });
+    answerUpTo[0](SAVED);
     await press;
 
     // The bulk answer must not re-enable this row's control: its own write has not been
@@ -681,7 +682,7 @@ describe("marking watched up to an episode", () => {
     // distinguishes from a real one.
     expect(row.view()).toMatchObject({ watched: true, pending: true });
 
-    answerRecord[0]({ ok: true });
+    answerRecord[0](SAVED);
     await single;
 
     expect(row.view()).toMatchObject({ watched: true, pending: false });
@@ -699,7 +700,7 @@ describe("marking watched up to an episode", () => {
     await lost;
 
     const press = marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
-    answerUpTo[0]({ ok: true });
+    answerUpTo[0](SAVED);
     await press;
 
     // Nothing is on the wire, so nothing is busy. Reading the surviving key as *in
@@ -714,7 +715,7 @@ describe("marking watched up to an episode", () => {
     const row = surface(own);
 
     const single = marks.mark(own, NAMING);
-    answerRecord[0]({ ok: true });
+    answerRecord[0](SAVED);
     await single;
 
     const press = marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
@@ -737,7 +738,7 @@ describe("taking back a press through several episodes", () => {
     const h = harness();
     const rows = COVERED.map((subject) => h.surface(subject));
     const pressing = h.marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
-    h.answerUpTo[0]({ ok: true });
+    h.answerUpTo[0](SAVED);
     const press = await pressing;
     return { ...h, rows, press };
   }
@@ -760,7 +761,7 @@ describe("taking back a press through several episodes", () => {
     expect(undoneUpTo).toEqual([{ libraryEntryId: "entry-1", sourceKey: "key-1" }]);
     for (const row of rows) expect(row.view()).toMatchObject({ watched: false, pending: true });
 
-    answerUndoUpTo[0]({ ok: true });
+    answerUndoUpTo[0](SAVED);
     await undoing;
 
     for (const row of rows) expect(row.view()).toEqual(UNWATCHED);
@@ -772,11 +773,11 @@ describe("taking back a press through several episodes", () => {
     const already = h.surface(COVERED[0], WATCHED);
     COVERED.slice(1).forEach((subject) => h.surface(subject));
     const pressing = h.marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
-    h.answerUpTo[0]({ ok: true });
+    h.answerUpTo[0](SAVED);
     const press = await pressing;
 
     const undoing = h.marks.undoUpTo(press!, THROUGH_NAMING);
-    h.answerUndoUpTo[0]({ ok: true });
+    h.answerUndoUpTo[0](SAVED);
     await undoing;
 
     expect(already.view()).toEqual(WATCHED);
@@ -804,8 +805,8 @@ describe("one title's saves go out in the order they were pressed", () => {
     const answers: { resolve(): void; reject(): void }[] = [];
     const hold = (kind: string) => (params: { libraryEntryId: string }) => {
       sent.push(`${kind} ${params.libraryEntryId}`);
-      return new Promise<{ ok: true }>((resolve, reject) =>
-        answers.push({ resolve: () => resolve({ ok: true }), reject: () => reject(new Error("lost")) }),
+      return new Promise<TitleWriteOutcome>((resolve, reject) =>
+        answers.push({ resolve: () => resolve(SAVED), reject: () => reject(new Error("lost")) }),
       );
     };
     const writer = inTurn({
@@ -814,7 +815,8 @@ describe("one title's saves go out in the order they were pressed", () => {
       undo: hold("undo"),
       recordUpTo: hold("stroke"),
       undoUpTo: hold("undo stroke"),
-    } as WatchWriter);
+      setStopped: hold("toggle stop"),
+    } satisfies WatchWriter);
     return { writer, sent, answers };
   }
   const mark = (libraryEntryId: string) => ({ libraryEntryId, episodeId: "e", sourceKey: "k" });
@@ -853,7 +855,6 @@ describe("one title's saves go out in the order they were pressed", () => {
 describe("whether any save of a title is unanswered", () => {
   const { libraryEntryId } = EPISODE;
   const LOST = { ok: false, reference: "ref-1" } as const;
-  const SAVED = { ok: true } as const;
 
   it("is so from the press to the answer, for every kind of save, landed or lost", async () => {
     for (const answer of [SAVED, LOST]) {
