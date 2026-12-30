@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { ProgrammeNoteEpisodes } from "@/app/(signed-in)/library/programme-note-episodes";
+import { titleNameSize } from "@/app/(signed-in)/library/name-size";
+import { HeroState } from "@/app/(signed-in)/library/title-actions";
 import { TitleHero } from "@/app/(signed-in)/library/title-hero";
 import type { EpisodeDetail } from "@/db/access";
 
@@ -38,9 +40,7 @@ function episode(overrides: Partial<EpisodeDetail> = {}): EpisodeDetail {
     seasonNo: 1,
     episodeNo: 1,
     name: "Winter Is Coming",
-    // #253's three mirrored fields. Null by default, and the season list reads none of
-    // them: the episode page is where a still, a date and a runtime are printed, and this
-    // file's subject is the row that links to it.
+    // #253's three mirrored fields. Null by default; the row prints the date and the length.
     stillPath: null,
     airDate: null,
     runtimeMins: null,
@@ -89,7 +89,7 @@ describe("the episode list", () => {
     expect(markup).not.toContain(">Watched<");
   });
 
-  it("marks exactly the up-next episode — raised, labelled — and nothing else", () => {
+  it("marks exactly the up-next episode — raised, named to a screen reader — and nothing else", () => {
     const markup = episodes([
       episode({ id: "e1", episodeNo: 1, watched: true }),
       episode({ id: "e2", episodeNo: 2, upNext: true }),
@@ -97,9 +97,8 @@ describe("the episode list", () => {
 
     /**
      * **Charcoal (issue #403) reverses the chip.** The number is not inverted: §8.6 marks up
-     * next with the row itself — raised and rounded — and an *Up next* label under the
-     * name, which sits under the name and not in the trailing slot, so `TRAILING`'s
-     * arithmetic is untouched.
+     * next with the row itself — raised and rounded. The words *Up next* are for a screen
+     * reader alone (issue #715).
      *
      * Exactly one row is raised and exactly one label says so: the watched row is neither.
      */
@@ -107,7 +106,7 @@ describe("the episode list", () => {
     expect(rows).toHaveLength(2);
     expect(rows.filter((row) => /\bbg-raised\b/.test(row))).toHaveLength(1);
     expect(rows[1]).toMatch(/\bbg-raised\b/);
-    expect(markup.match(/>Up next</g)).toHaveLength(1);
+    expect(markup.match(/class="sr-only">Up next</g)).toHaveLength(1);
   });
 
   it("groups specials under their own heading, not 'Season 0'", () => {
@@ -213,9 +212,9 @@ describe("the episode list", () => {
      * assertion strictly stronger than it was: there is now nothing at all in the trailing
      * slot for a count to hide among.
      */
-    // The chip's tick carries a screen-reader word — ", watched" — for a finished season.
-    // The number is a bare numeral since Charcoal (§8.6), not *E1*.
-    expect(visible).toEqual(["Season 1", ", watched", "1", "Winter Is Coming"]);
+    // The chip says *done* for a finished season, with ", watched" for a screen reader, and
+    // the season's heading follows it. The number is a bare numeral (§8.6), not *E1*.
+    expect(visible).toEqual(["Season 1", "done", ", watched", "Season 1", "1", "Winter Is Coming"]);
   });
 
   it("says a show has no episode data, rather than rendering an empty season", () => {
@@ -269,7 +268,7 @@ describe("marking up to an episode", () => {
   /**
    * Issue #357 retired the per-row *watched up to here* icon, which appeared on most rows
    * of a new show and said nothing about itself. The same write is reached two labelled
-   * ways instead: *Mark season watched*, and the *Also mark N earlier* offer on the toast
+   * ways instead: *Mark season*, and the *Also mark N earlier* offer on the toast
    * after marking one episode (`title-page.ts` and `action-toast.ts` hold both rules).
    */
   it("draws no mark-up-to control on any row", () => {
@@ -350,6 +349,66 @@ describe("the season selector", () => {
   });
 });
 
+/** Issue #715: what a season's button, its heading and each row say. */
+describe("a season and its rows", () => {
+  const text = (markup: string) => markup.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+
+  it.each([
+    [[false, false], "|Season 1|", "Mark season"],
+    [[true, false], "|Season 1|1/2|, 1 of 2 watched|", "Mark the rest"],
+    [[true, true], "|Season 1|done|, watched|", null],
+  ] as const)("with %o watched", (watched, chip, button) => {
+    const markup = episodes(
+      watched.map((one, index) =>
+        episode({ id: `e${index}`, episodeNo: index + 1, watched: one, airDate: "2025-01-01" }),
+      ),
+    );
+
+    // The chip, then at once the heading: nothing else is said on the button.
+    expect(text(markup)).toContain(`${chip}Season 1|`);
+    expect(markup.match(/<h3[^>]*>Season 1<\/h3>/g)).toHaveLength(1);
+    expect(markup.match(/>(Mark season|Mark the rest)</)?.[1] ?? null).toBe(button);
+  });
+
+  it("counts Specials on their button, and heads them Specials", () => {
+    const markup = episodes([episode({ seasonNo: 0, watched: true })]);
+
+    expect(text(markup)).toContain("|Specials|done|, watched|Specials|");
+  });
+
+  it("prints the date and length under a name, and no line when neither is known", () => {
+    const row = (over: Partial<EpisodeDetail>) => text(episodes([episode(over)]));
+
+    expect(row({ airDate: "2025-02-06", runtimeMins: 54 })).toContain(
+      "|Winter Is Coming|6 Feb 2025 · 54 min|",
+    );
+    expect(row({ airDate: "2026-02-06" })).toContain("|Winter Is Coming|6 Feb|");
+    expect(row({ runtimeMins: 134 })).toContain("|Winter Is Coming|2 h 14 min|");
+    expect(row({})).toMatch(/\|Winter Is Coming\|$/);
+  });
+
+  // `today` in `episodes` is 2026-09-23.
+  it.each([
+    ["2026-09-23", null, true],
+    ["2026-09-24", "Tomorrow", false],
+    ["2026-09-28", "In 5 days", false],
+    ["2026-10-08", null, false],
+    [null, null, true],
+  ] as const)("airing %s: %s in the tick's place", (airDate, words, tick) => {
+    const markup = episodes([episode({ airDate })]);
+
+    expect(markup.match(/>(Tomorrow|In \d+ days)</)?.[1] ?? null).toBe(words);
+    expect(markup.includes('aria-label="Mark Season 1, Episode 1')).toBe(tick);
+  });
+
+  it("keeps a watched episode's mark, the way to take it back, however far off its date", () => {
+    const markup = episodes([episode({ watched: true, airDate: "2026-09-24" })]);
+
+    expect(markup).toContain("Winter Is Coming, watched. Change this watch");
+    expect(markup).not.toContain("Tomorrow");
+  });
+});
+
 /**
  * The head of a title's page, issue #709: the order it is read in, which is also the order a
  * screen reader and Tab follow, and what each kind of title keeps. Where it is drawn is
@@ -365,7 +424,13 @@ describe("the title page's head", () => {
         backdropPath: "/wide.jpg",
         posterColour: "#2b6f8f",
         meta: "Series · 2022",
-        status: { label: "Watching" },
+        status: createElement(HeroState, {
+          libraryEntryId: "entry",
+          titleName: "Severance",
+          kind: "show",
+          state: "watching",
+          saving: false,
+        }),
         actions: part("The actions"),
         whereToWatch: part("Where it is"),
         progress: { watched: 3, total: 10, seasonNo: 2 },
@@ -397,21 +462,63 @@ describe("the title page's head", () => {
     expect(at).toEqual([...at].sort((a, b) => a - b));
   });
 
-  it("keeps a dropped title's line about how it clears, under its state", () => {
-    const [state, note, actions] = positions(
-      hero({ status: { label: "Dropped", note: "Watching it again clears this." } }),
-      [">Dropped<", ">Watching it again clears this.<", "The actions"],
+  it("writes the name's size into the server's markup, so no script measures it", () => {
+    expect(hero()).toContain(`style="--name-size:${titleNameSize("Severance")}"`);
+    expect(titleNameSize("Severance")).toContain("100cqw");
+    expect(hero({ name: "Mindhunter: Homecoming Four" })).toContain(
+      `style="--name-size:1.625rem"`,
     );
+  });
 
-    expect(state).toBeLessThan(note!);
-    expect(note).toBeLessThan(actions!);
+  it("keeps a Korean name's words whole", () => {
+    expect(hero({ name: "오징어 게임" })).toContain("max-lg:break-keep");
+    expect(hero()).not.toContain("break-keep");
+  });
+
+  it("keeps a Japanese name's small kana with the letter before it", () => {
+    expect(hero({ name: "シャーロック" })).toContain("max-lg:[line-break:strict]");
+  });
+
+  it.each([
+    ["show", "watching", "Watching", ["Stop watching"]],
+    ["show", "caught_up", "Waiting for new episodes", ["Stop watching"]],
+    ["show", "watchlist", "Not started", []],
+    ["show", "finished", "Finished", []],
+    ["show", "abandoned", "Dropped", ["Pick it up again"]],
+    ["film", "abandoned", "Dropped", []],
+    ["film", "finished", "Watched", ["Mark as not watched"]],
+    ["film", "watchlist", "To watch", []],
+  ] as const)("renders the %s menu for %s", (kind, state, label, actions) => {
+    const markup = hero({
+      status: createElement(HeroState, {
+        libraryEntryId: "entry",
+        titleName: "Severance",
+        kind,
+        state,
+        saving: false,
+      }),
+    });
+    const menuStart = markup.indexOf('role="menu"');
+    expect(menuStart).toBeGreaterThan(0);
+    const trigger = markup.slice(0, menuStart);
+    expect(trigger).toContain('aria-haspopup="menu"');
+    expect(trigger).toContain(`>${label}<`);
+    expect(trigger).not.toContain("Watching it again clears this.");
+
+    const menu = markup.slice(menuStart, markup.indexOf("The actions"));
+    expect(menu).toContain("/titles/entry/remove");
+    expect(menu).toContain(">Remove from library<");
+    expect(menu.match(/role="menuitem"/g)).toHaveLength(actions.length + 1);
+    for (const action of actions) expect(menu).toContain(`>${action}<`);
+    if (state === "abandoned") expect(menu).toContain("Watching it again clears this.");
+    else expect(menu).not.toContain("Watching it again clears this.");
   });
 
   it("draws no progress for a film, and no state for a title you haven't added", () => {
     const markup = hero({ meta: "Film · 1994", status: null, progress: null });
 
     expect(markup).not.toContain("progress-fill");
-    expect(markup).not.toContain(">Watching<");
+    expect(markup).not.toContain('aria-haspopup="menu"');
     positions(markup, [">Severance</h1>", ">Film · 1994<", "The actions", "The synopsis"]);
   });
 

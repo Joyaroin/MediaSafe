@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { airDateShort } from "@/app/(signed-in)/library/episode-facts";
+import {
+  airDateShort,
+  episodeFactsLine,
+  unairedTag,
+} from "@/app/(signed-in)/library/episode-facts";
 import {
   lengthInWords,
   titleMetaLine,
   titlePageMetaLine,
 } from "@/app/(signed-in)/library/title-meta-line";
+import { readerDay } from "@/app/(signed-in)/up-next/upcoming-grouping";
 
 /** An unaired episode's date in the row's trailing slot (Charcoal §8.6, issue #403). */
 describe("airDateShort", () => {
@@ -24,6 +29,54 @@ describe("airDateShort", () => {
    */
   it("is the catalogue's day, not the server's", () => {
     expect(airDateShort("2026-03-01", "2026-01-01")).toBe("1 Mar");
+  });
+});
+
+/** The line under an episode's name (issue #715). */
+describe("episodeFactsLine", () => {
+  const today = "2026-12-30";
+
+  it("writes the date and the length", () => {
+    expect(episodeFactsLine("2025-02-06", 54, today)).toBe("6 Feb 2025 · 54 min");
+  });
+
+  it("writes whichever is known", () => {
+    expect(episodeFactsLine("2026-02-06", null, today)).toBe("6 Feb");
+    expect(episodeFactsLine(null, 80, today)).toBe("1 h 20 min");
+  });
+
+  it.each([null, 0, -5])("is no line at all with no date and a length of %s", (runtimeMins) => {
+    expect(episodeFactsLine(null, runtimeMins, today)).toBeNull();
+  });
+});
+
+/** The words where an unaired episode's tick would be (issue #715). */
+describe("unairedTag", () => {
+  const today = "2026-09-23";
+
+  it.each([
+    ["2026-09-24", "Tomorrow"],
+    ["2026-09-25", "In 2 days"],
+    ["2026-10-07", "In 14 days"],
+    ["2026-10-08", null],
+    ["2028-01-01", null],
+  ])("says of %s: %s", (airDate, words) => {
+    expect(unairedTag(airDate, today)).toEqual({ words });
+  });
+
+  it.each([today, "2026-09-22", "2010-01-01", null])("leaves %s its tick", (airDate) => {
+    expect(unairedTag(airDate, today)).toBeNull();
+  });
+
+  it("turns at midnight in the reader's zone, across a year's end", () => {
+    // Midnight at the start of 2027 in Auckland, a minute either side; London is still on the 31st.
+    const before = new Date("2026-12-31T10:59:00Z");
+    const after = new Date("2026-12-31T11:00:00Z");
+    const tag = (zone: string, at: Date) => unairedTag("2027-01-01", readerDay(zone, at));
+
+    expect(tag("Pacific/Auckland", before)).toEqual({ words: "Tomorrow" });
+    expect(tag("Pacific/Auckland", after)).toBeNull();
+    expect(tag("Europe/London", after)).toEqual({ words: "Tomorrow" });
   });
 });
 

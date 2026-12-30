@@ -66,11 +66,7 @@ export function useWatchMark({
   readonly episodeId: string | null;
   readonly titleName: string;
   readonly episodeName?: string;
-  /** Called once a mark this surface pressed lands — the film row's only use for this is
-   *  patching `state` to `finished`, which a watch always reaches (a film is
-   *  only ever watchlist, finished or abandoned, and this is the only write that takes it
-   *  to the third). An episode has no analogous single destination state, so `EpisodeLine`
-   *  passes nothing. */
+  /** Called when this surface’s mark lands, even if another press owns Undo. */
   readonly onRecorded?: () => void;
   /**
    * A second action for the toast this mark raises, read at the moment the watch lands —
@@ -158,8 +154,8 @@ export function useWatchMark({
         };
       }),
     unwatch: () => watchMarks.unwatch(subject, naming),
-    /** Takes back the newest watch only, and restores the appearance the row had before
-     *  the mark being undone — `watch-marks.ts`'s `undo`. Offered to every caller; drawn
+    /** Takes back the newest watch only, one fewer than the page shows — `watch-marks.ts`'s
+     *  `undo`. Offered to every caller; drawn
      *  by the row that recorded the mark on this visit. */
     undo: () => watchMarks.undo(subject, naming),
     settle: () => watchMarks.settle(subject),

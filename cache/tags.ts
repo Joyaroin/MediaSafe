@@ -433,6 +433,8 @@ export const UNCACHED_READS = {
     "The search screen's already-added check, read against a set of keys that changes per query. The key would be the query, so the hit rate is the odds of the same reader searching the same thing twice.",
   listStoppedShows:
     "You's Shows you stopped: the account's abandoned shows, a handful of rows on the library_entry user index. Its one write, Start again, re-renders You from the action's own response, and an uncached read is the one that cannot hand back the tile the reader just took off the rail.",
+  readTitleState:
+    "Read in a watch, stop or pick-up's own transaction, and again when that write's answer was lost (issue #713). Both want the state as the database has it at that instant; a cached one could be the state from before the write.",
   resolveSeedUserId:
     "`scripts/db-seed.ts` only. Nothing in the application calls it and there is no request around it to cache in.",
   titleFootprint:
@@ -937,6 +939,9 @@ export const INVALIDATES = {
   abandonTitle: ["library", "up-next", "title-detail", "you"],
   abandonTitles: ["library", "up-next", "title-detail", "you"],
   unabandonTitle: ["library", "up-next", "title-detail", "you"],
+  /** Runs one of the writes in this map and reads the state after it. Its caller invalidates
+   *  by that write's own name. */
+  writeWithTitleState: [],
   /**
    * **The one write that changes three surfaces and no figure on `/you`.** Rating is the
    * single fact a library entry carries that no aggregate reads — not a count, not a

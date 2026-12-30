@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  finishedSeasons,
   nextToWatch,
+  seasonCounts,
+  seasonCountWords,
   seasonMarkTarget,
   titlePrimaryAction,
   withUpNext,
@@ -143,7 +144,7 @@ describe("the next episode to watch", () => {
   });
 });
 
-describe("Mark season watched", () => {
+describe("Mark season", () => {
   it("covers every aired, unwatched episode up to the season's last aired one", () => {
     const episodes = season(4, 8, 2);
     const target = seasonMarkTarget(episodes, 4, TODAY);
@@ -182,15 +183,41 @@ describe("Mark season watched", () => {
   });
 });
 
-describe("a season's tick", () => {
-  it("marks each regular season whose every episode is watched", () => {
-    const episodes = [...season(1, 2, 2), ...season(2, 2, 1), ...season(3, 1, 1)];
+describe("how far you are in every season", () => {
+  const words = (episodes: readonly EpisodeDetail[]) =>
+    [...seasonCounts(episodes)].map(([seasonNo, count]) => [seasonNo, seasonCountWords(count)]);
 
-    expect([...finishedSeasons(episodes)].sort()).toEqual([1, 3]);
+  it("says nothing for none watched, the fraction for some, and done for all", () => {
+    expect(words([...season(1, 10), ...season(2, 10, 3), ...season(3, 2, 2)])).toEqual([
+      [1, null],
+      [2, { shown: "3/10", spoken: "3 of 10 watched" }],
+      [3, { shown: "done", spoken: "watched" }],
+    ]);
   });
 
-  it("never ticks specials", () => {
-    expect(finishedSeasons([episode({ seasonNo: 0, watched: true, watches: 1 })]).size).toBe(0);
+  it("counts every listed episode, aired or not, as the bar does", () => {
+    const listed = [...season(1, 2, 2), episode({ seasonNo: 1, episodeNo: 3, airDate: "2030-01-01" })];
+    expect(seasonCounts(listed).get(1)).toEqual({ watched: 2, total: 3 });
+  });
+
+  it("counts Specials too", () => {
+    expect(
+      seasonCounts([
+        episode({ seasonNo: 0, watched: true, watches: 1 }),
+        episode({ seasonNo: 0, episodeNo: 2 }),
+      ]).get(0),
+    ).toEqual({ watched: 1, total: 2 });
+  });
+
+  it("says done for a watched Specials, and nothing for no episodes at all", () => {
+    expect(words([episode({ seasonNo: 0, watched: true, watches: 2 })])).toEqual([
+      [0, { shown: "done", spoken: "watched" }],
+    ]);
+    expect(words([])).toEqual([]);
+  });
+
+  it("writes a long season's numbers in full", () => {
+    expect(seasonCountWords({ watched: 1099, total: 1100 })?.shown).toBe("1099/1100");
   });
 });
 

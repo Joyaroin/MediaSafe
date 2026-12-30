@@ -476,16 +476,22 @@ const WIDTHS = [360, 390, 1360];
 async function everyWidth(page: Page, under: number[], state: string): Promise<void> {
   for (const [at, width] of WIDTHS.entries()) {
     await page.setViewportSize({ width, height: width < 1024 ? 844 : 900 });
-    const now = await shape(page);
+    // Asked again until it holds: React swaps the part in, and while it does it has no height.
+    let now = await shape(page);
+    await expect
+      .poll(async () => {
+        now = await shape(page);
+        return { state, width, ...now };
+      })
+      .toEqual({
+        state,
+        width,
+        tall: 44,
+        under: under[at] ?? expect.any(Number),
+        texts: [],
+        rows: 1,
+      });
     under[at] ??= now.under;
-    expect({ state, width, ...now }).toEqual({
-      state,
-      width,
-      tall: 44,
-      under: under[at],
-      texts: [],
-      rows: 1,
-    });
     await neverSideways(page);
   }
 }
@@ -510,7 +516,7 @@ test("the line is 44px high in every state, with what is under it in one place",
   await held.release("providers");
   await expect(line(page).getByText("Watch on")).toBeVisible(WAIT);
   await expect(loading(page)).toHaveCount(0);
-  expect(await places(page)).toEqual(whileLoading);
+  await expect.poll(() => places(page)).toEqual(whileLoading);
   await everyWidth(page, under, "answered");
 
   for (const { state, choices, says } of STATES) {
@@ -574,7 +580,7 @@ test("a line that does not fit scrolls by touch and by keyboard", async ({ page,
   await line(page).evaluate((el) => el.scrollTo({ left: 0, behavior: "instant" }));
   await expect.poll(across).toBe(0);
   // Tab from the control before it, as a reader reaches it.
-  await page.getByLabel("More actions").focus();
+  await main(page).getByRole("button", { name: /^List: add / }).focus();
   await page.keyboard.press("Tab");
   await expect(line(page)).toBeFocused();
   await page.keyboard.press("ArrowRight");

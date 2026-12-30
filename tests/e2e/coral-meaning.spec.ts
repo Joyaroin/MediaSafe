@@ -200,6 +200,9 @@ test("a title page's drawn tick is black and white, and its progress bar is cora
   page,
 }) => {
   await page.goto(`/titles/${restingShow.libraryEntryId}`);
+  const watching = page.getByRole("main").getByRole("button", { name: "Watching", exact: true });
+  const dot = watching.locator("span[aria-hidden]");
+  await expect(dot).toHaveCSS("background-color", await token(watching, "accent"));
   const bar = page.locator(".progress-fill");
   await expect(bar).toHaveCSS("background-color", await token(bar, "accent"));
 

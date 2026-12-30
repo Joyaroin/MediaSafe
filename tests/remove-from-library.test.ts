@@ -166,6 +166,8 @@ describe("the numbers the confirmation states", () => {
 
       expect(await titleFootprint(reader, entryId, tx)).toEqual({
         name: show.name,
+        kind: "show",
+        state: "caught_up",
         watches: 5,
         rating: 8,
       });
@@ -186,6 +188,8 @@ describe("the numbers the confirmation states", () => {
 
       expect(await titleFootprint(reader, entryId, tx)).toEqual({
         name: show.name,
+        kind: "show",
+        state: "watchlist",
         watches: 0,
         rating: null,
       });
@@ -203,11 +207,15 @@ describe("the numbers the confirmation states", () => {
 
       expect(await titleFootprint(reader, mine, tx)).toEqual({
         name: shared.name,
+        kind: "show",
+        state: "caught_up",
         watches: 2,
         rating: 3,
       });
       expect(await titleFootprint(other, theirs, tx)).toEqual({
         name: shared.name,
+        kind: "show",
+        state: "caught_up",
         watches: 11,
         rating: 9,
       });
@@ -225,6 +233,8 @@ describe("the numbers the confirmation states", () => {
 
       expect(await titleFootprint(reader, entryId, tx)).toEqual({
         name: going.name,
+        kind: "show",
+        state: "caught_up",
         watches: 1,
         rating: null,
       });

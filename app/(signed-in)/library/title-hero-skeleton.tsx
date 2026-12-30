@@ -32,7 +32,6 @@ export function TitleHeroSkeleton({ poster }: { readonly poster: React.ReactNode
         <div className="flex gap-2 lg:max-w-[480px]">
           <Block className="h-12 flex-1 [--poster-radius:var(--radius-5)]" />
           <Block className="h-12 w-12 [--poster-radius:var(--radius-5)]" />
-          <Block className="h-12 w-12 [--poster-radius:var(--radius-5)]" />
         </div>
         {/* Where to watch: its line's height, a logo and a name. */}
         <div className="flex h-11 items-center gap-2.5">

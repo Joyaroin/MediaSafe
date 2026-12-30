@@ -1,8 +1,10 @@
 "use client";
 
-import { CheckmarkIcon } from "./checkmark-icon";
+import { useLayoutEffect, useRef } from "react";
+
 import { ChipButton } from "./chip";
 import { seasonHeading } from "./season-grouping";
+import { seasonCountWords, type SeasonCount } from "./title-page";
 
 /**
  * The season selector — issue #224. `chip.tsx`'s register exactly, chosen over a
@@ -18,28 +20,20 @@ import { seasonHeading } from "./season-grouping";
  *
  * `py-1 -my-1` (and `mt-3` for the `mt-4` it was) is room for a chip's focus ring, which a
  * sideways scroller would otherwise clip, and it moves nothing.
- *
- * ── `-mx-6 px-6`, not the Library filter bar's old `-mx-gutter px-gutter` (gone with its chips, #552) ────────────────
- *
- * Both bleed a scrolling row to the edges of whatever pads their own surface, but the two
- * surfaces pad differently — `programme-note-content.tsx` wraps this in `px-6`, the
- * Library heading bar in `px-gutter` — and Tailwind's own JIT scanner needs the literal
- * class string in source to keep it in the build, which rules out deriving one bleed from
- * the other at runtime with a shared, parameterised class name.
  */
 const SEASON_CHIP_ROW =
   "-mx-gutter -my-1 mt-3 flex items-center gap-2 overflow-x-auto px-gutter py-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
 export function SeasonChips({
   seasons,
-  finished,
+  counts,
   selected,
   onSelect,
   libraryEntryId,
 }: {
   seasons: readonly number[];
-  /** The seasons whose every episode is watched; their chips carry a tick. */
-  finished: ReadonlySet<number>;
+  /** How far you are in each, printed on its button. */
+  counts: ReadonlyMap<number, SeasonCount>;
   selected: number;
   onSelect: (seasonNo: number) => void;
   /** Namespaces the travelling fill's `layoutId` (`chip.tsx`) to this title, so the
@@ -47,28 +41,49 @@ export function SeasonChips({
    *  share a shared-layout group. */
   libraryEntryId: string;
 }) {
+  const row = useRef<HTMLDivElement>(null);
+
+  /* With many seasons the picked one can be off the side when the page opens. The row alone
+     moves: `scrollIntoView` would scroll the page too. */
+  useLayoutEffect(() => {
+    const view = row.current!.getBoundingClientRect();
+    const picked = row.current!.querySelector('[aria-pressed="true"]')!.getBoundingClientRect();
+    if (picked.left >= view.left && picked.right <= view.right) return;
+    row.current!.scrollLeft += picked.left + picked.width / 2 - (view.left + view.width / 2);
+  }, []);
+
   return (
     <div
+      ref={row}
       className={SEASON_CHIP_ROW}
       role="group"
       aria-label="Choose a season"
     >
-      {seasons.map((seasonNo) => (
-        <ChipButton
-          key={seasonNo}
-          selected={seasonNo === selected}
-          onClick={() => onSelect(seasonNo)}
-          layoutId={`season-chip-selected-${libraryEntryId}`}
-        >
-          {seasonHeading(seasonNo)}
-          {finished.has(seasonNo) ? (
-            <>
-              <CheckmarkIcon className="h-3 w-3" />
-              <span className="sr-only">, watched</span>
-            </>
-          ) : null}
-        </ChipButton>
-      ))}
+      {seasons.map((seasonNo) => {
+        const words = seasonCountWords(counts.get(seasonNo)!);
+        return (
+          <ChipButton
+            key={seasonNo}
+            selected={seasonNo === selected}
+            onClick={() => onSelect(seasonNo)}
+            layoutId={`season-chip-selected-${libraryEntryId}`}
+          >
+            {seasonHeading(seasonNo)}
+            {words === null ? null : (
+              <>
+                <span
+                  aria-hidden="true"
+                  className={`font-normal${seasonNo === selected ? " opacity-70" : ""}`}
+                  data-numeric
+                >
+                  {words.shown}
+                </span>
+                <span className="sr-only">, {words.spoken}</span>
+              </>
+            )}
+          </ChipButton>
+        );
+      })}
     </div>
   );
 }

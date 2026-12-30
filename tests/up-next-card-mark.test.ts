@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type {
-  MarkWatchedUpToActionOutcome,
-  UnwatchActionOutcome,
-  WatchActionOutcome,
-} from "@/app/(signed-in)/library/watch-action";
+import type { TitleWriteOutcome } from "@/app/(signed-in)/library/watch-action";
 import { createWatchMarks } from "@/app/(signed-in)/library/watch-marks";
 import {
   cardPicture,
@@ -105,8 +101,8 @@ function harness() {
   const recorded: string[] = [];
   const removed: Array<{ libraryEntryId: string; episodeId: string | null }> = [];
   const undone: Array<{ libraryEntryId: string; episodeId: string | null }> = [];
-  const answerRecord: Array<(outcome: WatchActionOutcome) => void> = [];
-  const answerRemove: Array<(outcome: UnwatchActionOutcome) => void> = [];
+  const answerRecord: Array<(outcome: TitleWriteOutcome) => void> = [];
+  const answerRemove: Array<(outcome: TitleWriteOutcome) => void> = [];
   let minted = 0;
 
   const failures = createWriteFailureStore();
@@ -129,11 +125,14 @@ function harness() {
         undone.push(params);
         return new Promise((resolve) => answerRemove.push(resolve));
       },
-      recordUpTo(): Promise<MarkWatchedUpToActionOutcome> {
+      recordUpTo(): Promise<TitleWriteOutcome> {
         throw new Error("A tile never presses *watched up to here*.");
       },
-      undoUpTo(): Promise<UnwatchActionOutcome> {
+      undoUpTo(): Promise<TitleWriteOutcome> {
         throw new Error("A tile never paints a stroke to take back.");
+      },
+      async setStopped() {
+        throw new Error("Unexpected Stop or Pick up press");
       },
     },
     failures,
@@ -181,7 +180,7 @@ describe("an Ongoing tile's mark", () => {
 
     void markFromCard(marks, entry, entry.queue.episodes[0]);
     await settle();
-    answerRecord[0]({ ok: true });
+    answerRecord[0]({ ok: true, state: "watching", stateReadAt: 1 });
     await settle();
 
     expect(readUpNextMark(marks, entry.libraryEntryId, entry.queue).episode?.episodeId).toBe(
@@ -283,7 +282,7 @@ describe("an Ongoing tile's mark", () => {
 
     failures.get()[0].retry?.();
     await settle();
-    answerRecord[1]({ ok: true });
+    answerRecord[1]({ ok: true, state: "watching", stateReadAt: 1 });
     await settle();
 
     expect(failures.get()).toHaveLength(0);
@@ -315,7 +314,7 @@ describe("an Ongoing tile's mark", () => {
 
     void markFromCard(marks, entry, entry.queue.episodes[0]);
     await settle();
-    answerRecord[0]({ ok: true });
+    answerRecord[0]({ ok: true, state: "watching", stateReadAt: 1 });
     await settle();
 
     void undoFromCard(marks, entry, entry.queue.episodes[0]);
@@ -329,7 +328,7 @@ describe("an Ongoing tile's mark", () => {
     expect(reading.episode?.episodeId).toBe("episode-1-2");
     expect(reading.marked).toBeNull();
 
-    answerRemove[0]({ ok: true });
+    answerRemove[0]({ ok: true, state: "watching", stateReadAt: 1 });
     await settle();
     expect(readUpNextMark(marks, entry.libraryEntryId, entry.queue).episode?.episodeId).toBe(
       "episode-1-2",
@@ -342,7 +341,7 @@ describe("an Ongoing tile's mark", () => {
 
     void markFromCard(marks, entry, entry.queue.episodes[0]);
     await settle();
-    answerRecord[0]({ ok: true });
+    answerRecord[0]({ ok: true, state: "watching", stateReadAt: 1 });
     await settle();
 
     const advanced = readUpNextMark(marks, entry.libraryEntryId, entry.queue);
@@ -414,7 +413,7 @@ describe("an Ongoing tile's mark", () => {
     expect(reading.phase).toBe("marking");
     expect(stillOnRail(marks, entry.libraryEntryId, entry.queue)).toBe(true);
 
-    answerRecord[0]({ ok: true });
+    answerRecord[0]({ ok: true, state: "watching", stateReadAt: 1 });
     await settle();
     expect(stillOnRail(marks, entry.libraryEntryId, entry.queue)).toBe(true);
 

@@ -56,6 +56,10 @@
   - **While a read is held** the page never finishes loading, so `goto` waits for `"commit"`. While
     the page streams, React can hold a hidden second copy of a section, so find its text inside
     `main`.
+- **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
+  and runs five seeded write sequences, comparing each answered press with a fresh tab.
+  With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open
+  and closed menu at 390 and 1360 pixels there.
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere
@@ -86,7 +90,7 @@
 | 1024 and 1280 wide, as well as 390 and 1360 | Coming up scrolled sideways by 2px (#677) | `selection-and-focus.spec.ts`, *Coming up's films never make the page scroll sideways* |
 | A title whose text is taller than its poster, on a phone | The loading screen drew the poster 29px above the page, and a growing poster jumped (#699) | `poster-grow.spec.ts`, *…one place, and the copy never goes back* |
 | A finished, a dropped and a no-artwork title | A tick and a half-transparent poster that snapped at the landing (#686) | Film: `seedFilm` in `support/fixture-film.ts`. Show: `seedShowWithSeason` in `support/fixture-library.ts`. No artwork: `poster-grow.spec.ts` sets `posterPath: null` |
-| A long name with one very long word, and a browser font set larger or smaller | A word ran out of a dialog; a smaller font broke a size floor (#664) | Long word: `type.spec.ts`. A larger font: `title-place.spec.ts`, *the poster has one place…*. No spec sets a smaller one |
+| A long name with one very long word, and a browser font set larger or smaller | A word ran out of a dialog; a smaller font broke a size floor (#664) | Long word: `type.spec.ts`. A font set larger and smaller: `type.spec.ts`, *at 390 with the browser's font set larger and smaller*, which sets it through Chromium's DevTools protocol (`Page.setFontSizes`), so `rem` and `lg:` follow it. A larger one too: `title-place.spec.ts`, *the poster has one place…* |
 
 ## Heavy commands
 

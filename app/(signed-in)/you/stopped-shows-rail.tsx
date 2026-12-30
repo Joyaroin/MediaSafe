@@ -64,8 +64,8 @@ export function StoppedShowsRail({ entries }: { readonly entries: readonly Libra
   );
 }
 
-/** The action, with a request that never arrived reported as the lost write it is —
- *  `title-actions.tsx`'s `resume`, for the same reason. */
+/** The action, with a request that never arrived reported as the lost write it is, as
+ *  `watch-marks.ts`'s `send` does for a title page's saves. */
 async function resume(libraryEntryId: string): Promise<ResumeOutcome> {
   try {
     const outcome = await resumeAction(libraryEntryId);

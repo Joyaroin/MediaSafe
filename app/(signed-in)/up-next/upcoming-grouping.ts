@@ -77,7 +77,7 @@ const NAMED_WEEKDAY_HORIZON = 6;
  * to the wrong integer. `episode-facts.ts`'s `airDateShort` constructs its instant the
  * same way, for the same mechanical reason.
  */
-function calendarDay(day: string): number {
+export function calendarDay(day: string): number {
   const [year, month, date] = day.split("-").map(Number);
   return Date.UTC(year, month - 1, date) / 86_400_000;
 }

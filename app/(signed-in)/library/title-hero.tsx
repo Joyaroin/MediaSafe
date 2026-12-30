@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
 import { posterBandStyle, titleScrimGradient } from "@/app/poster-tint";
 import { HeroBackdrop } from "./hero-backdrop";
 import { HeroPoster } from "./hero-poster";
 import { HERO_POSTER_PLACE, HERO_WORDS_PLACE } from "./hero-poster-measure";
+import { titleNameSize } from "./name-size";
 import { seasonHeading } from "./season-grouping";
 
 /**
@@ -80,11 +81,7 @@ export function TitleHero({
   libraryEntryId?: string;
   meta: string | null;
   /** Where the title stands — owned titles only. */
-  status?: {
-    readonly label: string;
-    /** A line under the label, when the state needs one — *Dropped* says how it clears. */
-    readonly note?: string;
-  } | null;
+  status?: ReactNode;
   /** The main button, then the secondary ones. */
   actions: ReactNode;
   /** A streamed live fact, under the actions. */
@@ -140,7 +137,7 @@ export function TitleHero({
               </p>
             )}
 
-            {status === null || status === undefined ? null : <HeroState {...status} />}
+            {status}
           </div>
         </div>
       </div>
@@ -181,32 +178,33 @@ function HeroBand({ backdropPath }: { backdropPath: string | null | undefined })
 }
 
 /**
- * The name, at Title size on both widths (Charcoal §5.3): three lines below `lg:` and two
- * from there, then the ellipsis. `hyphens-auto` and `break-words` because the column beside
- * a `108px` poster is narrow, and one long word at Title size can be wider than that. The
- * whole name stays in the DOM, so a screen reader hears all of it. The padding keeps an
- * *Ü*'s dots and a *g*'s foot inside the box the clamp cuts to, and the margins take the
- * room back.
+ * The name: Title size from `lg:`, and below it the size `name-size.ts` works out for its
+ * longest word (issue #719). The wrapper is the container that size's `100cqw` is read from,
+ * the room beside the poster. Three lines below `lg:` and two from there, then the ellipsis,
+ * and the whole name stays in the DOM, so a screen reader hears all of it.
+ *
+ * `break-words` splits a word that is wider than the column at 1.625rem. The browser
+ * hyphenates from `lg:` only, and balances the lines from there only (`max-lg:text-wrap` undoes
+ * `bill-title`'s): below it, either can split a word that would fit. Chromium's balancing did,
+ * under the three-line clamp. A Korean name is kept to its words below `lg:` (`break-keep`),
+ * where the browser would break inside one, and `line-break: strict` keeps a Japanese name's
+ * small kana with the letter before it, which Chromium doesn't by itself.
+ *
+ * The padding keeps an *Ü*'s dots and a *g*'s foot inside the box the clamp cuts to, and the
+ * margins take the room back.
  */
 function HeroName({ name }: { name: string }) {
   return (
-    <h1 className="bill-title -mt-[0.1em] -mb-[0.08em] line-clamp-3 self-stretch break-words pt-[0.1em] pb-[0.08em] text-bill-xl text-text hyphens-auto lg:line-clamp-2">
-      {name}
-    </h1>
-  );
-}
-
-/**
- * The state (Charcoal §6): the Label register in `text`, never a colour — the word is the
- * state, and nothing presses it. It sits under the name and the line, where the scrim
- * reaches the small-text floor, so it has no backing of its own.
- */
-function HeroState({ label, note }: { label: string; note?: string }) {
-  return (
-    <>
-      <p className="label-line py-1 text-text">{label}</p>
-      {note === undefined ? null : <p className="text-meta text-dim">{note}</p>}
-    </>
+    <div className="@container self-stretch">
+      <h1
+        className={`bill-title -mt-[0.1em] -mb-[0.08em] line-clamp-3 break-words pt-[0.1em] pb-[0.08em] text-[length:var(--name-size)] text-text hyphens-manual max-lg:text-wrap max-lg:[line-break:strict] lg:line-clamp-2 lg:text-bill-xl lg:hyphens-auto ${
+          /\p{Script=Hangul}/u.test(name) ? "max-lg:break-keep" : ""
+        }`}
+        style={{ "--name-size": titleNameSize(name) } as CSSProperties}
+      >
+        {name}
+      </h1>
+    </div>
   );
 }
 

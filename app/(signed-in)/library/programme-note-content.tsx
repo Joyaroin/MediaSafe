@@ -1,19 +1,19 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { useCallback, useRef, useSyncExternalStore, type ReactNode } from "react";
 
 import { BackBar } from "@/app/(signed-in)/back-bar";
-import type { LibraryState, TitleDetailRow } from "@/db/access";
-import { stateLabel } from "./library-state";
+import type { TitleDetailRow } from "@/db/access";
 import { ProgrammeNoteEpisodes } from "./programme-note-episodes";
 import { seasonWatchProgress } from "./progress-remaining";
-import { TitleActions } from "./title-actions";
+import { HeroState, TitleActions } from "./title-actions";
 import { WatchCredit } from "./title-credits";
 import { TitleHero } from "./title-hero";
 import { titlePageMetaLine } from "./title-meta-line";
 import { nextToWatch } from "./title-page";
 import { useLiveEpisodes } from "./use-live-episodes";
 import { useOpenAtFragment } from "./use-open-at-fragment";
+import { watchMarks } from "./watch-marks";
 
 /**
  * An owned title's page — issue #357.
@@ -23,22 +23,13 @@ import { useOpenAtFragment } from "./use-open-at-fragment";
  * The head (poster, name, where the title stands) with the one main button under it, then
  * where to watch, how far through you are and the synopsis (issue #709); then the
  * episodes, with cast after them, beside them on a desktop. *Remove from library* is in the
- * head's ⋯ menu alone — it was also a
- * section at the very foot until the UI overhaul, two doors to one confirmation.
+ * state's menu.
  *
  * ── The main button reads the live marks ─────────────────────────────────────────────
  *
  * The next episode is not the server's `upNext` flag but `nextToWatch` over the season
  * list's live marks, so marking an episode — from the button or from its row — moves the
  * button on to the following one without a round trip.
- *
- * ── `onStateChange` ──────────────────────────────────────────────────────────────────
- *
- * Patches `detail.state` in whichever component holds these props
- * (`titles/[entryId]/title-detail-view.tsx`). A film's watch, giving up and resuming
- * report through it; nothing else about the title changes when they land, so nothing else
- * is re-read. The entry id travels with it so a write landing after the page has moved on
- * cannot patch a different title.
  *
  * ── The live facts are nodes ─────────────────────────────────────────────────────────
  *
@@ -52,7 +43,6 @@ export function ProgrammeNoteContent({
   watchProviders,
   cast,
   posterTransitionName,
-  onStateChange,
   today,
 }: {
   detail: TitleDetailRow;
@@ -65,10 +55,20 @@ export function ProgrammeNoteContent({
   watchProviders: ReactNode;
   cast: ReactNode;
   posterTransitionName: string;
-  onStateChange: (libraryEntryId: string, state: LibraryState) => void;
   /** The reader's calendar day, `YYYY-MM-DD`, for what has aired. */
   today: string;
 }) {
+  const { libraryEntryId } = detail;
+  const subscribe = useCallback(
+    (onChange: () => void) => watchMarks.subscribeTitle(libraryEntryId, onChange),
+    [libraryEntryId],
+  );
+  const state = useSyncExternalStore(
+    subscribe,
+    () => watchMarks.readTitleState(libraryEntryId, detail),
+    () => detail.state,
+  );
+  const saving = useSyncExternalStore(subscribe, () => watchMarks.saving(libraryEntryId), () => false);
   const live = useLiveEpisodes(detail.libraryEntryId, detail.episodes);
   const episodesRef = useRef<HTMLElement>(null);
   useOpenAtFragment("episodes", episodesRef);
@@ -86,10 +86,15 @@ export function ProgrammeNoteContent({
         posterColour={detail.posterColour}
         posterTransitionName={posterTransitionName}
         libraryEntryId={detail.libraryEntryId}
-        status={{
-          label: stateLabel(detail.kind, detail.state),
-          note: detail.state === "abandoned" ? "Watching it again clears this." : undefined,
-        }}
+        status={
+          <HeroState
+            libraryEntryId={libraryEntryId}
+            titleName={detail.name}
+            kind={detail.kind}
+            state={state}
+            saving={saving}
+          />
+        }
         meta={titlePageMetaLine(detail)}
         back={<BackBar overArtwork />}
         whereToWatch={watchProviders}
@@ -101,9 +106,9 @@ export function ProgrammeNoteContent({
             titleId={detail.titleId}
             titleName={detail.name}
             kind={detail.kind}
-            state={detail.state}
+            state={state}
             nextEpisode={nextEpisode}
-            onStateChange={onStateChange}
+            saving={saving}
           />
         }
       />

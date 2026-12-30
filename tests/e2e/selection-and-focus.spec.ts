@@ -478,8 +478,10 @@ for (const scheme of ["light", "dark"] as const) {
     expect(field).toContain(hair);
 
     await page.goto(`/titles/${seasons.libraryEntryId}`);
-    const picked = page.locator('[aria-label="Choose a season"] button[aria-pressed="true"]');
-    const unpicked = page.locator('[aria-label="Choose a season"] button[aria-pressed="false"]');
+    // By role: React's hidden copy of a page still arriving has these too.
+    const chips = page.getByRole("main").getByRole("group", { name: "Choose a season" });
+    const picked = chips.getByRole("button", { pressed: true });
+    const unpicked = chips.getByRole("button", { pressed: false });
     expect(await colourOf(picked.locator("[data-selection-fill]"), "backgroundColor")).toBe(text);
     await expect.poll(() => colourOf(picked.locator("span").first(), "color")).toBe(ground);
     expect(await unpicked.locator("span").first().evaluate((el) => getComputedStyle(el).boxShadow)).toContain(hair);

@@ -130,14 +130,24 @@ const posterOf = (page: Page): Locator =>
 /**
  * The names that wrap to 1, 2 and 3 lines, and one that is cut: each word takes more than half
  * the column, so it has a line to itself.
+ *
+ * Below `lg:` a name's size depends on the name (issue #719), from 1.625rem up to Title size,
+ * so the word is more than half the column at 1.625rem and still fits it at Title size or
+ * shrinks to. A name of 26 characters or fewer is at least that size, one over 26 exactly it.
  */
 async function namesFor(page: Page, column: Locator): Promise<{ name: string; lines: number }[]> {
   const word = await column.evaluate((h1) => {
     const style = getComputedStyle(h1);
     const context = document.createElement("canvas").getContext("2d")!;
-    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const wide = matchMedia("(min-width: 64rem)").matches;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    context.font = `${style.fontWeight} ${wide ? style.fontSize : `${1.625 * rem}px`} ${style.fontFamily}`;
     let letters = "M";
-    while (context.measureText(`${letters}M`).width <= h1.clientWidth * 0.85) letters += "M";
+    if (wide) {
+      while (context.measureText(`${letters}M`).width <= h1.clientWidth * 0.85) letters += "M";
+    } else {
+      while (context.measureText(letters).width <= h1.clientWidth * 0.52) letters += "M";
+    }
     return letters;
   });
   return [1, 2, 3, 5].map((lines) => ({
@@ -264,6 +274,7 @@ async function tabRegions(page: Page): Promise<string[]> {
       const heading = at.closest("main div:has(> h2)")?.querySelector("h2")?.textContent;
       if (heading === "Where to watch") return "where";
       if (heading === "Synopsis") return "synopsis";
+      if (at.matches('button[aria-haspopup="menu"]')) return "state";
       return "buttons";
     });
     if (region === null) break;
@@ -291,14 +302,14 @@ for (const { width, height } of [
     const head = [
       page.locator("main h1"),
       page.getByText(/^Series · /),
-      page.getByText("Watching", { exact: true }),
+      page.getByRole("main").getByRole("button", { name: "Watching", exact: true }),
       page.getByRole("button").filter({ hasText: "Mark S1 E2 watched" }),
       where,
       page.getByText("1 of 3 · Season 1"),
     ];
     /* The synopsis's heading is for a screen reader alone, so its section stands for it. */
     const synopsisSection = synopsis.locator("xpath=..");
-    await inOrder(page, [...head, synopsisSection, page.getByRole("button", { name: "Season 1", exact: true })]);
+    await inOrder(page, [...head, synopsisSection, page.getByRole("button", { name: /^Season 1\s*, 1 of 3 watched$/ })]);
 
     const episodes = (await page.locator("#episodes").boundingBox())!;
     const castBox = (await cast.boundingBox())!;
@@ -316,7 +327,8 @@ for (const { width, height } of [
     }
 
     const regions = await tabRegions(page);
-    const order = ["buttons", "where", "synopsis", "episodes", "other"];
+    const order = ["state", "buttons", "where", "synopsis", "episodes", "other"];
+    expect(regions[0]).toBe("state");
     expect(regions.length).toBeGreaterThan(1);
     expect(regions, "Tab follows the order").toEqual(
       [...regions].sort((a, b) => order.indexOf(a) - order.indexOf(b)),
