@@ -207,7 +207,6 @@ test.describe("the scrim under the words", () => {
   test.beforeAll(async () => {
     const session = await seedFixtureSession();
     short = await seedShowWithSeason(session.userId, { episodes: 2, watched: [1] });
-    /* Dropped: the state's own line is the most a title's words hold. */
     long = await seedShowWithSeason(session.userId, {
       episodes: 2,
       watched: [1],
@@ -260,7 +259,10 @@ test.describe("the scrim under the words", () => {
             const { column } = await places(page);
             const lines = await column.evaluate((column) => {
               const context = document.createElement("canvas").getContext("2d")!;
-              return [...column.querySelectorAll("h1, p")].map((line) => {
+              const visibleLines = column.querySelectorAll(
+                ':scope > h1, :scope > p, :scope > button[aria-haspopup="menu"] > span:not([aria-hidden])',
+              );
+              return [...visibleLines].map((line) => {
                 context.fillStyle = getComputedStyle(line).color;
                 context.fillRect(0, 0, 1, 1);
                 const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
@@ -282,8 +284,9 @@ test.describe("the scrim under the words", () => {
                 };
               });
             });
-            /* The name, the line under it, the state, and a dropped title's own line. */
-            expect(lines.length).toBe(title === long ? 4 : 3);
+            /* The name, the line under it, and the state button's word. */
+            expect(lines).toHaveLength(3);
+            expect(lines.every((line) => line.boxes.length > 0)).toBe(true);
 
             await column.evaluate((one) => (one.style.visibility = "hidden"));
             const pixel = await screen(page);
@@ -422,9 +425,10 @@ for (const { label, width, height } of [
     const offsets = await heading.evaluate((h1) => {
       const column = h1.parentElement!;
       const textTop = column.getBoundingClientRect().top;
-      return [...column.children]
-        .filter((child) => child !== h1)
-        .map((child) => child.getBoundingClientRect().top - textTop);
+      const smallText = column.querySelectorAll(
+        ':scope > p, :scope > button[aria-haspopup="menu"] > span:not([aria-hidden])',
+      );
+      return [...smallText].map((line) => line.getBoundingClientRect().top - textTop);
     });
 
     /* The line under the name and the state. */
