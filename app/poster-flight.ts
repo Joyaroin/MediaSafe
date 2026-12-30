@@ -125,6 +125,7 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
 
   /* `poster-flight` too: it gives the copy its place above the page. */
   const copy = source.cloneNode(true) as HTMLElement;
+  const corner = cornerOf(source);
   copy.setAttribute("aria-hidden", "true");
   copy.classList.add("poster-flight", "poster-grow");
   for (const image of copy.querySelectorAll("img")) {
@@ -137,7 +138,7 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
     margin: "0",
     transition: "none",
     transformOrigin: "top left",
-    borderRadius: `${cornerOf(source)}px`,
+    borderRadius: `${corner}px`,
   });
   follow(copy, source);
   document.body.append(copy);
@@ -199,33 +200,31 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
       landing.borderRadius = `${cornerOf(target) / scaleX}px`;
     } else {
       /* Animating it would keep the flight off the graphics chip. */
-      const startScale = now.width / laid.width;
-      const start = cornerOf(copy) * startScale;
       const stop = cornerOf(target);
       round = () => {
-        const done = flight!.effect!.getComputedTiming().progress ?? 1;
-        const scale = startScale + (scaleX - startScale) * done;
-        copy.style.borderRadius = `${(start + (stop - start) * done) / scale}px`;
+        const scale = copy.getBoundingClientRect().width / laid.width;
+        copy.style.borderRadius = `${(corner + (stop - corner) * progressOf(flight!)) / scale}px`;
       };
     }
 
+    if (flight !== null) {
+      /* The same flight, on the same clock, with what is left of it aimed anew. A new one for
+         each move would never get past its first frame while the page scrolls. */
+      (flight.effect as KeyframeEffect).setKeyframes([
+        { ...drawn, offset: 0 },
+        { ...drawn, offset: progressOf(flight) },
+        { ...landing, offset: 1 },
+      ]);
+      return;
+    }
+
     const tokens = getComputedStyle(root);
-    const first = flight === null;
     const timing: KeyframeAnimationOptions = {
-      /* A flight that is aimed again keeps the time it had left. */
-      duration:
-        flight === null
-          ? milliseconds(tokens.getPropertyValue("--dur-travel"))
-          : Math.max(0, Number(flight.effect!.getTiming().duration) - Number(flight.currentTime)),
-      /* A flight already moving must not ease in again. */
-      easing:
-        tokens.getPropertyValue(first ? "--ease-in-out-soft" : "--ease-out-quart").trim() ||
-        "ease-out",
+      duration: milliseconds(tokens.getPropertyValue("--dur-travel")),
+      easing: tokens.getPropertyValue("--ease-in-out-soft").trim() || "ease-in-out",
       fill: "forwards",
     };
-    flight?.cancel();
     flight = copy.animate([drawn, landing], timing);
-    if (!first) return;
     copy.dataset.flying = "";
 
     /* The initials end at the title page's size: set at that size now, and grown to it by a
@@ -318,6 +317,11 @@ function screenTransitionRunning(): boolean {
       animation.playState !== "finished"
     );
   });
+}
+
+/** How far along its way a flight is, from 0 to 1, with its easing. */
+function progressOf(flight: Animation): number {
+  return flight.effect!.getComputedTiming().progress ?? 1;
 }
 
 function cornerOf(element: Element): number {

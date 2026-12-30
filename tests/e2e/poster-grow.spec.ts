@@ -35,10 +35,11 @@ import {
  * and its page, no view transition runs under the copy, and the copy moves by `transform`
  * and `opacity` alone. From `lg:` the screen still fades under it.
  *
- * Nothing here reads the time. The flight is paused the moment it is made, stepped to the
- * points being looked at, and let go when the test says, so a slow machine sees the same
- * positions as a fast one. Beside that, every frame from the press on counts how many
- * pictures of the pressed title are showing: it is always one.
+ * Nothing here times a flight. It is paused the moment it is made, stepped to the points being
+ * looked at, and let go when the test says, so a slow machine sees the same positions as a
+ * fast one. One test lets it run while the page scrolls, and looks only at the order of
+ * things. Beside that, every frame from the press on counts how many pictures of the pressed
+ * title are showing: it is always one.
  */
 
 declare global {
@@ -58,6 +59,14 @@ interface Box {
   y: number;
   width: number;
   height: number;
+}
+
+/** One frame of a flight that runs by itself: what is drawn, and the flight's own time. */
+interface Frame {
+  copy: Pick<Box, "x" | "y" | "width">;
+  target: Pick<Box, "x" | "y" | "width">;
+  clock: number;
+  corner: number;
 }
 
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
@@ -609,24 +618,28 @@ for (const [width, device] of [
       expect(await opacityOf(flying(page))).toBe(0.5);
       const halfBox = await copyAt(page, 0.5);
       const half = await opacityOf(flying(page));
+      const halfCorner = await cornerOf(flying(page));
       expect(half).toBeGreaterThan(0.5);
       expect(half).toBeLessThan(1);
 
-      /* The title's poster moves. The flight carries on from where the copy is drawn,
-         for the time it had left: no jump, and no start over. */
+      /* The title's poster moves. The same flight carries on from where the copy is drawn,
+         at the same point of its time: no jump, and no start over. */
       await page
         .locator(`[data-title-poster="${dropped.libraryEntryId}"]`)
         .evaluate((box) => (box.style.translate = "0 60px"));
       await nextFrames(page);
+      const travel = await duration(page, "--dur-travel");
       expect(
         await page.evaluate(() => [
           window.__grow!.length,
-          window.__grow!.at(-1)!.effect!.getTiming().duration,
+          window.__grow![0]!.currentTime,
+          window.__grow![0]!.effect!.getTiming().duration,
         ]),
-      ).toEqual([2, (await duration(page, "--dur-travel")) / 2]);
-      near(await copyAt(page, 0), halfBox, 1);
+      ).toEqual([1, travel / 2, travel]);
+      near((await flying(page).boundingBox())!, halfBox, 1);
       expect(await opacityOf(flying(page))).toBeCloseTo(half, 2);
-      const retargeted = await copyAt(page, 0.5);
+      expect(Math.abs((await cornerOf(flying(page))) - halfCorner)).toBeLessThanOrEqual(0.5);
+      const retargeted = await copyAt(page, 0.75);
       /* On to where the poster is now. */
       const moved = (await titlePoster(page, dropped).boundingBox())!;
       expect(Math.abs(retargeted.y - moved.y)).toBeLessThan(Math.abs(halfBox.y - moved.y) - 10);
@@ -637,6 +650,8 @@ for (const [width, device] of [
       const own = await opacityOf(titlePoster(page, dropped));
       expect(own).toBeGreaterThan(0.5);
       expect(await opacityOf(flying(page))).toBe(own);
+      const landed = await cornerOf(titlePoster(page, dropped));
+      expect(Math.abs((await cornerOf(flying(page))) - landed)).toBeLessThanOrEqual(0.5);
       await land(page, dropped);
     });
   });
@@ -956,6 +971,92 @@ test.describe("on a phone, one movement: the copy's, to one place", () => {
       });
     }
   }
+
+  test("the page scrolling on every frame: the copy keeps going, and lands meanwhile", async ({
+    page,
+  }) => {
+    const { titles } = await pressToLoading(page, "Tonight", watching);
+    await titles.answer();
+    await expect(page.locator("main h1")).toBeVisible(PATIENCE);
+    await nextFrames(page);
+    const leaves = await cornerOf(flying(page));
+    const lands = await cornerOf(titlePoster(page, watching));
+    const travel = await duration(page, "--dur-travel");
+
+    /* Let go, with the page scrolled a little on each frame, down and back up. That goes on
+       for several times the flight's own length, so the copy has to land while it does. */
+    const { frames, landed } = await page.evaluate(
+      (limit) =>
+        new Promise<{ frames: Frame[]; landed: boolean }>((done) => {
+          window.__free = true;
+          window.__grow!.at(-1)!.play();
+          const frames: Frame[] = [];
+          const began = performance.now();
+          const drawn = (box: DOMRect) => ({ x: box.x, y: box.y, width: box.width });
+          let step = 3;
+          const frame = () => {
+            const copy = document.querySelector<HTMLElement>("body > .poster-grow");
+            const late = performance.now() - began > limit;
+            if (copy === null || late) return done({ frames, landed: copy === null });
+            const box = copy.getBoundingClientRect();
+            const poster = document.querySelector("[data-title-poster] .poster")!;
+            frames.push({
+              copy: drawn(box),
+              target: drawn(poster.getBoundingClientRect()),
+              clock: Number(window.__grow!.at(-1)!.currentTime),
+              corner:
+                (parseFloat(getComputedStyle(copy).borderTopLeftRadius) * box.width) /
+                copy.offsetWidth,
+            });
+            if (window.scrollY >= 60) step = -3;
+            if (window.scrollY <= 3) step = 3;
+            window.scrollBy({ top: step, behavior: "instant" });
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }),
+      5 * travel,
+    );
+
+    const steps = frames.slice(1).map((now, at) => ({ now, before: frames[at]! }));
+    expect(steps.length).toBeGreaterThan(3);
+    /* Its target did move under it, on every frame. */
+    expect(steps.filter(({ now, before }) => now.target.y === before.target.y)).toEqual([]);
+
+    const far = (from: Frame["copy"], to: Frame["copy"]) =>
+      Math.hypot(from.x - to.x, from.y - to.y, from.width - to.width);
+
+    /* One flight's clock, which only runs on: one started again on each frame would land
+       late, or never. It stands at 0 only while the copy has yet to leave. */
+    const clock = frames.map((one) => one.clock);
+    expect(
+      steps.filter(
+        ({ now, before }) =>
+          now.clock <= before.clock && !(now.clock === 0 && far(now.copy, frames[0]!.copy) < 1),
+      ),
+      `the clock, frame by frame: ${clock.map(Math.round)}`,
+    ).toEqual([]);
+    expect(landed, `the clock, frame by frame: ${clock.map(Math.round)}`).toBe(true);
+
+    /* Each frame brings the copy nearer to where its target was on the frame before, which is
+       what it was aimed at: the target itself moves, and shrinks as the page scrolls. */
+    const whole = far(frames[0]!.copy, frames[0]!.target);
+    const stuck = steps.filter(({ now, before }) => {
+      const left = far(before.copy, before.target);
+      const next = far(now.copy, before.target);
+      /* It starts and ends slowly: only between the two must it move on every frame. */
+      return next > left + 1 || (left > 0.1 * whole && left < 0.9 * whole && next >= left);
+    });
+    expect(stuck).toEqual([]);
+
+    /* Its corner goes from the one poster's to the other's, however often it is aimed. */
+    const corners = frames.map((one) => one.corner);
+    expect(Math.min(...corners)).toBeGreaterThan(Math.min(leaves, lands) - 1);
+    expect(Math.max(...corners)).toBeLessThan(Math.max(leaves, lands) + 1);
+
+    await nothingLeft(page);
+    await expect(titlePoster(page, watching)).toBeVisible();
+  });
 
   test("the next screen change after a landing has its view transition again", async ({
     page,
