@@ -19,14 +19,14 @@ import {
   type AccountFigures,
   type LibrarySectionEntry,
   type LibrarySectionSummary,
-  type LibraryStateGroupEntry,
   type ListDetailRow,
   type ListOverview,
   type RecentlyAddedEntry,
   type TitleDetailRow,
+  type TonightFilm,
+  type TonightNotStartedShow,
   type UpcomingEpisode,
   type UpcomingFilm,
-  type UpNextEntry,
   type UpNextRails,
   type UserId,
   type YouRails,
@@ -499,8 +499,8 @@ export const UNCACHED_READS = {
  * They were, in the first draft of this file, and `mediasafe/cache-key-carries-account`
  * rejected it — the rule has no type information and cannot see the account through a
  * function call, so a helper would have made every key in this codebase unreadable to the
- * one check that reads them. Inline is what the rule can see, and it is why the same
- * three tokens appear nine times below rather than once in a factory.
+ * one check that reads them. Inline is what the rule can see, and it is why each key is
+ * written out below rather than built once in a factory.
  *
  * `unstable_cache` hashes `keyParts` together with the stringified callback and the JSON
  * of the call's arguments, so the account reaches the key twice: once in the array, and
@@ -514,6 +514,12 @@ export const UNCACHED_READS = {
  * apart, which is true today and is not a thing to depend on. The name is unique because
  * `db/access.ts` cannot export two functions with it, and `tests/cache-tags.test.ts` holds
  * every key against `CACHED_READS`'s own keys.
+ *
+ * ── A changed answer takes a new key ─────────────────────────────────────────────────
+ *
+ * A copy cached before a release outlives it, and old and new pods run side by side. So a
+ * read whose answer changes shape gets a new last key part (`"shape-2"`), and the new code
+ * never reads what the old code stored.
  */
 
 /**
@@ -577,7 +583,7 @@ export function cachedRecentlyAdded(userId: UserId): Promise<readonly RecentlyAd
 export function cachedUpNextRails(userId: UserId): Promise<UpNextRails> {
   const read = unstable_cache(
     listUpNextRails,
-    ["listUpNextRails", userId, serverDay()],
+    ["listUpNextRails", userId, serverDay(), "shape-2"],
     { tags: [tagFor("up-next", userId)] },
   );
 
@@ -594,10 +600,10 @@ export function cachedUpNextRails(userId: UserId): Promise<UpNextRails> {
 export function cachedNotStartedShows(
   userId: UserId,
   limit: number,
-): Promise<UpNextEntry[]> {
+): Promise<TonightNotStartedShow[]> {
   const read = unstable_cache(
     listNotStartedShows,
-    ["listNotStartedShows", userId, serverDay()],
+    ["listNotStartedShows", userId, serverDay(), "shape-2"],
     { tags: [tagFor("up-next", userId)] },
   );
 
@@ -614,10 +620,10 @@ export function cachedNotStartedShows(
  */
 export function cachedWatchlistFilms(
   userId: UserId,
-): Promise<readonly LibraryStateGroupEntry[]> {
+): Promise<readonly TonightFilm[]> {
   const read = unstable_cache(
     listWatchlistFilms,
-    ["listWatchlistFilms", userId, serverDay()],
+    ["listWatchlistFilms", userId, serverDay(), "shape-2"],
     { tags: [tagFor("up-next", userId)] },
   );
 

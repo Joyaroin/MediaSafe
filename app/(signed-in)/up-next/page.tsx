@@ -7,7 +7,7 @@ import {
 } from "@/cache/tags";
 import { requireTimezone, requireUserId } from "@/lib/session";
 import { TonightComingUp } from "./tonight-coming-up";
-import { NOT_STARTED_READ_SIZE } from "./not-started";
+import { NOT_STARTED_POOL_SIZE, NOT_STARTED_READ_SIZE } from "./not-started";
 import { readerDay } from "./upcoming-grouping";
 import { UpNextWatching } from "./up-next-rails";
 import { HoldOver } from "./hold-over";
@@ -76,8 +76,9 @@ import { NavTransition } from "../nav-transition";
  * ── Not started, a fourth read — issue #551 ─────────────────────────────────────────
  *
  * `cachedNotStartedShows` (#540) feeds the Not started group and, when nothing is in Continue
- * watching, the featured slot. It is read with one more than the group holds, for that slot.
- * Unguarded like the others: its failure throws into `error.tsx`.
+ * watching, the featured slot. It reads `NOT_STARTED_POOL_SIZE` shows (#765), and the screen
+ * is handed the first `NOT_STARTED_READ_SIZE` of them: the group's three and one for that
+ * slot. Unguarded like the others: its failure throws into `error.tsx`.
  *
  * ── One empty state, and an empty rail is not it ──────────────────────────────────────
  *
@@ -100,7 +101,7 @@ export default async function UpNextPage() {
   const [rails, films, notStarted, upcoming, zone] = await Promise.all([
     cachedUpNextRails(userId),
     cachedWatchlistFilms(userId),
-    cachedNotStartedShows(userId, NOT_STARTED_READ_SIZE),
+    cachedNotStartedShows(userId, NOT_STARTED_POOL_SIZE),
     cachedUpcomingEpisodes(userId),
     requireTimezone(),
   ]);
@@ -121,7 +122,7 @@ export default async function UpNextPage() {
   const watching = await UpNextWatching({
     rails,
     films,
-    notStarted,
+    notStarted: notStarted.slice(0, NOT_STARTED_READ_SIZE),
     comingUp: <TonightComingUp episodes={upcoming} today={readerDay(zone, new Date())} />,
     readLibraryIsEmpty,
   });

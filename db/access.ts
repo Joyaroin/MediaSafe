@@ -3609,6 +3609,45 @@ export interface UpNextEntry {
 }
 
 /**
+ * ── Tonight's entries: an entry, and what the pick and the later screens read ─────────
+ *
+ * Issue #765 (spec #722 §13). They are types of their own, beside `UpNextEntry` and
+ * `QueuedEpisode`, so that what is built from those two alone still compiles.
+ */
+export interface TonightEpisode extends QueuedEpisode {
+  /** Borrowed. This episode's own length, `null` where TMDB has none. */
+  readonly runtimeMins: number | null;
+}
+
+export interface TonightQueue extends UpNextQueue {
+  readonly episodes: readonly TonightEpisode[];
+}
+
+export interface TonightShow extends UpNextEntry {
+  readonly kind: "show";
+  /** With `kind`, what TMDB calls the title: where to watch is asked by the pair. */
+  readonly tmdbId: number;
+  /** Borrowed: TMDB's wide picture (#712), a CDN path, `null` where there is none. */
+  readonly backdropPath: string | null;
+  readonly queue: TonightQueue;
+}
+
+export interface TonightNotStartedShow extends TonightShow {
+  /** When the reader added it, as ISO text: the cache stores JSON, which has no `Date`. */
+  readonly addedAt: string;
+}
+
+/** A film on Tonight. `LibraryStateGroupEntry` is You's rails' too, and they gain nothing. */
+export interface TonightFilm extends LibraryStateGroupEntry {
+  readonly kind: "film";
+  readonly tmdbId: number;
+  /** Borrowed, as `TonightShow.backdropPath`. */
+  readonly backdropPath: string | null;
+  /** ISO text, as `TonightNotStartedShow.addedAt`. */
+  readonly addedAt: string;
+}
+
+/**
  * A title on Ongoing whose episodes have not mirrored — issue #272, and **the only entry
  * on this surface that carries no episode**.
  *
@@ -3669,7 +3708,9 @@ export function isPendingEntry(entry: UpNextRailEntry): entry is UpNextPendingEn
  * `entries.filter((entry) => !isPendingEntry(entry))` narrows nothing, so a caller that
  * wants the episode-bearing half has to be handed a predicate that says so.
  */
-export function isEpisodeEntry(entry: UpNextRailEntry): entry is UpNextEntry {
+export function isEpisodeEntry<Entry extends UpNextRailEntry>(
+  entry: Entry,
+): entry is Exclude<Entry, UpNextPendingEntry> {
   return !isPendingEntry(entry);
 }
 
@@ -3805,6 +3846,8 @@ interface UpNextRow {
   readonly stillPath: string | null;
   readonly inProduction: boolean | null;
   readonly posterColour: string | null;
+  readonly tmdbId: number;
+  readonly backdropPath: string | null;
   readonly seasonWatched: number;
   readonly seasonReleased: number;
 }
@@ -3915,6 +3958,8 @@ function upNextRead(userId: UserId, executor: Executor): UpNextRead {
           posterPath: title.posterPath,
           inProduction: title.inProduction,
           posterColour: title.posterColour,
+          tmdbId: title.tmdbId,
+          backdropPath: title.backdropPath,
           episodeId: libraryEntryUpNext.episodeId,
           episodeName: episode.name,
           seasonNo: libraryEntryUpNext.seasonNo,
@@ -3973,10 +4018,14 @@ function upNextRead(userId: UserId, executor: Executor): UpNextRead {
  * handed. The queue is a second read, keyed by the entry ids the first one chose
  * (`listUpNextRails`).
  */
-function upNextEntry(row: UpNextRow, queue: UpNextQueue): UpNextEntry {
+function upNextEntry(row: UpNextRow, queue: TonightQueue): TonightShow {
   return {
     libraryEntryId: row.libraryEntryId,
     titleId: row.titleId,
+    /* Both reads that build one hold shows alone. */
+    kind: "show",
+    tmdbId: row.tmdbId,
+    backdropPath: row.backdropPath,
     titleName: row.titleName,
     releaseYear: row.releaseYear,
     posterPath: row.posterPath,
@@ -4218,7 +4267,7 @@ async function upNextQueues(
   userId: UserId,
   entryIds: readonly string[],
   executor: Executor,
-): Promise<Map<string, UpNextQueue>> {
+): Promise<Map<string, TonightQueue>> {
   if (entryIds.length === 0) return new Map();
 
   const starts = executor
@@ -4256,8 +4305,8 @@ async function queuesFromStarts(
   starts: QueueStarts,
   entryIds: readonly string[],
   executor: Executor,
-): Promise<Map<string, UpNextQueue>> {
-  const queues = new Map<string, UpNextQueue>();
+): Promise<Map<string, TonightQueue>> {
+  const queues = new Map<string, TonightQueue>();
 
   const ranked = executor
     .select({
@@ -4271,6 +4320,7 @@ async function queuesFromStarts(
       seasonNo: episode.seasonNo,
       episodeNo: episode.episodeNo,
       stillPath: episode.stillPath,
+      runtimeMins: episode.runtimeMins,
       released:
         sql<boolean>`${episode.airDate} is not null and ${episode.airDate} <= current_date`.as(
           "released",
@@ -4301,6 +4351,7 @@ async function queuesFromStarts(
       seasonNo: ranked.seasonNo,
       episodeNo: ranked.episodeNo,
       stillPath: ranked.stillPath,
+      runtimeMins: ranked.runtimeMins,
       released: ranked.released,
       /* Issue #367's three facts. Evaluated per returned row, so after the depth filter
          below — at most `UP_NEXT_QUEUE_DEPTH + 1` per entry, not one per episode.
@@ -4354,7 +4405,7 @@ async function queuesFromStarts(
 
   for (const entryId of entryIds) {
     const run = runs.get(entryId) ?? [];
-    const released: QueuedEpisode[] = [];
+    const released: TonightEpisode[] = [];
     for (const row of run) {
       // The truncation, not a filter: the first unreleased episode ends the run whatever
       // is dated behind it.
@@ -4369,6 +4420,7 @@ async function queuesFromStarts(
         lastOfShow: row.lastOfShow,
         seasonReleased: row.seasonReleased,
         stillPath: row.stillPath,
+        runtimeMins: row.runtimeMins,
       });
     }
     queues.set(entryId, {
@@ -4401,8 +4453,8 @@ export interface UpNextRails {
    * Pending titles first, then the twelve — issue #272. This is the one rail of the three
    * that can hold either shape, and `isPendingEntry` is how a surface tells them apart.
    */
-  readonly ongoing: readonly UpNextRailEntry[];
-  readonly oldFriends: readonly UpNextEntry[];
+  readonly ongoing: readonly (TonightShow | UpNextPendingEntry)[];
+  readonly oldFriends: readonly TonightShow[];
 }
 
 /**
@@ -4514,7 +4566,7 @@ export async function listUpNextRails(
    * `more: true` it is *this read has nothing to offer yet*, which keeps the card and
    * offers no control. A bug should never be able to tell a reader a show finished.
    */
-  const watchingEntry = (row: UpNextRow): UpNextEntry =>
+  const watchingEntry = (row: UpNextRow): TonightShow =>
     upNextEntry(row, queues.get(row.libraryEntryId) ?? { episodes: [], more: true });
 
   /**
@@ -4598,7 +4650,7 @@ export async function listNotStartedShows(
   userId: UserId,
   limit: number,
   executor: Executor = getDb(),
-): Promise<UpNextEntry[]> {
+): Promise<TonightNotStartedShow[]> {
   if (limit <= 0) return [];
 
   const first = aliasedTable(episode, "first_episode");
@@ -4612,6 +4664,9 @@ export async function listNotStartedShows(
       posterPath: title.posterPath,
       inProduction: title.inProduction,
       posterColour: title.posterColour,
+      tmdbId: title.tmdbId,
+      backdropPath: title.backdropPath,
+      addedAt: libraryEntry.addedAt,
       episodeId: first.id,
       episodeName: first.name,
       seasonNo: first.seasonNo,
@@ -4662,15 +4717,16 @@ export async function listNotStartedShows(
 
   const queues = await queuesFromStarts(starts, entryIds, executor);
 
-  return rows.map((row) =>
-    upNextEntry(
+  return rows.map((row) => ({
+    ...upNextEntry(
       { ...row, seasonWatched: 0 },
       // `queuesFromStarts` writes a key for every id it is handed; the fallback is
       // `listUpNextRails`'s own, and fails the same way (a card with nothing to mark, never
       // a card claiming the show is done).
       queues.get(row.libraryEntryId) ?? { episodes: [], more: true },
     ),
-  );
+    addedAt: row.addedAt.toISOString(),
+  }));
 }
 
 /**
@@ -4739,8 +4795,8 @@ export interface LibraryStateGroupEntry {
 export async function listWatchlistFilms(
   userId: UserId,
   executor: Executor = getDb(),
-): Promise<readonly LibraryStateGroupEntry[]> {
-  return executor
+): Promise<readonly TonightFilm[]> {
+  const rows = await executor
     .select({
       libraryEntryId: libraryEntry.id,
       titleId: title.id,
@@ -4749,6 +4805,9 @@ export async function listWatchlistFilms(
       posterPath: title.posterPath,
       posterColour: title.posterColour,
       runtimeMins: title.runtimeMins,
+      tmdbId: title.tmdbId,
+      backdropPath: title.backdropPath,
+      addedAt: libraryEntry.addedAt,
     })
     .from(libraryEntry)
     .innerJoin(title, eq(title.id, libraryEntry.titleId))
@@ -4763,6 +4822,8 @@ export async function listWatchlistFilms(
       ),
     )
     .orderBy(sql`lower(${title.name})`, libraryEntry.id);
+
+  return rows.map((row) => ({ ...row, kind: "film", addedAt: row.addedAt.toISOString() }));
 }
 
 /**
