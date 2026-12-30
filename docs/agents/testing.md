@@ -26,8 +26,8 @@
   watch providers, so a browser route never sees the request. `playwright.config.ts` preloads
   `tests/e2e/support/fake-tmdb.mjs` into the server it starts. It answers for a film or a show
   whose id is 1,900,000,000 or more, and passes every other request on. A server started by hand,
-  which Playwright then reuses, needs the same `NODE_OPTIONS`, or `title-credits.spec.ts` and
-  `tmdb-stand-in.spec.ts` fail.
+  which Playwright then reuses, needs the same `NODE_OPTIONS`, or `title-credits.spec.ts`,
+  `title-backdrop.spec.ts` and `tmdb-stand-in.spec.ts` fail.
   - **It answers** the details (name, year, synopsis, genres, poster and wide picture), the
     credits, and where to watch with services, rent and buy. It has no episodes.
   - **A test asks** with `test` from `tests/e2e/support/fake-title.ts` and its `tmdb` fixture.
