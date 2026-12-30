@@ -79,6 +79,10 @@
   one lost among them, requests that never reach the server, and saves that commit before their
   answers are lost. It compares the alerts as well as the counts. The same file plays every short
   order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode.
+- **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store against a small
+  server of its own, over `tonight-screen.ts`, with no database or browser.
+  `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the
+  page's clock stopped. `TONIGHT_SEED=<n>` runs one seed of either, and a failure prints its presses.
 - **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
   `tests/e2e/gestures.spec.ts` saves the failure, pending retry, returned Undo, result after Undo,
   and a newer press's bar at phone and desktop widths.

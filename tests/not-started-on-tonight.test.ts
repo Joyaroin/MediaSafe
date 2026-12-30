@@ -3,28 +3,23 @@ import { describe, expect, it } from "vitest";
 import type { TitleWriteOutcome } from "@/app/(signed-in)/library/watch-action";
 import { createWatchMarks } from "@/app/(signed-in)/library/watch-marks";
 import { startWithInWords } from "@/app/(signed-in)/up-next/episode-card-line";
-import {
-  NOT_STARTED_ON_TONIGHT,
-  NOT_STARTED_READ_SIZE,
-  placeNotStarted,
-} from "@/app/(signed-in)/up-next/not-started";
-import {
-  markFromCard,
-  stillNotStarted,
-  stillOnRail,
-  undoFromCard,
-} from "@/app/(signed-in)/up-next/up-next-mark";
-import type { QueuedEpisode, UpNextEntry } from "@/db/access";
+import { NOT_STARTED_ON_TONIGHT } from "@/app/(signed-in)/up-next/not-started";
+import { tonightScreen, type TonightData } from "@/app/(signed-in)/up-next/tonight-screen";
+import { markFromCard, undoFromCard } from "@/app/(signed-in)/up-next/up-next-mark";
+import type { TonightEpisode, TonightNotStartedShow } from "@/db/access";
 import { createWriteFailureStore } from "@/errors/write-failure";
 
 /**
  * Tonight's Not started group — the surface's rules (issue #551), with no DOM, as
- * `up-next-card-mark.test.ts` does for the cards: where the shows go (featured or group),
- * when a row closes, and the line it reads. The rendered behaviour is
+ * `up-next-card-mark.test.ts` does for the cards: where the shows go (the pick or the
+ * group), when a row leaves, and the line it reads. The rendered behaviour is
  * `tests/e2e/tonight-not-started.spec.ts`.
+ *
+ * #766 replaced one rule: a show not started is the pick **as soon as** nothing else is
+ * being watched, where it used to wait for the next load.
  */
 
-function episodeAt(seasonNo: number, episodeNo: number, name: string): QueuedEpisode {
+function episodeAt(seasonNo: number, episodeNo: number, name: string): TonightEpisode {
   return {
     episodeId: `episode-${seasonNo}-${episodeNo}`,
     episodeName: name,
@@ -35,11 +30,16 @@ function episodeAt(seasonNo: number, episodeNo: number, name: string): QueuedEpi
     lastOfShow: false,
     seasonReleased: 8,
     stillPath: null,
+    runtimeMins: 40,
   };
 }
 
-function show(id: string, episodes: readonly QueuedEpisode[]): UpNextEntry {
+function show(id: string, episodes: readonly TonightEpisode[], age = 1): TonightNotStartedShow {
   return {
+    kind: "show",
+    tmdbId: 1,
+    backdropPath: null,
+    addedAt: `2026-01-0${10 - age}T00:00:00.000Z`,
     libraryEntryId: id,
     titleId: `title-${id}`,
     titleName: `Show ${id}`,
@@ -94,65 +94,83 @@ function harness() {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+const data = (over: Partial<TonightData>): TonightData => ({
+  ongoing: [],
+  oldFriends: [],
+  notStarted: [],
+  films: [],
+  ...over,
+});
+
 describe("where the Not started shows go", () => {
-  const four = ["a", "b", "c", "d"].map((id) => show(id, [PILOT, SECOND]));
-  const watching = [show("w", [SECOND])];
+  const five = ["a", "b", "c", "d", "e"].map((id, at) => show(id, [PILOT, SECOND], at + 1));
+  const watching = show("w", [SECOND]);
 
-  it("keeps three in the group, and none featured, while Continue watching has an entry", () => {
-    const placed = placeNotStarted(watching, four, false);
-    expect(placed.featured).toBeNull();
-    expect(placed.group.map((entry) => entry.libraryEntryId)).toEqual(["a", "b", "c"]);
+  it("keeps the newest three in the group while Continue watching has an entry", () => {
+    const screen = tonightScreen(data({ ongoing: [watching], notStarted: five }), harness().marks, null);
+
+    expect(screen.pick).toEqual({ libraryEntryId: "w", kind: "show" });
+    expect(screen.notStartedRows).toEqual(["a", "b", "c"]);
+    expect(screen.notStartedRows).toHaveLength(NOT_STARTED_ON_TONIGHT);
   });
 
-  it("features the first, and leaves it out of the group, when nothing is in Continue watching on load", () => {
-    const placed = placeNotStarted([], four, true);
-    expect(placed.featured?.libraryEntryId).toBe("a");
-    expect(placed.group.map((entry) => entry.libraryEntryId)).toEqual(["b", "c", "d"]);
+  it("picks the newest, and leaves it out of the group, when nothing is being watched", () => {
+    const screen = tonightScreen(data({ notStarted: five }), harness().marks, null);
+
+    expect(screen.pick).toEqual({ libraryEntryId: "a", kind: "show-not-started" });
+    expect(screen.notStartedRows).toEqual(["b", "c", "d"]);
   });
 
-  it("never swaps a Not started show in after the load found Continue watching occupied", () => {
-    // The reader marked the last Continue watching show away: the render that follows has
-    // none, and the spec has the new featured show wait for the next load.
-    const placed = placeNotStarted([], four, false);
-    expect(placed.featured).toBeNull();
-    expect(placed.group).toHaveLength(NOT_STARTED_ON_TONIGHT);
-  });
+  it("picks one as soon as the last show is finished, without waiting for a load", async () => {
+    const { marks, answerRecord } = harness();
+    const last = show("w", [SECOND]);
+    const held = data({ ongoing: [last], notStarted: five });
+    let screen = tonightScreen(held, marks, null);
 
-  it("stops featuring once the featured show is in Continue watching", () => {
-    const placed = placeNotStarted([show("a", [SECOND])], four.slice(1), true);
-    expect(placed.featured).toBeNull();
-  });
+    void markFromCard(marks, last, SECOND);
+    await settle();
+    answerRecord[0]({ ok: true, state: "caught_up", stateReadAt: 1 });
+    await settle();
+    screen = tonightScreen(held, marks, screen);
+    expect(screen.pick?.libraryEntryId).toBe("w");
 
-  it("reads one more than the group holds, for the featured slot", () => {
-    expect(NOT_STARTED_READ_SIZE).toBe(NOT_STARTED_ON_TONIGHT + 1);
+    marks.settle({ libraryEntryId: "w", episodeId: SECOND.episodeId });
+    screen = tonightScreen(held, marks, screen);
+    expect(screen.pick?.libraryEntryId).toBe("a");
   });
 });
 
 describe("a Not started row's life", () => {
-  it("stays through the press and its hold, and closes when the hold ends", async () => {
-    const { marks, answerRecord } = harness();
+  const busy = () => {
     const entry = show("a", [PILOT, SECOND]);
-    const subject = { libraryEntryId: "a", episodeId: PILOT.episodeId };
+    return { entry, held: data({ ongoing: [show("w", [SECOND])], notStarted: [entry] }) };
+  };
 
-    expect(stillNotStarted(marks, "a", entry.queue)).toBe(true);
+  it("stays through the press and its hold, and the show leads when the hold ends", async () => {
+    const { marks, answerRecord } = harness();
+    const { entry, held } = busy();
+    let screen = tonightScreen(held, marks, null);
+    expect(screen.notStartedRows).toEqual(["a"]);
 
     void markFromCard(marks, entry, PILOT);
     await settle();
-    // Marking S1 E1 spends nothing of the run, so the Also ready rule would keep the row...
-    expect(stillOnRail(marks, "a", entry.queue)).toBe(true);
-    // ...and this one holds it only while the mark is `marking`.
-    expect(stillNotStarted(marks, "a", entry.queue)).toBe(true);
+    screen = tonightScreen(held, marks, screen);
+    expect(screen.notStartedRows).toEqual(["a"]);
 
     answerRecord[0]({ ok: true, state: "watching", stateReadAt: 1 });
     await settle();
-    marks.settle(subject);
-    expect(stillNotStarted(marks, "a", entry.queue)).toBe(false);
-    expect(stillOnRail(marks, "a", entry.queue)).toBe(true);
+    marks.settle({ libraryEntryId: "a", episodeId: PILOT.episodeId });
+    screen = tonightScreen(held, marks, screen);
+
+    expect(screen.notStartedRows).toEqual([]);
+    expect(screen.pick).toEqual({ libraryEntryId: "a", kind: "show" });
+    expect(screen.keepWatching).toEqual(["w"]);
   });
 
   it("stays when the mark is taken back", async () => {
     const { marks, answerRecord } = harness();
-    const entry = show("a", [PILOT, SECOND]);
+    const { entry, held } = busy();
+    let screen = tonightScreen(held, marks, null);
 
     void markFromCard(marks, entry, PILOT);
     await settle();
@@ -160,13 +178,19 @@ describe("a Not started row's life", () => {
     await settle();
     void undoFromCard(marks, entry, PILOT);
     await settle();
+    screen = tonightScreen(held, marks, screen);
 
-    expect(stillNotStarted(marks, "a", entry.queue)).toBe(true);
+    expect(screen.notStartedRows).toEqual(["a"]);
   });
 
   it("stays when its run arrived empty", () => {
-    const { marks } = harness();
-    expect(stillNotStarted(marks, "a", show("a", []).queue)).toBe(true);
+    const screen = tonightScreen(
+      data({ ongoing: [show("w", [SECOND])], notStarted: [show("a", [])] }),
+      harness().marks,
+      null,
+    );
+
+    expect(screen.notStartedRows).toEqual(["a"]);
   });
 });
 

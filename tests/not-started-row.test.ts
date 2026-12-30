@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { UpNextNotStartedRow } from "@/app/(signed-in)/up-next/up-next-episode-row";
+import { UpNextNotStartedRow } from "@/app/(signed-in)/up-next/tonight-not-started-row";
 import { asUserId, listNotStartedShows } from "@/db/access";
 import type { Transaction } from "@/db/client";
 import { episode, libraryEntry, title, user } from "@/db/schema";

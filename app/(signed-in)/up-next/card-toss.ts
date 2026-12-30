@@ -1,7 +1,7 @@
 /**
  * Tonight's finished pick, tossed aside (spec #638, section 7; #648).
  *
- * When the featured card's hold ends on a title with nothing left to watch, a copy of the
+ * When the last hold ends and the pick's title has nothing left to watch, a copy of the
  * card goes to the left, turning and fading, over the card React draws in its place, which
  * rises from behind it. The copy is plain DOM, as `app/poster-flight.ts`'s is: it has to
  * outlive the card, and the last title's card goes with the whole surface when the server's

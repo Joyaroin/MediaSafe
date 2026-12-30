@@ -26,7 +26,7 @@ export function TonightComingUp({
   if (next.length === 0) return null;
 
   return (
-    <section aria-labelledby="tonight-coming-up-title" className="pt-8">
+    <section aria-labelledby="tonight-coming-up-title" className="pt-8 xl:pt-0">
       <div className="-mr-3 flex min-h-11 items-center justify-between gap-3">
         <h2 id="tonight-coming-up-title" className="bill-title text-bill-lg text-text">
           Coming up

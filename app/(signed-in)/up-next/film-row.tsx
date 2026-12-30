@@ -1,12 +1,11 @@
 "use client";
 
+import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
+import { useRef, type Ref } from "react";
 
 import { PosterLink } from "@/app/(signed-in)/library/poster-link";
 import { titleMetaLine } from "@/app/(signed-in)/library/title-meta-line";
-import { useWatchMark } from "@/app/(signed-in)/library/use-watch-mark";
-import { watchMarks, type WatchMarkView } from "@/app/(signed-in)/library/watch-marks";
 import {
   DrawnTick,
   RECORDING_GLYPH,
@@ -17,23 +16,43 @@ import {
 import { exit, smooth } from "@/app/motion";
 import { IN_FLIGHT } from "@/errors/recovery-buttons";
 import { Poster } from "@/app/poster";
-import type { LibraryStateGroupEntry } from "@/db/access";
-import { holdOverWhile } from "./hold-over";
-import { finishPulse, HeldControl, useHold } from "./up-next-card";
-import { ROW, ROW_POSTER, ROW_POSTER_WIDTH } from "./up-next-card-styles";
+import type { TonightFilm } from "@/db/access";
+import { useFilmMark } from "./film-mark";
+import { HeldControl } from "./up-next-card";
+import { ROW_LIST } from "./up-next-card-styles";
 import { SWIPEABLE, SwipeWash, useFlightOnLeave } from "./up-next-episode-row";
+import { useSectionOpen } from "./use-section-open";
 import { useSwipeToMark } from "./use-swipe-to-mark";
 
 /**
- * A film on Tonight's *Also ready* — Charcoal, issue #400. Films come after every show in
- * the list (`tonight-list.tsx`), which is the order the phone has always concatenated in.
- *
- * A film row is a poster, a name, a meta line and the same one-tap tick an episode row
- * carries, so a watchlist film can be logged without opening it first. Once the watch is
- * recorded the film is no longer on the watchlist, and the row leaves; the toast's Undo
- * takes the watch back. Its watched state is in the shared `watchMarks` store, which is
- * how the list knows which rows are still standing without asking this one
- * (`useFilmsStanding`).
+ * Tonight's films to watch, as rows under the shows' lists, without the pick
+ * (`tonight-screen.ts`). They stand until #767's shelf takes their place.
+ */
+export function TonightFilmRows({ films }: { films: readonly TonightFilm[] }) {
+  const section = useSectionOpen(films.length);
+
+  if (!section.open) return null;
+
+  return (
+    <section aria-labelledby="tonight-films-title" className="px-gutter pt-5 lg:px-0">
+      <h2 id="tonight-films-title" className="bill-title flex min-h-11 items-center text-bill-lg text-text">
+        Films to watch
+      </h2>
+      <ul className={`relative ${ROW_LIST}`}>
+        <AnimatePresence initial={false} mode="popLayout" onExitComplete={section.closed}>
+          {films.map((film, index) => (
+            <FilmRow key={film.libraryEntryId} film={film} aboveFold={index < 5} />
+          ))}
+        </AnimatePresence>
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * A film's row: a poster, a name, a meta line and the same one-tap tick an episode row
+ * carries, so a watchlist film can be logged without opening it first. The mark is
+ * `useFilmMark`, which the pick's card shares.
  *
  * The motion is the episode row's (issues #407, #645): the tick fills and draws itself with
  * the ring draining round it while *Undo* is offered, a lost write empties it slowly, and
@@ -44,7 +63,7 @@ export function FilmRow({
   aboveFold,
   ref,
 }: {
-  film: LibraryStateGroupEntry;
+  film: TonightFilm;
   aboveFold: boolean;
   /** `AnimatePresence`'s, so the row can be lifted out of the flow as it closes. */
   ref?: Ref<HTMLLIElement>;
@@ -55,27 +74,8 @@ export function FilmRow({
     runtimeMins: film.runtimeMins,
   });
 
-  const { watched, phase, pending, attempt, settle, undo } = useWatchMark({
-    initialWatched: false,
-    libraryEntryId: film.libraryEntryId,
-    episodeId: null,
-    titleName: film.titleName,
-    inlineUndo: true,
-  });
-
-  /* The same hold as an episode card: the film stays, washed, with *Undo*, for `HOLD_MS`,
-     then leaves the list. */
-  const held = watched && phase === "marking";
-  useHold(held ? film.libraryEntryId : null, settle);
-
-  /* Watched and settled: the list has let this row go (`useFilmsStanding`), and this is it
-     closing — tick filled, poster on its way to Library. */
-  const leaving = watched && phase === "settled";
-
-  /* Whether this row pressed — so a press that comes back unwatched was lost, and the tick
-     rewinds rather than snapping empty. */
-  const [pressed, setPressed] = useState(false);
-  const lost = pressed && !watched && !pending;
+  const mark = useFilmMark(film);
+  const { held, leaving, watched, pending, lost, press } = mark;
 
   const draws = useDrawsMark(held || leaving);
   /* How far the held tick's stroke had got, for the rewind if its write is lost. */
@@ -83,12 +83,6 @@ export function FilmRow({
 
   const link = useRef<HTMLAnchorElement>(null);
   useFlightOnLeave(link, leaving ? "/library" : null);
-
-  function press(): void {
-    finishPulse();
-    setPressed(true);
-    void holdOverWhile(attempt());
-  }
 
   /* Swipe to mark (issue #408): the tick's press by another route, live when the tick is. */
   const swipe = useSwipeToMark({ enabled: !watched && !pending, onCommit: press });
@@ -113,8 +107,8 @@ export function FilmRow({
         <Poster
           posterPath={film.posterPath}
           name={film.titleName}
-          width={ROW_POSTER_WIDTH}
-          className={`${ROW_POSTER} transition duration-[var(--dur-fast)] group-hover:brightness-110`}
+          width={POSTER_WIDTH}
+          className={`${POSTER} transition duration-[var(--dur-fast)] group-hover:brightness-110`}
           aboveFold={aboveFold}
         />
 
@@ -140,14 +134,7 @@ export function FilmRow({
         <HeldControl
           draws={draws}
           stoppedAt={stoppedAt}
-          onUndo={
-            leaving
-              ? null
-              : () => {
-                  setPressed(false);
-                  void holdOverWhile(undo());
-                }
-          }
+          onUndo={leaving ? null : mark.undo}
           undoLabel={`Undo marking ${film.titleName} watched`}
         />
       ) : (
@@ -175,47 +162,7 @@ export function FilmRow({
   );
 }
 
-/** The seed every film row starts from — `FilmRow`'s own `initialWatched: false`. */
-const UNWATCHED: WatchMarkView = { watched: false, watches: 0, phase: "unwatched", pending: false };
-
-/**
- * The films that still have a row — every film not yet watched and settled. Read from the
- * shared `watchMarks` store, so the list drops a film the moment its hold ends — which is
- * what lets `AnimatePresence` play the row closing (issue #407) — and its *See all N*
- * counts what is on screen, without the rows reporting upward.
- */
-export function useFilmsStanding(
-  films: readonly LibraryStateGroupEntry[],
-): readonly LibraryStateGroupEntry[] {
-  const subscribe = useCallback(
-    (onChange: () => void) => {
-      const offs = films.map((film) =>
-        watchMarks.subscribe({ libraryEntryId: film.libraryEntryId, episodeId: null }, UNWATCHED, onChange),
-      );
-      return () => {
-        for (const off of offs) off();
-      };
-    },
-    [films],
-  );
-  /* A string, for `useSyncExternalStore`'s reason: the standing *set* is what changes, and
-     a fresh array per call would re-render for ever. */
-  const read = useCallback(
-    () =>
-      films
-        .filter((film) => {
-          const view = watchMarks.read({ libraryEntryId: film.libraryEntryId, episodeId: null });
-          return !(view !== null && view.watched && view.phase === "settled");
-        })
-        .map((film) => film.libraryEntryId)
-        .join(","),
-    [films],
-  );
-  const standing = useSyncExternalStore(subscribe, read, () =>
-    films.map((film) => film.libraryEntryId).join(","),
-  );
-  return useMemo(() => {
-    const live = new Set(standing === "" ? [] : standing.split(","));
-    return films.filter((film) => live.has(film.libraryEntryId));
-  }, [films, standing]);
-}
+const ROW =
+  "relative flex h-16 items-center gap-3 overflow-hidden border-b border-hair last:border-b-0 lg:h-[68px]";
+const POSTER = "w-9 shrink-0 [--poster-radius:var(--radius-1)]";
+const POSTER_WIDTH = 36;

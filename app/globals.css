@@ -327,7 +327,6 @@
   --text-bill-xl: 2.8rem; /* Title: a title's own page          */
   --text-screen: 2.4rem; /* Screen: the destinations' titles    */
   --text-figure: 1.7rem; /* Figure: You's name and counts       */
-  --text-tonight: max(1.5rem, 24px); /* the word *Tonight* over the artwork, never under 24px — 1.6rem from `xl:` */
   --text-bill-lg: 1.4rem; /* Heading: sections, empty states, dialogs */
   --text-bill-md: 1.1rem; /* Numeral: episode numbers, positions */
   --text-row: 1.0625rem; /* Row: row titles, failure headings   */
@@ -534,7 +533,6 @@
   :root {
     @variant xl {
       --text-display: 6.4rem;
-      --text-tonight: max(1.6rem, 24px);
     }
   }
 

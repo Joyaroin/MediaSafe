@@ -4439,8 +4439,8 @@ async function queuesFromStarts(
  *
  * The phone concatenates them into a single next-episodes rail and the desktop draws them
  * as three, which is exactly why the read keeps them apart: the concatenation is a
- * rendering decision (`tonight-surface.tsx` joins the episode rails and `tonight-list.tsx`
- * joins the pending titles and films into the one phone order), and a
+ * rendering decision (`tonight-screen.ts` draws them as *Keep watching* and *Been a
+ * while*), and a
  * read that had already flattened them would put the *ongoing, then coming back, then old
  * friends* rule somewhere no surface could see it and the desktop could not undo.
  *

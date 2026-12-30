@@ -136,15 +136,32 @@ describe("Up next — a region boundary, not a whole surface", () => {
     "utf8",
   );
 
-  /** Charcoal, issue #400: the page it becomes is the featured area at its `344px` floor and
-   *  a list of rows, so that is what the skeleton draws — in the rows' own classes. */
-  it("paints Tonight's heading, the featured area and the rows it becomes, in one live region", () => {
-    expect(source).toContain("UpNextHeading");
-    expect(source).toContain("<SkeletonRegion");
+  const part = (name: string) =>
+    readFileSync(
+      path.join(process.cwd(), "app", "(signed-in)", "up-next", `loading-${name}.tsx`),
+      "utf8",
+    );
+
+  /** Since #766 the screen is drawn from one file a part, under the heading the page draws,
+   *  and the rows in the rows' own classes. */
+  it("paints Tonight's heading, the card and the rows it becomes, in one live region", () => {
+    expect(source).toContain("<UpNextHeading />");
     expect(source.match(/<SkeletonRegion/g)).toHaveLength(1);
-    expect(source).toContain("min-h-[344px]");
-    expect(source).toContain("ROW_LIST");
-    expect(source).toContain("className={ROW}");
+    for (const drawn of ["<LoadingChoice />", "<LoadingCard />", "<LoadingRows />", "<LoadingDates />"]) {
+      expect(source).toContain(drawn);
+    }
+    expect(part("card")).toContain("min-h-[344px]");
+    expect(part("rows")).toContain("ROW_LIST");
+    expect(part("rows")).toContain("className={ROW}");
+  });
+
+  /** A failed read has no reader's time zone, so it can say no date (#766). */
+  it("gives the failed screen the heading without a date", () => {
+    const failed = readFileSync(
+      path.join(process.cwd(), "app", "(signed-in)", "up-next", "error.tsx"),
+      "utf8",
+    );
+    expect(failed).toContain("<UpNextHeading />");
   });
 
   /** The pager's two labels went with it (issue #399); a skeleton of them would promise a
