@@ -331,7 +331,8 @@ async function drawnName(page: Page) {
   return titleName(page).evaluate(async (h1) => {
     const style = getComputedStyle(h1);
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    await document.fonts.load(`650 16px ${style.fontFamily}`, h1.textContent!);
+    /* One test keeps the app's font away, and the load is then refused. */
+    await document.fonts.load(`650 16px ${style.fontFamily}`, h1.textContent!).catch(() => {});
     await document.fonts.ready;
     const context = document.createElement("canvas").getContext("2d")!;
     const widthAt = (text: string, px: number) => {
@@ -361,6 +362,13 @@ async function drawnName(page: Page) {
       return false;
     });
     const room = h1.clientWidth;
+    const over = () =>
+      document.documentElement.scrollWidth - document.documentElement.clientWidth;
+    const pageOver = over();
+    /* How much of that is there with no name on the page. */
+    (h1 as HTMLElement).style.display = "none";
+    const pageOverWithoutName = over();
+    (h1 as HTMLElement).style.display = "";
     return {
       size,
       rem,
@@ -371,8 +379,8 @@ async function drawnName(page: Page) {
         .filter(({ word }) => widthAt(word, 1.625 * rem) <= room)
         .map(({ word }) => word),
       widest: Math.max(...words.map(({ word }) => widthAt(word, size))),
-      pageOver:
-        document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      pageOver,
+      pageOverWithoutName,
       nameOver: h1.scrollWidth - h1.clientWidth,
       fonts: [...document.fonts]
         .filter((face) => face.family.replaceAll('"', "") === "Instrument Sans")
@@ -386,7 +394,10 @@ function faultsOf(name: string, at: Awaited<ReturnType<typeof drawnName>>): stri
   const floor = 1.625 * at.rem;
   const ceiling = 2.8 * at.rem;
   const faults: string[] = [];
-  if (at.pageOver > 0) faults.push(`the page scrolls ${at.pageOver}px sideways`);
+  /* At a browser font of 32px the row of buttons under the name is wider than a 390px
+     screen by itself, so there only what the name adds is counted. */
+  const allowed = at.rem > 26 ? at.pageOverWithoutName : 0;
+  if (at.pageOver > allowed) faults.push(`the page scrolls ${at.pageOver}px sideways`);
   if (at.nameOver > 0) faults.push(`the name is ${at.nameOver}px wider than its box`);
   if (at.wide) {
     if (Math.abs(at.size - ceiling) > 0.05) faults.push(`${at.size}px from lg:, not ${ceiling}px`);
