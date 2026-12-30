@@ -99,6 +99,10 @@ export async function createScratchDatabase(
 
   try {
     session = await pool.connect();
+    // Unheard, this would fail the run. The lock is gone with the session, so say which.
+    session.on("error", (error: Error) => {
+      console.warn(`Lost the lock on ${name}, so another run may drop it: ${error.message}`);
+    });
     await dropLeftovers(session);
     // Locked first, so there is no moment when another run can see it unlocked.
     await session.query("select pg_advisory_lock(hashtextextended($1, 0))", [name]);

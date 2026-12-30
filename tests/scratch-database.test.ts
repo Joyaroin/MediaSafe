@@ -216,6 +216,33 @@ describe("a scratch database", () => {
   );
 });
 
+describe("a run whose lock session is ended under it", () => {
+  it(
+    "says so, goes on, and still drops its database",
+    async () => {
+      const scratch = await createScratchDatabase("lost_lock");
+      const name = nameOf(scratch.connectionString);
+      const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      // The last thing the lock's session ran was the statement that made the database.
+      const ended = await control.query(
+        "select pg_terminate_backend(pid) from pg_stat_activity where query = $1",
+        [`create database "${name}"`],
+      );
+      expect(ended.rows).toHaveLength(1);
+      await vi.waitFor(
+        () => expect(warned.mock.calls.join()).toContain(`Lost the lock on ${name}`),
+        WAIT,
+      );
+      warned.mockRestore();
+
+      await scratch.drop();
+      expect(await exists(name)).toBe(false);
+    },
+    HANG,
+  );
+});
+
 describe("what a run that is over left behind", () => {
   it(
     "goes with the next run when the run was killed, while a run beside it keeps its own",
@@ -348,6 +375,26 @@ describe("a run that fails", () => {
 });
 
 describe("a database that could not be made", () => {
+  it(
+    "is an error when no connection can be made",
+    async () => {
+      const url = new URL(requireDatabaseUrl());
+      url.port = "1";
+      const mine = process.env.DATABASE_URL;
+
+      try {
+        process.env.DATABASE_URL = url.toString();
+        // The local proxy's answer for an address it can't forward to.
+        await expect(createScratchDatabase("unreachable")).rejects.toMatchObject({
+          message: "Unexpected server response: 400",
+        });
+      } finally {
+        process.env.DATABASE_URL = mine;
+      }
+    },
+    HANG,
+  );
+
   it(
     "leaves no session, and so no lock, behind",
     async () => {
