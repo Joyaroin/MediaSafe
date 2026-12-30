@@ -1325,21 +1325,24 @@ test("Undo puts a title back first with one write", async ({ page }) => {
   const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
   await page.getByRole("button", { name: "Take Heat off this list" }).click();
   await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo"]);
+  // Only the first action is let through: any after it stays held, and never arrives.
   const held = await holdAction(page);
+  let sent = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.headers()["next-action"]) sent += 1;
+  });
   await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).press("Enter");
   const route = await held.arrived;
   await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
-  let later = 0;
-  await onActions(page, (action) => {
-    later += 1;
-    return action.fallback();
-  });
+  const answered = page.waitForResponse((response) => response.request() === route.request());
   await route.continue();
+  await (await answered).finished();
 
   await expect.poll(() => inDatabase(listId)).toEqual(["Heat", "Ronin", "Fargo"]);
-  await expectAsReloaded(page, ["Heat", "Ronin", "Fargo"]);
-  expect(later).toBe(0);
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+  expect(sent).toBe(1);
   await expect(lostAlerts(page)).toHaveCount(0);
+  await expectAsReloaded(page, ["Heat", "Ronin", "Fargo"]);
 });
 
 test("a move the server did and never answered is put right by the next that lands", async ({ page }) => {
