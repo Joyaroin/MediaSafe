@@ -202,6 +202,20 @@ describe("what happens to a read", () => {
     expect((await request).status).toBe(200);
   });
 
+  it("is given up on, in words, when the server never asks for it", async () => {
+    vi.useFakeTimers();
+    try {
+      const title = tmdb.title({ credits: "held" });
+      const release = expect(title.release("credits")).rejects.toThrow(
+        `The server never asked for the credits read of title ${title.tmdbId}`,
+      );
+      await vi.advanceTimersByTimeAsync(21_000);
+      await release;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("can't be let go when it wasn't held", async () => {
     const title = tmdb.title({ credits: "fails" });
     await expect(title.release("credits")).rejects.toThrow(
