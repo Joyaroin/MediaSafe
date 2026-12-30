@@ -55,6 +55,10 @@ const TAG_TTL_SECONDS = 2 * ENTRY_TTL_SECONDS;
 const FILL_MAX_AGE_MS = 5 * 60 * 1000;
 const MAX_REQUEST_LOOKUPS = 1024;
 
+// Old pods parse the stale mark as a Date.now() timestamp. This prefix puts the
+// mark beyond the Date range for those pods while leaving the revision readable here.
+const ORDERED_STALE_PREFIX = "9000000000000000.";
+
 // One Valkey round trip both reads the cache and observes the last clear. The epoch
 // makes a Valkey reset invalidate proofs that are still in flight in a pod.
 const LOOKUP = `
@@ -71,16 +75,23 @@ const CLEAR = `
   redis.call('SET', KEYS[1], ARGV[1], 'NX')
   redis.call('INCR', KEYS[2])
   local revision = redis.call('GET', KEYS[2])
-  for i = 3, #KEYS do
-    redis.call('SET', KEYS[i], revision, 'EX', ARGV[2])
+  for i = 3, #KEYS, 2 do
+    redis.call('SET', KEYS[i], '${ORDERED_STALE_PREFIX}' .. revision, 'EX', ARGV[2])
+    redis.call('DEL', KEYS[i + 1])
   end
 `;
 
 const STORE = `
   if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-  for i = 3, #KEYS do
-    local cleared = redis.call('GET', KEYS[i])
-    if cleared and tonumber(cleared) > tonumber(ARGV[2]) then return 0 end
+  local prefix = '${ORDERED_STALE_PREFIX}'
+  for i = 3, #KEYS, 2 do
+    local stale = redis.call('GET', KEYS[i])
+    if redis.call('EXISTS', KEYS[i + 1]) == 1 then return 0 end
+    if stale then
+      if string.sub(stale, 1, #prefix) ~= prefix then return 0 end
+      local cleared = tonumber(string.sub(stale, #prefix + 1))
+      if not cleared or cleared > tonumber(ARGV[2]) then return 0 end
+    end
   end
   redis.call('SET', KEYS[2], ARGV[3], 'EX', ARGV[4])
   return 1
@@ -145,8 +156,9 @@ export function createCacheHandler({ url, prefix = "mediasafe:", report = report
   const namespace = `${prefix}ordered:`;
   const epochKey = `${namespace}epoch`;
   const revisionKey = `${namespace}revision`;
+  // A tag clear from an old pod still reaches the new handler during a rolling deploy.
   /** @param {string} tag */
-  const tagKey = (tag) => `${namespace}tag:${tag}`;
+  const tagKeys = (tag) => [`${prefix}tag:stale:${tag}`, `${prefix}tag:expired:${tag}`];
   /** @param {string} key */
   const entryKey = (key) => `${namespace}entry:${key}`;
 
@@ -197,9 +209,9 @@ export function createCacheHandler({ url, prefix = "mediasafe:", report = report
               if (tags.length === 0) {
                 entry = cached;
               } else {
-                const [currentEpoch, ...marks] = await client.mGet([epochKey, ...tags.map(tagKey)]);
+                const [currentEpoch, ...marks] = await client.mGet([epochKey, ...tags.flatMap(tagKeys)]);
                 if (currentEpoch !== epoch) return null;
-                if (!marks.some((mark) => Number(mark) > Number(cached.revision))) {
+                if (!tags.some((_, i) => clearedSince(marks[2 * i], marks[2 * i + 1], cached.revision))) {
                   entry = cached;
                 }
               }
@@ -237,7 +249,7 @@ export function createCacheHandler({ url, prefix = "mediasafe:", report = report
           /** @type {StoredEntry} */
           const entry = { ...lookup.order, lastModified: Date.now(), tags, value: data };
           await client.eval(STORE, {
-            keys: [epochKey, entryKey(key), ...checks.map(tagKey)],
+            keys: [epochKey, entryKey(key), ...checks.flatMap(tagKeys)],
             arguments: [entry.epoch, entry.revision, serialize(entry), String(ENTRY_TTL_SECONDS)],
           });
         } catch (error) {
@@ -262,7 +274,7 @@ export function createCacheHandler({ url, prefix = "mediasafe:", report = report
       if (list.length === 0) return;
       try {
         await client.eval(CLEAR, {
-          keys: [epochKey, revisionKey, ...list.map(tagKey)],
+          keys: [epochKey, revisionKey, ...list.flatMap(tagKeys)],
           arguments: [randomUUID(), String(TAG_TTL_SECONDS)],
         });
       } catch (error) {
@@ -280,6 +292,21 @@ export function createCacheHandler({ url, prefix = "mediasafe:", report = report
       if (client.isOpen) client.destroy();
     },
   };
+}
+
+/**
+ * A legacy mark gives no order relative to the entry's read, so it always makes a miss.
+ * @param {string | null} stale
+ * @param {string | null} expired
+ * @param {string} revision
+ */
+function clearedSince(stale, expired, revision) {
+  if (expired !== null) return true;
+  if (stale === null) return false;
+  if (!stale.startsWith(ORDERED_STALE_PREFIX)) return true;
+  const suffix = stale.slice(ORDERED_STALE_PREFIX.length);
+  const cleared = Number(suffix);
+  return suffix === "" || !Number.isSafeInteger(cleared) || cleared > Number(revision);
 }
 
 /**

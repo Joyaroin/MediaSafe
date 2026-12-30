@@ -158,6 +158,41 @@ describe("the shared cache across two pods", () => {
     expect(await a.request().get("k", READ)).toBeNull();
   });
 
+  it.each(["expired", "stale"])(
+    "observes an older pod's %s mark while the deployment is rolling",
+    async (legacyKind) => {
+      const { a, b, prefix } = await twoPods();
+      const initial = a.request();
+      const late = a.request();
+      const entry = fetchEntry(["before the clear"]);
+      expect(await initial.get("filled", READ)).toBeNull();
+      await initial.set("filled", entry, READ);
+      expect((await b.request().get("filled", READ))?.value).toEqual(entry);
+      expect(await late.get("late", READ)).toBeNull();
+
+      const client = await createClient({ url: VALKEY_URL }).connect();
+      const legacyKey = `${prefix}tag:${legacyKind}:${TAG}`;
+      try {
+        await client.set(legacyKey, String(Date.now()));
+        expect(await b.request().get("filled", READ)).toBeNull();
+        await late.set("late", entry, READ);
+        expect(await client.exists(`${prefix}ordered:entry:late`)).toBe(0);
+
+        await b.revalidateTag(TAG);
+        const retry = a.request();
+        const fresh = fetchEntry(["after the clear"]);
+        expect(await retry.get("filled", READ)).toBeNull();
+        await retry.set("filled", fresh, READ);
+        expect((await b.request().get("filled", READ))?.value).toEqual(fresh);
+
+        const stale = await client.get(`${prefix}tag:stale:${TAG}`);
+        expect(Number(stale)).toBeGreaterThan(Date.now());
+      } finally {
+        client.destroy();
+      }
+    },
+  );
+
   it("honours a bust on a soft tag the reader passes", async () => {
     const { a, b } = await twoPods();
     const reader = a.request();
@@ -296,6 +331,27 @@ describe("the shared cache across two pods", () => {
       expect(await retry.get("k", READ)).toBeNull();
       await retry.set("k", entry, READ);
       expect((await b.request().get("k", READ))?.value).toEqual(entry);
+    } finally {
+      client.destroy();
+    }
+  });
+
+  it("keeps surviving callbacks from overwriting entries after a Valkey reset", async () => {
+    const { a, b, prefix } = await twoPods();
+    const before = a.request();
+    expect(await before.get("k", READ)).toBeNull();
+
+    const client = await createClient({ url: VALKEY_URL }).connect();
+    try {
+      expect(await client.del(`${prefix}ordered:epoch`)).toBe(1);
+      const after = b.request();
+      const fresh = fetchEntry(["after the reset"]);
+      expect(await after.get("k", READ)).toBeNull();
+      await after.set("k", fresh, READ);
+      expect((await a.request().get("k", READ))?.value).toEqual(fresh);
+
+      await before.set("k", fetchEntry(["before the reset"]), READ);
+      expect((await a.request().get("k", READ))?.value).toEqual(fresh);
     } finally {
       client.destroy();
     }
