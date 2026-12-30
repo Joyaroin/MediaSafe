@@ -298,8 +298,9 @@ function SeasonList({
       />
 
       <div className="arrive mt-1">
-        {/* The height is the button's, so the rows don't move when it goes. */}
-        <div className="flex min-h-11 items-center justify-between gap-3">
+        {/* The height is the button's, so the rows don't move when it goes. With a large font
+            the button goes under the heading instead of off the side. */}
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3">
           <h3 className="bill-title text-bill-lg text-text">{seasonHeading(currentSeason)}</h3>
           {seasonTarget === null ? null : (
             <button

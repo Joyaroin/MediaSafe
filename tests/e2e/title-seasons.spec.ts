@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { readerDay } from "@/app/(signed-in)/up-next/upcoming-grouping";
 import * as schema from "@/db/schema";
@@ -148,6 +148,42 @@ test.describe("a season's button, its mark-season button and the bar", () => {
         .click();
       await page.getByRole("dialog").getByRole("button", { name: /^Unwatch/ }).click();
       await expectWatched(page, left);
+    }
+  });
+
+  test("move together with the watch menu's Undo on a page just opened, as a reload says", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), {
+      episodes: 8, watched: [1, 2, 3, 4, 5, 6, 7, 8], inProduction: false,
+    });
+    // The last episode twice, so its first *Undo* leaves it watched.
+    await withDb(async (db) => {
+      const [last] = await db
+        .select({ titleId: schema.episode.titleId, id: schema.episode.id, userId: schema.libraryEntry.userId })
+        .from(schema.episode)
+        .innerJoin(schema.libraryEntry, eq(schema.libraryEntry.titleId, schema.episode.titleId))
+        .where(and(eq(schema.libraryEntry.id, show.libraryEntryId), eq(schema.episode.episodeNo, 8)));
+      await db.insert(schema.watch).values({
+        userId: last!.userId, libraryEntryId: show.libraryEntryId, titleId: last!.titleId, episodeId: last!.id,
+        watchedAt: new Date(), source: "e2e-fixture", sourceKey: randomUUID(),
+      });
+    });
+    const watched = episodes(page).getByRole("button", { name: /Episode 8 — Fixture Episode 8, watched/ });
+    const state = main(page).locator('[aria-haspopup="menu"]');
+
+    for (const [left, word] of [[8, "Finished"], [7, "Watching"]] as const) {
+      await page.goto(`/titles/${show.libraryEntryId}`);
+      await expectWatched(page, 8);
+      const saved = page.waitForResponse((one) => one.request().headers()["next-action"] !== undefined);
+      await watched.click();
+      await page.getByRole("dialog").getByRole("button", { name: /^Undo/ }).click();
+      expect((await saved).ok()).toBe(true);
+      for (const open of ["here", "reloaded"]) {
+        if (open === "reloaded") await page.reload();
+        await expect(state).toHaveText(word);
+        await expectWatched(page, left);
+        await expect(watched).toHaveCount(left === 8 ? 1 : 0);
+        await expect(tick(page, 8)).toHaveCount(left === 8 ? 0 : 1);
+      }
     }
   });
 
@@ -304,6 +340,37 @@ for (const { width, height } of [
     await expectPickedInView(page);
   });
 }
+
+test("with a large font a season's heading and its button stay on the screen", async ({ page }) => {
+  const userId = await signIn(page);
+  const shows = [
+    ["dropped", await seedShowWithSeason(userId, { episodes: 8, watched: [1], abandoned: true })],
+    ["watching", await seedShowWithSeason(userId, { episodes: 8, watched: [1] })],
+    ["not started", await seedShowWithSeason(userId, { episodes: 8, watched: [] })],
+  ] as const;
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Page.enable");
+  const past: string[] = [];
+  for (const font of [24, 32]) {
+    // The browser's own setting, as in `type.spec.ts`.
+    await devtools.send("Page.setFontSizes", { fontSizes: { standard: font, fixed: font } });
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const [state, show] of shows) {
+        await page.goto(`/titles/${show.libraryEntryId}`);
+        const button = episodes(page).getByRole("button", { name: /^Mark (season|the rest)$/ });
+        await expect(button).toBeVisible();
+        expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(`${font}px`);
+        for (const part of [episodes(page).getByRole("heading", { level: 3 }), button]) {
+          const box = (await part.boundingBox())!;
+          const over = Math.ceil(box.x + box.width - width);
+          if (over > 0) past.push(`${state}, ${font}px at ${width}: ${await part.innerText()} by ${over}px`);
+        }
+      }
+    }
+  }
+  expect(past).toEqual([]);
+});
 
 const LONG_NAME = "The One Where Everybody Finds Out";
 const LONG_WORD = "Supercalifragilisticexpialidociousnessandthensomemoreofit";
