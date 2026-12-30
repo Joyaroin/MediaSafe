@@ -489,6 +489,7 @@ function EpisodeLine({
   const { watched, watches, phase, pending, attempt, settle } = useWatchMark({
     initialWatched: episode.watched,
     initialWatches: episode.watches,
+    watchTargets: episode.watchTargets,
     libraryEntryId,
     episodeId: episode.id,
     titleName,

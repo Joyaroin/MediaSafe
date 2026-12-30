@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
+import { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 import { and, eq } from "drizzle-orm";
 
 import * as schema from "@/db/schema";
@@ -9,6 +9,7 @@ import * as schema from "@/db/schema";
 import { HOLD_MS } from "@/app/(signed-in)/library/use-hold-to-select";
 
 import { signIn, withDb } from "./support/ended-session";
+import { test } from "./support/fake-title";
 import { seedFixtureSession } from "./support/fixture-session";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFilm } from "./support/fixture-film";
@@ -210,7 +211,7 @@ test.describe("paint to mark", () => {
       return rows.length;
     });
 
-  async function holdWrite(page: Page, field: "upToEpisodeId" | "episodeId" | "sourceKey") {
+  async function holdWrite(page: Page, field: "upToEpisodeId" | "episodeId" | "sourceKey" | "target") {
     let capture!: (route: Route) => void;
     const captured = new Promise<Route>((resolve) => { capture = resolve; });
     type Outcome = "continue" | "abort" | "drop answer";
@@ -304,13 +305,15 @@ test.describe("paint to mark", () => {
     await expect(chip).toHaveAttribute("aria-pressed", "true");
   }
 
-  async function watchScreens(page: Page, state: string) {
-    const folder = process.env.WATCH_742_SCREENSHOTS;
+  async function watchScreens(
+    page: Page, state: string, folder = process.env.WATCH_742_SCREENSHOTS, prepare?: () => Promise<void>,
+  ) {
     if (!folder) return;
     mkdirSync(folder, { recursive: true });
     const viewport = page.viewportSize()!;
     for (const [name, width, height] of [["desktop", 1360, 1024], ["phone", 390, 844]] as const) {
       await page.setViewportSize({ width, height });
+      await prepare?.();
       await page.screenshot({ path: path.join(folder, `${state}-${name}.png`) });
     }
     await page.setViewportSize(viewport);
@@ -321,6 +324,69 @@ test.describe("paint to mark", () => {
     await page.reload();
     expect(await settledRows(page)).toEqual(rows);
   }
+
+  test("retrying Undo after a dropped reply keeps the earlier watches and returns focus to main", async ({ page, tmdb }) => {
+    const userId = await signIn(page);
+    const fixture = tmdb({ backdrop: false, cast: false, crew: false, services: 0 });
+    const show = await seedShowWithSeason(userId, {
+      episodes: 8, watched: [], name: "Evening Series", tmdbId: fixture.tmdbId,
+    });
+    const { episodeId, newest } = await withDb(async (db) => {
+      const [episode] = await db.select({ id: schema.episode.id, titleId: schema.episode.titleId })
+        .from(schema.episode)
+        .innerJoin(schema.libraryEntry, eq(schema.libraryEntry.titleId, schema.episode.titleId))
+        .where(and(eq(schema.libraryEntry.id, show.libraryEntryId), eq(schema.episode.episodeNo, 1)));
+      await db.update(schema.title).set({ posterPath: null }).where(eq(schema.title.id, episode.titleId));
+      const rows = await db.insert(schema.watch).values([null, new Date("2024-01-01"), new Date("2025-01-01")]
+        .map((watchedAt, index) => ({
+          userId, libraryEntryId: show.libraryEntryId, titleId: episode.titleId, episodeId: episode.id,
+          watchedAt, source: "e2e-fixture", sourceKey: `${show.libraryEntryId}-${index}`,
+        }))).returning({ id: schema.watch.id, watchedAt: schema.watch.watchedAt });
+      return { episodeId: episode.id, newest: rows.find(({ watchedAt }) => watchedAt?.getUTCFullYear() === 2025)!.id };
+    });
+    const row = episodeRow(page, 1);
+    const screens = (state: string) => {
+      const folder = process.env.WATCH_797_SCREENSHOTS;
+      return folder ? watchScreens(page, state, folder,
+        () => row.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }))) : undefined;
+    };
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    await expect(page.getByRole("main").getByText("A show the fixture made up.")).toBeVisible();
+    await expect(row).toContainText("×3");
+    const first = await holdWrite(page, "target");
+    await row.getByRole("button", { name: /Change this watch/ }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await screens("undo-menu");
+    await page.getByRole("dialog").getByRole("button", { name: /^Undo/ }).click();
+    const params = JSON.parse((await first.captured).request().postData()!)[0];
+    expect(params).toEqual({ libraryEntryId: show.libraryEntryId, episodeId, target: `id:${newest}` });
+    await expect(row).toContainText("×2");
+    expect(await watchesOf(show, 1)).toBe(3);
+    await screens("undo-pending");
+    await first.release("drop answer");
+
+    const retry = failed(page).getByRole("button", { name: "Try again" });
+    await expect(retry).toBeVisible();
+    await expect(row).toContainText("×3");
+    expect(await watchesOf(show, 1)).toBe(2);
+    await screens("undo-reply-dropped");
+
+    const resent = await holdWrite(page, "target");
+    await retry.focus();
+    await expect(retry).toBeFocused();
+    await retry.press("Enter");
+    expect(JSON.parse((await resent.captured).request().postData()!)[0]).toEqual(params);
+    await expect(retry).toBeFocused();
+    await expect(row).toContainText("×2");
+    await screens("undo-retry-pending");
+    await resent.release();
+    await expect(failed(page)).toHaveCount(0);
+    await expect(page.getByRole("main")).toBeFocused();
+    await expect(row).toContainText("×2");
+    expect(await watchesOf(show, 1)).toBe(2);
+    await screens("undo-retry-saved");
+    await matchesReload(page);
+  });
 
   test("a landed season save takes the lost tick alert down and returns focus to main", async ({ page }) => {
     const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });

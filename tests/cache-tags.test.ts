@@ -303,10 +303,11 @@ const CACHED = {
  * copy cached before a release outlives it, so the new code must not look where the old one
  * wrote. Issue #765 changed the first three.
  */
-const SHAPE: Partial<Record<keyof typeof CACHED, readonly string[]>> = {
+const SHAPE: Partial<Record<keyof typeof CACHED, readonly unknown[]>> = {
   listUpNextRails: ["shape-2"],
   listNotStartedShows: ["shape-2"],
   listWatchlistFilms: ["shape-2"],
+  getTitleDetail: [expect.any(String)],
 };
 
 /** What the fake behind `read` answers `userId` with. The library's is a list of rows,
@@ -425,10 +426,7 @@ describe("every key carries an account", () => {
   );
 
   /**
-   * Issue #765: each of these answered in another shape until then, under the key of name,
-   * account and day. Read as the new answer, an old entry lacks every new field, so it is
-   * never read. The stand-in for Next derives a key from the read's source too, which a build
-   * may or may not leave the same: here it is.
+   * Prime the cache under the old key and call the current reader with the same arguments.
    */
   it.each(Object.keys(SHAPE) as (keyof typeof CACHED)[])(
     "never reads a copy of %s cached before its shape changed",
@@ -436,8 +434,8 @@ describe("every key carries an account", () => {
       reads[read].mockResolvedValueOnce("cached before the release");
       const userId = mine;
       const before = unstable_cache(reads[read], [read, userId, serverDay()]);
-      /* The release before called the read with what this one does, bar the limit. */
-      const args: unknown[] = read === "listNotStartedShows" ? [mine, 3] : [mine];
+      const extraArgs = { listNotStartedShows: [3], getTitleDetail: ["entry-1"] };
+      const args = [mine, ...(extraArgs[read as keyof typeof extraArgs] ?? [])];
       expect(await before(...(args as never[]))).toBe("cached before the release");
 
       expect(await CACHED[read](mine)).toEqual(ownedBy(mine));

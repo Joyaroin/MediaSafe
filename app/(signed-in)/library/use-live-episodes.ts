@@ -58,6 +58,7 @@ export function useLiveEpisodes(
           {
             watched: one.watched,
             watches: one.watches,
+            watchTargets: one.watchTargets,
             phase: one.watched ? "settled" : "unwatched",
             pending: false,
           },

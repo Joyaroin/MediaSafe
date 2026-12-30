@@ -86,11 +86,13 @@
   compares it with a fake server that keeps rows (`tests/support/fake-watch-server.ts`). It needs no
   database or browser. `WATCH_STORE_SEED=<n>` runs one seed. The test draws bulk marks, a second
   one lost among them, requests that never reach the server, and saves that commit before their
-  answers are lost. It compares the alerts as well as the counts. The same file plays every short
+  answers are lost. It checks the watch named by *Undo* and its retry, and compares the alerts
+  and counts after each step. The same file plays every short
   order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode. It plays longer
   ones after a lost mark that was pressed again and undone.
-- **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store against a small
-  server of its own, over `tonight-screen.ts`, with no database or browser.
+- **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store over
+  `tonight-screen.ts`, using individual watches from the same fake server, with no database
+  or browser.
   `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the
   page's clock stopped. `TONIGHT_SEED=<n>` runs one seed of either, and a failure prints its presses.
 - **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
@@ -101,6 +103,10 @@
   even during that gap. The Postgres races in `tests/watch-idempotency.test.ts` hold one write
   open while the other runs on another connection. In `tests/e2e/gestures.spec.ts`,
   `WATCH_742_SCREENSHOTS` saves the focused cases at phone and desktop widths.
+- **Undo retried after a dropped reply.** The browser holds and commits a menu *Undo*, drops its
+  reply, and activates *Try again* with the keyboard. It checks which watch was sent both times,
+  where focus lands, and the count on reload. `WATCH_797_SCREENSHOTS` saves the five states at
+  phone and desktop widths to an external directory.
 - **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
   and runs five seeded write sequences, comparing each answered press with a fresh tab.
   With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open

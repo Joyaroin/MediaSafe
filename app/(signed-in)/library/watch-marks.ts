@@ -1,6 +1,6 @@
 "use client";
 
-import type { EpisodeWatchReading, LibraryState, TitleStateReading } from "@/db/access";
+import type { EpisodeWatchReading, LibraryState, TitleStateReading, WatchTarget } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromRead, rethrowFromWrite } from "@/errors/signed-out";
 import {
@@ -145,9 +145,12 @@ export interface WatchMarkView extends WatchAppearance {
   readonly pending: boolean;
 }
 
+export interface WatchMarkSeed extends WatchMarkView {
+  readonly watchTargets?: readonly WatchTarget[];
+}
+
 /**
- * Which episode — or which film — a mark is about. The same two fields `db/access.ts`
- * identifies a watch by, and deliberately no third.
+ * The episode or film a mark is about.
  */
 export interface WatchSubject {
   readonly libraryEntryId: string;
@@ -178,12 +181,7 @@ export interface WatchWriter {
     readonly libraryEntryId: string;
     readonly episodeId: string | null;
   }): Promise<TitleWriteOutcome>;
-  /** Takes back the newest watch only. A different write from `remove`, not a flag on it
-   *  — `db/access.ts`'s `undoWatch` has why. */
-  undo(params: {
-    readonly libraryEntryId: string;
-    readonly episodeId: string | null;
-  }): Promise<TitleWriteOutcome>;
+  undo(params: WatchSubject & { readonly target: WatchTarget }): Promise<TitleWriteOutcome>;
   /**
    * *Watched up to here* — issue #196. One press, one key, one transaction, and the set
    * derived server-side from the episode named here: `markWatchedUpToAction`'s own
@@ -215,7 +213,7 @@ export interface WatchMarks {
    */
   subscribe(
     subject: WatchSubject,
-    initial: WatchMarkView,
+    initial: WatchMarkSeed,
     onChange: () => void,
   ): () => void;
   /** This episode's shared view, or `null` if no surface has ever shown it. */
@@ -246,11 +244,10 @@ export interface WatchMarks {
     onAttempt?: () => () => void,
   ): Promise<void>;
   rewatch(subject: WatchSubject, naming: WatchNaming): Promise<void>;
-  /** Take one watch back — issue #89. */
+  /** Remove every watch of the episode or film. */
   unwatch(subject: WatchSubject, naming: WatchNaming): Promise<void>;
   /**
-   * *I did not mean to press that.* Removes the newest watch: one fewer than the page shows,
-   * and still watched if any are left, as after a rewatch.
+   * Take back the newest watch visible at this press.
    */
   undo(subject: WatchSubject, naming: WatchNaming): Promise<void>;
   /**
@@ -302,12 +299,18 @@ const UNSEEN: WatchMarkView = {
 
 interface EpisodeWatches {
   readonly watches: number;
-  readonly appKeys?: readonly (string | null)[];
+  readonly watchTargets?: readonly (WatchTarget | null)[];
 }
 
 const NO_WATCHES: EpisodeWatches = { watches: 0 };
 
-type Change = (before: EpisodeWatches) => EpisodeWatches;
+type Change = ((before: EpisodeWatches) => EpisodeWatches) & { undoTarget?: WatchTarget };
+
+interface UndoWrite {
+  saved: boolean;
+  inFlight: number;
+  alert?: WriteFailureHandle;
+}
 
 interface WatchWrite {
   readonly sourceKey: string;
@@ -335,12 +338,15 @@ interface UpToWrite {
   retryLanded?: (press: UpToPress) => void;
 }
 
-type Removal = "unwatch" | "undo";
+function targetsOf(before: EpisodeWatches): readonly (WatchTarget | null)[] {
+  return before.watchTargets ?? Array<null>(before.watches).fill(null);
+}
 
 function appendWatch(before: EpisodeWatches, sourceKey: string): EpisodeWatches {
-  if (before.appKeys?.includes(sourceKey)) return before;
-  const appKeys = before.appKeys ?? Array<null>(before.watches).fill(null);
-  return { watches: before.watches + 1, appKeys: [...appKeys, sourceKey] };
+  const target = `app:${sourceKey}` as const;
+  const targets = targetsOf(before);
+  if (targets.includes(target)) return before;
+  return { watches: before.watches + 1, watchTargets: [...targets, target] };
 }
 
 interface Mark {
@@ -358,8 +364,9 @@ interface Mark {
   answered: EpisodeWatches;
   /** What each unanswered attempt would change, in the order it was pressed. */
   out: Change[];
-  /** A watch landing cannot settle a lost removal, and each removal has its own alert. */
-  lostRemoval: Partial<Record<Removal, WriteFailureHandle>>;
+  lostUnwatch?: WriteFailureHandle;
+  /** Undo attempts and alerts are shared only by presses for the same watch. */
+  undos: Map<WatchTarget, UndoWrite>;
   /**
    * Whether this store has ever written to this episode. Not the same question as
    * *is something outstanding* — a write that landed leaves nothing outstanding and is
@@ -498,17 +505,18 @@ export function createWatchMarks({
     }
   }
 
-  function ensure(subject: WatchSubject, initial: WatchMarkView): Mark {
+  function ensure(subject: WatchSubject, initial: WatchMarkSeed): Mark {
     const id = idOf(subject);
     const existing = marks.get(id);
     if (existing) return existing;
 
+    const { watchTargets, ...view } = initial;
     const fresh: Mark = {
-      view: initial,
+      view,
       pressed: [],
-      answered: { watches: initial.watches },
+      answered: { watches: initial.watches, watchTargets },
       out: [],
-      lostRemoval: {},
+      undos: new Map(),
       written: false,
       inFlight: 0,
       listeners: new Set(),
@@ -533,13 +541,17 @@ export function createWatchMarks({
     return own?.standing() ? own : failures.raise(lost);
   }
 
+  function shown(one: Mark): EpisodeWatches {
+    return one.out.reduce((before, change) => change(before), one.answered);
+  }
+
   /** Draw the count (`Mark.answered`'s rule). A tick being drawn goes on unless `phase` says. */
   function show(
     one: Mark,
     pending: boolean,
     phase: WatchMarkPhase = one.view.phase === "marking" ? "marking" : "settled",
   ): void {
-    const { watches } = one.out.reduce((before, change) => change(before), one.answered);
+    const { watches } = shown(one);
     const watched = watches > 0;
     apply(one, { watched, watches, phase: watched ? phase : "unwatched", pending });
   }
@@ -560,18 +572,26 @@ export function createWatchMarks({
     // A lost removal removed nothing, so it no longer stands between two marks.
     if (!landed) one.pressed = one.pressed.filter((other) => other !== change);
     if (reading) take(one, reading);
-    else if (landed) one.answered = change(one.answered);
+    else if (landed) {
+      one.answered = change(one.answered);
+      settleLostUndos(one, targetsOf(one.answered));
+    }
   }
 
   /** Whether the last answer for the episode listed this write's key. */
   function listed(one: Mark, write: WatchWrite): boolean {
-    return one.answered.appKeys?.includes(write.sourceKey) ?? false;
+    return one.answered.watchTargets?.includes(`app:${write.sourceKey}`) ?? false;
   }
 
   /** Any answer that lists a lost mark's key says it was saved, whatever was pressed. A write
    *  still out is left to its own answer, which a second tick can still join. */
   function take(one: Mark, reading: EpisodeWatchReading): void {
-    one.answered = reading;
+    const watchTargets = reading.watchTargets ?? reading.appKeys.map((key) => key === null ? null : `app:${key}` as const);
+    one.answered = {
+      watches: reading.watches,
+      watchTargets,
+    };
+    settleLostUndos(one, watchTargets);
     for (const write of one.pressed) {
       if (typeof write !== "function" && write.inFlight === 0 && listed(one, write)) {
         resolveMark(one, write);
@@ -727,71 +747,75 @@ export function createWatchMarks({
     one.inFlight -= 1;
     answer(one, noneLeft, outcome.ok, outcome.ok ? outcome.episodeWatches?.[0] : undefined);
     show(one, stillPending(one));
-    removalAnswered(one, "unwatch", naming, outcome);
+    if (outcome.ok) clearUnwatch(one);
+    else {
+      one.lostUnwatch = raiseLost(one.lostUnwatch, { ...naming, reference: outcome.reference });
+    }
   }
 
-  /** A landed removal settles its own kind's lost one, and the other's only when it leaves no
-   *  watch to remove. */
-  function removalAnswered(
-    one: Mark,
-    removal: Removal,
-    naming: WatchNaming,
-    outcome: TitleWriteOutcome,
-  ): void {
-    if (outcome.ok) {
-      for (const kind of ["unwatch", "undo"] as const) {
-        if (kind !== removal && one.answered.watches > 0) continue;
-        one.lostRemoval[kind]?.resolve();
-        delete one.lostRemoval[kind];
-      }
-      return;
-    }
+  function clearUnwatch(one: Mark): void {
+    one.lostUnwatch?.resolve();
+    one.lostUnwatch = undefined;
+  }
 
-    one.lostRemoval[removal] = raiseLost(one.lostRemoval[removal], {
-      title: naming.title,
-      episode: naming.episode,
-      reference: outcome.reference,
-    });
+  function settleUndo(one: Mark, target: WatchTarget, undo: UndoWrite): void {
+    undo.saved = true;
+    undo.alert?.resolve();
+    if (undo.inFlight === 0) one.undos.delete(target);
+  }
+
+  /** A reply for the episode can settle an alert once its watch is gone. */
+  function settleLostUndos(one: Mark, watchTargets: readonly (WatchTarget | null)[]): void {
+    for (const [target, undo] of one.undos) {
+      if (undo.alert && !watchTargets.includes(target)) settleUndo(one, target, undo);
+    }
   }
 
   /**
-   * *Undo* — the fourth write, and the one that used to be `unwatch` wearing a different
-   * label.
-   *
-   * ── What it puts on screen, and why that is not always *unwatched* ─────────────────
-   *
-   * **One watch fewer than the page shows, and watched only if any are left**: the server's
-   * own rule, so a reload says the same. Undoing the one watch of an episode lands on
-   * unwatched, and undoing a **rewatch** lands back on watched, because the episode still is.
-   * `watches` counts imported watches too, as the server's delete does. A lost one takes
-   * back its own change alone, so a *Rewatch* pressed since stays.
-   *
-   * ── No retry, and here the reason is sharper than `unwatch`'s ──────────────────────
-   *
-   * `unwatch`'s docblock notes that its delete is over a **predicate**, so sending it
-   * twice removes exactly what sending it once removes. **That is not true of this one.**
-   * This delete is over a row chosen at the moment it runs, so a second send removes a
-   * second watch — the earlier half of a rewatch, gone silently, which is the exact
-   * failure `undoWatch` was written to stop. A *Try again* on a lost undo would be the
-   * bug reintroduced through the recovery path, so there is none.
+   * Pick the newest visible watch once. An outstanding Undo hides just its own
+   * target, so a second deliberate press can take the watch underneath it.
+   * A lost attempt restores its watch and offers to send the same target again.
    */
   async function undo(subject: WatchSubject, naming: WatchNaming): Promise<void> {
     if (painting) return;
     const one = ensure(subject, UNSEEN);
-    const oneFewer: Change = (before) =>
-      before.watches <= 1 ? NO_WATCHES : {
-        watches: before.watches - 1,
-        appKeys: before.appKeys?.slice(0, -1),
-      };
-    one.pressed.push(oneFewer);
-    press(one, oneFewer, "settled");
+    const target = shown(one).watchTargets?.at(-1);
+    if (!target) return;
+    const write = one.undos.get(target) ?? { inFlight: 0, saved: false };
+    return attemptUndo(one, subject, naming, target, write);
+  }
 
+  async function attemptUndo(
+    one: Mark, subject: WatchSubject, naming: WatchNaming, target: WatchTarget, write: UndoWrite,
+  ): Promise<void> {
+    if (write.saved || painting) return;
+    const withoutTarget: Change = (before) => {
+      const watchTargets = targetsOf(before).filter((one) => one !== target);
+      return { watches: watchTargets.length, watchTargets };
+    };
+    withoutTarget.undoTarget = target;
+    one.undos.set(target, write);
+    one.pressed.push(withoutTarget);
     one.inFlight += 1;
-    const outcome = await send(subject.libraryEntryId, "undo", () => writer.undo(subject));
+    write.inFlight += 1;
+    press(one, withoutTarget, "settled");
+    const outcome = await send(subject.libraryEntryId, "undo", () => writer.undo({ ...subject, target }));
     one.inFlight -= 1;
-    answer(one, oneFewer, outcome.ok, outcome.ok ? outcome.episodeWatches?.[0] : undefined);
+    write.inFlight -= 1;
+    answer(one, withoutTarget, outcome.ok, outcome.ok ? outcome.episodeWatches?.[0] : undefined);
     show(one, stillPending(one));
-    removalAnswered(one, "undo", naming, outcome);
+
+    if (outcome.ok || write.saved) {
+      settleUndo(one, target, write);
+      if (outcome.ok && one.answered.watches === 0) clearUnwatch(one);
+      return;
+    }
+
+    write.alert = raiseLost(write.alert, {
+      ...naming,
+      reference: outcome.reference,
+      retry: () => void attemptUndo(one, subject, naming, target, write),
+    });
   }
 
   /**
@@ -955,7 +979,8 @@ export function createWatchMarks({
     const since = one.pressed.slice(one.pressed.indexOf(write) + 1);
     return (
       !(write.onlyIfUnwatched ? one.view.watched : listed(one, write)) &&
-      !since.some((other) => typeof other === "function")
+      !since.some((other) => typeof other === "function" &&
+        (other.undoTarget === undefined || other.undoTarget === `app:${write.sourceKey}`))
     );
   }
 
@@ -1010,9 +1035,9 @@ export function createWatchMarks({
       episodeId: subject.episodeId,
     }));
     const withoutStroke: Change = (before) => {
-      if (before.appKeys === undefined) return before;
-      const appKeys = before.appKeys.filter((key) => !key?.startsWith(`${stroke.sourceKey}:`));
-      return { appKeys, watches: appKeys.length };
+      if (before.watchTargets === undefined) return before;
+      const watchTargets = before.watchTargets.filter((target) => !target?.startsWith(`app:${stroke.sourceKey}:`));
+      return { watchTargets, watches: watchTargets.length };
     };
 
     for (const { one } of rows) {
@@ -1072,9 +1097,10 @@ export function createWatchMarks({
       one.listeners.add(onChange);
       // The newer server read wins over a mark nothing has written to — and only over
       // that one. `answered` moves with it: the count a press starts from is now this one.
-      if (!one.written && !sameView(one.view, initial)) {
-        one.answered = { watches: initial.watches };
-        apply(one, initial);
+      const { watchTargets, ...view } = initial;
+      if (!one.written && (watchTargets || !one.answered.watchTargets)) {
+        one.answered = { watches: initial.watches, watchTargets };
+        if (!sameView(one.view, view)) apply(one, view);
       }
       return () => {
         one.listeners.delete(onChange);

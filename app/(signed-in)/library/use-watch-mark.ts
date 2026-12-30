@@ -3,10 +3,11 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
 import type { ActionOffer } from "./action-toast";
+import type { WatchTarget } from "@/db/access";
 import { actionToasts } from "./action-toast-store";
 import {
   watchMarks,
-  type WatchMarkView,
+  type WatchMarkSeed,
   type WatchSubject,
 } from "./watch-marks";
 
@@ -50,6 +51,7 @@ export type { WatchAppearance, WatchMarkPhase } from "./watch-marks";
 export function useWatchMark({
   initialWatched,
   initialWatches,
+  watchTargets,
   libraryEntryId,
   episodeId,
   titleName,
@@ -62,6 +64,7 @@ export function useWatchMark({
   /** How many watches the server read found. Absent where the surface does not draw a
    *  count, in which case `initialWatched` decides between none and one. */
   readonly initialWatches?: number;
+  readonly watchTargets?: readonly WatchTarget[];
   readonly libraryEntryId: string;
   readonly episodeId: string | null;
   readonly titleName: string;
@@ -97,11 +100,12 @@ export function useWatchMark({
    * snapshots by identity, and a fresh object per render would re-render for ever while
    * nothing was outstanding.
    */
-  const [initial] = useState<WatchMarkView>(() => ({
+  const [initial] = useState<WatchMarkSeed>(() => ({
     watched: initialWatched,
     /* Defaulted from `initialWatched` rather than made required, so the callers that have
        no count to give — the film row, the show page's own up-next row — keep seeding a
        coherent view. Where a count matters, it is passed. */
+    watchTargets,
     watches: initialWatches ?? (initialWatched ? 1 : 0),
     phase: initialWatched ? "settled" : "unwatched",
     pending: false,
@@ -155,9 +159,7 @@ export function useWatchMark({
         };
       }),
     unwatch: () => watchMarks.unwatch(subject, naming),
-    /** Takes back the newest watch only, one fewer than the page shows — `watch-marks.ts`'s
-     *  `undo`. Offered to every caller; drawn
-     *  by the row that recorded the mark on this visit. */
+    /** Take back the newest watch the store shows at the press. */
     undo: () => watchMarks.undo(subject, naming),
     settle: () => watchMarks.settle(subject),
   };
