@@ -12,8 +12,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests/**/*.test.ts"],
-    // Scratch databases are created and dropped by name, so two files running at once
-    // would collide on the server rather than isolating from each other.
+    // One file after another. Not for the scratch databases' sake: each has a name of its own.
     fileParallelism: false,
     setupFiles: ["dotenv/config"],
   },
