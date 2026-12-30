@@ -5,7 +5,10 @@ import {
   abandonTitle,
   abandonTitles,
   asUserId,
+  readTitleState,
+  removeTitleFromLibrary,
   unabandonTitle,
+  writeWithTitleState,
   type UserId,
 } from "@/db/access";
 import type { Transaction } from "@/db/client";
@@ -400,5 +403,28 @@ describe("abandonTitles", () => {
       // need nothing told to them beyond the write itself.
       expect(await stateOf(tx, finished.entryId)).toBe("abandoned");
       expect(await stateOf(tx, untouched.entryId)).toBe("abandoned");
+    }));
+});
+
+
+describe("the state a title save returns", () => {
+  it("lets only the owner recover the title state", () =>
+    inTransaction(async (tx) => {
+      const owner = await seedUser(tx, "owner");
+      const other = await seedUser(tx, "other");
+      const { entryId } = await seedShow(tx, owner, [{ seasonNo: 1, episodeNo: 1 }]);
+      await abandonTitle(owner, entryId, tx);
+      expect((await readTitleState(owner, entryId, tx)).state).toBe("abandoned");
+      await expect(readTitleState(other, entryId, tx)).rejects.toThrow();
+    }));
+
+  it("rolls back a write if its state cannot be read in the transaction", () =>
+    inTransaction(async (tx) => {
+      const owner = await seedUser(tx, "owner");
+      const { entryId } = await seedShow(tx, owner, [{ seasonNo: 1, episodeNo: 1 }]);
+      await expect(writeWithTitleState(owner, entryId, (reader, executor) =>
+        removeTitleFromLibrary(reader, entryId, executor), tx,
+      )).rejects.toThrow();
+      expect((await readTitleState(owner, entryId, tx)).state).toBe("watchlist");
     }));
 });

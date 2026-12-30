@@ -374,13 +374,6 @@ async function drawnName(page: Page) {
       return false;
     });
     const room = h1.clientWidth;
-    const over = () =>
-      document.documentElement.scrollWidth - document.documentElement.clientWidth;
-    const pageOver = over();
-    /* How much of that is there with no name on the page. */
-    (h1 as HTMLElement).style.display = "none";
-    const pageOverWithoutName = over();
-    (h1 as HTMLElement).style.display = "";
     return {
       size,
       rem,
@@ -391,8 +384,7 @@ async function drawnName(page: Page) {
         .filter(({ word }) => widthAt(word, 1.625 * rem) <= room)
         .map(({ word }) => word),
       widest: Math.max(...words.map(({ word }) => widthAt(word, size))),
-      pageOver,
-      pageOverWithoutName,
+      pageOver: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       nameOver: h1.scrollWidth - h1.clientWidth,
       fonts: [...document.fonts]
         .filter((face) => face.family.replaceAll('"', "") === "Instrument Sans")
@@ -406,10 +398,7 @@ function faultsOf(name: string, at: Awaited<ReturnType<typeof drawnName>>): stri
   const floor = 1.625 * at.rem;
   const ceiling = 2.8 * at.rem;
   const faults: string[] = [];
-  /* At a browser font of 32px the row of buttons under the name is wider than a 390px
-     screen by itself, so there only what the name adds is counted. */
-  const allowed = at.rem > 26 ? at.pageOverWithoutName : 0;
-  if (at.pageOver > allowed) faults.push(`the page scrolls ${at.pageOver}px sideways`);
+  if (at.pageOver > 0) faults.push(`the page scrolls ${at.pageOver}px sideways`);
   if (at.nameOver > 0) faults.push(`the name is ${at.nameOver}px wider than its box`);
   if (at.wide) {
     if (Math.abs(at.size - ceiling) > 0.05) faults.push(`${at.size}px from lg:, not ${ceiling}px`);

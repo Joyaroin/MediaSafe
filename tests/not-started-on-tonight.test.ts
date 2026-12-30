@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type {
-  MarkWatchedUpToActionOutcome,
-  UnwatchActionOutcome,
-  WatchActionOutcome,
-} from "@/app/(signed-in)/library/watch-action";
+import type { TitleWriteOutcome } from "@/app/(signed-in)/library/watch-action";
 import { createWatchMarks } from "@/app/(signed-in)/library/watch-marks";
 import { startWithInWords } from "@/app/(signed-in)/up-next/episode-card-line";
 import {
@@ -68,23 +64,26 @@ const PILOT = episodeAt(1, 1, "Pilot");
 const SECOND = episodeAt(1, 2, "Second");
 
 function harness() {
-  const answerRecord: Array<(outcome: WatchActionOutcome) => void> = [];
+  const answerRecord: Array<(outcome: TitleWriteOutcome) => void> = [];
   const marks = createWatchMarks({
     writer: {
       record() {
         return new Promise((resolve) => answerRecord.push(resolve));
       },
       remove() {
-        return new Promise<UnwatchActionOutcome>(() => {});
+        return new Promise<TitleWriteOutcome>(() => {});
       },
       undo() {
-        return new Promise<UnwatchActionOutcome>(() => {});
+        return new Promise<TitleWriteOutcome>(() => {});
       },
-      recordUpTo(): Promise<MarkWatchedUpToActionOutcome> {
+      recordUpTo(): Promise<TitleWriteOutcome> {
         throw new Error("never");
       },
-      undoUpTo(): Promise<UnwatchActionOutcome> {
+      undoUpTo(): Promise<TitleWriteOutcome> {
         throw new Error("never");
+      },
+      async setStopped() {
+        throw new Error("Unexpected Stop or Pick up press");
       },
     },
     failures: createWriteFailureStore(),
@@ -144,7 +143,7 @@ describe("a Not started row's life", () => {
     // ...and this one holds it only while the mark is `marking`.
     expect(stillNotStarted(marks, "a", entry.queue)).toBe(true);
 
-    answerRecord[0]({ ok: true });
+    answerRecord[0]({ ok: true, state: "watching", stateReadAt: 1 });
     await settle();
     marks.settle(subject);
     expect(stillNotStarted(marks, "a", entry.queue)).toBe(false);
@@ -157,7 +156,7 @@ describe("a Not started row's life", () => {
 
     void markFromCard(marks, entry, PILOT);
     await settle();
-    answerRecord[0]({ ok: true });
+    answerRecord[0]({ ok: true, state: "watching", stateReadAt: 1 });
     await settle();
     void undoFromCard(marks, entry, PILOT);
     await settle();

@@ -80,9 +80,7 @@ export function ListDetailSurface({ detail }: { readonly detail: ListDetailRow }
 }
 
 /**
- * Rename and Delete list, behind *…* — a native `<details>`, as the title page's own menu
- * is (`library/title-actions.tsx`): keyboard-operable and announced as a disclosure with
- * no script of its own. `raised` with `44px` rows (handoff §8). Each item closes the menu
+ * Rename and Delete list, behind *…* — a native `<details>`. `raised` with `44px` rows (handoff §8). Each item closes the menu
  * before it acts, so the menu is not left open behind the dialog or the rename field.
  */
 function ListMenu({

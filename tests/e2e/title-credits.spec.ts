@@ -574,7 +574,7 @@ test("a line that does not fit scrolls by touch and by keyboard", async ({ page,
   await line(page).evaluate((el) => el.scrollTo({ left: 0, behavior: "instant" }));
   await expect.poll(across).toBe(0);
   // Tab from the control before it, as a reader reaches it.
-  await page.getByLabel("More actions").focus();
+  await main(page).getByRole("button", { name: /^List: add / }).focus();
   await page.keyboard.press("Tab");
   await expect(line(page)).toBeFocused();
   await page.keyboard.press("ArrowRight");

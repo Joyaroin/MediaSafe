@@ -14,7 +14,7 @@ import { toStorageState } from "./support/storage-state";
 
 /**
  * Issue #555 — the state's word depends on the kind, on both surfaces that print it: the
- * library cell's line under the name, and the title page's state tag. A show with no watches
+ * library cell's line under the name, and the title page's state button. A show with no watches
  * is *Not started*, a caught-up show is *Waiting for new episodes*, a film with no watch is
  * *To watch*. Never *Caught up*, never *Watchlist*.
  *
@@ -51,13 +51,6 @@ function cellFor(page: Page, title: SeededTitle): Locator {
   return page.getByRole("listitem").filter({ has: page.getByText(title.titleName, { exact: true }) });
 }
 
-/** The title page's state tag: the second paragraph after the name, under the name's line. */
-function stateTag(page: Page, title: SeededTitle): Locator {
-  return page
-    .getByRole("heading", { level: 1, name: title.titleName })
-    .locator("xpath=following-sibling::p[2]");
-}
-
 for (const viewport of [
   { label: "phone", size: { width: 390, height: 844 } },
   { label: "desktop", size: { width: 1280, height: 860 } },
@@ -79,7 +72,7 @@ for (const viewport of [
     await expect(page.getByRole("listitem").filter({ hasText: "Watchlist" })).toHaveCount(0);
   });
 
-  test(`the title page's state tag uses the same words, on a ${viewport.label}`, async ({
+  test(`the title page's state button uses the same words, on a ${viewport.label}`, async ({
     page,
   }) => {
     await page.setViewportSize(viewport.size);
@@ -92,7 +85,8 @@ for (const viewport of [
     ] as const) {
       await page.goto(`/titles/${title.libraryEntryId}`);
       await expect(page.getByRole("heading", { level: 1, name: title.titleName })).toBeVisible();
-      await expect(stateTag(page, title)).toHaveText(word);
+      await expect(page.getByRole("main").getByRole("button", { name: word, exact: true }))
+        .toHaveAttribute("aria-haspopup", "menu");
     }
   });
 }

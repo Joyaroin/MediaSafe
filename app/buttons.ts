@@ -69,7 +69,7 @@ export const ICON_BUTTON_SQUARE = `${BASE} h-12 w-12 ${SECONDARY}`;
  *  because the artwork can be anything and §10 puts that pair at 4:1 over the worst of it. */
 export const ICON_BUTTON_OVER_ARTWORK = `${BASE} h-11 w-11 rounded-[var(--radius-full)] bg-black/50 text-white hover:bg-black/60`;
 
-/** One row of a menu — the title page's *…* menu. The words are `text`; a destructive item
+/** One row of a raised menu. The words are `text`; a destructive item
  *  adds a `danger` icon. Its hover is the quiet fill, so it still shows inside the raised dialog it opens in. */
 export const MENU_ITEM =
   "flex h-11 w-full items-center rounded-[var(--radius-4)] px-3 text-left text-item hover:quiet-fill";

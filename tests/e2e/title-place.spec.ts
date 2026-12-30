@@ -274,6 +274,7 @@ async function tabRegions(page: Page): Promise<string[]> {
       const heading = at.closest("main div:has(> h2)")?.querySelector("h2")?.textContent;
       if (heading === "Where to watch") return "where";
       if (heading === "Synopsis") return "synopsis";
+      if (at.matches('button[aria-haspopup="menu"]')) return "state";
       return "buttons";
     });
     if (region === null) break;
@@ -301,7 +302,7 @@ for (const { width, height } of [
     const head = [
       page.locator("main h1"),
       page.getByText(/^Series · /),
-      page.getByText("Watching", { exact: true }),
+      page.getByRole("main").getByRole("button", { name: "Watching", exact: true }),
       page.getByRole("button").filter({ hasText: "Mark S1 E2 watched" }),
       where,
       page.getByText("1 of 3 · Season 1"),
@@ -326,7 +327,8 @@ for (const { width, height } of [
     }
 
     const regions = await tabRegions(page);
-    const order = ["buttons", "where", "synopsis", "episodes", "other"];
+    const order = ["state", "buttons", "where", "synopsis", "episodes", "other"];
+    expect(regions[0]).toBe("state");
     expect(regions.length).toBeGreaterThan(1);
     expect(regions, "Tab follows the order").toEqual(
       [...regions].sort((a, b) => order.indexOf(a) - order.indexOf(b)),

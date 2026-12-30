@@ -145,7 +145,10 @@ test("Mark the rest records the season, and its button says done", async ({ page
 
   // And it is written, not only drawn: a reload reads it back.
   await recorded;
+  const state = page.getByRole("main").getByRole("button", { name: "Waiting for new episodes" });
+  await expect(state).toBeVisible();
   await page.reload();
+  await expect(state).toBeVisible();
   await expect(finished).toBeVisible();
 });
 
@@ -204,6 +207,8 @@ test("marking an episode with gaps before it offers to mark those too", async ({
   // The episode list's own ticks — the hero's *Mark S1 E4 watched* carries the same name.
   const episodes = page.getByRole("region", { name: "Episodes" });
   await episodes.getByRole("button", { name: /Mark Season 1, Episode 3 — Fixture Episode 3 watched/ }).click();
+  const main = page.getByRole("main");
+  await expect(main.getByRole("button", { name: "Watching", exact: true })).toBeVisible();
   await page.locator("[data-undo-bar]").getByRole("button", { name: "Also mark 2 earlier" }).click();
 
   for (const number of [1, 2, 3]) {
@@ -222,15 +227,14 @@ test("giving up moves a show into Dropped, and resuming takes it back out", asyn
   await page.setViewportSize(DESKTOP);
   await page.goto(`/titles/${show.libraryEntryId}`);
 
-  // Through `main` by role, not `getByLabel` on the page: for a moment after a load React's
-  // streamed copy of the page waits in a `hidden` `#S:0` div before it is swapped in, and a
-  // label lookup counts that copy too — two *More actions*, and strict mode refuses. A role
-  // lookup skips hidden elements, so it only ever finds the one a reader can press.
-  const moreActions = page.getByRole("main").getByLabel("More actions");
+  const title = page.getByRole("main");
+  await title.getByRole("button", { name: "Watching", exact: true }).click();
+  await title.getByRole("menuitem", { name: "Stop watching" }).click();
+  await expect(title.getByRole("button", { name: "Dropped", exact: true })).toBeFocused();
 
-  await moreActions.click();
-  await page.getByRole("button", { name: "Give up on this show" }).click();
-  await expect(page.getByText("Dropped", { exact: true })).toBeVisible();
+  await title.getByRole("button", { name: "Dropped", exact: true }).click();
+  await expect(title.getByRole("menuitem", { name: "Pick it up again" })).toBeEnabled();
+  await page.keyboard.press("Escape");
 
   // Library's Dropped section is a disclosure, closed on every visit (issue #552): the show
   // is not on the page until it is opened.
@@ -242,9 +246,9 @@ test("giving up moves a show into Dropped, and resuming takes it back out", asyn
   await expect(page.getByRole("button", { name: new RegExp(show.titleName) })).toBeVisible();
 
   await page.goto(`/titles/${show.libraryEntryId}`);
-  await moreActions.click();
-  await page.getByRole("button", { name: "Resume watching" }).click();
-  await expect(page.getByText("Dropped", { exact: true })).toHaveCount(0);
+  await title.getByRole("button", { name: "Dropped", exact: true }).click();
+  await title.getByRole("menuitem", { name: "Pick it up again" }).click();
+  await expect(title.getByRole("button", { name: "Watching", exact: true })).toBeFocused();
 });
 
 // ── Search ──────────────────────────────────────────────────────────────────────────
@@ -337,7 +341,7 @@ test("a title taken off a list, and a renamed list, both survive a reload", asyn
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "E2E Shelf Renamed", level: 1 })).toBeVisible();
-  // Through `main` for the same reason as *More actions* above: straight after the reload,
+  // Through `main` for the streamed title markup: straight after the reload,
   // the streamed copy waiting in `#S:0` would make the kept title's name match twice.
   const list = page.getByRole("main");
   await expect(list.getByText(kept.titleName)).toBeVisible();

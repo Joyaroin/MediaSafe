@@ -1,22 +1,23 @@
 "use client";
 
+import type { LibraryState, TitleStateReading } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
-import { rethrowFromWrite } from "@/errors/signed-out";
+import { rethrowFromRead, rethrowFromWrite } from "@/errors/signed-out";
 import {
   writeFailures,
   type LostWrite,
   type WriteFailureHandle,
   type WriteFailureStore,
 } from "@/errors/write-failure";
+import { giveUpAction, resumeAction } from "./give-up-action";
 import {
   markWatchedUpToAction,
+  readTitleStateAction,
   undoMarkWatchedUpToAction,
   recordWatchAction,
   undoWatchAction,
   unwatchAction,
-  type MarkWatchedUpToActionOutcome,
-  type UnwatchActionOutcome,
-  type WatchActionOutcome,
+  type TitleWriteOutcome,
 } from "./watch-action";
 
 /**
@@ -171,17 +172,17 @@ export interface WatchWriter {
     readonly libraryEntryId: string;
     readonly episodeId: string | null;
     readonly sourceKey: string;
-  }): Promise<WatchActionOutcome>;
+  }): Promise<TitleWriteOutcome>;
   remove(params: {
     readonly libraryEntryId: string;
     readonly episodeId: string | null;
-  }): Promise<UnwatchActionOutcome>;
+  }): Promise<TitleWriteOutcome>;
   /** Takes back the newest watch only. A different write from `remove`, not a flag on it
    *  — `db/access.ts`'s `undoWatch` has why. */
   undo(params: {
     readonly libraryEntryId: string;
     readonly episodeId: string | null;
-  }): Promise<UnwatchActionOutcome>;
+  }): Promise<TitleWriteOutcome>;
   /**
    * *Watched up to here* — issue #196. One press, one key, one transaction, and the set
    * derived server-side from the episode named here: `markWatchedUpToAction`'s own
@@ -191,13 +192,17 @@ export interface WatchWriter {
     readonly libraryEntryId: string;
     readonly upToEpisodeId: string;
     readonly sourceKey: string;
-  }): Promise<MarkWatchedUpToActionOutcome>;
+  }): Promise<TitleWriteOutcome>;
   /** Takes back exactly the rows one `recordUpTo` wrote — a painted stroke's one Undo,
    *  issue #408. `db/access.ts`'s `undoMarkWatchedUpTo` has why it is keyed by the press. */
   undoUpTo(params: {
     readonly libraryEntryId: string;
     readonly sourceKey: string;
-  }): Promise<UnwatchActionOutcome>;
+  }): Promise<TitleWriteOutcome>;
+  setStopped(params: {
+    readonly libraryEntryId: string;
+    readonly stopped: boolean;
+  }): Promise<TitleWriteOutcome>;
 }
 
 export interface WatchMarks {
@@ -219,6 +224,13 @@ export interface WatchMarks {
    * the same save is still out.
    */
   saving(libraryEntryId: string): boolean;
+  subscribeTitle(libraryEntryId: string, onChange: () => void): () => void;
+  readTitleState(
+    libraryEntryId: string,
+    seed: Pick<TitleStateReading, "state"> & Partial<TitleStateReading>,
+  ): LibraryState;
+  setStopped(libraryEntryId: string, naming: WatchNaming, stopped: boolean): Promise<void>;
+
   /**
    * Record a watch — or join the one already outstanding for this episode.
    *
@@ -361,11 +373,13 @@ function idOf(subject: WatchSubject): string {
 
 export function createWatchMarks({
   writer,
+  recoverState,
   failures = writeFailures,
   /** Injected so a test can read the sequence, exactly as the toast store's counter is. */
   mintKey = () => crypto.randomUUID(),
 }: {
   readonly writer: WatchWriter;
+  readonly recoverState?: (id: string) => Promise<TitleStateReading>;
   readonly failures?: WriteFailureStore;
   readonly mintKey?: () => string;
 }): WatchMarks {
@@ -384,18 +398,81 @@ export function createWatchMarks({
   /** How many of each title's saves are unanswered. A title with none has no entry. */
   const unanswered = new Map<string, number>();
 
-  /** Every write goes to the server through here, so `saving` can't miss one. The count is down
-   *  before the write's own caller hears the answer: this listens first. */
-  function send<Outcome>(libraryEntryId: string, write: () => Promise<Outcome>): Promise<Outcome> {
-    const sent = write();
-    unanswered.set(libraryEntryId, (unanswered.get(libraryEntryId) ?? 0) + 1);
-    const answered = () => {
-      const left = unanswered.get(libraryEntryId)! - 1;
-      if (left === 0) unanswered.delete(libraryEntryId);
-      else unanswered.set(libraryEntryId, left);
-    };
-    sent.then(answered, answered);
-    return sent;
+  const titleStates = new Map<string, TitleStateReading>();
+  const titleListeners = new Map<string, Set<() => void>>();
+  const stopping = new Map<string, boolean>();
+  const stopFailures = new Map<string, WriteFailureHandle>();
+
+  function notifyTitle(id: string) {
+    for (const listener of titleListeners.get(id) ?? []) listener();
+  }
+
+  function applyTitleReading(id: string, reading: TitleStateReading) {
+    if (reading.stateReadAt < (titleStates.get(id)?.stateReadAt ?? 0)) return;
+    titleStates.set(id, { state: reading.state, stateReadAt: reading.stateReadAt });
+  }
+
+  async function recoverTitleReading(id: string) {
+    if (!recoverState) return;
+    try {
+      applyTitleReading(id, await recoverState(id));
+      notifyTitle(id);
+    } catch (error) {
+      rethrowFromRead(error);
+      // Keep the last confirmed state when the connection cannot answer the read either.
+    }
+  }
+
+  /** This is the only place a save's answer can change the title state. */
+  async function send(
+    id: string,
+    surface: string,
+    write: () => Promise<TitleWriteOutcome>,
+  ): Promise<TitleWriteOutcome> {
+    unanswered.set(id, (unanswered.get(id) ?? 0) + 1);
+    notifyTitle(id);
+    try {
+      const outcome = await write();
+      if (outcome.ok) applyTitleReading(id, outcome);
+      return outcome;
+    } catch (error) {
+      rethrowFromWrite(error);
+      const reference = referenceFor(error, { surface });
+      // The recovery read can still be pending after the lost write has been reported.
+      void recoverTitleReading(id);
+      return { ok: false, reference };
+    } finally {
+      const left = unanswered.get(id)! - 1;
+      if (left === 0) unanswered.delete(id);
+      else unanswered.set(id, left);
+      notifyTitle(id);
+    }
+  }
+
+  async function setStopped(id: string, naming: WatchNaming, stopped: boolean): Promise<void> {
+    if (stopping.has(id)) return;
+    stopping.set(id, stopped);
+    const failureKey = `${id}|${stopped}`;
+
+    try {
+      const outcome = await send(id, stopped ? "give-up" : "resume", () =>
+        writer.setStopped({ libraryEntryId: id, stopped }),
+      );
+      const raised = stopFailures.get(failureKey);
+      if (outcome.ok) {
+        raised?.resolve();
+        stopFailures.delete(failureKey);
+      } else if (!raised?.standing()) {
+        stopFailures.set(failureKey, failures.raise({
+          title: naming.title,
+          reference: outcome.reference,
+          retry: () => void setStopped(id, naming, stopped),
+        }));
+      }
+    } finally {
+      stopping.delete(id);
+      notifyTitle(id);
+    }
   }
 
   function ensure(subject: WatchSubject, initial: WatchMarkView): Mark {
@@ -466,7 +543,9 @@ export function createWatchMarks({
     });
 
     one.inFlight += 1;
-    const outcome = await record(subject, sourceKey);
+    const outcome = await send(subject.libraryEntryId, "record-watch", () =>
+      writer.record({ ...subject, sourceKey }),
+    );
     // Decremented before every branch below, including the early return: this attempt is
     // answered whatever the answer turns out to be about.
     one.inFlight -= 1;
@@ -565,7 +644,7 @@ export function createWatchMarks({
     apply(one, { watched: false, watches: 0, phase: "unwatched", pending: true });
 
     one.inFlight += 1;
-    const outcome = await removeWatch(subject);
+    const outcome = await send(subject.libraryEntryId, "unwatch", () => writer.remove(subject));
     one.inFlight -= 1;
 
     if (outcome.ok) {
@@ -624,7 +703,7 @@ export function createWatchMarks({
     apply(one, { ...before, pending: true });
 
     one.inFlight += 1;
-    const outcome = await undoWrite(subject);
+    const outcome = await send(subject.libraryEntryId, "undo", () => writer.undo(subject));
     one.inFlight -= 1;
 
     if (outcome.ok) {
@@ -737,10 +816,8 @@ export function createWatchMarks({
       });
     }
 
-    const outcome = await recordUpTo(
-      through.libraryEntryId,
-      upToEpisodeId,
-      sourceKey,
+    const outcome = await send(through.libraryEntryId, "mark-watched-up-to", () =>
+      writer.recordUpTo({ libraryEntryId: through.libraryEntryId, upToEpisodeId, sourceKey }),
     );
 
     // The same guard `mark` states at length: an attempt only ever speaks for the write
@@ -808,7 +885,9 @@ export function createWatchMarks({
       apply(one, { ...before, pending: true });
     }
 
-    const outcome = await undoUpToWrite(press);
+    const outcome = await send(press.libraryEntryId, "undo-mark-watched-up-to", () =>
+      writer.undoUpTo({ libraryEntryId: press.libraryEntryId, sourceKey: press.sourceKey }),
+    );
 
     for (const { one } of rows) one.inFlight -= 1;
 
@@ -842,83 +921,6 @@ export function createWatchMarks({
     return one.inFlight > 0;
   }
 
-  /**
-   * The one failure `recordWatchAction` cannot report itself, turned into the same
-   * outcome shape: the request never reaching the server at all.
-   */
-  async function record(
-    subject: WatchSubject,
-    sourceKey: string,
-  ): Promise<WatchActionOutcome> {
-    try {
-      return await send(subject.libraryEntryId, () => writer.record({ ...subject, sourceKey }));
-    } catch (error) {
-      rethrowFromWrite(error);
-      return { ok: false, reference: referenceFor(error, { surface: "record-watch" }) };
-    }
-  }
-
-  /** The same wrapper as `record` above, around the delete. */
-  async function removeWatch(subject: WatchSubject): Promise<UnwatchActionOutcome> {
-    try {
-      return await send(subject.libraryEntryId, () => writer.remove(subject));
-    } catch (error) {
-      rethrowFromWrite(error);
-      return { ok: false, reference: referenceFor(error, { surface: "unwatch" }) };
-    }
-  }
-
-  /** The same wrapper, around the undo. Its own `surface` so a reference id in a toast
-   *  says which of the two deletes failed. */
-  async function undoWrite(subject: WatchSubject): Promise<UnwatchActionOutcome> {
-    try {
-      return await send(subject.libraryEntryId, () => writer.undo(subject));
-    } catch (error) {
-      rethrowFromWrite(error);
-      return { ok: false, reference: referenceFor(error, { surface: "undo" }) };
-    }
-  }
-
-  /** The same wrapper, around a stroke's Undo. */
-  async function undoUpToWrite(press: UpToPress): Promise<UnwatchActionOutcome> {
-    try {
-      return await send(press.libraryEntryId, () =>
-        writer.undoUpTo({
-          libraryEntryId: press.libraryEntryId,
-          sourceKey: press.sourceKey,
-        }),
-      );
-    } catch (error) {
-      rethrowFromWrite(error);
-      return { ok: false, reference: referenceFor(error, { surface: "undo-mark-watched-up-to" }) };
-    }
-  }
-
-  /** The same wrapper again, around the press through an episode. */
-  async function recordUpTo(
-    libraryEntryId: string,
-    /** Never `null`: `markUpTo` refuses a film before it marks anything, and passing the
-     *  narrowed id rather than the subject is what leaves no null here to fudge. */
-    upToEpisodeId: string,
-    sourceKey: string,
-  ): Promise<MarkWatchedUpToActionOutcome> {
-    try {
-      return await send(libraryEntryId, () =>
-        writer.recordUpTo({
-          libraryEntryId,
-          upToEpisodeId,
-          sourceKey,
-        }),
-      );
-    } catch (error) {
-      rethrowFromWrite(error);
-      return {
-        ok: false,
-        reference: referenceFor(error, { surface: "mark-watched-up-to" }),
-      };
-    }
-  }
-
   return {
     subscribe(subject, initial, onChange) {
       const one = ensure(subject, initial);
@@ -943,6 +945,26 @@ export function createWatchMarks({
     },
 
     saving: (libraryEntryId) => unanswered.has(libraryEntryId),
+
+    subscribeTitle(id, onChange) {
+      const listeners = titleListeners.get(id) ?? new Set();
+      listeners.add(onChange);
+      titleListeners.set(id, listeners);
+      return () => {
+        listeners.delete(onChange);
+        if (listeners.size === 0) titleListeners.delete(id);
+      };
+    },
+
+    readTitleState(id, seed) {
+      if (stopping.get(id)) return "abandoned";
+      const reading = titleStates.get(id);
+      return reading && reading.stateReadAt >= (seed.stateReadAt ?? 0)
+        ? reading.state
+        : seed.state;
+    },
+
+    setStopped,
 
     mark,
     unwatch,
@@ -994,6 +1016,7 @@ export function inTurn(writer: WatchWriter): WatchWriter {
     undo: queued(writer.undo),
     recordUpTo: queued(writer.recordUpTo),
     undoUpTo: queued(writer.undoUpTo),
+    setStopped: queued(writer.setStopped),
   };
 }
 
@@ -1007,11 +1030,14 @@ export function inTurn(writer: WatchWriter): WatchWriter {
  * caller by a component with no other reason to know any of them exists.
  */
 export const watchMarks = createWatchMarks({
+  recoverState: readTitleStateAction,
   writer: inTurn({
     record: (params) => recordWatchAction(params),
     remove: (params) => unwatchAction(params),
     undo: (params) => undoWatchAction(params),
     recordUpTo: (params) => markWatchedUpToAction(params),
     undoUpTo: (params) => undoMarkWatchedUpToAction(params),
+    setStopped: ({ libraryEntryId, stopped }) =>
+      stopped ? giveUpAction(libraryEntryId) : resumeAction(libraryEntryId),
   }),
 });

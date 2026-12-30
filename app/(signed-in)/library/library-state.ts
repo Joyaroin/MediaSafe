@@ -36,3 +36,7 @@ const FILM_LABELS: Record<LibraryState, string> = {
 export function stateLabel(kind: TitleKind, state: LibraryState): string {
   return (kind === "film" ? FILM_LABELS : SHOW_LABELS)[state];
 }
+
+export function canStopWatching(kind: TitleKind, state: LibraryState): boolean {
+  return kind === "show" && (state === "watching" || state === "caught_up");
+}

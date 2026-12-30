@@ -1,3 +1,4 @@
+import { canStopWatching } from "@/app/(signed-in)/library/library-state";
 import { DestroyedFigure } from "@/app/destroyed-figure";
 import { titleFootprint } from "@/db/access";
 import { requireUserId } from "@/lib/session";
@@ -48,13 +49,6 @@ import { NavTransition } from "../../../nav-transition";
  * *MediaSafe could not tell you what you are about to destroy*. A failed count throws,
  * `error.tsx` beside this file catches it, and what the reader gets is a read failure with
  * **no remove button under it** — the page cannot offer to destroy what it could not count.
- *
- * ── Abandon is named here, and it is not offered here ────────────────────────────────
- *
- * The failure this ticket exists to prevent is somebody destroying years of watches meaning
- * to tidy up, so the page says plainly what the other control does and where it is. It is
- * prose and a link back, **not a second abandon control**: that control lives in
- * exactly two places, and a third would be the drift the rule names.
  *
  * ── Visiting does nothing. Leaving does nothing ──────────────────────────────────────
  *
@@ -120,17 +114,18 @@ export default async function RemoveTitlePage({
           </p>
         </section>
 
-        <section aria-labelledby="instead-h" className="mt-12 border-t border-hair pt-6">
-          <h2 id="instead-h" className="code-line text-dim">
-            If you only want to stop watching it
-          </h2>
+        {canStopWatching(footprint.kind, footprint.state) ? (
+          <section aria-labelledby="instead-h" className="mt-12 border-t border-hair pt-6">
+            <h2 id="instead-h" className="code-line text-dim">
+              If you only want to stop watching it
+            </h2>
 
-          <p className="mt-4 max-w-[62ch] text-note leading-relaxed text-dim">
-            If this is a show, give up on it instead. That keeps every watch, takes it out of Up
-            next, and undoes itself the moment you watch it again. It is in the &hellip; menu on
-            the show&rsquo;s own page.
-          </p>
-        </section>
+            <p className="mt-4 max-w-[62ch] text-note leading-relaxed text-dim">
+              Press the show&rsquo;s state on its page and choose Stop watching. This keeps your
+              watches and takes the show out of Up next until you watch it again.
+            </p>
+          </section>
+        ) : null}
 
         <section aria-labelledby="confirm-h" className="mt-12 border-t border-hair pt-6">
           <h2 id="confirm-h" className="code-line text-dim">

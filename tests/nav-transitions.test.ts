@@ -435,7 +435,7 @@ describe("the poster morph, on one transition-name family", () => {
 
   it("pairs the loading frame with the hero on the shared name", () => {
     expect(DETAIL_VIEW).toContain(
-      "posterTransitionName={railPosterTransitionName(current.libraryEntryId)}",
+      "posterTransitionName={railPosterTransitionName(detail.libraryEntryId)}",
     );
     expect(readFileSync("app/(signed-in)/titles/[entryId]/pending-poster.tsx", "utf8")).toContain(
       "viewTransitionName: railPosterTransitionName(entryId)",
