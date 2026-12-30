@@ -147,9 +147,10 @@ time, so staging's browser errors are tagged the same as prod's.
   - *Why it's needed.* The app caches reads with `unstable_cache` and clears them with
     `revalidateTag`/`updateTag` (`cache/tags.ts`, `cache/borrowed-facts.ts`). Self-hosted, each
     pod keeps its own cache, so an invalidation reaches only the pod that received it.
-  - *What it does.* Entries and per-tag invalidation timestamps live in Valkey. `get` itself
-    checks an entry against its tags' timestamps, because Next's built-in check reads an
-    in-process map that only the file-system handler writes.
+  - *What it does.* Entries and per-tag clear marks live in Valkey, which orders lookups and
+    clears by a revision number. A fill whose read began before a clear of one of its tags is
+    neither stored nor served. `get` itself checks an entry against its tags' marks, because
+    Next's built-in check reads an in-process map that only the file-system handler writes.
   - *A stale-while-revalidate clear is a miss.* `revalidateTag(tag, "max")` is answered with a
     miss, not by serving the old entry once. The library reads have no `revalidate` window, so
     an old entry handed back would be served forever. Readers get fresher data than on Vercel,
@@ -157,8 +158,8 @@ time, so staging's browser errors are tagged the same as prod's.
   - *When Valkey is down.* Reads are a miss; failures go to Sentry, at most once a minute per
     operation. Entries expire from Valkey after a day, which caps how long a lost invalidation
     can last.
-  - *When it's switched on.* In every build where `VERCEL` is unset, because Next fixes this
-    setting at build time. With no `VALKEY_URL` at run time, nothing is cached.
+  - *When it's switched on.* In every build (`next.config.ts`). With no `VALKEY_URL` at run time,
+    nothing is cached.
 - **Cache-handler test.** Staging runs one replica, so it can't show cross-pod invalidation.
   CI tests it instead: two handler instances share one real Valkey, one revalidates a tag, and
   the other must then treat the entry as gone.
