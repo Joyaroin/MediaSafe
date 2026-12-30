@@ -22,6 +22,10 @@ import { TMDB_REQUEST_TIMEOUT_MS } from "@/tmdb/request-limit";
  * `live-fact-copy.ts` exists: it has no imports, so the sentence is reachable here.
  */
 describe("the live-fact failure sentence", () => {
+  it("says the rest of the page is fine", () => {
+    expect(LIVE_FACT_FAILURE).toBe("This did not load. The rest of the page is fine.");
+  });
+
   /**
    * It says something failed, without claiming the catalogue is empty. *TMDB has nothing
    * for this* over a request that timed out is the same lie `tvtracker` told, one field

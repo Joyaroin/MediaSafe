@@ -460,6 +460,8 @@ Reference: `title-show.dark`, `title-show.light`.
 - The name wraps to two lines at most, then truncates. As on Tonight, the scrim is measured from the text (section 10).
 - Actions: a 48px filled "Mark S1 E2 watched", then a 48px quiet "List" button (an icon with its visible label, as section 8.5 describes) and a 48px quiet icon button for more.
 - Synopsis, season chips, then the episode list. A row is the episode number as a serif numeral, the name, and the tick. Watched rows draw the name in `dim`. The Up next row is a raised, rounded row with the "Up next" label under the name and its ring in `text`. An unaired episode shows its date in Meta where the tick would be.
+- An episode's name is shown whole, however many lines it takes (#745).
+- A synopsis or cast that didn't load says "This did not load. The rest of the page is fine." (#745).
 - **Data and behaviour** are unchanged: `titlePrimaryAction()`, `useWatchMark`, the watch menu on a watched tick, the unwatch confirmation, the more menu, streamed synopsis, cast and where-to-watch.
 - The hero recede and the poster morph keep working: the band replaces today's wash in the same element.
 - Caught up or finished: the filled button gives way to whatever `titlePrimaryAction()` returns, drawn as quiet when it is not a mark.
