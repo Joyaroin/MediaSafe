@@ -91,7 +91,9 @@ export default defineConfig({
    * from a previous run can never be what the suite measures.
    */
   webServer: {
-    command: `npm run build && npm run start -- -p ${PORT}`,
+    // The server is given `fake-tmdb.mjs`'s answers for the titles one spec seeds; its own
+    // head says which.
+    command: `npm run build && NODE_OPTIONS="--import ./tests/e2e/support/fake-tmdb.mjs" npm run start -- -p ${PORT}`,
     url: ORIGIN,
     timeout: 180_000,
     reuseExistingServer: !process.env.CI,

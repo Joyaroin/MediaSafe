@@ -16,11 +16,17 @@
   and retries, scrolling as it does, so a test that stops a transition, or that cares where
   something is scrolled, presses through `page.mouse` once the target can be hit. A page just loaded
   fades in from its loading screen, so a press made through `page.mouse` after `goto` waits the
-  same way.
+  same way. Below `lg:` a press that grows a poster into its title page runs no view
+  transition, so a test of the poster morph sets a window from `lg:`.
 - **Many copies of one component on a page.** A browser spec can't render React itself, because
   Playwright's JSX isn't React's. `tests/e2e/support/season-rows.tsx` renders the season bar's
   server markup under `tsx`, and `up-next-season-progress.spec.ts` puts it into the running app's
   page, under its stylesheet.
+- **TMDB's live facts in a browser.** The server asks TMDB for a title page's synopsis, cast and
+  watch providers, so a browser route never sees the request. `playwright.config.ts` preloads
+  `tests/e2e/support/fake-tmdb.mjs` into the server it starts, which answers for a film whose id is
+  in its own range and passes every other request on. A server started by hand, which Playwright
+  then reuses, needs the same `NODE_OPTIONS`, or `title-credits.spec.ts` fails.
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere
@@ -48,6 +54,7 @@
 | A slow read, and a slow save | A blank loading screen (#685); a heading that faded in twice (#684) | Read: `holdComingUp` in `navigation-motion.spec.ts`. Save: `holdWrites` in `tonight-toss.spec.ts` |
 | Keyboard focus, not only the mouse | A moving fill hid the words of other options (#672) | `selection-and-focus.spec.ts`, *the fill passes under the words of the options between* |
 | 1024 and 1280 wide, as well as 390 and 1360 | Coming up scrolled sideways by 2px (#677) | `selection-and-focus.spec.ts`, *Coming up's films never make the page scroll sideways* |
+| A title whose text is taller than its poster, on a phone | The loading screen drew the poster 29px above the page, and a growing poster jumped (#699) | `poster-grow.spec.ts`, *…one place, and the copy never goes back* |
 | A finished, a dropped and a no-artwork title | A tick and a half-transparent poster that snapped at the landing (#686) | Film: `seedFilm` in `support/fixture-film.ts`. Show: `seedShowWithSeason` in `support/fixture-library.ts`. No artwork: `poster-grow.spec.ts` sets `posterPath: null` |
 | A long name with one very long word, and a browser font set larger or smaller | A word ran out of a dialog; a smaller font broke a size floor (#664) | Long word: `type.spec.ts`. No spec changes the browser's font size |
 

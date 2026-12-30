@@ -2427,7 +2427,9 @@ html[data-poster-growing] [data-title-poster] .poster {
 
 /* A group of its own, raised with the title posters' above the screens' and below the phone
    bar's 100, so a screen's fade goes on under the copy and not over it. Only the live copy is
-   drawn: a second, older picture of it would be a second poster. */
+   drawn: a second, older picture of it would be a second poster. On a phone no view
+   transition runs under the copy (`app/screen-change.ts`), so there the copy's group is
+   never made. */
 ::view-transition-group(poster-grow),
 ::view-transition-group(*.poster) {
   z-index: 1;

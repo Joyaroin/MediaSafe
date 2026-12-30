@@ -9,10 +9,10 @@ import { rethrowFromRead } from "@/errors/signed-out";
 import { WarningSign } from "@/errors/warning-sign";
 import type { CastAndCrew } from "@/tmdb/catalogue";
 import type { WatchProvider } from "@/tmdb/live-facts";
-import { WATCH_PROVIDER_REGION_NAME } from "@/tmdb/region";
 import type { TitleKind } from "@/tmdb/mirror";
 import { LIVE_FACT_FAILURE } from "./live-fact-copy";
 import { PROGRAMME_NOTE_SECTION, SYNOPSIS_PROSE } from "./programme-note-section";
+import { Credits, Services } from "./title-credits";
 import {
   titleCastAndCrewAction,
   titleSynopsisAction,
@@ -100,7 +100,7 @@ export function WatchProvidersFactSection({
       heading="Where to watch"
       initial={initial}
       refetch={() => titleWatchProvidersAction(kind, tmdbId)}
-      render={(providers) => <WatchProviders providers={providers} />}
+      render={(providers) => <Services providers={providers} />}
     />
   );
 }
@@ -119,7 +119,7 @@ export function CastAndCrewFactSection({
       heading="Cast & crew"
       initial={initial}
       refetch={() => titleCastAndCrewAction(kind, tmdbId)}
-      render={(credit) => <CastAndCrewLine credit={credit} />}
+      render={(credit) => <Credits credit={credit} />}
     />
   );
 }
@@ -296,94 +296,5 @@ function LiveFactSection<T>({
 function SectionHead({ heading, hidden }: { heading: string; hidden: boolean }) {
   return (
     <h2 className={hidden ? "sr-only" : "bill-title text-bill-lg text-text"}>{heading}</h2>
-  );
-}
-
-/**
- * Where to watch, as a row of static chips with the service's name (Charcoal §8.7): not
- * pressable, so a `span` in a list and nothing a reader could mistake for a filter. The
- * logos the previous card drew are gone with the card — the board draws names.
- *
- * ── Streaming only, still ───────────────────────────────────────────────────────────
- *
- * The board's sample row ends in *Rent or buy*. `tmdb/live-facts.ts` reads `flatrate`,
- * `free` and `ads` and refuses `buy` and `rent` — *"a transaction MediaSafe has no record
- * of and no view onto"* — so no such chip is drawn, because no such provider is here.
- *
- * ── The region, and JustWatch, stay ─────────────────────────────────────────────────
- *
- * The board drops the *Canada* eyebrow. The fact does not go: without it a Canadian set of
- * services is silently offered to everyone as *where you can watch this* (`tmdb/region.ts`),
- * so it moves into the line under the chips, beside the JustWatch credit TMDB's terms ask
- * for wherever its provider data is shown.
- */
-function WatchProviders({ providers }: { providers: readonly WatchProvider[] }) {
-  const source = (
-    <p className="mt-3 text-meta text-dim">
-      In {WATCH_PROVIDER_REGION_NAME} · Data by JustWatch
-    </p>
-  );
-
-  if (providers.length === 0) {
-    return (
-      <>
-        <p className="text-item text-dim">Nothing listed for streaming.</p>
-        {source}
-      </>
-    );
-  }
-
-  return (
-    <>
-      <ul className="flex flex-wrap gap-2">
-        {providers.map((provider) => (
-          <li
-            key={provider.id}
-            className="flex h-9 items-center rounded-[var(--radius-full)] quiet-fill px-3.5 text-item font-medium text-text"
-          >
-            {provider.name}
-          </li>
-        ))}
-      </ul>
-      {source}
-    </>
-  );
-}
-
-/**
- * Cast as rows — the name on the left, the role on the right in Meta, a hairline under
- * each (Charcoal §8.7). The crew line stays above them in Meta: the board draws cast alone,
- * but who directed or created a title is the same read, and dropping it would throw away a
- * fact the page already has. That is why the heading still says *Cast & crew*.
- */
-function CastAndCrewLine({ credit }: { credit: CastAndCrew }) {
-  if (credit.cast.length === 0 && credit.crew.length === 0) {
-    return <p className="text-item text-dim">Nothing listed.</p>;
-  }
-
-  return (
-    <>
-      {credit.crew.length === 0 ? null : (
-        <p className="text-meta text-dim">
-          {credit.crew.map((one) => `${one.name} (${one.job})`).join(" · ")}
-        </p>
-      )}
-      {credit.cast.length === 0 ? null : (
-        <ul className="divide-y divide-hair">
-          {credit.cast.map((one) => (
-            <li key={one.id} className="flex items-baseline justify-between gap-3 py-3.5">
-              <span className="min-w-0 truncate text-bill-xs font-medium text-text">
-                {one.name}
-              </span>
-              {one.character === null ? null : (
-                <span className="min-w-0 truncate text-right text-meta text-dim">
-                  {one.character}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
   );
 }

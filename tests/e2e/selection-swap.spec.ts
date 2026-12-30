@@ -99,7 +99,7 @@ test.beforeAll(async () => {
 test.use({ storageState: path.join(__dirname, ".auth", "selection-swap-session.json") });
 
 test.beforeEach(async ({ page }) => {
-  // Phone width, the same 500×721 `poster-morph.spec.ts` standardises on: the tab bar this
+  // Phone width: the tab bar this
   // test races is `lg:hidden` and never rendered on a desktop.
   await page.setViewportSize({ width: 500, height: 721 });
 });

@@ -18,7 +18,9 @@ import { ViewTransition } from "react";
  *
  * A link's or the router's navigation that slides carries a transition type
  * (`app/screen-change.ts`), which names the slide's class instead. A read that arrives later
- * carries none, so the screen it brings fades in over its loading screen in place.
+ * carries none, so the screen it brings fades in over its loading screen in place. While a
+ * poster grows on a phone, neither happens: there is no view transition then
+ * (`holdScreensStill`).
  *
  * `default="none"` keeps a screen still through a transition it neither arrives nor leaves
  * in.
