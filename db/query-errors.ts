@@ -40,31 +40,23 @@ const DRIVER_SENTENCES = new Set([
   "timeout exceeded when trying to connect",
 ]);
 
-/** The words before a quote which say that a name follows. */
-const NAMES_AN_OBJECT = /\b(?:constraint|relation|table|column|index|schema|type) $/;
+/** A quoted name, where the words before it say that it names an object. */
+const NAMED_OBJECT = /\b(?:constraint|relation|table|column|index|schema|type) ("[^"]*")/g;
 
 /**
- * `message` with what it quotes taken out. A quoted name stays when the words before it
- * say it names an object, and the SQL wrote it too. From the first that does not, all up
- * to the last quote goes: a value can hold quotes of its own.
+ * `message` with what it quotes taken out, unless every quote in it is round a name the SQL
+ * wrote too. It is all or nothing, from the first quote to the last: a value can hold quotes
+ * of its own, and so read as a name with more after it.
  */
 function maskQuoted(message: string, sql: string): string {
-  let from = 0;
-  for (;;) {
-    const open = message.indexOf('"', from);
-    if (open === -1) return message;
-    const close = message.indexOf('"', open + 1);
-    const isName =
-      close !== -1 &&
-      NAMES_AN_OBJECT.test(message.slice(Math.max(0, open - 12), open)) &&
-      sql.includes(message.slice(open, close + 1));
-    if (!isName) {
-      const last = message.lastIndexOf('"');
-      const after = last > open ? message.slice(last + 1) : "";
-      return `${message.slice(0, open)}"${REMOVED}"${after}`;
-    }
-    from = close + 1;
-  }
+  const rest = message.replace(NAMED_OBJECT, (found, name: string) =>
+    sql.includes(name) ? "" : found,
+  );
+  if (!rest.includes('"')) return message;
+
+  const first = message.indexOf('"');
+  const last = message.lastIndexOf('"');
+  return `${message.slice(0, first)}"${REMOVED}"${last > first ? message.slice(last + 1) : ""}`;
 }
 
 function safeMessage(message: string, code: string, sql: string): string {

@@ -191,6 +191,19 @@ describe("what Postgres says", () => {
     expectNoneOf(thrown, [value]);
   });
 
+  it.each([
+    ["a name the SQL wrote", (value: string) => `"id"" ${value}"`],
+    ["that name at both ends", (value: string) => `"id"" ${value} ""id"`],
+  ])("loses a value that reads back as %s and more", async (_, spelt) => {
+    const value = madeUp();
+    const thrown = await thrownBy(() =>
+      database().execute(sql`select ${spelt(value)}::regclass as "id"`),
+    );
+
+    expect(queryError(thrown).cause.code).toBe("42P01");
+    expectNoneOf(thrown, [value]);
+  });
+
   it("loses a value it takes for a name", async () => {
     const value = madeUp();
     const thrown = await thrownBy(() => database().execute(sql`select ${value}::regclass`));
