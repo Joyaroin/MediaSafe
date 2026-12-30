@@ -246,6 +246,15 @@ describe("a row that is missing something", () => {
     expect(markup).toContain(">OBA<");
   });
 
+  /** A name of nothing, of spaces or of markup still leaves a row that says when and links. */
+  it.each(["", "   ", "<>", "****", "<b>x</b>"])("draws a row for a title named %j", (name) => {
+    const markup = render([episodeOn(TODAY, { titleName: name, posterPath: null })]);
+
+    expect(rowCount(markup)).toBe(1);
+    expect(markup).toContain("S2 E4 · today");
+    expect(markup).not.toContain("<b>");
+  });
+
   /** An episode announced without a name reads as any other: the row prints no episode name. */
   it("does not number an unnamed episode twice", () => {
     expect(rowsOf(render([episodeOn(TODAY, { episodeName: null })]))).toEqual([
