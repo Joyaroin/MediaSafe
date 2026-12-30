@@ -854,6 +854,9 @@ test("Undo keeps its room while failed saves scroll", async ({ page }) => {
     await expect(episode(n)).toBeVisible();
   }
   await restore();
+  const failures = page.getByRole("region", { name: "Failed saves" });
+  await page.setViewportSize(sizes[2]);
+  const heightWithoutUndo = await failures.evaluate((node) => node.clientHeight);
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   const mark = episode(8);
@@ -865,7 +868,7 @@ test("Undo keeps its room while failed saves scroll", async ({ page }) => {
   const also = bar.getByRole("button", { name: "Also mark 6 earlier" });
   await expect(bar).toContainText(titleName);
   await expect(page.getByRole("status").filter({ hasText: titleName })).toHaveCount(1);
-  const failures = page.getByRole("region", { name: "Failed saves" });
+  expect(await failures.evaluate((node) => node.clientHeight)).toBeLessThan(heightWithoutUndo);
   const snapshots = process.env.UNDO_SCREENSHOTS;
 
   for (const count of [5, 2, 1, 0]) {
@@ -888,6 +891,8 @@ test("Undo keeps its room while failed saves scroll", async ({ page }) => {
         const failed = (await failures.boundingBox())!;
         expect(box.y + box.height).toBeLessThan(failed.y);
         expect(failed.y + failed.height).toBeLessThanOrEqual(floor);
+      } else if (size.width < 1024) {
+        expect(floor - box.y - box.height).toBeCloseTo(12);
       }
       // Check both hit testing and horizontal containment without letting click auto-scroll.
       expect(await undo.evaluate((node) => {
@@ -903,20 +908,34 @@ test("Undo keeps its room while failed saves scroll", async ({ page }) => {
     if (count === 5) {
       await page.setViewportSize(sizes[2]);
       const scrollTop = () => failures.evaluate((node) => node.scrollTop);
+      const observeScroll = async () => {
+        await failures.evaluate((node) => node.scrollTo({ top: 0, behavior: "instant" }));
+        await expect.poll(scrollTop).toBe(0);
+        await failures.evaluate((node) => {
+          node.removeAttribute("data-scroll-ended");
+          function ended() {
+            if (node.scrollTop === 0) return;
+            node.setAttribute("data-scroll-ended", "true");
+            node.removeEventListener("scrollend", ended);
+          }
+          node.addEventListener("scrollend", ended);
+        });
+      };
+      const expectScrolled = async () => {
+        await expect(failures).toHaveAttribute("data-scroll-ended", "true");
+        expect(await scrollTop()).toBeGreaterThan(0);
+      };
       expect(await failures.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
-      await failures.evaluate((node) => node.scrollTo(0, 0));
-      await expect.poll(scrollTop).toBe(0);
+      await observeScroll();
       await page.mouse.move(100, (await failures.boundingBox())!.y + 12);
       await page.mouse.wheel(0, 300);
-      await expect.poll(scrollTop).toBeGreaterThan(0);
-      await failures.evaluate((node) => node.scrollTo(0, 0));
+      await expectScrolled();
       await failures.focus();
       await expect(failures).toBeFocused();
-      await expect.poll(scrollTop).toBe(0);
+      await observeScroll();
       await page.keyboard.press("PageDown");
-      await expect.poll(scrollTop).toBeGreaterThan(0);
-      await failures.evaluate((node) => node.scrollTo(0, 0));
-      await expect.poll(scrollTop).toBe(0);
+      await expectScrolled();
+      await observeScroll();
       const client = await page.context().newCDPSession(page);
       const y = Math.floor((await failures.boundingBox())!.y + 70);
       await client.send("Input.dispatchTouchEvent", {
@@ -929,7 +948,10 @@ test("Undo keeps its room while failed saves scroll", async ({ page }) => {
       }
       await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await client.detach();
-      await expect.poll(scrollTop).toBeGreaterThan(0);
+      await expectScrolled();
+      if (snapshots) {
+        await page.screenshot({ path: path.join(snapshots, "landscape-scrolled.png") });
+      }
       await failures.focus();
       for (const alert of await alerts.all()) {
         for (const name of ["Try again", "Dismiss"]) {

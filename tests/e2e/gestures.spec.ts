@@ -220,6 +220,16 @@ test.describe("paint to mark", () => {
     for (const filled of [2, 3, 4, 5]) await expect(tick(page, filled)).toHaveCount(0);
     await expect(episodeRow(page, 6)).toContainText("Up next");
 
+    const snapshots = process.env.UNDO_SCREENSHOTS;
+    if (snapshots) {
+      const desktop = page.viewportSize()!;
+      await page.screenshot({ path: path.join(snapshots, "saving-stroke-desktop.png") });
+      await page.setViewportSize({ width: 390, height: 664 });
+      await expect(bar(page)).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: path.join(snapshots, "saving-stroke-phone.png") });
+      await page.setViewportSize(desktop);
+    }
+
     await bar(page).getByRole("button", { name: "Undo marking 4 episodes watched" }).click();
     await expect(bar(page)).toHaveCount(0);
     await expect(page.getByRole("main")).toBeFocused();
