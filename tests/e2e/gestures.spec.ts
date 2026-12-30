@@ -19,7 +19,6 @@ import { toStorageState } from "./support/storage-state";
 let swiped: SeededTitle;
 let featuredShow: SeededTitle;
 let painted: SeededTitle;
-let swapShows: [SeededTitle, SeededTitle];
 
 test.describe.configure({ mode: "serial" });
 
@@ -27,10 +26,6 @@ test.beforeAll(async () => {
   const session = await seedFixtureSession();
   painted = await seedShowWithSeason(session.userId, { episodes: 7, watched: [1] });
   swiped = await seedShowWithSeason(session.userId, { episodes: 4, watched: [1] });
-  swapShows = [
-    await seedShowWithSeason(session.userId, { episodes: 7, watched: [1] }),
-    await seedShowWithSeason(session.userId, { episodes: 7, watched: [1] }),
-  ];
   // Watched last, so it is Tonight's featured show and `swiped` is a row under it.
   featuredShow = await seedShowWithSeason(session.userId, { episodes: 3, watched: [1] });
 
@@ -256,6 +251,12 @@ test.describe("paint to mark", () => {
 
   test("seeded marks and strokes keep one Undo when writes answer out of order", async ({ page }) => {
     test.setTimeout(120_000);
+    const session = await seedFixtureSession();
+    await page.context().addCookies([{ ...session.cookie, domain: "localhost" }]);
+    const swapShows = [
+      await seedShowWithSeason(session.userId, { episodes: 8, watched: [1] }),
+      await seedShowWithSeason(session.userId, { episodes: 8, watched: [1] }),
+    ];
     const seed = Number(process.env.UNDO_TEST_SEED ?? 710);
     console.log(`Undo press seed: ${seed}`);
     // The seed chooses the title order, the stroke extent, and the single episode.

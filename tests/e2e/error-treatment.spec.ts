@@ -818,7 +818,7 @@ test("Undo keeps its room while failed saves scroll", async ({ page }) => {
     .getByRole("button", { name: new RegExp(`^Mark Season 1, Episode ${n} —`) });
   const restore = await dropActions(page);
   for (const n of [2, 3, 4, 5, 6]) {
-    await episode(n).click();
+    await episode(n).press("Enter");
     await expect(alerts).toHaveCount(n - 1);
     await expect(episode(n)).toBeVisible();
   }
@@ -826,7 +826,7 @@ test("Undo keeps its room while failed saves scroll", async ({ page }) => {
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
   const mark = episode(8);
-  await mark.click();
+  await mark.press("Enter");
   await expect(mark).toHaveCount(0);
 
   const bar = page.locator("[data-undo-bar]");

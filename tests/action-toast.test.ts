@@ -11,18 +11,6 @@ import {
 import { actionToasts, createActionToastStore } from "@/app/(signed-in)/library/action-toast-store";
 import { ActionToasts } from "@/app/(signed-in)/library/action-toast-toasts";
 
-/**
- * The action toast's lifecycle rule, driven directly — issue #307's *a pure module holds
- * the toast's lifecycle rule and is tested in node with no DOM and no clock*.
- *
- * `vitest.config.mts` runs in `node`, so there is no timer here and there is not meant to
- * be. `errors/write-failure.ts`'s docblock is the reason: a rule that reads a clock is a
- * rule a fake-timer test can get right for the wrong reason. Everything below asserts the
- * one property a clock cannot stand in for — that a dismissal only ever speaks for the
- * offer it names — which is exactly what makes the real store's `setTimeout` safe to leave
- * untested: the guard it depends on lives here, in plain values.
- */
-
 const UNDO_SEVERANCE = () => {};
 const UNDO_FARGO = () => {};
 

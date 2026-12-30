@@ -20,7 +20,7 @@ function restoreFocusWhenRemoved(bar: HTMLDivElement | null) {
 }
 
 const BUTTON =
-  "min-h-11 shrink-0 whitespace-nowrap rounded-full px-2 text-note font-semibold hover:underline focus-visible:outline-ground focus-visible:outline-offset-0 sm:px-3";
+  "min-h-11 shrink-0 whitespace-nowrap rounded-full px-2 text-note font-semibold hover:bg-ground/10 focus-visible:outline-ground focus-visible:outline-offset-0 sm:px-3";
 
 function UndoBar({ offer }: { readonly offer: RaisedAction }) {
   function run(action: () => void): void {
