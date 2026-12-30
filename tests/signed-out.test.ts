@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createBulkSelection } from "@/app/(signed-in)/library/bulk-selection";
 import { createWatchMarks } from "@/app/(signed-in)/library/watch-marks";
-import { attemptReorder } from "@/app/(signed-in)/lists/[listId]/reorderable-title-list";
+import { attemptReorder } from "@/app/(signed-in)/lists/[listId]/reorder";
 import {
   createArrival,
   forgetLostChange,
