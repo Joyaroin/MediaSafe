@@ -351,7 +351,7 @@ test.describe("paint to mark", () => {
         () => row.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }))) : undefined;
     };
     await page.goto(`/titles/${show.libraryEntryId}`);
-    await expect(page.getByText("A show the fixture made up.")).toBeVisible();
+    await expect(page.getByRole("main").getByText("A show the fixture made up.")).toBeVisible();
     await expect(row).toContainText("×3");
     const first = await holdWrite(page, "target");
     await row.getByRole("button", { name: /Change this watch/ }).click();
