@@ -298,6 +298,8 @@ const UNSEEN: WatchMarkView = {
   pending: false,
 };
 
+type WatchKind = "watch" | "unwatch";
+
 interface Mark {
   /**
    * Replaced, never mutated: `useSyncExternalStore` compares snapshots by identity, and a
@@ -315,7 +317,7 @@ interface Mark {
    *  however many attempts carry it. */
   counted: boolean;
   /**
-   * This episode's outstanding lost write, and **which of the two it was**.
+   * This episode's outstanding lost writes, **one of each kind**.
    *
    * The kind is not bookkeeping. `resolve()` means *the write landed, or the reader no
    * longer needs to see this*, and a landed write only says that about a lost one of the
@@ -325,7 +327,7 @@ interface Mark {
    * watch than the reader asked for. Resolving there would take the only notice of it off
    * the screen, which is *never silent* broken by a write that succeeded.
    */
-  raised: { kind: "watch" | "unwatch"; handle: WriteFailureHandle } | null;
+  raised: Record<WatchKind, WriteFailureHandle | null>;
   /**
    * Whether this store has ever written to this episode. Not the same question as
    * *is something outstanding* — a write that landed leaves nothing outstanding and is
@@ -459,18 +461,20 @@ export function createWatchMarks({
   async function setStopped(id: string, naming: WatchNaming, stopped: boolean): Promise<void> {
     if (stopping.has(id)) return;
     stopping.set(id, stopped);
-    const failureKey = `${id}|${stopped}`;
 
     try {
       const outcome = await send(id, stopped ? "give-up" : "resume", () =>
         writer.setStopped({ libraryEntryId: id, stopped }),
       );
-      const raised = stopFailures.get(failureKey);
       if (outcome.ok) {
-        raised?.resolve();
-        stopFailures.delete(failureKey);
-      } else if (!raised?.standing()) {
-        stopFailures.set(failureKey, failures.raise({
+        // Either one landing settles both: an older lost one's *Try again* would undo it.
+        for (const key of [`${id}|true`, `${id}|false`]) {
+          stopFailures.get(key)?.resolve();
+          stopFailures.delete(key);
+        }
+      } else {
+        const key = `${id}|${stopped}`;
+        stopFailures.set(key, raiseLost(stopFailures.get(key), {
           title: naming.title,
           reference: outcome.reference,
           retry: () => void setStopped(id, naming, stopped),
@@ -492,7 +496,7 @@ export function createWatchMarks({
       key: null,
       restore: appearanceOf(initial),
       counted: false,
-      raised: null,
+      raised: { watch: null, unwatch: null },
       written: false,
       inFlight: 0,
       landed: [],
@@ -507,11 +511,21 @@ export function createWatchMarks({
     for (const listener of one.listeners) listener();
   }
 
+  /**
+   * One alert per lost write: a loss is quiet only while its **own kind's** alert is still
+   * standing. A dismissed one, or one about the opposite write, says nothing about this loss.
+   */
+  function raiseLost(
+    own: WriteFailureHandle | null | undefined,
+    lost: LostWrite,
+  ): WriteFailureHandle {
+    return own?.standing() ? own : failures.raise(lost);
+  }
+
   /** Take the toast down only if it was raised by a lost write of this same kind. */
-  function settleToast(one: Mark, kind: "watch" | "unwatch"): void {
-    if (one.raised?.kind !== kind) return;
-    one.raised.handle.resolve();
-    one.raised = null;
+  function settleToast(one: Mark, kind: WatchKind): void {
+    one.raised[kind]?.resolve();
+    one.raised[kind] = null;
   }
 
   /**
@@ -609,18 +623,13 @@ export function createWatchMarks({
     putBack(one, false);
 
     // One toast per lost write, not one per attempt — and now, not one per surface.
-    if (one.raised) return;
-
-    one.raised = {
-      kind: "watch",
-      handle: failures.raise({
-        title: naming.title,
-        episode: naming.episode,
-        reference: outcome.reference,
-        // The same key, through a third route back to the same write.
-        retry: () => void mark(subject, naming, onAttempt),
-      }),
-    };
+    one.raised.watch = raiseLost(one.raised.watch, {
+      title: naming.title,
+      episode: naming.episode,
+      reference: outcome.reference,
+      // The same key, through a third route back to the same write.
+      retry: () => void mark(subject, naming, onAttempt),
+    });
   }
 
   /**
@@ -676,16 +685,11 @@ export function createWatchMarks({
 
     putBack(one, false);
 
-    if (one.raised) return;
-
-    one.raised = {
-      kind: "unwatch",
-      handle: failures.raise({
-        title: naming.title,
-        episode: naming.episode,
-        reference: outcome.reference,
-      }),
-    };
+    one.raised.unwatch = raiseLost(one.raised.unwatch, {
+      title: naming.title,
+      episode: naming.episode,
+      reference: outcome.reference,
+    });
   }
 
   /**
@@ -731,16 +735,11 @@ export function createWatchMarks({
        there is no tick to draw again for a watch that was recorded a while ago. */
     apply(one, { ...settledWith(shown), pending: false });
 
-    if (one.raised) return;
-
-    one.raised = {
-      kind: "unwatch",
-      handle: failures.raise({
-        title: naming.title,
-        episode: naming.episode,
-        reference: outcome.reference,
-      }),
-    };
+    one.raised.unwatch = raiseLost(one.raised.unwatch, {
+      title: naming.title,
+      episode: naming.episode,
+      reference: outcome.reference,
+    });
   }
 
   /**
@@ -858,9 +857,7 @@ export function createWatchMarks({
     }
 
     // One toast per lost write, not one per attempt — and here, not one per episode.
-    if (write.raised) return null;
-
-    write.raised = failures.raise({
+    write.raised = raiseLost(write.raised, {
       title: naming.title,
       episode: naming.episode,
       reference: outcome.reference,

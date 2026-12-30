@@ -153,6 +153,42 @@ describe("reading a title after an answer", () => {
     expect(read()).toBe("abandoned");
   });
 
+  it.each([
+    ["a stop", false, true, "abandoned"],
+    ["a pick-up", true, false, "watching"],
+  ] as const)("%s that lands takes down the other's lost attempt too", async (_, lostStop, savedStop, state) => {
+    const { calls, marks, read, failures } = harness();
+    const first = marks.setStopped(entry, naming, lostStop);
+    calls[0].resolve(lost);
+    await first;
+    const mark = marks.mark(episode, naming);
+    calls[1].resolve(saved("watching", 2));
+    await mark;
+    expect(failures.get()).toHaveLength(1);
+
+    const second = marks.setStopped(entry, naming, savedStop);
+    calls[2].resolve(saved(state, 3));
+    await second;
+    // Its *Try again* would undo the choice just saved.
+    expect(failures.get()).toEqual([]);
+    expect(read()).toBe(state);
+  });
+
+  it("a lost stop raises again once its alert was dismissed, and once while it stands", async () => {
+    const { calls, marks, failures } = harness();
+    async function lose() {
+      const stop = marks.setStopped(entry, naming, true);
+      calls.at(-1)!.resolve(lost);
+      await stop;
+    }
+    await lose();
+    await lose();
+    expect(failures.get()).toHaveLength(1);
+    failures.dismiss(failures.get()[0].id);
+    await lose();
+    expect(failures.get()).toHaveLength(1);
+  });
+
   it.each(["read", "offline"] as const)("handles a lost reply with an uncertain commit (%s)", async (ending) => {
     const reread = deferred<TitleStateReading>();
     const requested = deferred<string>();

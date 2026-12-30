@@ -497,6 +497,68 @@ describe("an Undo is one watch fewer", () => {
   });
 });
 
+/** An alert the reader dismissed, or one about another kind of write, says nothing of this loss. */
+describe("a lost write is quiet only while its own kind's alert still stands", () => {
+  const LOST = { ok: false, reference: "ref-1" } as const;
+  type Harness = ReturnType<typeof harness>;
+  const lose: Record<string, (h: Harness) => Promise<unknown>> = {
+    async mark(h) {
+      const lost = h.marks.mark(EPISODE, NAMING);
+      h.answerRecord.at(-1)!(LOST);
+      await lost;
+    },
+    async unwatch(h) {
+      const lost = h.marks.unwatch(EPISODE, NAMING);
+      h.answerRemove.at(-1)!(LOST);
+      await lost;
+    },
+    async undo(h) {
+      const lost = h.marks.undo(EPISODE, NAMING);
+      h.answerRemoveOne.at(-1)!(LOST);
+      await lost;
+    },
+    async stroke(h) {
+      const lost = h.marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
+      h.answerUpTo.at(-1)!(LOST);
+      await lost;
+    },
+  };
+
+  it.each(Object.keys(lose))("%s: once while it stands, again once dismissed", async (kind) => {
+    const h = harness();
+    h.surface(EPISODE, WATCHED);
+    await lose[kind](h);
+    await lose[kind](h);
+    expect(h.failures.get()).toHaveLength(1);
+
+    h.failures.dismiss(h.failures.get()[0].id);
+    await lose[kind](h);
+    expect(h.failures.get()).toHaveLength(1);
+  });
+
+  it.each([
+    ["mark", "unwatch"],
+    ["mark", "undo"],
+    ["unwatch", "mark"],
+    ["undo", "mark"],
+  ])("a lost %s doesn't silence a lost %s, and each is settled by its own kind", async (first, second) => {
+    const h = harness();
+    h.surface(EPISODE, WATCHED);
+    await lose[first](h);
+    await lose[second](h);
+    expect(h.failures.get()).toHaveLength(2);
+
+    const marking = h.marks.mark(EPISODE, NAMING);
+    h.answerRecord.at(-1)!(SAVED);
+    await marking;
+    expect(h.failures.get().map(({ retry }) => retry)).toEqual([undefined]);
+    const unwatching = h.marks.unwatch(EPISODE, NAMING);
+    h.answerRemove.at(-1)!(SAVED);
+    await unwatching;
+    expect(h.failures.get()).toEqual([]);
+  });
+});
+
 describe("a surface arriving with its own server read", () => {
   it("lets the newer read win while nothing has written to the episode", () => {
     const { surface } = harness();
