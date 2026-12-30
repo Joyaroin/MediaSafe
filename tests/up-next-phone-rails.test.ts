@@ -127,7 +127,7 @@ describe("the Up next row's meta line carries no air date and no runtime", () =>
 
   it("reads the episode code, the season count, and nothing else, from episode-card-line", () => {
     expect(code).toMatch(
-      /import \{ episodeCode, seasonCountInWords, startWithInWords \} from "\.\/episode-card-line"/,
+      /import \{ episodeCode, seasonCountInWords \} from "\.\/episode-card-line"/,
     );
     expect(code).not.toMatch(/\bepisodeMetaLine\b/);
     expect(code).not.toMatch(/\bairDateInWords\b/);
@@ -142,7 +142,7 @@ describe("the Up next row's meta line carries no air date and no runtime", () =>
     // Charcoal (issue #400) sets the code and the episode's name on one Meta line, the
     // handoff's *S1 E2 · Hands*. The name is still real text, and the code stands alone
     // only where TMDB has not named the episode.
-    expect(code).toMatch(/: episodeName === null\s*\? code\s*: `\$\{code\} · \$\{episodeName\}`\}/);
+    expect(code).toMatch(/\{episodeName === null \? code : `\$\{code\} · \$\{episodeName\}`\}/);
   });
 
   it("keeps the season count on the tabular-figures hook", () => {
@@ -151,7 +151,9 @@ describe("the Up next row's meta line carries no air date and no runtime", () =>
 
   /** Issue #551: a Not started row says where the show starts, and carries no count. */
   it("gives a Not started row its own line and no season count", () => {
-    expect(code).toMatch(/startsHere \? null : \(\s*<span className="shrink-0 text-dim" data-numeric>/);
+    const row = codeOf(sourceAt(`${UP_NEXT}/tonight-not-started-row.tsx`));
+    expect(row).toMatch(/startWithInWords\(entry\.seasonNo, entry\.episodeNo, episodeName\)/);
+    expect(row).not.toMatch(/seasonCountInWords/);
   });
 
   /** Issue #538: Tonight's rows count the season; "+N remaining" is Coming up's alone. */
@@ -162,83 +164,43 @@ describe("the Up next row's meta line carries no air date and no runtime", () =>
 });
 
 
-describe("the next-episodes rail is the two orderings concatenated", () => {
-  const source = sourceAt(EPISODE_RAIL);
-
-  /**
-   * **The assertion this file exists for.** Ongoing, then old friends — the sequence the
-   * five deleted groups expressed structurally, now expressed as one line of spread syntax
-   * that nothing else in the build would notice going wrong. Coming back was between them
-   * until it was deleted: a show whose Up next episode has not aired is not on this list.
-   *
-   * **#272 narrowed the first of the three and did not reorder them.** Ongoing can now hold
-   * a title whose episodes have not mirrored, which has no run to mark and no episode to
-   * draw, so `isEpisodeEntry` takes the episode-bearing half of that rail here — the same
-   * arrays, in the same order, with the pending cards lifted out and drawn ahead of
-   * the whole sequence (below).
-   */
-  it("spreads ongoing, then oldFriends, in that order", () => {
-    // `leading` is the Continue watching episodes (`rails.ongoing.filter(isEpisodeEntry)`), or,
-    // under #551's fallback, the one Not started show that takes the featured slot.
-    expect(source).toMatch(
-      /const continueWatching = useMemo\(\(\) => rails\.ongoing\.filter\(isEpisodeEntry\)/,
+/**
+ * Since #766 what is listed and where is `tonight-screen.ts`'s, and
+ * `tests/tonight-screen.test.ts` asserts it with titles. What is structural is left here.
+ */
+describe("the lists are made from the read's two orderings", () => {
+  it("hands the pick's rule ongoing as Keep watching, and oldFriends as Been a while", () => {
+    const screen = codeOf(sourceAt(`${UP_NEXT}/tonight-screen.ts`));
+    expect(screen).toMatch(/keepWatching: data\.ongoing\.map\(show\)/);
+    expect(screen).toMatch(/beenAWhile: data\.oldFriends\.map\(show\)/);
+    expect(sourceAt(EPISODE_RAIL)).toMatch(
+      /ongoing: rails\.ongoing, oldFriends: rails\.oldFriends/,
     );
-    expect(source).toMatch(/\[\s*\.\.\.leading,\s*\.\.\.rails\.oldFriends,?\s*\]/);
   });
 
-  /**
-   * **A pending card is drawn before the concatenation, not inside it** — issue #272.
-   *
-   * *At the head of Ongoing* is the ticket's own wording, and Ongoing leads this rail, so
-   * on the phone that means the head of the whole track. It fails silently in the way this
-   * file was built for: put the pending cards after `showing` and the reader who just added
-   * a show scrolls past every cold title in their library to find it, with nothing anywhere
-   * throwing.
-   */
-  it("draws the pending rows ahead of every episode row, and the films after them all", () => {
+  /** *At the head of Ongoing* (#272): a title just added is seen before any other row. */
+  it("draws the pending rows ahead of every episode row", () => {
     const list = sourceAt(LIST);
-    const pendingAt = list.indexOf("<UpNextPendingRow");
-    const episodeAt = list.indexOf("<UpNextEpisodeRow");
-    const filmAt = list.indexOf("<FilmRow");
-    expect(pendingAt).toBeGreaterThan(-1);
-    expect(episodeAt).toBeGreaterThan(-1);
-    expect(filmAt).toBeGreaterThan(-1);
-    expect(pendingAt).toBeLessThan(episodeAt);
-    expect(episodeAt).toBeLessThan(filmAt);
+    expect(list.indexOf("<UpNextPendingRow")).toBeGreaterThan(-1);
+    expect(list.indexOf("<UpNextPendingRow")).toBeLessThan(list.indexOf("<UpNextEpisodeRow"));
   });
 
-  it("features the first Ongoing entry still standing, and lists the rest without it", () => {
-    // `featuredId`'s rule, moved from the rail whole: a position, not a sort, and never a
-    // pending title or an old friend.
-    expect(source).toMatch(/const head = showing\[0\];/);
-    expect(source).toMatch(/head !== undefined && ongoingIds\.has\(head\.libraryEntryId\) \? head : null/);
-    expect(source).toMatch(/const listed = featured === null \? showing : showing\.slice\(1\);/);
+  it("orders Keep watching, Been a while, the films and Not started", () => {
+    const surface = sourceAt(EPISODE_RAIL);
+    const at = ["<TonightList", "<TonightBeenAWhile", "<TonightFilmRows", "<TonightNotStarted"].map(
+      (tag) => surface.indexOf(tag),
+    );
+    expect(at.every((one) => one > -1)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
   /**
-   * **The concatenation is memoised, and that is correctness-adjacent rather than tuning.**
-   *
-   * `useEntriesOnRail` takes this array into a `useCallback` dependency and hands the
-   * result to `useSyncExternalStore` as its `subscribe`. A fresh array per render is a
-   * fresh `subscribe` per render, which React answers by unsubscribing and resubscribing
-   * every listener — one per queued episode across the whole rail, on the order of eight
-   * hundred here, on every render including the one a press causes.
-   *
-   * Nothing on screen looks wrong when this regresses, which is exactly why it is pinned:
-   * the rail renders, the marks land, and the cost is invisible outside a profiler.
+   * `useTonightScreen` takes this object into a `useCallback` dependency and hands the
+   * result to `useSyncExternalStore` as its `subscribe`. A fresh object per render would
+   * unsubscribe and resubscribe every queued episode on every render.
    */
-  it("memoises the concatenation rather than rebuilding it each render", () => {
-    expect(source).toMatch(/const entries = useMemo\(/);
-    expect(source).toMatch(/\[leading,\s*rails\.oldFriends\],/);
-  });
-
-  it("names both, so neither can be dropped without this failing", () => {
-    for (const rail of ["rails.ongoing", "rails.oldFriends"]) {
-      expect({ rail, present: source.includes(rail) }).toEqual({
-        rail,
-        present: true,
-      });
-    }
+  it("memoises what it subscribes over", () => {
+    expect(sourceAt(EPISODE_RAIL)).toMatch(/const data = useMemo\(/);
   });
 
   /** The read keeps them apart so this file can put them in order. A read that had already
@@ -284,20 +246,19 @@ describe("the film rows", () => {
    * marking path.
    */
   it("marks a film watched through the shared watch mark", () => {
-    expect(source).toMatch(/useWatchMark\(/);
+    expect(source).toMatch(/useFilmMark\(film\)/);
+    expect(sourceAt(`${UP_NEXT}/film-mark.ts`)).toMatch(/useWatchMark\(/);
     expect(source).toMatch(/aria-label=\{`Mark \$\{film\.titleName\} watched`\}/);
   });
 });
 
 describe("empty and failed are never the same thing", () => {
   it("renders an empty list as absent, with no heading over nothing", () => {
-    // #272: the list counts pending rows as rows. A reader whose only title is one still
-    // mirroring has a list with one row on it — the tab must not read as empty for a title
-    // just added to it. Rows marked away leave the list absent, not a sentence.
-    expect(sourceAt(LIST)).toMatch(
-      /const count = pending\.length \+ entries\.length \+ filmsStanding\.length;/,
-    );
-    expect(sourceAt(LIST)).toMatch(/if \(count === 0\) return null;/);
+    // Pending titles are rows of Keep watching like any other (#272). A list is drawn while
+    // it has rows, or its last one is still closing (`use-section-open.ts`).
+    for (const list of ["tonight-list", "tonight-been-a-while", "tonight-not-started", "film-row"]) {
+      expect(sourceAt(`${UP_NEXT}/${list}.tsx`)).toMatch(/if \(!section\.open\) return null;/);
+    }
   });
 
   /** A screen with nothing at all is a *different* fact from the list being empty, and
@@ -337,7 +298,18 @@ describe("empty and failed are never the same thing", () => {
   });
 
   it("catches nothing anywhere on the read path", () => {
-    for (const file of [PAGE, SURFACE, EPISODE_RAIL, LIST, FEATURED, FILM_RAIL, `${UP_NEXT}/tonight-coming-up.tsx`]) {
+    for (const file of [
+      PAGE,
+      SURFACE,
+      EPISODE_RAIL,
+      LIST,
+      FEATURED,
+      FILM_RAIL,
+      `${UP_NEXT}/tonight-coming-up.tsx`,
+      `${UP_NEXT}/tonight-been-a-while.tsx`,
+      `${UP_NEXT}/tonight-screen.ts`,
+      `${UP_NEXT}/use-tonight-screen.ts`,
+    ]) {
       const relative = file;
       const catches = /\bcatch\b/.test(sourceAt(file));
       expect({ file: relative, catches }).toEqual({
