@@ -199,7 +199,7 @@ const BORROWED_FACT_WINDOW_SECONDS = 6 * 60 * 60;
  * ── The account in the key is not ceremony ───────────────────────────────────────────
  *
  * These three are the same answer for every reader **today**. `titleWhereToWatch` is one
- * line away from not being: `WATCH_PROVIDER_REGION` in `tmdb/catalogue.ts` is a fixed
+ * line away from not being: `WATCH_PROVIDER_REGION` in `tmdb/region.ts` is a fixed
  * constant with its own note saying it becomes a per-user setting the day `user` grows a
  * region. An entry keyed without an account is the thing that would quietly serve a
  * Canadian provider list to a reader somewhere else on that day, and the lint rule is what

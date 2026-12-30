@@ -118,8 +118,8 @@ export function CastAndCrewFactSection({
   );
 }
 
-/** The pending placeholder for one section — each streamed slot's `Suspense` fallback
- *  (`live-title-facts-streamed.tsx`), and `LiveFactSection`'s own while a retry is in
+/** The pending placeholder for one section — the synopsis's and the cast's `Suspense`
+ *  fallback (`live-title-facts-streamed.tsx`), and `LiveFactSection`'s own while a retry is in
  *  flight, so the first wait and a retried one look the same.
  *
  *  `nested` for `LiveFactSection`'s reason below, and it has to be here as well as there:

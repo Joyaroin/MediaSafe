@@ -29,11 +29,12 @@ vi.mock("@/app/(signed-in)/import/actions", () => ({ applyImportChunkAction: vi.
 vi.mock("@/app/(signed-in)/library/title-detail-actions", () => ({
   titleCastAndCrewAction: vi.fn(),
   titleSynopsisAction: vi.fn(),
-  titleWatchProvidersAction: vi.fn(),
+  titleWhereToWatchAction: vi.fn(),
 }));
 
 const { ImportPhase } = await import("@/app/(signed-in)/import/import-surface");
 const { SynopsisFactSection } = await import("@/app/(signed-in)/library/live-title-facts");
+const { WhereToWatchLine } = await import("@/app/(signed-in)/library/title-credits");
 
 const noop = () => {};
 
@@ -188,6 +189,17 @@ describe("an error's own button is solid text, never coral", () => {
 
     expectSolidText(classes);
     expect(classes).toBe(ERROR_RECOVERY);
+  });
+
+  it("where to watch, at the compact height that fits its 44px line", () => {
+    const markup = renderToStaticMarkup(
+      createElement(WhereToWatchLine, { phase: { kind: "failed", reference: null } }),
+    );
+
+    const classes = buttonClass(markup, "Try again");
+    expectSolidText(classes);
+    expect(classes).toContain(ERROR_RECOVERY_COMPACT);
+    expect(signs(markup)).toHaveLength(1);
   });
 
   it("the lost-write toast, at the toast's compact height", () => {

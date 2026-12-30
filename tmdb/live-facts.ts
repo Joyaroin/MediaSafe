@@ -210,7 +210,7 @@ function onePerService(providers: readonly WatchProvider[]): readonly WatchProvi
  *
  * `region` is an ISO 3166-1 country code — TMDB keys `results` by one. There is no
  * region on `user` today (MediaSafe is single-account), so the caller supplies a fixed
- * default; see `tmdb/catalogue.ts`.
+ * default; see `tmdb/region.ts`.
  */
 export function watchProvidersFrom(
   payload: TmdbWatchProvidersPayload,
