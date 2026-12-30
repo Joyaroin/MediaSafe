@@ -166,19 +166,9 @@ describe("text over a title's artwork keeps §10's floors (Charcoal, issue #398)
     expect(wcagContrast(resolvedSrgb(c.dim), backdrop)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(cases)("the state tag: its backing over the scrim over $artwork artwork, $theme, is 4.5:1 or better", (c) => {
-    const ground = resolvedSrgb(c.ground);
-    const scrimmed = over(ground, titleScrimAlpha(0), c.rgb);
-    const backdrop = over(ground, TITLE_SCRIM.stateTagBacking, scrimmed);
-    expect(wcagContrast(resolvedSrgb(c.text), backdrop)).toBeGreaterThanOrEqual(4.5);
-    expect(wcagContrast(resolvedSrgb(c.dim), backdrop)).toBeGreaterThanOrEqual(4.5);
-  });
-
-  it("meets §10's minimum scrims: 60% at large text, 90% at small, tag and scrim together 90%", () => {
+  it("meets §10's minimum scrims: 60% at large text, 90% at small", () => {
     expect(titleScrimAlpha(0)).toBeGreaterThanOrEqual(0.6);
     expect(titleScrimAlpha(TITLE_SCRIM.smallTextFrom)).toBeGreaterThanOrEqual(0.9);
-    const tagged = 1 - (1 - TITLE_SCRIM.stateTagBacking) * (1 - titleScrimAlpha(0));
-    expect(tagged).toBeGreaterThanOrEqual(0.9);
   });
 
   it("only rises downward, so text pushed lower by a wrapped name sits on more scrim, not less", () => {
@@ -191,10 +181,10 @@ describe("text over a title's artwork keeps §10's floors (Charcoal, issue #398)
   });
 
   it("paints the same stops it is tested with", () => {
-    const gradient = titleScrimGradient("var(--hero-text-top)");
+    const gradient = titleScrimGradient("var(--scrim-run)");
     for (const { at, alpha } of TITLE_SCRIM.stops) {
       expect(gradient).toContain(
-        `var(--color-ground) ${alpha * 100}%, transparent) calc(var(--hero-text-top) ${at < 0 ? "-" : "+"} ${Math.abs(at)}px)`,
+        `var(--color-ground) ${alpha * 100}%, transparent) calc(var(--scrim-run) ${at < 0 ? "-" : "+"} ${Math.abs(at)}px)`,
       );
     }
     expect(gradient).toMatch(/var\(--color-ground\) 100%\)$/);

@@ -222,7 +222,6 @@
     }
     .hero-recede-band {
       animation-name: hero-band-recede;
-      transform-origin: top;
     }
     .hero-recede-poster {
       animation-name: hero-poster-recede;
@@ -232,10 +231,11 @@
   }
 }
 
+/* It only fades: the scrim over it is the words' box's and stays where it is (issue #709), so
+   a band that was squashed would show its foot through the scrim. */
 @keyframes hero-band-recede {
   to {
     opacity: 0;
-    transform: scaleY(0.6);
   }
 }
 

@@ -109,8 +109,10 @@ async function measure(heading: Locator, text: string | null) {
     context.font = font;
 
     const lines = linesOf();
-    // A name of more than two lines is cut off after the second where the heading clamps.
-    const shown = style.overflow === "hidden" ? lines.slice(0, 2) : lines;
+    // Where the heading clamps, a longer name is cut off after its last line on show: the
+    // second, or the third of a title's page on a phone (#709).
+    const clamp = Number(style.getPropertyValue("-webkit-line-clamp"));
+    const shown = style.overflow === "hidden" ? lines.slice(0, clamp) : lines;
     const inkOf = (line: { top: number; text: string }) => {
       const measured = context.measureText(line.text.trim());
       const baseline = line.top + measured.fontBoundingBoxAscent;
@@ -236,10 +238,10 @@ for (const [device, size] of SIZES) {
           expect(at.longestWord, "the word is wider than the heading").toBeGreaterThan(at.width);
         }
         expect(at.overAtTheSide, `${name.label}: cut off at the side`).toBeLessThanOrEqual(0);
-        // The box cuts off the third line whole: none of it shows under the second.
+        // The box cuts off the next line whole: none of it shows under the last.
         if (name.label === "a title of many lines") {
-          expect(at.hiddenTop, "the name has a third line").not.toBeNull();
-          expect(at.hiddenTop!, "a third line shows").toBeGreaterThanOrEqual(
+          expect(at.hiddenTop, "the name has a line more than shows").not.toBeNull();
+          expect(at.hiddenTop!, "a cut line shows").toBeGreaterThanOrEqual(
             at.boxBottom - ROUNDING,
           );
         }
