@@ -197,10 +197,10 @@ test.use({ storageState: path.join(__dirname, ".auth", "poster-morph-session.jso
 
 test.beforeEach(async ({ page }) => {
   /**
-   * A phone-sized window: `500×721` is the exact viewport the problem statement's own
-   * measurements were taken against.
+   * From `lg:`: below it a pressed poster grows with no view transition under it (#699),
+   * so there is no morph to pair.
    */
-  await page.setViewportSize({ width: 500, height: 721 });
+  await page.setViewportSize({ width: 1280, height: 721 });
 });
 
 test("the poster morph pairs when opening a title from the library grid", async ({ page }) => {

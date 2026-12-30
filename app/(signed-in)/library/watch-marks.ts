@@ -213,11 +213,23 @@ export interface WatchMarks {
   ): () => void;
   /** This episode's shared view, or `null` if no surface has ever shown it. */
   read(subject: WatchSubject): WatchMarkView | null;
-  /** Record a watch — or join the one already outstanding for this episode. */
+  /**
+   * Whether any save of this title is still unanswered, one waiting its turn included. Not the
+   * same as an episode being `pending`: the first answer clears that while a second attempt at
+   * the same save is still out.
+   */
+  saving(libraryEntryId: string): boolean;
+  /**
+   * Record a watch — or join the one already outstanding for this episode.
+   *
+   * `onAttempt` is called as each attempt starts, the toast's *Try again* included, and
+   * answers what to call if the write lands. A retry is a new press
+   * (`action-toast-store.ts`'s `begin`), so it has to be asked again and not remembered.
+   */
   mark(
     subject: WatchSubject,
     naming: WatchNaming,
-    onRecorded?: () => void,
+    onAttempt?: () => () => void,
   ): Promise<void>;
   /** Take one watch back — issue #89. */
   unwatch(subject: WatchSubject, naming: WatchNaming): Promise<void>;
@@ -320,6 +332,8 @@ interface Mark {
    * while the second is still out.
    */
   inFlight: number;
+  /** What the attempts now on the wire asked to be told when the watch lands, oldest first. */
+  landed: (() => void)[];
   listeners: Set<() => void>;
 }
 
@@ -367,6 +381,22 @@ export function createWatchMarks({
     string,
     { key: string | null; raised: WriteFailureHandle | null }
   >();
+  /** How many of each title's saves are unanswered. A title with none has no entry. */
+  const unanswered = new Map<string, number>();
+
+  /** Every write goes to the server through here, so `saving` can't miss one. The count is down
+   *  before the write's own caller hears the answer: this listens first. */
+  function send<Outcome>(libraryEntryId: string, write: () => Promise<Outcome>): Promise<Outcome> {
+    const sent = write();
+    unanswered.set(libraryEntryId, (unanswered.get(libraryEntryId) ?? 0) + 1);
+    const answered = () => {
+      const left = unanswered.get(libraryEntryId)! - 1;
+      if (left === 0) unanswered.delete(libraryEntryId);
+      else unanswered.set(libraryEntryId, left);
+    };
+    sent.then(answered, answered);
+    return sent;
+  }
 
   function ensure(subject: WatchSubject, initial: WatchMarkView): Mark {
     const id = idOf(subject);
@@ -380,6 +410,7 @@ export function createWatchMarks({
       raised: null,
       written: false,
       inFlight: 0,
+      landed: [],
       listeners: new Set(),
     };
     marks.set(id, fresh);
@@ -412,10 +443,11 @@ export function createWatchMarks({
   async function mark(
     subject: WatchSubject,
     naming: WatchNaming,
-    onRecorded?: () => void,
+    onAttempt?: () => () => void,
   ): Promise<void> {
     const one = ensure(subject, UNSEEN);
     one.written = true;
+    if (onAttempt) one.landed.push(onAttempt());
 
     // Minted when nothing is outstanding for this episode; reused by every other route
     // back to the same write, whichever surface that route is drawn on.
@@ -473,13 +505,13 @@ export function createWatchMarks({
         pending: false,
       });
       settleToast(one, "watch");
-      // The surface that pressed is the one that hears back. Nothing else on screen has a
-      // use for it: `FilmRow` patches its title's state, and it is the only caller that
-      // passes this at all.
-      onRecorded?.();
+      // Every attempt that was out hears back, whichever of them this answer is to: they
+      // are one write, and it has landed.
+      for (const landed of one.landed.splice(0)) landed();
       return;
     }
 
+    if (one.inFlight === 0) one.landed = [];
     apply(one, { ...one.restore, pending: false });
 
     // One toast per lost write, not one per attempt — and now, not one per surface.
@@ -492,7 +524,7 @@ export function createWatchMarks({
         episode: naming.episode,
         reference: outcome.reference,
         // The same key, through a third route back to the same write.
-        retry: () => void mark(subject, naming, onRecorded),
+        retry: () => void mark(subject, naming, onAttempt),
       }),
     };
   }
@@ -819,7 +851,7 @@ export function createWatchMarks({
     sourceKey: string,
   ): Promise<WatchActionOutcome> {
     try {
-      return await writer.record({ ...subject, sourceKey });
+      return await send(subject.libraryEntryId, () => writer.record({ ...subject, sourceKey }));
     } catch (error) {
       rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "record-watch" }) };
@@ -829,7 +861,7 @@ export function createWatchMarks({
   /** The same wrapper as `record` above, around the delete. */
   async function removeWatch(subject: WatchSubject): Promise<UnwatchActionOutcome> {
     try {
-      return await writer.remove(subject);
+      return await send(subject.libraryEntryId, () => writer.remove(subject));
     } catch (error) {
       rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "unwatch" }) };
@@ -840,7 +872,7 @@ export function createWatchMarks({
    *  says which of the two deletes failed. */
   async function undoWrite(subject: WatchSubject): Promise<UnwatchActionOutcome> {
     try {
-      return await writer.undo(subject);
+      return await send(subject.libraryEntryId, () => writer.undo(subject));
     } catch (error) {
       rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "undo" }) };
@@ -850,10 +882,12 @@ export function createWatchMarks({
   /** The same wrapper, around a stroke's Undo. */
   async function undoUpToWrite(press: UpToPress): Promise<UnwatchActionOutcome> {
     try {
-      return await writer.undoUpTo({
-        libraryEntryId: press.libraryEntryId,
-        sourceKey: press.sourceKey,
-      });
+      return await send(press.libraryEntryId, () =>
+        writer.undoUpTo({
+          libraryEntryId: press.libraryEntryId,
+          sourceKey: press.sourceKey,
+        }),
+      );
     } catch (error) {
       rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "undo-mark-watched-up-to" }) };
@@ -869,11 +903,13 @@ export function createWatchMarks({
     sourceKey: string,
   ): Promise<MarkWatchedUpToActionOutcome> {
     try {
-      return await writer.recordUpTo({
-        libraryEntryId,
-        upToEpisodeId,
-        sourceKey,
-      });
+      return await send(libraryEntryId, () =>
+        writer.recordUpTo({
+          libraryEntryId,
+          upToEpisodeId,
+          sourceKey,
+        }),
+      );
     } catch (error) {
       rethrowFromWrite(error);
       return {
@@ -906,6 +942,8 @@ export function createWatchMarks({
       return marks.get(idOf(subject))?.view ?? null;
     },
 
+    saving: (libraryEntryId) => unanswered.has(libraryEntryId),
+
     mark,
     unwatch,
     undo,
@@ -924,6 +962,42 @@ export function createWatchMarks({
 }
 
 /**
+ * One title's saves, sent in the order they were pressed: each waits for the one before it to
+ * be answered, saved or not. Two titles never wait for each other.
+ *
+ * On one page Next already sends them that way. Leaving the page is what breaks it, and the
+ * order matters: *watched up to here* writes whatever the server finds unwatched, so sent past
+ * an earlier save it takes that save's episodes too, and its Undo then removes them.
+ */
+export function inTurn(writer: WatchWriter): WatchWriter {
+  const last = new Map<string, Promise<unknown>>();
+
+  function queued<Params extends { readonly libraryEntryId: string }, Outcome>(
+    send: (params: Params) => Promise<Outcome>,
+  ): (params: Params) => Promise<Outcome> {
+    return (params) => {
+      const id = params.libraryEntryId;
+      const go = () => send(params);
+      const sent = last.get(id)?.then(go, go) ?? go();
+      const forget = () => {
+        if (last.get(id) === sent) last.delete(id);
+      };
+      last.set(id, sent);
+      sent.then(forget, forget);
+      return sent;
+    };
+  }
+
+  return {
+    record: queued(writer.record),
+    remove: queued(writer.remove),
+    undo: queued(writer.undo),
+    recordUpTo: queued(writer.recordUpTo),
+    undoUpTo: queued(writer.undoUpTo),
+  };
+}
+
+/**
  * The app's one store, over the two Server Actions. A module-level instance rather than a
  * React context for a reason the toast store's own docblock only half covers: nothing
  * guarantees the surfaces that end up sharing a mark sit in the same branch of the tree —
@@ -933,11 +1007,11 @@ export function createWatchMarks({
  * caller by a component with no other reason to know any of them exists.
  */
 export const watchMarks = createWatchMarks({
-  writer: {
+  writer: inTurn({
     record: (params) => recordWatchAction(params),
     remove: (params) => unwatchAction(params),
     undo: (params) => undoWatchAction(params),
     recordUpTo: (params) => markWatchedUpToAction(params),
     undoUpTo: (params) => undoMarkWatchedUpToAction(params),
-  },
+  }),
 });

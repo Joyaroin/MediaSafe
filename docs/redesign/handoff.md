@@ -1,5 +1,32 @@
 # MediaSafe redesign: handoff spec
 
+## Replaced by #706
+
+[Spec #706](https://github.com/Joyaroin/MediaSafe/issues/706) replaces these parts of sections 8.6
+and 8.7, the title page. Where it and they differ, the spec wins; its visual reference is
+[`design/title-page/`](../../design/title-page/). Its sub-issues build it, so read the code for how
+much of it is there.
+
+- **The top:** TMDB's wide picture over the title's colour, in place of the softened poster on a
+  260px band. The poster hangs from the top of its row and the words sit at the row's foot: the
+  name, one line, then the state, with the progress bar no longer among them. The scrim is measured
+  from the words, and the state sits on it with no backing of its own. A name takes up to three lines
+  below `lg:` and two from there.
+- **A name's size:** below `lg:`, as large as lets its longest word fit beside the poster, from
+  1.625rem up to Title size, and always 1.625rem over 26 characters. From `lg:` it stays at Title
+  size.
+- **The line under the name:** a show's also counts its seasons, "Series · 2 seasons · 2022", and a
+  film's length is in hours and minutes, "Film · 1994 · 2 h 34 min".
+- **The state:** a menu on the state itself, in place of the tag and the icon button for more.
+- **Under the main button:** where to watch on one line, then progress, then the synopsis with up to
+  three genres. From `lg:` they line up with the poster's left edge. Where to watch is no longer a
+  section after the synopsis, and its JustWatch credit moves under the cast.
+- **Seasons and episodes:** each season's button says how far you are, and each episode says when it
+  aired and how long it is. A title you haven't added shows seasons the same way, without the counts.
+- **The up next episode** has a coral line, and the words "Up next" are for screen readers only.
+- **An episode that hasn't aired** shows *Tomorrow*, or *In 5 days* for 2 to 14 days, where the tick
+  would be, and nothing there when it is further off. Its date is under its name.
+
 ## Replaced by #638
 
 [Spec #638](https://github.com/Joyaroin/MediaSafe/issues/638) replaces these decisions. Where it and
@@ -20,11 +47,13 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   picked poster keeps its outline. Keyboard focus is a 2px `text` ring, 3px out; a field keeps its
   inset line. Nothing is underlined (#642).
 - **Changing screen:** below `lg:`, a slide along the bar's order, and to and from a list,
-  Settings, import and deleting the account, in place of the one fade. A title still fades, and so
-  does every change from `lg:`. A trial until Adham has seen it (#649).
+  Settings, import and deleting the account, in place of the one fade. A title still fades, unless a
+  poster is growing into it, and so does every change from `lg:`. A trial until Adham has seen it (#649).
 - **Opening a title:** a pressed poster grows into the title page's, from Library, You, Tonight's
   rows and Coming up, in place of section 2's poster morph. Lists, Search and the featured card
-  only fade, and with reduced motion nothing grows. A trial until Adham has seen it (#647).
+  only fade, and with reduced motion nothing grows. A trial until Adham has seen it (#647). Below
+  `lg:` nothing else moves while it grows, and the title page's poster and text line up at the top,
+  where the loading screen draws them (#699).
 - **Type:** Instrument Sans everywhere, in place of Instrument Serif titles and the italic serif
   finish line. Headings, screen titles and numerals are weight 650 at 0.8 of the sizes below, and
   the word *Tonight* over the artwork is never under 24px (#644).
@@ -45,6 +74,12 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   shadow, in place of the tilt and the hover glow. The shadow is in the title's own colour in Library
   and on You, and plain in Search, lists and Coming up: black in light and very faint in dark, as for
   a title without a colour. Nothing lifts on touch or with reduced motion (#646).
+
+## Shared Undo from #706
+
+[Section 6 of #706](https://github.com/Joyaroin/MediaSafe/issues/706) governs shared Undo on
+title pages and lists (§§8.5–8.7) and after painting (§11.3). The latest press owns one bar
+above failed saves. It clears the phone tabs and the desktop Library selection bar.
 
 Written 11 October 2026 against `main` at `efb4b59`. Design name: **Charcoal**.
 
@@ -278,7 +313,7 @@ All sizes are in the reference HTML. This table says what each one is and which 
 | Not yet armed | `hair` fill, `dim` text, not-allowed cursor | `NOT_YET_ARMED` |
 | Segmented control | `raised` container, `--radius-5`, 4px padding; segments 44px high, `--radius-4`; selected is outlined. Compact form (the Icons / List control): 36px segments in a 44px container, each segment's hit area stretched to the container's height. On a card or dialog the container is `ground` with a 1px `hair` inset | `library-view.ts` callers, `list-view-control.tsx`, `theme-control.tsx` |
 | Chip | 36px pill, `raised` fill, `dim` text; selected is outlined, `text`, weight 600. Rows of chips scroll sideways | `library/chip.tsx`, `season-chips.tsx` (Library no longer has a chip row; §8.4) |
-| State tag ("Watching" on a title page) | Not a chip and not pressable: a small pill about 24px high, `ground` at 85%, Label text in `text`. It may sit over artwork | the title hero |
+| State tag ("Watching" on a title page) | Not a chip and not pressable: Label text in `text`, under the name and its line, on the scrim with no backing of its own (#709) | the title hero |
 | Tick | 26px circle. Not watched: 1.5px `dim` ring and glyph. Up next: the same in `text`. Watched: `text` fill, `ground` glyph | `watch-mark-motion.tsx`, `checkmark-icon.tsx` |
 | Row | 64px high (68 on desktop), 36 by 54 poster, Row title, Meta line, trailing control, hairline between rows | `up-next-episode-row.tsx`, `upcoming-row.tsx` |
 | Poster cell | 2:3 poster, name (14/500), state line (12, `dim`). Progress is a 3px white bar along the poster's bottom edge. Finished adds a 24px filled tick badge top left. Dropped draws the poster at 50%, the name in `dim`, and no bar. The same on phone and desktop | `library-entry-cell.tsx`, `poster-progress-bar.tsx` |
@@ -333,8 +368,8 @@ Reference: `tonight.dark`, `tonight.light`, `desktop-tonight.dark`, `desktop-ton
 
 - **Featured.** An artwork area at least 344px high. Over it, top left, the screen title "Tonight" in white serif at Heading size. Anchored to its foot: the "Up next" label, the title at Display size, a line with the episode ("S1 E2 · Hands", Row size at weight 500) and the season count ("1 of 8", Meta), the progress segments, and one 56px filled button, "Mark watched".
 - **Artwork** is whatever `featuredPicture()` in `up-next-mark.ts` returns today, over the title's band colour (section 10), which also shows while the image loads or when there is none.
-- **Also ready.** Heading with "See all N" on the right, then rows: poster, title, episode line, tick. The episode line ends with the season count in the featured slot's unit ("S01 · E02 · Primm · 1 of 10 this season"; a new season's first episode reads "0 of 8 this season"), never "+N remaining", which only Coming up's rows carry. The first five show; the rest are behind "See all" (open question 1).
-- **Not started.** A group under Also ready, headed "Not started": up to three shows in the library with no watches, that aren't Dropped and have an aired episode to start from (the earliest aired episode: of the aired episodes in seasons above 0, the lowest season number, then the lowest episode number; for most shows S1 E1), newest added first (`cachedNotStartedShows()`). Rows are Also ready's rows with the mark ring, and read "Start with S01 · E01 · {episode name}" (the code is the starting episode's own, so a show starting at episode 2 reads "Start with S01 · E02 · {episode name}") with no season count. Also ready's first five and "See all N" don't count them. Marking a row records its starting episode and closes the row in place with the existing close motion; the show is in Also ready on the next read. (Its own "See all" opens `/library?section=not-started`, wired with Library's sections.)
+- **Also ready.** Heading with "See all N" on the right, then rows: poster, title, episode line, tick. The episode line ends with the season count in the featured slot's unit ("S1 E2 · Primm · 1 of 10 this season"; a new season's first episode reads "0 of 8 this season"), never "+N remaining", which only Coming up's rows carry. The first five show; the rest are behind "See all" (open question 1).
+- **Not started.** A group under Also ready, headed "Not started": up to three shows in the library with no watches, that aren't Dropped and have an aired episode to start from (the earliest aired episode: of the aired episodes in seasons above 0, the lowest season number, then the lowest episode number; for most shows S1 E1), newest added first (`cachedNotStartedShows()`). Rows are Also ready's rows with the mark ring, and read "Start with S1 E1 · {episode name}" (the code is the starting episode's own, so a show starting at episode 2 reads "Start with S1 E2 · {episode name}") with no season count. Also ready's first five and "See all N" don't count them. Marking a row records its starting episode and closes the row in place with the existing close motion; the show is in Also ready on the next read. (Its own "See all" opens `/library?section=not-started`, wired with Library's sections.)
 - **Nothing in Continue watching** (no episode entry on load): the first Not started show's starting episode takes the featured slot, with "Mark watched", and is left out of the group. It behaves as any featured entry for the visit: marking that episode moves it on to the next. Marking the last Continue watching show away during a visit doesn't swap a Not started show in until the next load.
 - **Data.** `cachedUpNextRails()`, `cachedWatchlistFilms()` and `cachedNotStartedShows()`, exactly as `up-next/page.tsx` reads them. The featured entry is the one `tonight-surface.tsx` computes as `featured` (the first Continue watching entry). The list is the remaining Continue watching entries, then `oldFriends`, then Films to watch, which is the order the phone already concatenates in.
 - **Pending titles** (added, episodes not mirrored yet) appear as rows using the existing pending line, never as the featured entry.
@@ -417,7 +452,7 @@ Reference: `lists.*`, `list.*`, and the list cells in `states`.
 Reference: `title-show.dark`, `title-show.light`.
 
 - A 260px band in the title's tint (section 10) fading into the page, with a round back button over it.
-- Poster 108 by 162, and beside it a state tag ("Watching") with its own backing, the name at Title size, "Series · 2022", a single 4px progress bar and "1 of 8 · Season 1".
+- Poster 108 by 162, and beside it a state tag ("Watching") with its own backing, the name at Title size, "Series · 2 seasons · 2022", a single 4px progress bar and "1 of 8 · Season 1".
 - The name wraps to two lines at most, then truncates. As on Tonight, the scrim is measured from the text (section 10).
 - Actions: a 48px filled "Mark S1 E2 watched", then a 48px quiet "List" button (an icon with its visible label, as section 8.5 describes) and a 48px quiet icon button for more.
 - Synopsis, season chips, then the episode list. A row is the episode number as a serif numeral, the name, and the tick. Watched rows draw the name in `dim`. The Up next row is a raised, rounded row with the "Up next" label under the name and its ring in `text`. An unaired episode shows its date in Meta where the tick would be.
@@ -429,9 +464,10 @@ Reference: `title-show.dark`, `title-show.light`.
 
 Reference: `title-film.dark`, `title-film.light`.
 
-- The same header with no progress bar: state tag ("To watch"), name, "Film · 2021 · 155 min" (from `titleMetaLine`).
+- The same header with no progress bar: state tag ("To watch"), name, "Film · 2021 · 2 h 35 min" (from `titlePageMetaLine`).
 - Filled "Mark watched". Once watched, the action is the existing rewatch label, drawn quiet.
-- Synopsis, then "Where to watch" as a row of static chips, then "Cast" as rows (name left, role right in Meta), then the existing TMDB attribution, which is below the fold on the board.
+- Synopsis, then "Where to watch" as a row of static chips, then "Cast" (below `lg:` one row that scrolls sideways, from `lg:` a list; the role under the name in Meta), then the existing TMDB attribution, which is below the fold on the board.
+- **Replaced by #701:** each service is its logo and name, not a chip, and each of the cast has a round photo (`design/refined/`).
 - A title the reader does not hold (`/catalogue/...`) uses the same layout with "Add" as the filled action.
 
 ### 8.8 You
@@ -536,7 +572,7 @@ Across every hue, white on the bare band measures at least 5.1:1.
 | --- | --- | --- | --- |
 | Large (24px and up), always in `text` | a scrim in the `ground` colour, which fades upward | 60% at the top edge of the text | 4.1:1 (floor 3:1) |
 | Small, in `text` or `dim` | a scrim in the `ground` colour | 90% at the top edge of the text | 4.8:1 (floor 4.5:1) |
-| A small label that must sit higher (the state tag) | its own backing, `ground` at 85% | the tag plus scrim reach 90% | as above |
+| A small label that must sit higher (none does now: the title page's state is under the name, on the scrim alone) | its own backing, `ground` at 85% | the backing plus scrim reach 90% | as above |
 | White, large (the screen title on Tonight) | a black scrim, which fades downward | 42% at the bottom edge of the text | 3.0:1 at the limit; 3.4:1 as drawn |
 | White icon in a round button | the button's own black at 50% | | 4.0:1 |
 
@@ -546,7 +582,7 @@ Worst case means pure white or pure black artwork underneath, in both themes.
 
 - **Tonight, phone.** The `ground` scrim is 90% at the top edge of the "Up next" label, falls to nothing 60px above it, and is solid 110px below it. A separate black scrim at the top of the artwork is 50% at the top edge, 45% at the bottom of the screen title, and gone 40px below that.
 - **Tonight, desktop.** The same, scaled: at least 90% at the label, nothing about 215px above it, solid 150px below it. The black scrim is 50% at the top edge, 45% at the bottom of the screen title, and gone about 75px below that.
-- **Title pages.** The `ground` scrim is 72% from 20px above the name, 10% 75px above the state tag, and solid by the foot of the band.
+- **Title pages.** The `ground` scrim is 72% from 20px above the name, 10% 75px above it, and solid by the foot of the band.
 
 One way to make a scrim follow the text is to paint it as the background of the text block's own wrapper, extended upward with padding, instead of on the artwork element.
 
@@ -613,8 +649,9 @@ Tapping always works. A gesture is a shortcut to something a tap already does.
 - Press and hold the Up next episode's tick. A ring closes around it over the **long-press time**, 500ms, with 10px of slop. Those are `HOLD_MS` and `HOLD_SLOP_PX` in `library/use-hold-to-select.ts`, a different constant from the mark hold despite the shared name. Share them; do not copy them.
 - Once the ring closes, the list stops scrolling for this pointer. Dragging down fills each tick the finger passes, with one short vibration each, and the count and progress bar follow. Dragging back up empties them again.
 - Release records the stroke as one write: mark watched up to the last filled episode (the existing path behind `library/mark-up-to.ts` and `mark-up-to-dialog.tsx`). The "Up next" label and raised row move to the first episode after the stroke at once.
-- A bar appears at the foot of the screen, where the selection action bar sits: "4 episodes marked" and a quiet "Undo" that reverses the whole stroke. It stays for the Undo window, with the same draining ring, then leaves.
+- The shared Undo bar names the show and says "4 episodes marked". One Undo reverses the whole stroke. The latest press owns the bar for six seconds. It sits above failed saves and clears the phone tabs or desktop selection bar.
 - A short hold, or a hold that moves more than the slop before the ring closes, is an ordinary tap or scroll.
+- No stroke starts while a save of that title is unanswered: a mark, an Undo or another stroke. The press is an ordinary tap or scroll until it is.
 - See open questions 2 and 3.
 
 `tests/gesture-rules.test.ts` is the model: keep the decisions in pure functions with a suite, and the pointer handling in a thin binding.

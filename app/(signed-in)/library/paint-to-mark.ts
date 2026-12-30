@@ -14,6 +14,13 @@
  * Starting anywhere would need a write that records an arbitrary set of episodes. From the
  * Up next episode a stroke is exactly *watched up to here*, so until the owner answers it
  * starts nowhere else (`paintStartsOn`).
+ *
+ * ── Only while nothing of the title is being saved ───────────────────────────────────
+ *
+ * *Watched up to here* records every episode the server finds unwatched. *Up next* moves as
+ * soon as an episode is marked, so a stroke started below a mark still being saved would record
+ * that episode too if the mark is then lost, while the list shows it unwatched. A stroke
+ * therefore waits for every save of its title to be answered: a mark, an Undo, another stroke.
  */
 
 /** What the rules read of one row in the list, in the list's order. */
@@ -31,9 +38,10 @@ export interface PaintRow {
   readonly bottom: number;
 }
 
-/** A stroke starts only on the Up next episode, and only while it is unwatched. */
-export function paintStartsOn(episode: PaintEpisode): boolean {
-  return episode.upNext && !episode.watched;
+/** A stroke starts only on the Up next episode, only while it is unwatched, and only while no
+ *  save of its title is unanswered (`saving`). */
+export function paintStartsOn(episode: PaintEpisode, saving: boolean): boolean {
+  return !saving && episode.upNext && !episode.watched;
 }
 
 /**
@@ -90,16 +98,4 @@ export function episodeCount(count: number): string {
 /** What the foot bar says once a stroke is recorded. */
 export function strokeSummary(count: number): string {
   return `${episodeCount(count)} marked`;
-}
-
-/**
- * Where *Up next* goes once a stroke through `throughId` is recorded: the episode after it in
- * the show's order (`ids`, every episode in the order the list reads them), or `null` when
- * the stroke reached the last one. The handoff moves the label and the raised row there at
- * once, before the server's next read says the same.
- */
-export function upNextAfterStroke(ids: readonly string[], throughId: string): string | null {
-  const at = ids.indexOf(throughId);
-  if (at < 0) return null;
-  return ids[at + 1] ?? null;
 }

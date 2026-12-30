@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { seedFixtureSession } from "./support/fixture-session";
 import {
   seedShowWithSeason,
+  seedUnwatchedTitle,
   seedWatchingShow,
   type SeededTitle,
 } from "./support/fixture-library";
@@ -172,6 +173,28 @@ test("a watched episode can be un-watched with the keyboard alone", async ({ pag
   ).toBeVisible();
 });
 
+test("the main button follows its own mark, for a film and for a show not started", async ({ page }) => {
+  const film = await seedUnwatchedTitle(userId, "film");
+  const show = await seedShowWithSeason(userId, { episodes: 2, watched: [] });
+  const main = page.getByRole("main");
+  await page.setViewportSize(DESKTOP);
+
+  // Pressed once each, and neither page is loaded again before it is read.
+  await page.goto(`/titles/${film.libraryEntryId}`);
+  await main.getByRole("button", { name: `Mark ${film.titleName} watched` }).click();
+  await expect(page.locator("[data-undo-bar]")).toContainText(film.titleName);
+  await expect(main.getByRole("button", { name: `Record another watch of ${film.titleName}` })).toBeEnabled();
+  await expect(main.getByRole("button", { name: `Mark ${film.titleName} watched` })).toHaveCount(0);
+
+  await page.goto(`/titles/${show.libraryEntryId}`);
+  await expect(main.getByText("Not started", { exact: true })).toBeVisible();
+  // The main button comes before the list, whose tick has the same name.
+  await main.getByRole("button", { name: /^Mark Season 1, Episode 1 — / }).first().click();
+  await expect(page.locator("[data-undo-bar]")).toContainText(show.titleName);
+  await expect(main.getByText("Watching", { exact: true })).toBeVisible();
+  await expect(main.getByText("Not started", { exact: true })).toHaveCount(0);
+});
+
 test("marking an episode with gaps before it offers to mark those too", async ({ page }) => {
   const show = await seedShowWithSeason(userId, { episodes: 4, watched: [] });
 
@@ -181,7 +204,7 @@ test("marking an episode with gaps before it offers to mark those too", async ({
   // The episode list's own ticks — the hero's *Mark S1 E4 watched* carries the same name.
   const episodes = page.getByRole("region", { name: "Episodes" });
   await episodes.getByRole("button", { name: /Mark Season 1, Episode 3 — Fixture Episode 3 watched/ }).click();
-  await page.getByRole("status").getByRole("button", { name: "Also mark 2 earlier" }).click();
+  await page.locator("[data-undo-bar]").getByRole("button", { name: "Also mark 2 earlier" }).click();
 
   for (const number of [1, 2, 3]) {
     await expect(

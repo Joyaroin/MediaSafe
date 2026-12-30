@@ -18,7 +18,13 @@ export async function seedFilm(
     released = true,
     watched = false,
     abandoned = false,
-  }: { readonly released?: boolean; readonly watched?: boolean; readonly abandoned?: boolean } = {},
+    tmdbId = Math.floor(Math.random() * 200_000_000),
+  }: {
+    readonly released?: boolean;
+    readonly watched?: boolean;
+    readonly abandoned?: boolean;
+    readonly tmdbId?: number;
+  } = {},
 ): Promise<SeededTitle> {
   const pool = createPool(requireDatabaseUrl());
   const db = drizzle(pool, { schema });
@@ -34,7 +40,7 @@ export async function seedFilm(
       .insert(schema.title)
       .values({
         kind: "film",
-        tmdbId: Math.floor(Math.random() * 200_000_000),
+        tmdbId,
         name: titleName,
         releaseYear: new Date(releaseDate).getUTCFullYear(),
         releaseDate,

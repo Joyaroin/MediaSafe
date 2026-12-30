@@ -61,3 +61,6 @@ yarn-error.log*
 *.tfplan
 *.tfstate
 *.tfstate.*
+
+# What browser tests ask the TMDB stand-in for, one file per made-up title (issue #718).
+/tests/e2e/.tmdb/

@@ -80,6 +80,10 @@ describe("castFrom", () => {
     expect(uncredited?.character).toBeNull();
   });
 
+  it("drops a cast member whose name is only spaces", () => {
+    expect(castFrom({ cast: [{ id: 1, name: "  \n " }] })).toEqual([]);
+  });
+
   it("keeps a real character name", () => {
     const narrator = cast.find((member) => member.id === 819);
     expect(narrator?.character).toBe("The Narrator");
@@ -143,5 +147,86 @@ describe("watchProvidersFrom", () => {
   it("drops a provider TMDB sent with no name", () => {
     const providers = watchProvidersFrom(tvProviders, "GB");
     expect(providers).toEqual([]);
+  });
+});
+
+/**
+ * TMDB lists a service's plans and its resellers as services of their own. Each service is
+ * shown once (#701).
+ */
+describe("watchProvidersFrom: each service once", () => {
+  /** The names that come out, for `names` going in, in TMDB's order. */
+  const listed = (...names: string[]) =>
+    watchProvidersFrom(
+      {
+        results: {
+          CA: { flatrate: names.map((name, i) => ({ provider_id: i + 1, provider_name: name })) },
+        },
+      },
+      "CA",
+    ).map((provider) => provider.name);
+
+  it("drops a plan when its service is listed, before or after it", () => {
+    expect(listed("Netflix", "Netflix Standard with Ads")).toEqual(["Netflix"]);
+    expect(listed("Netflix Standard with Ads", "Crave", "Netflix")).toEqual(["Crave", "Netflix"]);
+  });
+
+  it.each([
+    "Amazon Channel",
+    "Apple TV channel",
+    "Roku Premium Channel",
+    "Standard with Ads",
+    "Basic with Ads",
+    "with Ads",
+    "Premium",
+  ])("takes a name ending in ' %s' as a variant, in any case", (suffix) => {
+    expect(listed(`Crave ${suffix}`, "Crave")).toEqual(["Crave"]);
+    expect(listed(`Crave ${suffix.toUpperCase()}`, "Crave")).toEqual(["Crave"]);
+    expect(listed(`Crave ${suffix.toLowerCase()}`, "Crave")).toEqual(["Crave"]);
+  });
+
+  it("keeps a reseller alone under its own full name", () => {
+    expect(listed("Starz Amazon Channel")).toEqual(["Starz Amazon Channel"]);
+  });
+
+  it("keeps the first of two resellers of one service when neither is the service", () => {
+    expect(listed("Starz Roku Premium Channel", "Crave", "Starz Amazon Channel")).toEqual([
+      "Starz Roku Premium Channel",
+      "Crave",
+    ]);
+  });
+
+  it("reads + as Plus", () => {
+    expect(listed("Paramount+ Amazon Channel", "Paramount Plus")).toEqual(["Paramount Plus"]);
+    expect(listed("Paramount Plus Apple TV Channel", "Paramount+")).toEqual(["Paramount+"]);
+  });
+
+  it("ignores a space that differs", () => {
+    expect(listed("AcornTV Amazon Channel", "Acorn TV")).toEqual(["Acorn TV"]);
+    expect(listed("Acorn TV", "AcornTV")).toEqual(["Acorn TV"]);
+  });
+
+  it("takes a reseller of a plan as its service", () => {
+    expect(listed("Paramount Plus", "Paramount Plus Premium Apple TV channel")).toEqual([
+      "Paramount Plus",
+    ]);
+  });
+
+  it("keeps services that only look alike", () => {
+    expect(listed("Super Channel", "Super Channel Plus", "Criterion Channel", "Criterion")).toEqual([
+      "Super Channel",
+      "Super Channel Plus",
+      "Criterion Channel",
+      "Criterion",
+    ]);
+  });
+
+  it("keeps a name that is nothing but a plan's words", () => {
+    expect(listed("Premium", " with Ads")).toEqual(["Premium", " with Ads"]);
+  });
+
+  it("drops a name that is only spaces, and leaves an absurdly long one whole", () => {
+    const long = `${"a".repeat(1_000)} Amazon Channel`;
+    expect(listed("   ", "", long)).toEqual([long]);
   });
 });
