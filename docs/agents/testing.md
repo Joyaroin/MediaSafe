@@ -68,6 +68,18 @@
   - **While a read is held** the page never finishes loading, so `goto` waits for `"commit"`. While
     the page streams, React can hold a hidden second copy of a section, so find its text inside
     `main`.
+- **Where to watch, at the browser.** The browser itself asks
+  `GET /api/where-to-watch/<film|show>/<tmdbId>`, so a browser route does see that request and
+  can stand in for the app's answer, with no TMDB behind it. On
+  `page.route("**/api/where-to-watch/**", …)`:
+  - **answers:** `route.fulfill({ json: { services: [{ name, logoPath }], rentOrBuy } })`;
+  - **holds back:** keep the `Route` the handler is given, and `fulfill` it later. The page's
+    `fetch` stays pending until then;
+  - **fails:** `route.fulfill({ status: 500 })` for an error answer, or `route.abort()` for a
+    request that gets none.
+
+  A request no route catches reaches the app, which reads TMDB, so for a made-up title the
+  stand-in above answers it and its `providers` fates apply.
 - **A hold by real touch.** `tests/e2e/gestures.spec.ts`, *a hold takes no press from the
   finger that opened it*, sends touches with CDP's `Input.dispatchTouchEvent`, so Chromium makes
   the lifted finger's `mousedown` and `click` itself. It sends no `contextmenu` for a long press:
