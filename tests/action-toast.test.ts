@@ -176,7 +176,7 @@ describe("a second action — issue #357", () => {
     expect(without).not.toContain("Also mark");
   });
 
-  it("announces only the current offer after replacing a visible one", () => {
+  it("announces only the current offer after replacing a visible one, and once that it can be undone", () => {
     actionToasts.begin().show({ title: "Fargo", undo: UNDO_FARGO });
     expect(renderToStaticMarkup(createElement(ActionToasts))).toContain("Fargo");
 
@@ -184,12 +184,21 @@ describe("a second action — issue #357", () => {
     const markup = renderToStaticMarkup(createElement(ActionToasts));
     expect(markup).not.toContain("Fargo");
     expect(markup.match(/role="status"/g)).toHaveLength(1);
-    expect(markup).toMatch(/role="status"[^>]*><span>Severance\. Watched\.<\/span>/);
+    expect(markup).toMatch(/role="status"[^>]*><span>Severance\. Watched\. You can undo this\.<\/span>/);
+    expect(markup.match(/You can undo this/g)).toHaveLength(1);
     expect(markup.match(/data-undo-bar=/g)).toHaveLength(1);
   });
 });
 
 describe("what the toast says — issue #357", () => {
+  it.each([
+    ["Taken off Comfort shows.", "Severance. Taken off Comfort shows. You can undo this."],
+    ["4 episodes marked", "Severance. 4 episodes marked. You can undo this."],
+  ])("tells a screen reader that %s can be undone, in sentences", (message, spoken) => {
+    actionToasts.begin().show({ title: "Severance", message, undo: () => {} });
+    expect(renderToStaticMarkup(createElement(ActionToasts))).toContain(`<span>${spoken}</span>`);
+  });
+
   it("says Watched unless the write says something else", () => {
     actionToasts.begin().show({ title: "Severance", undo: () => {} });
     expect(renderToStaticMarkup(createElement(ActionToasts))).toContain(">Watched.<");

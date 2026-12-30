@@ -20,7 +20,7 @@ function restoreFocusWhenRemoved(bar: HTMLDivElement | null) {
 }
 
 const BUTTON =
-  "min-h-11 shrink-0 whitespace-nowrap rounded-[var(--radius-full)] px-2 text-note font-semibold hover:bg-ground/10 focus-visible:outline-ground focus-visible:outline-offset-0 sm:px-3";
+  "min-h-11 max-w-full shrink-0 rounded-[var(--radius-full)] px-2 text-note font-semibold hover:bg-ground/10 focus-visible:outline-ground focus-visible:outline-offset-0 sm:px-3";
 
 function UndoBar({ offer }: { readonly offer: RaisedAction }) {
   function run(action: () => void): void {
@@ -35,16 +35,16 @@ function UndoBar({ offer }: { readonly offer: RaisedAction }) {
     <div
       ref={restoreFocusWhenRemoved}
       data-undo-bar=""
-      className="undo-bar pointer-events-auto shrink-0 rounded-[var(--radius-5)] bg-text px-4 pt-3 pb-1 text-ground shadow-[0_16px_40px_rgb(0_0_0/0.25)]"
+      className="undo-bar pointer-events-auto flex shrink-0 flex-col rounded-[var(--radius-5)] bg-text px-4 pt-3 pb-1 text-ground shadow-[0_16px_40px_rgb(0_0_0/0.25)]"
     >
-      <div aria-hidden="true">
+      <div aria-hidden="true" className="min-h-0 overflow-y-auto">
         <p className="line-clamp-2 text-item font-semibold wrap-anywhere">{offer.title}</p>
         {offer.episode ? (
           <p className="line-clamp-2 text-note wrap-anywhere">{offer.episode}</p>
         ) : null}
         <p className="line-clamp-2 text-note wrap-anywhere">{offer.message ?? "Watched."}</p>
       </div>
-      <div className="-mr-1 flex items-center justify-end">
+      <div className="-mr-1 flex shrink-0 flex-wrap items-center justify-end">
         {also ? (
           <button type="button" onClick={() => run(also.run)} className={BUTTON}>
             {also.label}
@@ -69,8 +69,9 @@ export function ActionToasts() {
     actionToasts.get,
     actionToasts.get,
   );
+  const said = (offer?.message ?? "Watched.").replace(/\.$/, "");
   const announcement = offer
-    ? [offer.title, offer.episode, offer.message ?? "Watched."].filter(Boolean).join(". ")
+    ? [offer.title, offer.episode, said, "You can undo this."].filter(Boolean).join(". ")
     : "";
 
   return (

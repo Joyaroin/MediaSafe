@@ -1099,19 +1099,26 @@
   }
 }
 
-/* The flex column spends space on Undo first. Only the failure list can shrink and scroll. */
+/* The flex column spends space on Undo first, and the failure list shrinks and scrolls in what
+   is left. Undo itself stops at the room there is: with large text its words scroll inside it,
+   and its buttons stay whole. */
 .message-stack {
   --message-gap: 12px;
   --message-bottom: var(--tab-bar-height);
   position: fixed;
   inset-inline: 0;
   bottom: var(--message-bottom);
-  max-height: calc(100dvh - var(--message-bottom) - var(--message-gap));
+  --message-room: calc(100dvh - var(--message-bottom) - var(--message-gap));
+  max-height: var(--message-room);
   z-index: 40;
   display: flex;
   flex-direction: column;
   gap: var(--message-gap);
   pointer-events: none;
+}
+
+.undo-bar {
+  max-height: calc(var(--message-room) - var(--message-gap));
 }
 
 @media (width < 64rem) {
