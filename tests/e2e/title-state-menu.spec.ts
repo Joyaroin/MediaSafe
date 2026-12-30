@@ -40,7 +40,6 @@ async function holdNextAction(page: Page) {
         await answer();
       } finally {
         release();
-        await page.unroute("**/*", hold);
       }
     }
     return {
