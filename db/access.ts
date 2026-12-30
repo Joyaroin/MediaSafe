@@ -1430,7 +1430,7 @@ export async function applyImportChunk(
  */
 const APP_WATCH_SOURCE = "app";
 
-/** Serialize title-page watch writes across tabs before testing whether a row exists. */
+/** Locks the entry's row until the transaction ends. */
 async function lockWatchEntry(
   userId: UserId,
   libraryEntryId: string,
@@ -1480,7 +1480,7 @@ export interface RecordWatchParams {
   readonly onlyIfUnwatched?: boolean;
 }
 
-/** Whether the click wrote a new watch, or found a retry of one already there. */
+/** Whether the click wrote a new watch. */
 export interface RecordWatchOutcome {
   readonly recorded: boolean;
 }
