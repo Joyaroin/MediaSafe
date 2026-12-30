@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
 import { MENU_ITEM, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/app/buttons";
@@ -202,6 +202,13 @@ export function HeroState({
     };
   }, [open]);
 
+  /* A new state has other items, so the open menu closes and the state takes the focus. */
+  useLayoutEffect(() => {
+    if (!menu.current?.matches(":popover-open")) return;
+    menu.current.hidePopover();
+    trigger.current?.focus({ preventScroll: true });
+  }, [state]);
+
   function close(returnFocus = false) {
     menu.current?.hidePopover();
     if (returnFocus) trigger.current?.focus({ preventScroll: true });
@@ -254,22 +261,33 @@ export function HeroState({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={id}
-        onClick={() => menu.current?.matches(":popover-open") ? close(true) : show()}
+        // The menu's own button, so a press on it isn't one outside, which would close the menu
+        // before the click asks whether it is open. The click then does the toggling.
+        popoverTarget={id}
+        onClick={(event) => {
+          event.preventDefault();
+          if (menu.current?.matches(":popover-open")) close(true);
+          else show();
+        }}
         onKeyDown={(event) => {
           if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
           event.preventDefault();
           show(event.key === "ArrowUp");
         }}
-        className={`flex min-h-[44px] max-w-full -ml-2 items-center gap-2 rounded-[var(--radius-4)] px-2 text-left text-item font-semibold text-text hover:quiet-fill ${open ? "quiet-fill" : ""}`}
+        className={`flex min-h-[44px] max-w-[calc(100%+1rem)] -ml-2 items-center gap-[8px] rounded-[var(--radius-4)] px-2 text-left text-item font-semibold text-text hover:quiet-fill ${open ? "quiet-fill" : ""}`}
       >
         <span
           aria-hidden="true"
-          className={`size-2 shrink-0 rounded-[var(--radius-full)] ${state === "watching" ? HOW_FAR_YOU_ARE.fill : "bg-dim"}`}
+          className={`size-[8px] shrink-0 rounded-[var(--radius-full)] ${state === "watching" ? HOW_FAR_YOU_ARE.fill : "bg-dim"}`}
         />
-        <span>{stateLabel(kind, state)}</span>
-        <svg aria-hidden="true" viewBox="0 0 12 12" className="size-3 shrink-0" fill="none">
-          <path d="m2 4 4 4 4-4" stroke="currentColor" strokeWidth="1.5" />
-        </svg>
+        {/* The chevron is set in the line, so with a large font on a small phone it goes under
+            the word, and the word is never split. */}
+        <span>
+          {stateLabel(kind, state)}
+          <svg aria-hidden="true" viewBox="0 0 12 12" className="ml-[8px] inline-block size-3 align-middle" fill="none">
+            <path d="m2 4 4 4 4-4" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+        </span>
       </button>
       <div
         id={id}

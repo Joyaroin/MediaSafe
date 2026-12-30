@@ -178,6 +178,93 @@ test("keyboard, outside press and larger type keep the menu usable", async ({ pa
   await hitArea(remove);
 });
 
+for (const { press, width } of [{ press: "tap", width: 390 }, { press: "click", width: 1360 }] as const) {
+  test.describe(`by ${press} at ${width}`, () => {
+    test.use({ hasTouch: press === "tap", viewport: { width, height: 844 } });
+
+    test("a second press on the state closes its menu, and a third opens it", async ({ page, tmdb }) => {
+      const userId = await signIn(page);
+      const show = await seedShowWithSeason(userId, { episodes: 3, watched: [1], tmdbId: tmdb().tmdbId });
+      await page.goto(titlePath(show));
+      const stop = menu(page).getByRole("menuitem", { name: "Stop watching" });
+      for (let round = 0; round < 2; round++) {
+        await stateButton(page)[press]();
+        await expect(stop).toBeFocused();
+        await stateButton(page)[press]();
+        await expect(stateButton(page)).toBeFocused();
+        await expect(menu(page)).toBeHidden();
+        await expect(stateButton(page)).toHaveAttribute("aria-expanded", "false");
+      }
+    });
+  });
+}
+
+test("with a large font the state's word is whole and nothing in its button passes the edge", async ({ page, tmdb }) => {
+  const userId = await signIn(page);
+  const show = (options: Partial<Parameters<typeof seedShowWithSeason>[1]>) =>
+    seedShowWithSeason(userId, { episodes: 3, watched: [1], tmdbId: tmdb().tmdbId, ...options });
+  const titles = [
+    ["Dropped", await show({ abandoned: true })],
+    ["Watching", await show({})],
+    ["Waiting for new episodes", await show({ watched: [1, 2, 3] })],
+  ] as const;
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Page.enable");
+  const faults: string[] = [];
+  for (const font of [24, 32]) {
+    // The browser's own setting, as in `type.spec.ts`.
+    await devtools.send("Page.setFontSizes", { fontSizes: { standard: font, fixed: font } });
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const [word, title] of titles) {
+        await page.goto(titlePath(title));
+        await expect(stateButton(page)).toHaveText(word);
+        const drawn = await stateButton(page).evaluate((button) => {
+          const range = document.createRange();
+          const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode() as Text;
+          const split = [...text.data.matchAll(/\S+/g)].filter(({ 0: one, index }) => {
+            range.setStart(text, index);
+            range.setEnd(text, index + one.length);
+            return range.getClientRects().length > 1;
+          });
+          const rights = [button, ...button.querySelectorAll("*")].map((one) => one.getBoundingClientRect().right);
+          return {
+            font: getComputedStyle(document.documentElement).fontSize,
+            split: split.map(([one]) => one),
+            past: Math.ceil(Math.max(...rights) - document.documentElement.clientWidth),
+          };
+        });
+        expect(drawn.font).toBe(`${font}px`);
+        const where = `${word}, ${font}px at ${width}`;
+        if (drawn.split.length > 0) faults.push(`${where}: split ${drawn.split}`);
+        if (drawn.past > 0) faults.push(`${where}: ${drawn.past}px past the edge`);
+      }
+    }
+  }
+  expect(faults).toEqual([]);
+});
+
+test("a state that changes under the open menu closes it and takes the focus", async ({ page, tmdb }) => {
+  const userId = await signIn(page);
+  const show = await seedShowWithSeason(userId, {
+    episodes: 3, watched: [1, 2], inProduction: false, tmdbId: tmdb().tmdbId,
+  });
+  await page.goto(titlePath(show));
+  const mark = content(page).getByRole("region", { name: "Episodes" })
+    .getByRole("button", { name: /^Mark Season 1, Episode 3/ });
+  const pending = await pressHeld(page, mark, show);
+  await stateButton(page).press("ArrowDown");
+  await expect(menu(page).getByRole("menuitem", { name: "Stop watching" })).toBeFocused();
+  await allow(page, pending);
+  await expect(stateButton(page)).toHaveText("Finished");
+  await expect(stateButton(page)).toBeFocused();
+  await expect(menu(page)).toBeHidden();
+
+  await stateButton(page).press("ArrowDown");
+  await expect(menu(page).getByRole("menuitem")).toHaveCount(1);
+  await expect(menu(page).getByRole("menuitem", { name: /Remove/ })).toBeFocused();
+});
+
 test("Stop waits for its answer while a new tick is pressed, then the menu uses the landed state", async ({ page, tmdb }) => {
   const userId = await signIn(page);
   const show = await seedShowWithSeason(userId, { episodes: 2, watched: [1], tmdbId: tmdb().tmdbId });
@@ -245,9 +332,8 @@ test("a film reopened during a save cannot record the same press twice", async (
   await expect(menu(page).getByRole("menuitem")).toHaveCount(1);
   await allow(page, pending);
   await expect(stateButton(page)).toHaveText("Watched");
-  await expect(menu(page)).toBeVisible();
-  await page.keyboard.press("Escape");
   await expect(menu(page)).toBeHidden();
+  await expect(stateButton(page)).toBeFocused();
   await stateButton(page).click();
   await expect(menu(page).getByRole("menuitem", { name: "Mark as not watched" })).toBeEnabled();
   await menu(page).getByRole("menuitem", { name: /Remove/ }).click();
@@ -349,7 +435,8 @@ for (const seed of [713, 714, 715, 716, 717]) {
           const rejected = tab.waitForEvent("requestfailed", (request) => request === route.request);
           await route.abort();
           await rejected;
-          // A repeated lost mark keeps the same key and may have no active toast after Dismiss.
+          // Every one of these was dismissed below, so each lost press raises its own again.
+          await expect(failure(tab)).not.toHaveCount(0);
           await stateButton(tab).click();
           await expect(menu(tab).getByRole("menuitem", { name: /Remove/ })).toBeEnabled();
           await tab.keyboard.press("Escape");
