@@ -113,15 +113,17 @@ export type AddTitleToListActionOutcome =
   | { readonly ok: true; readonly added: boolean }
   | { readonly ok: false; readonly reference: string | null };
 
+/** `place` is a take-off's Undo's: where the title goes back in. Without it, at the end. */
 export async function addTitleToListAction(
   listId: string,
   titleId: string,
+  place?: number,
 ): Promise<AddTitleToListActionOutcome> {
   const userId = await requireUserId();
   let added: boolean;
 
   try {
-    added = (await addTitleToList(userId, listId, titleId)).added;
+    added = (await addTitleToList(userId, listId, titleId, undefined, place)).added;
   } catch (error) {
     return { ok: false, reference: referenceFor(error, { surface: "lists" }) };
   }
