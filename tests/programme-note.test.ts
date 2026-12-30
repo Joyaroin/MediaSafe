@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { ProgrammeNoteEpisodes } from "@/app/(signed-in)/library/programme-note-episodes";
+import { titleNameSize } from "@/app/(signed-in)/library/name-size";
 import { TitleHero } from "@/app/(signed-in)/library/title-hero";
 import type { EpisodeDetail } from "@/db/access";
 
@@ -394,6 +395,19 @@ describe("the title page's head", () => {
     ]);
 
     expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it("writes the name's size into the server's markup, so no script measures it", () => {
+    expect(hero()).toContain(`style="--name-size:${titleNameSize("Severance")}"`);
+    expect(titleNameSize("Severance")).toContain("100cqw");
+    expect(hero({ name: "Mindhunter: Homecoming Four" })).toContain(
+      `style="--name-size:1.625rem"`,
+    );
+  });
+
+  it("keeps a Korean name's words whole", () => {
+    expect(hero({ name: "오징어 게임" })).toContain("max-lg:break-keep");
+    expect(hero()).not.toContain("break-keep");
   });
 
   it("keeps a dropped title's line about how it clears, under its state", () => {

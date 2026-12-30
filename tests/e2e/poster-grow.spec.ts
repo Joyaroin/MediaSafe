@@ -820,7 +820,7 @@ test.describe("the arriving page fades in under the poster, not over it", () => 
 
     /* The words beside the arriving page's poster, which would show if they were drawn on
        top of the copy. */
-    const words = (await page.locator("main h1").locator("xpath=..").boundingBox())!;
+    const words = (await page.locator("main h1").locator("xpath=../..").boundingBox())!;
     const overlap = (box: Box): number =>
       Math.min(
         Math.min(box.x + box.width, words.x + words.width) - Math.max(box.x, words.x),
