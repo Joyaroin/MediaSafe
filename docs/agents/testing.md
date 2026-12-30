@@ -59,7 +59,8 @@
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere
-  will do: `http://e2e@localhost:<port>/1`.
+  will do: `http://e2e@localhost:<port>/1`. A failed read on the server also needs `SENTRY_DSN`
+  when the server starts, or it has no id.
 - **CI** (`ci.yml`): typecheck, lint, build, route manifest, fixture archive, conversion mapping,
   corners, cache handler, squawk, and the colour and timing rules (`tests/contrast.test.ts`,
   `tests/motion-timing.test.ts`), which need no database. **It does not run the full suite, so the

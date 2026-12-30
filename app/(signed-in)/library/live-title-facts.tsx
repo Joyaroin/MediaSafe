@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { FAILURE_SECTION } from "@/errors/failure-treatment";
 import { ReferenceLine } from "@/errors/reference-line";
@@ -11,7 +11,7 @@ import type { WhereToWatch } from "@/tmdb/live-facts";
 import type { TitleKind } from "@/tmdb/mirror";
 import { LIVE_FACT_FAILURE } from "./live-fact-copy";
 import { PROGRAMME_NOTE_SECTION, SYNOPSIS_PROSE } from "./programme-note-section";
-import { answerToRetry, phaseOf, type Phase } from "./retry-answer";
+import { answerToRetry, endVisit, phaseOf, type Phase } from "./retry-answer";
 import { Credits, WhereToWatchLine, castHeading } from "./title-credits";
 import {
   titleCastAndCrewAction,
@@ -171,11 +171,14 @@ const NESTED_SECTION = "mt-5";
  * `initial` seeds `phase` at mount and nothing after — every caller keys this component
  * (or the component that owns it) by title, so a new title is a new mount with its own
  * `initial`, not a prop change an existing instance would have to reconcile. `loading` is
- * reached only from `retry`, a reader's own action; there is no `useEffect` here, because
- * no fetch is made on the component's own account.
+ * reached only from `retry`, a reader's own action: no fetch is made on the component's own
+ * account. The one `useEffect` ends the visit's retries when the page goes, and with it all
+ * three facts.
  */
 function useLiveFact<T>(initial: Outcome<T>, refetch: () => Promise<Outcome<T>>) {
   const [phase, setPhase] = useState<Phase<T>>(() => phaseOf(initial));
+
+  useEffect(() => endVisit, []);
 
   function retry() {
     setPhase({ kind: "loading" });

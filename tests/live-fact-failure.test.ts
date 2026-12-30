@@ -9,7 +9,7 @@ import {
   WHERE_TO_WATCH_FAILURE,
 } from "@/app/(signed-in)/library/live-fact-copy";
 import type { Outcome } from "@/app/(signed-in)/library/live-facts";
-import { RETRY_LIMIT_MS, answerToRetry } from "@/app/(signed-in)/library/retry-answer";
+import { RETRY_LIMIT_MS, answerToRetry, endVisit } from "@/app/(signed-in)/library/retry-answer";
 import { TMDB_REQUEST_TIMEOUT_MS } from "@/tmdb/request-limit";
 
 /**
@@ -204,5 +204,26 @@ describe("a Try again ends in an answer or in failed", () => {
 
     await pass(RETRY_LIMIT_MS);
     expect(two.ended).toEqual(NO_ANSWER);
+  });
+
+  it("asks the next page's at once, and never the ones still waiting on the page left", async () => {
+    const [hung, second, third, next] = [request(), request(), request(), request()];
+    retry(hung.ask);
+    const waiting = [retry(second.ask), retry(third.ask)];
+    await pass(1_000);
+    endVisit();
+
+    const after = retry(next.ask);
+    await pass(0);
+    expect(next.ask).toHaveBeenCalledTimes(1);
+    next.answer(ANSWER);
+    await pass(0);
+    expect(after.ended).toEqual(ANSWER);
+
+    // Past every turn the two would have had.
+    await pass(3 * RETRY_LIMIT_MS);
+    expect(second.ask).not.toHaveBeenCalled();
+    expect(third.ask).not.toHaveBeenCalled();
+    expect(waiting.map((state) => state.ended)).toEqual([NO_ANSWER, NO_ANSWER]);
   });
 });

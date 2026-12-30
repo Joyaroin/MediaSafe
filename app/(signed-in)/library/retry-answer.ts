@@ -23,21 +23,36 @@ export function phaseOf<T>(outcome: Outcome<T>): Phase<T> {
 /** The read's own limit on the server, and four seconds for the way there and back. */
 export const RETRY_LIMIT_MS = TMDB_REQUEST_TIMEOUT_MS + 4_000;
 
-/** The retry asked last. */
-let lastRetry: Promise<unknown> = Promise.resolve();
+/** One visit to a title's page, and the retry it asked last. */
+let visit = { over: false, lastRetry: Promise.resolve() as Promise<unknown> };
+
+/**
+ * The reader left the page: its retries still waiting their turn are never asked, and the
+ * next page's wait for none of them. Coming back to the same title is a new visit.
+ */
+export function endVisit(): void {
+  visit.over = true;
+  visit = { over: false, lastRetry: Promise.resolve() };
+}
 
 /**
  * What `ask` answers, or a failure when its request is lost or nothing has come back within
  * `RETRY_LIMIT_MS`. An answer after that is never seen. A redirect to sign-in rejects.
  *
- * One retry is asked at a time, and its limit starts when it is asked: Next sends a page's
- * server actions one after another, so one asked alongside another would spend its limit
- * waiting.
+ * A visit's retries are asked one at a time, and each one's limit starts when it is asked:
+ * Next sends a page's server actions one after another, so one asked alongside another would
+ * spend its limit waiting. That holds only while the one before is answered. One that ran out
+ * of time still holds Next's queue, so the retry after it spends its limit unsent, until the
+ * lost request ends or the reader leaves the page.
  */
 export function answerToRetry<T>(ask: () => Promise<Outcome<T>>): Promise<Outcome<T>> {
-  const answer = lastRetry.then(() => withinLimit(ask));
+  const asked = visit;
+  const answer = asked.lastRetry.then(
+    (): Outcome<T> | Promise<Outcome<T>> =>
+      asked.over ? { ok: false, reference: null } : withinLimit(ask),
+  );
   // For the next one's turn alone: this one's failure is the caller's.
-  lastRetry = answer.catch(() => undefined);
+  asked.lastRetry = answer.catch(() => undefined);
   return answer;
 }
 

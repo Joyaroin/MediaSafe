@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { expect, type Locator, type Page, type Route } from "@playwright/test";
 
-import { test, type Choices } from "./support/fake-title";
+import { test, type Choices, type FakeTitle } from "./support/fake-title";
 import { seedFilm } from "./support/fixture-film";
 import { seedShowWithSeason } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
@@ -707,6 +707,99 @@ test("a Try again that is never answered ends in the failed line, whatever lands
   await page.unroute("**/titles/**");
   await tryAgain(page).click();
   await expect(service(page, "Netflix")).toBeVisible(WAIT);
+});
+
+/** To the library by the tab bar, so the app stays and only the page goes. */
+async function leaveForLibrary(page: Page): Promise<void> {
+  await page.locator('nav.phone-tab-bar a[href="/library"]').click();
+  await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible(WAIT);
+}
+
+/** Holds every retry made from the page at `url`, and says which. */
+async function holdRetriesFrom(page: Page, url: string): Promise<Route[]> {
+  const held: Route[] = [];
+  await page.route(`**${url}`, async (route) => {
+    if (route.request().method() === "POST") held.push(route);
+    else await route.fallback();
+  });
+  return held;
+}
+
+/** Presses the line's *Try again*, which reaches TMDB well inside a held one's 12 s. */
+async function askedAtOnce(page: Page, title: FakeTitle): Promise<void> {
+  await expect(tryAgain(page)).toBeVisible(WAIT);
+  await ready(tryAgain(page));
+  const before = title.asked("providers");
+  await tryAgain(page).click();
+  await expect.poll(() => title.asked("providers"), { timeout: 5_000 }).toBe(before + 1);
+}
+
+for (const waitingToo of [false, true]) {
+  test(`a held Try again${waitingToo ? ", with two more waiting," : ""} does not follow the reader to another title`, async ({
+    page,
+    context,
+    tmdb,
+  }) => {
+    // An account of its own: the library is cached for the one the other tests share.
+    const reader = await seedFixtureSession();
+    await context.addCookies([{ ...reader.cookie, domain: "localhost" }]);
+    await artwork(page);
+    const left = tmdb({ providers: "fails once", credits: "fails once", details: "fails once" });
+    const next = tmdb({ providers: "fails once" });
+    const inLibrary = ({ tmdbId }: FakeTitle) =>
+      seedShowWithSeason(reader.userId, { episodes: 2, watched: [1], tmdbId });
+    const leftUrl = `/titles/${(await inLibrary(left)).libraryEntryId}`;
+    const { titleName } = await inLibrary(next);
+    const held = await holdRetriesFrom(page, leftUrl);
+
+    await page.goto(leftUrl);
+    const others = ["Synopsis", "Cast & crew"].map((heading) =>
+      section(page, heading).getByRole("button", { name: "Try again" }),
+    );
+    for (const button of [tryAgain(page), ...others]) {
+      await expect(button).toBeVisible(WAIT);
+      await ready(button);
+    }
+    await tryAgain(page).click();
+    await expect.poll(() => held.length, WAIT).toBe(1);
+    const asked = Date.now();
+    if (waitingToo) {
+      for (const button of others) await button.click();
+      await expect(waiting(page, "Synopsis")).toBeVisible();
+      await expect(waiting(page, "Cast & crew")).toBeVisible();
+    }
+
+    await leaveForLibrary(page);
+    await page.getByRole("button", { name: titleName }).click();
+    await expect(page.getByRole("heading", { level: 1, name: titleName })).toBeVisible(WAIT);
+    await askedAtOnce(page, next);
+    await expect(service(page, "Netflix")).toBeVisible(WAIT);
+
+    if (!waitingToo) return;
+    // Past the held one's 12 s, when the others' turn would have come.
+    await page.waitForTimeout(asked + 14_000 - Date.now());
+    expect([left.asked("details"), left.asked("credits")]).toEqual([1, 1]);
+  });
+}
+
+test("a title come back to is a new visit, on a title that isn't in the library too", async ({
+  page,
+  tmdb,
+}) => {
+  await artwork(page);
+  const film = tmdb({ providers: "fails" });
+  const url = `/catalogue/film/${film.tmdbId}`;
+  const held = await holdRetriesFrom(page, url);
+  await page.goto(url);
+  await expect(tryAgain(page)).toBeVisible(WAIT);
+  await ready(tryAgain(page));
+  await tryAgain(page).click();
+  await expect.poll(() => held.length, WAIT).toBe(1);
+
+  await leaveForLibrary(page);
+  await page.unroute(`**${url}`);
+  await page.goBack();
+  await askedAtOnce(page, film);
 });
 
 for (const [read, heading] of [
