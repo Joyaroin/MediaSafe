@@ -134,7 +134,10 @@ test.describe("swipe a row to mark", () => {
 test.describe("paint to mark", () => {
   // Tall enough that the whole season is on screen at once: a stroke is drawn over rows the
   // reader can see, and a mouse cannot press outside the viewport.
-  test.use({ viewport: { width: 1280, height: 1800 } });
+  test.use({
+    viewport: { width: 1280, height: 1800 },
+    contextOptions: { reducedMotion: "reduce" },
+  });
 
   const episodes = (page: Page) => page.getByRole("region", { name: "Episodes" });
   const tick = (page: Page, episode: number) =>
@@ -149,14 +152,17 @@ test.describe("paint to mark", () => {
 
   async function paint(page: Page, from: number, through: number) {
     await episodeRow(page, through).scrollIntoViewIfNeeded();
-    const start = (await tick(page, from).boundingBox())!;
+    const startTick = tick(page, from);
+    await expect(episodeRow(page, from)).toContainText("Up next");
+    await startTick.click({ trial: true });
+    const start = (await startTick.boundingBox())!;
     const last = (await episodeRow(page, through).boundingBox())!;
     await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
     await page.mouse.down();
-    await expect(tick(page, from).locator("[data-hold-ring]")).toHaveCount(1);
-    await expect(tick(page, from)).toHaveAttribute("data-painting", "");
+    await expect(startTick.locator("[data-hold-ring]")).toHaveCount(1);
+    await expect(startTick).toHaveAttribute("data-painting", "");
     await page.mouse.move(start.x + start.width / 2, last.y + last.height / 2, { steps: 16 });
-    await expect(episodeRow(page, through).locator(".bg-text").first()).toBeVisible();
+    await expect(tick(page, through).locator(".bg-text")).toBeVisible();
     await page.mouse.up();
   }
 

@@ -228,14 +228,27 @@ test("renaming a list to a name already taken says so in text, with the sign", a
 });
 
 test("the take-off cross turns danger under a pointer, in both list views", async ({ page }) => {
-  await page.goto(`/titles/${show.libraryEntryId}`);
-  await page.getByRole("button", { name: /^List: add / }).click();
-  const added = page.waitForResponse((response) => response.request().method() === "POST");
-  await page.getByRole("dialog").getByRole("button", { name: `Add to ${LIST}` }).click();
-  await added;
+  const session = await seedFixtureSession();
+  await page.context().addCookies([{ ...session.cookie, domain: "localhost" }]);
+  const listName = "Undo list";
+  const titles = await Promise.all([
+    seedShowWithSeason(session.userId, { name: "First show", episodes: 2, watched: [1] }),
+    seedShowWithSeason(session.userId, { name: "Second show", episodes: 2, watched: [1] }),
+  ]);
+  await page.goto("/lists");
+  await page.getByRole("textbox", { name: "List name" }).fill(listName);
+  await page.getByRole("button", { name: "New list" }).click();
+  await expect(page.getByRole("link", { name: new RegExp(listName) })).toBeVisible();
+  for (const title of titles) {
+    await page.goto(`/titles/${title.libraryEntryId}`);
+    await page.getByRole("button", { name: /^List: add / }).click();
+    const added = page.waitForResponse((response) => response.request().method() === "POST");
+    await page.getByRole("dialog").getByRole("button", { name: `Add to ${listName}` }).click();
+    await added;
+  }
 
-  await openList(page, LIST);
-  const takeOff = page.getByRole("button", { name: `Take ${show.titleName} off this list` });
+  await openList(page, listName);
+  const takeOff = page.getByRole("button", { name: "Take First show off this list" });
   const cross = takeOff.locator("svg");
   for (const view of ["Icons", "List"]) {
     await page.getByRole("button", { name: view, exact: true }).click();
@@ -245,10 +258,28 @@ test("the take-off cross turns danger under a pointer, in both list views", asyn
     await expect(cross).toHaveCSS("stroke", await token(takeOff, "danger"));
   }
 
-  await takeOff.click();
   const bar = page.locator("[data-undo-bar]");
+  const first = page.getByRole("button", { name: "Reorder First show, position 1 of 2" });
+  const second = page.getByRole("button", { name: "Reorder First show, position 2 of 2" });
+  await expect(first).toBeVisible();
+  const restore = await dropActions(page);
+  await takeOff.click();
+  const alert = page.getByRole("alert").filter({ hasText: "That did not save" });
+  await expect(alert).toHaveCount(1);
+  await expect(alert).toContainText("First show");
+  await expect(first).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  await restore();
+
+  const reordered = page.waitForResponse((response) => response.request().method() === "POST");
+  await first.press("ArrowDown");
+  await reordered;
+  await expect(second).toBeVisible();
+
+  await alert.getByRole("button", { name: "Try again" }).click();
   await expect(takeOff).toHaveCount(0);
-  await expect(bar).toContainText(`Taken off ${LIST}.`);
+  await expect(bar).toContainText(`Taken off ${listName}.`);
+  await expect(alert).toHaveCount(0);
   const responses: string[] = [];
   page.on("response", (response) => {
     if (response.request().method() === "POST") responses.push(response.url());
@@ -260,7 +291,7 @@ test("the take-off cross turns danger under a pointer, in both list views", asyn
   // The add and the move back each send a write.
   await expect.poll(() => responses.length).toBe(2);
   await page.reload();
-  await expect(takeOff).toBeVisible();
+  await expect(second).toBeVisible();
 });
 
 async function expectDestructive(page: Page, button: Locator) {
@@ -941,6 +972,9 @@ test("Undo keeps its room while failed saves scroll", async ({ page }) => {
 
 test("Undo clears the desktop selection bar and restores keyboard focus on expiry", async ({ page }) => {
   test.setTimeout(60_000);
+  const session = await seedFixtureSession();
+  await page.context().addCookies([{ ...session.cookie, domain: "localhost" }]);
+  const show = await seedShowWithSeason(session.userId, { episodes: 3, watched: [1] });
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
   await page.goto(`/titles/${show.libraryEntryId}`);
@@ -954,8 +988,9 @@ test("Undo clears the desktop selection bar and restores keyboard focus on expir
   await mark.click();
   await expect(bar).toContainText(show.titleName);
   await primary.click();
-  await page.getByRole("link", { name: /see all/ }).first().click();
-  const cell = page.getByRole("button", { name: new RegExp(show.titleName) });
+  await page.getByRole("link", { name: /in Watching, see all/i }).click();
+  const cell = page.getByRole("button", { name: show.titleName, exact: true });
+  await cell.click({ trial: true });
   await expect(cell).toBeVisible();
   const cellBox = (await cell.boundingBox())!;
   await page.mouse.move(cellBox.x + cellBox.width / 2, cellBox.y + cellBox.height / 2);
