@@ -214,6 +214,12 @@ export interface WatchMarks {
   /** This episode's shared view, or `null` if no surface has ever shown it. */
   read(subject: WatchSubject): WatchMarkView | null;
   /**
+   * Whether any save of this title is still unanswered, one waiting its turn included. Not the
+   * same as an episode being `pending`: the first answer clears that while a second attempt at
+   * the same save is still out.
+   */
+  saving(libraryEntryId: string): boolean;
+  /**
    * Record a watch — or join the one already outstanding for this episode.
    *
    * `onAttempt` is called as each attempt starts, the toast's *Try again* included, and
@@ -375,6 +381,22 @@ export function createWatchMarks({
     string,
     { key: string | null; raised: WriteFailureHandle | null }
   >();
+  /** How many of each title's saves are unanswered. A title with none has no entry. */
+  const unanswered = new Map<string, number>();
+
+  /** Every write goes to the server through here, so `saving` can't miss one. The count is down
+   *  before the write's own caller hears the answer: this listens first. */
+  function send<Outcome>(libraryEntryId: string, write: () => Promise<Outcome>): Promise<Outcome> {
+    const sent = write();
+    unanswered.set(libraryEntryId, (unanswered.get(libraryEntryId) ?? 0) + 1);
+    const answered = () => {
+      const left = unanswered.get(libraryEntryId)! - 1;
+      if (left === 0) unanswered.delete(libraryEntryId);
+      else unanswered.set(libraryEntryId, left);
+    };
+    sent.then(answered, answered);
+    return sent;
+  }
 
   function ensure(subject: WatchSubject, initial: WatchMarkView): Mark {
     const id = idOf(subject);
@@ -829,7 +851,7 @@ export function createWatchMarks({
     sourceKey: string,
   ): Promise<WatchActionOutcome> {
     try {
-      return await writer.record({ ...subject, sourceKey });
+      return await send(subject.libraryEntryId, () => writer.record({ ...subject, sourceKey }));
     } catch (error) {
       rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "record-watch" }) };
@@ -839,7 +861,7 @@ export function createWatchMarks({
   /** The same wrapper as `record` above, around the delete. */
   async function removeWatch(subject: WatchSubject): Promise<UnwatchActionOutcome> {
     try {
-      return await writer.remove(subject);
+      return await send(subject.libraryEntryId, () => writer.remove(subject));
     } catch (error) {
       rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "unwatch" }) };
@@ -850,7 +872,7 @@ export function createWatchMarks({
    *  says which of the two deletes failed. */
   async function undoWrite(subject: WatchSubject): Promise<UnwatchActionOutcome> {
     try {
-      return await writer.undo(subject);
+      return await send(subject.libraryEntryId, () => writer.undo(subject));
     } catch (error) {
       rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "undo" }) };
@@ -860,10 +882,12 @@ export function createWatchMarks({
   /** The same wrapper, around a stroke's Undo. */
   async function undoUpToWrite(press: UpToPress): Promise<UnwatchActionOutcome> {
     try {
-      return await writer.undoUpTo({
-        libraryEntryId: press.libraryEntryId,
-        sourceKey: press.sourceKey,
-      });
+      return await send(press.libraryEntryId, () =>
+        writer.undoUpTo({
+          libraryEntryId: press.libraryEntryId,
+          sourceKey: press.sourceKey,
+        }),
+      );
     } catch (error) {
       rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "undo-mark-watched-up-to" }) };
@@ -879,11 +903,13 @@ export function createWatchMarks({
     sourceKey: string,
   ): Promise<MarkWatchedUpToActionOutcome> {
     try {
-      return await writer.recordUpTo({
-        libraryEntryId,
-        upToEpisodeId,
-        sourceKey,
-      });
+      return await send(libraryEntryId, () =>
+        writer.recordUpTo({
+          libraryEntryId,
+          upToEpisodeId,
+          sourceKey,
+        }),
+      );
     } catch (error) {
       rethrowFromWrite(error);
       return {
@@ -915,6 +941,8 @@ export function createWatchMarks({
     read(subject) {
       return marks.get(idOf(subject))?.view ?? null;
     },
+
+    saving: (libraryEntryId) => unanswered.has(libraryEntryId),
 
     mark,
     unwatch,

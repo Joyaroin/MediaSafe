@@ -621,6 +621,7 @@ Tapping always works. A gesture is a shortcut to something a tap already does.
 - Release records the stroke as one write: mark watched up to the last filled episode (the existing path behind `library/mark-up-to.ts` and `mark-up-to-dialog.tsx`). The "Up next" label and raised row move to the first episode after the stroke at once.
 - The shared Undo bar names the show and says "4 episodes marked". One Undo reverses the whole stroke. The latest press owns the bar for six seconds. It sits above failed saves and clears the phone tabs or desktop selection bar.
 - A short hold, or a hold that moves more than the slop before the ring closes, is an ordinary tap or scroll.
+- No stroke starts while a save of that title is unanswered: a mark, an Undo or another stroke. The press is an ordinary tap or scroll until it is.
 - See open questions 2 and 3.
 
 `tests/gesture-rules.test.ts` is the model: keep the decisions in pure functions with a suite, and the pointer handling in a thin binding.

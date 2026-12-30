@@ -33,13 +33,17 @@ const ROWS: readonly PaintRow[] = Array.from({ length: 6 }, (_, index) => ({
 
 describe("where a stroke can start — open question 2", () => {
   it("starts on the Up next episode, and on nothing else", () => {
-    expect(paintStartsOn(upNext)).toBe(true);
-    expect(paintStartsOn(ready)).toBe(false);
-    expect(paintStartsOn(watched)).toBe(false);
+    expect(paintStartsOn(upNext, false)).toBe(true);
+    expect(paintStartsOn(ready, false)).toBe(false);
+    expect(paintStartsOn(watched, false)).toBe(false);
   });
 
   it("does not start on an Up next episode the reader has just marked", () => {
-    expect(paintStartsOn({ ...upNext, watched: true })).toBe(false);
+    expect(paintStartsOn({ ...upNext, watched: true }, false)).toBe(false);
+  });
+
+  it("starts nowhere while a save of the title is unanswered", () => {
+    expect(paintStartsOn(upNext, true)).toBe(false);
   });
 });
 

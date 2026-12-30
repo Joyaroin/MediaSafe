@@ -239,6 +239,7 @@ function SeasonList({
     episodes: currentEpisodes,
     today,
     list,
+    saving: () => watchMarks.saving(libraryEntryId),
     onStroke(_start, through) {
       const to = currentEpisodes[through];
       // The existing write, exactly: *watched up to* the last filled episode — which also

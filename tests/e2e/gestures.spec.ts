@@ -6,6 +6,8 @@ import { and, eq } from "drizzle-orm";
 
 import * as schema from "@/db/schema";
 
+import { HOLD_MS } from "@/app/(signed-in)/library/use-hold-to-select";
+
 import { signIn, withDb } from "./support/ended-session";
 import { seedFixtureSession } from "./support/fixture-session";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
@@ -170,7 +172,37 @@ test.describe("paint to mark", () => {
     await page.mouse.up();
   }
 
-  async function holdWrite(page: Page, field: "upToEpisodeId" | "episodeId") {
+  /** A hold on a tick a stroke can't start from, dragged down the list: nothing begins. */
+  async function paintsNothing(page: Page, from: number, through: number) {
+    await episodeRow(page, through).scrollIntoViewIfNeeded();
+    const held = tick(page, from);
+    await held.click({ trial: true });
+    const start = (await held.boundingBox())!;
+    const last = (await episodeRow(page, through).boundingBox())!;
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await expect(episodes(page).locator("[data-hold-ring]")).toHaveCount(0);
+    await page.waitForTimeout(HOLD_MS + 200);
+    await expect(episodes(page).locator("[data-hold-ring], [data-painting]")).toHaveCount(0);
+    await page.mouse.move(start.x + start.width / 2, last.y + last.height / 2, { steps: 16 });
+    await expect(episodes(page).locator("[data-painting]")).toHaveCount(0);
+    await page.mouse.up();
+  }
+
+  /** The watches of one episode, counted in the database. */
+  const watchesOf = (show: SeededTitle, episodeNo: number) =>
+    withDb(async (db) => {
+      const rows = await db
+        .select({ id: schema.watch.id })
+        .from(schema.watch)
+        .innerJoin(schema.episode, eq(schema.episode.id, schema.watch.episodeId))
+        .where(
+          and(eq(schema.watch.libraryEntryId, show.libraryEntryId), eq(schema.episode.episodeNo, episodeNo)),
+        );
+      return rows.length;
+    });
+
+  async function holdWrite(page: Page, field: "upToEpisodeId" | "episodeId" | "sourceKey") {
     let capture!: (route: Route) => void;
     const captured = new Promise<Route>((resolve) => { capture = resolve; });
     let resume!: (outcome: "continue" | "abort") => void;
@@ -434,10 +466,170 @@ test.describe("paint to mark", () => {
     }
   });
 
+  test("no stroke starts below a mark still saving, so losing the mark records it once at most", async ({
+    page,
+  }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const held = await holdWrite(page, "episodeId");
+    const saves: Request[] = [];
+    page.on("request", (request) => {
+      if (isAction(request)) saves.push(request);
+    });
+    await tick(page, 2).click();
+    await held.captured;
+    await expect(episodeRow(page, 3)).toContainText("Up next");
+    await paintsNothing(page, 3, 5);
+
+    await held.release("abort");
+    await expect(failed(page)).toHaveCount(1);
+    await expect(episodeRow(page, 2)).toContainText("Up next");
+    await expect(bar(page)).toHaveCount(0);
+    expect(saves).toHaveLength(1);
+    const rows = await settledRows(page);
+    const tab = await page.context().newPage();
+    await tab.goto(`/titles/${show.libraryEntryId}`);
+    expect(rows).toEqual(await settledRows(tab));
+    expect(await watchesOf(show, 2)).toBe(0);
+
+    await failed(page).getByRole("button", { name: "Try again" }).click();
+    await expect(failed(page)).toHaveCount(0);
+    await expect(bar(page)).toContainText("Fixture Episode 2");
+    expect(await watchesOf(show, 2)).toBe(1);
+    // Nothing is saving now, so a stroke starts again.
+    await paint(page, 3, 5);
+    await expect(bar(page)).toContainText("3 episodes marked");
+    const after = await settledRows(page);
+    await tab.reload();
+    expect(after).toEqual(await settledRows(tab));
+    expect(await watchesOf(show, 2)).toBe(1);
+  });
+
+  test("while a stroke is saving, a tap on Up next marks one episode, and no second stroke starts", async ({
+    page,
+  }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const stroke = await holdWrite(page, "upToEpisodeId");
+    await paint(page, 2, 4);
+    await stroke.captured;
+    // The first press after the stroke: its own click must not swallow this one.
+    await tick(page, 5).click();
+    await expect(tick(page, 5)).toHaveCount(0);
+    await paintsNothing(page, 6, 8);
+
+    await stroke.release();
+    await expect(bar(page)).toContainText("Fixture Episode 5");
+    const rows = await settledRows(page);
+    await page.reload();
+    expect(rows).toEqual(await settledRows(page));
+    for (const [episode, watches] of [[2, 1], [4, 1], [5, 1], [6, 0]] as const) {
+      expect(await watchesOf(show, episode)).toBe(watches);
+    }
+  });
+
+  test("while a stroke's Undo is saving, a tap below still marks one episode, and no stroke starts", async ({
+    page,
+  }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const stroke = await holdWrite(page, "upToEpisodeId");
+    await paint(page, 2, 4);
+    await stroke.captured;
+    await bar(page).getByRole("button", { name: /^Undo/ }).click();
+    const undo = await holdWrite(page, "sourceKey");
+    await stroke.release();
+    await undo.captured;
+    await expect(episodeRow(page, 2)).toContainText("Up next");
+    await expect(tick(page, 2)).toBeDisabled();
+    await tick(page, 6).click();
+    await expect(tick(page, 6)).toHaveCount(0);
+    await paintsNothing(page, 7, 8);
+    await tick(page, 7).click();
+    await expect(tick(page, 7)).toHaveCount(0);
+
+    await undo.release();
+    await expect(bar(page)).toContainText("Fixture Episode 7");
+    const rows = await settledRows(page);
+    await page.reload();
+    expect(rows).toEqual(await settledRows(page));
+    for (const [episode, watches] of [[2, 0], [4, 0], [6, 1], [7, 1]] as const) {
+      expect(await watchesOf(show, episode)).toBe(watches);
+    }
+  });
+
+  test("a save that starts under a hold stops it", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1, 4] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
+    const held = await holdWrite(page, "episodeId");
+    const start = tick(page, 5);
+    await episodeRow(page, 7).scrollIntoViewIfNeeded();
+    await start.click({ trial: true });
+    const box = (await start.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    // Another finger, while this one waits for the ring to close.
+    await tick(page, 2).evaluate((button: HTMLButtonElement) => button.click());
+    await held.captured;
+    await page.waitForTimeout(HOLD_MS + 200);
+    await expect(episodes(page).locator("[data-hold-ring], [data-painting]")).toHaveCount(0);
+    await held.release();
+    await expect(bar(page)).toContainText("Fixture Episode 2");
+    await expect(episodes(page).locator("[data-hold-ring], [data-painting]")).toHaveCount(0);
+    await page.mouse.up();
+    await start.click();
+    await expect(start).toHaveCount(0);
+  });
+
+  test.describe("by touch", () => {
+    test.use({ viewport: { width: 390, height: 664 }, hasTouch: true });
+
+    test("a finger held on Up next while a save is out scrolls the page, and its answer starts nothing", async ({
+      page,
+    }) => {
+      const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+      await page.goto(`/titles/${show.libraryEntryId}`);
+      await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
+      const held = await holdWrite(page, "episodeId");
+      const saves: Request[] = [];
+      page.on("request", (request) => {
+        if (isAction(request)) saves.push(request);
+      });
+      await tick(page, 2).click();
+      await held.captured;
+      const target = tick(page, 3);
+      await target.evaluate((button) => button.scrollIntoView({ block: "center" }));
+      await target.click({ trial: true });
+      const box = (await target.boundingBox())!;
+      const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const scrolled = () => page.evaluate(() => window.scrollY);
+      const before = await scrolled();
+
+      const client = await page.context().newCDPSession(page);
+      const touch = (type: string, y?: number) =>
+        client.send("Input.dispatchTouchEvent", {
+          type: type as "touchStart",
+          touchPoints: y === undefined ? [] : [{ x: at.x, y }],
+        });
+      await touch("touchStart", at.y);
+      await held.release();
+      await expect(bar(page)).toContainText("Fixture Episode 2");
+      await page.waitForTimeout(HOLD_MS + 200);
+      await expect(episodes(page).locator("[data-hold-ring], [data-painting]")).toHaveCount(0);
+      for (const dy of [12, 40, 80, 120]) await touch("touchMove", at.y + dy);
+      await expect.poll(scrolled).toBeLessThan(before - 40);
+      await expect(episodes(page).locator("[data-painting]")).toHaveCount(0);
+      await touch("touchEnd");
+      await expect(tick(page, 3)).toBeEnabled();
+      expect(saves).toHaveLength(1);
+    });
+  });
+
   test("random marks, strokes and Undos, answered in any order, end with the list a reload shows", async ({
     page,
   }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(300_000);
     const seed = Number(process.env.UNDO_TEST_SEED ?? 710);
     console.log(`Random press seed: ${seed}`);
     const draw = drawFrom(seed);
@@ -475,7 +667,9 @@ test.describe("paint to mark", () => {
     }
 
     const done = { mark: 0, stroke: 0, undo: 0, undoWhileSaving: 0, bothSaving: 0 };
-    for (let round = 1; round <= 3; round += 1) {
+    const undrawn = () => Object.values(done).includes(0);
+    // Three rounds, and more for a seed that has not drawn every kind of press by then.
+    for (let round = 1; round <= 3 || (round <= 8 && undrawn()); round += 1) {
       // Its own account, because Library's read is kept and these rows are written past it.
       const userId = await signIn(page);
       const shows = [
@@ -506,9 +700,16 @@ test.describe("paint to mark", () => {
           let last = start;
           while (free.includes(last + 1)) last += 1;
           const through = start + draw(last - start + 1);
-          done.stroke += 1;
-          log.push(`${at} paint ${start} to ${through}`);
-          await paint(page, start, through);
+          // The app offers a stroke only while no save of this title is unanswered.
+          const saving = waiting.some((route) =>
+            route.request().postData()!.includes(shows[at]!.libraryEntryId),
+          );
+          log.push(`${at} paint ${start} to ${through}${saving ? ", refused" : ""}`);
+          if (saving) await paintsNothing(page, start, through);
+          else {
+            done.stroke += 1;
+            await paint(page, start, through);
+          }
         } else if (free.length > 0) {
           const number = free[draw(free.length)]!;
           done.mark += 1;
@@ -536,7 +737,7 @@ test.describe("paint to mark", () => {
     }
     console.log(JSON.stringify(done));
     // The seed drew each kind of press, and saves of both shows out at once.
-    for (const count of Object.values(done)) expect(count).toBeGreaterThan(0);
+    expect(undrawn()).toBe(false);
   });
 
   test("a stroke and its bar are not the only way: a tap still marks one episode", async ({

@@ -138,6 +138,7 @@ function harness() {
     recorded,
     answerRecord,
     answerRemove,
+    answerRemoveOne: answerUndo,
     upTo,
     answerUpTo,
     undoneUpTo,
@@ -845,5 +846,49 @@ describe("one title's saves go out in the order they were pressed", () => {
     await expect(lost).rejects.toThrow("lost");
     await settle();
     expect(sent).toEqual(["mark A", "stroke A"]);
+  });
+});
+
+/** What stops a painted stroke from starting: `paint-to-mark.ts`'s `paintStartsOn`. */
+describe("whether any save of a title is unanswered", () => {
+  const { libraryEntryId } = EPISODE;
+  const LOST = { ok: false, reference: "ref-1" } as const;
+  const SAVED = { ok: true } as const;
+
+  it("is so from the press to the answer, for every kind of save, landed or lost", async () => {
+    for (const answer of [SAVED, LOST]) {
+      const h = harness();
+      const press = { libraryEntryId, sourceKey: "key-0", covered: [] };
+      for (const [save, answers] of [
+        [() => h.marks.mark(EPISODE, NAMING), h.answerRecord],
+        [() => h.marks.undo(EPISODE, NAMING), h.answerRemoveOne],
+        [() => h.marks.unwatch(EPISODE, NAMING), h.answerRemove],
+        [() => h.marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING), h.answerUpTo],
+        [() => h.marks.undoUpTo(press, THROUGH_NAMING), h.answerUndoUpTo],
+      ] as const) {
+        expect(h.marks.saving(libraryEntryId)).toBe(false);
+        const saved = save();
+        expect(h.marks.saving(libraryEntryId)).toBe(true);
+        expect(h.marks.saving("entry-2")).toBe(false);
+        answers[0](answer);
+        await saved;
+        expect(h.marks.saving(libraryEntryId)).toBe(false);
+      }
+    }
+  });
+
+  it("stays so while a second attempt at the same save is out, though no episode is pending", async () => {
+    const { marks, answerRecord, surface } = harness();
+    const row = surface(EPISODE);
+    const first = marks.mark(EPISODE, NAMING);
+    const second = marks.mark(EPISODE, NAMING);
+    answerRecord[0](LOST);
+    await first;
+    expect(row.view()).toMatchObject({ watched: false, pending: false });
+    expect(marks.saving(libraryEntryId)).toBe(true);
+
+    answerRecord[1](SAVED);
+    await second;
+    expect(marks.saving(libraryEntryId)).toBe(false);
   });
 });

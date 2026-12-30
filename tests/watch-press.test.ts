@@ -174,3 +174,23 @@ describe("Try again", () => {
     expect(bar()).toBeNull();
   });
 });
+
+describe("the app's own marks send one title's saves in turn", () => {
+  it("holds a second mark of a title until the first is answered, and another title's for nothing", async () => {
+    const libraryEntryId = crypto.randomUUID();
+    void tick({ libraryEntryId, episodeId: "2" }).attempt();
+    void tick({ libraryEntryId, episodeId: "3" }).attempt();
+    await settle();
+    expect(record).toHaveLength(1);
+    void tick().attempt();
+    await settle();
+    expect(record).toHaveLength(2);
+
+    record[0](LOST);
+    await settle();
+    expect(record).toHaveLength(3);
+    record[1]({ ok: true });
+    record[2]({ ok: true });
+    await settle();
+  });
+});
