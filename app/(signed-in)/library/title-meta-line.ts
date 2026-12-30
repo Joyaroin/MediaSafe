@@ -1,8 +1,8 @@
 import type { TitleKind } from "@/tmdb/mirror";
 
 /**
- * `54 min`, `2 h`, `2 h 34 min`: the one way a length is written (issue #711), whatever
- * it is the length of. `null` for one that is unknown or 0, so nothing is printed.
+ * `54 min`, `2 h`, `2 h 34 min`: a length in words (issue #711). It takes minutes and
+ * knows nothing about films. `null` for one that is unknown or 0, so nothing is printed.
  */
 export function lengthInWords(minutes: number | null): string | null {
   if (minutes === null || minutes <= 0) return null;
@@ -45,8 +45,7 @@ export function titleMetaLine(facts: {
 /**
  * The title page's own meta line — *Series · 2 seasons · 2022*, *Film · 1994 · 2 h 34 min*
  * (Charcoal §8.6, §8.7). The kind leads here and nowhere else: a title page is the one
- * place the line stands alone under a name with nothing else saying which kind it is,
- * while Tonight's rail and You's tiles already sit under a heading that does.
+ * place the line stands alone under a name with nothing else saying which kind it is.
  *
  * The seasons are the regular ones among the episodes handed in, so Specials are not
  * counted, and nothing is said when there are none.
