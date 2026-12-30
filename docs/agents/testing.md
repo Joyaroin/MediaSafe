@@ -62,8 +62,9 @@
   will do: `http://e2e@localhost:<port>/1`. A failed read on the server also needs `SENTRY_DSN`
   when the server starts, or it has no id.
 - **CI** (`ci.yml`): typecheck, lint, build, route manifest, fixture archive, conversion mapping,
-  corners, cache handler, squawk, and the colour and timing rules (`tests/contrast.test.ts`,
-  `tests/motion-timing.test.ts`), which need no database. **It does not run the full suite, so the
+  corners, cache handler, squawk, the colour and timing rules (`tests/contrast.test.ts`,
+  `tests/motion-timing.test.ts`), which need no database, and the sign-in gate
+  (`tests/proxy.test.ts`), which needs none either. **It does not run the full suite, so the
   batch's own full run is the proof**, and its result goes on the batch PR. A builder runs the tests
   its ticket names or touches.
 - **TMDB.** The import tests in `tests/e2e/error-treatment.spec.ts` send a file to the server,
