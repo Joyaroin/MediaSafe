@@ -1756,3 +1756,16 @@ describe("a lost Mark season is never silent", () => {
     },
   );
 });
+
+it("a bulk alert's Try again sends nothing during a stroke, and sends after it", async () => {
+  const { marks, failures, upTo, answerUpTo } = harness();
+  const lost = marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
+  answerUpTo[0]({ ok: false, reference: "ref-1" });
+  await lost;
+  const endStroke = marks.startPainting("other-entry")!;
+  onlyToast(failures)!.retry!();
+  expect(upTo).toHaveLength(1);
+  endStroke();
+  onlyToast(failures)!.retry!();
+  expect(upTo.map((one) => one.sourceKey)).toEqual(["key-1", "key-1"]);
+});
