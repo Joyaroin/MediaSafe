@@ -148,9 +148,7 @@ async function pressAndSend(page: Page, button: Locator) {
  */
 async function undoAndSave(page: Page, scope: Locator) {
   const undo = await pressAndSend(page, scope.getByRole("button", { name: /^Undo marking/ }));
-  const answer = (await undo.response())!;
-  expect(answer.ok()).toBe(true);
-  await answer.finished();
+  expect((await undo.response())!.ok()).toBe(true);
 }
 
 /** Holds every write on the wire; `lose()` then fails them all. */
