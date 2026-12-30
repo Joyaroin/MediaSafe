@@ -296,7 +296,7 @@ test.describe("paint to mark", () => {
 
   async function chooseSeason(page: Page, season: number) {
     const chip = page.getByRole("group", { name: "Choose a season" })
-      .getByRole("button", { name: new RegExp(`^Season ${season},`) });
+      .getByRole("button", { name: new RegExp(`^Season ${season}(?:\\s|$)`) });
     await chip.click();
     await expect(chip).toHaveAttribute("aria-pressed", "true");
   }

@@ -531,7 +531,16 @@ function world(draw: Draw, firstEpisodeWatched = false) {
     unanswered: () => out.length,
     titlesOut: () => sent.length,
     count: (title: string, episode: string) => fake.countOf(server, title, episode),
+    bulk: (through: string) => markUpTo("entry-a", through),
   };
+}
+
+async function makePress(game: ReturnType<typeof world>, name: string, answer = false) {
+  const press = (answer ? game.answers() : game.presses()).find((one) => one.name === name);
+  expect(press, name).toBeDefined();
+  press!.run();
+  await flush();
+  expect(game.wrong(), name).toBeNull();
 }
 
 /** One seed: the presses it made, and what was wrong after the last of them. */
@@ -573,17 +582,55 @@ async function play(seed: number) {
 }
 
 describe("the watch store, pressed at random", () => {
+  it("a shared bulk key fills the episode an Unwatch removed between the two saves", async () => {
+    const game = world(() => 0);
+    await makePress(game, "mark season 1 of entry-a");
+    await makePress(game, "unwatch entry-a s1e1");
+    await makePress(game, "mark season 1 of entry-a");
+    expect(game.unanswered()).toBe(3);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(1);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(0);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(1);
+  });
+
+  it("a bulk answer fills a gap after a lost Rewatch and an Undo", async () => {
+    const game = world(() => 0, true);
+    await makePress(game, "rewatch entry-a s1e1");
+    await makePress(game, "lose entry-a's save", true);
+    await makePress(game, "menu undo entry-a s1e1");
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(0);
+    const bulk = game.bulk("s1e2");
+    await flush();
+    expect(game.wrong()).toBeNull();
+    await makePress(game, "answer entry-a", true);
+    await bulk;
+    expect(game.count("entry-a", "s1e1")).toBe(1);
+    expect(game.count("entry-a", "s1e2")).toBe(1);
+  });
+
+  it("a fresh bulk attempt covers the Unwatch after the first bulk save was lost", async () => {
+    const game = world(() => 0, true);
+    await makePress(game, "mark season 1 of entry-a");
+    await makePress(game, "lose entry-a's save", true);
+    expect(game.count("entry-a", "s1e2")).toBe(0);
+    await makePress(game, "unwatch entry-a s1e1");
+    await makePress(game, "mark season 1 of entry-a");
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(0);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(1);
+    expect(game.count("entry-a", "s1e2")).toBe(1);
+  });
+
   it.each(["first", "second"] as const)(
     "ticks once after two lost stroke replies when only the %s stroke committed",
     async (committed) => {
       const game = world(() => 0, true);
-      async function act(name: string, answer = false) {
-        const press = (answer ? game.answers() : game.presses()).find((one) => one.name === name);
-        expect(press, name).toBeDefined();
-        press!.run();
-        await flush();
-        expect(game.wrong(), name).toBeNull();
-      }
+      const act = (name: string, answer = false) => makePress(game, name, answer);
 
       await act("paint entry-a s1e2 to s1e2");
       await act(committed === "first" ? "commit entry-a's save and lose its answer" : "lose entry-a's save", true);

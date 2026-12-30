@@ -273,6 +273,27 @@ describe("recordWatch", () => {
       expect(await watchesOnEpisode(tx, userId, episodeId)).toHaveLength(2);
     }));
 
+  it("a tick on a film with a saved watch is a no-op and does not resume it", () =>
+    inTransaction(async (tx) => {
+      const userId = await seedUser(tx, "film");
+      const { entryId } = await seedFilm(tx, userId);
+      const subject = { libraryEntryId: entryId, episodeId: null };
+      await recordWatch(userId, { ...subject, sourceKey: nextKey() }, tx);
+      await tx.update(libraryEntry).set({ abandonedAt: new Date() }).where(eq(libraryEntry.id, entryId));
+      const abandonedAt = await abandonedAtOf(tx, entryId);
+      expect(abandonedAt).toBeInstanceOf(Date);
+
+      expect(await recordWatch(userId, {
+        ...subject, sourceKey: nextKey(), onlyIfUnwatched: true,
+      }, tx)).toEqual({ recorded: false });
+      expect(await abandonedAtOf(tx, entryId)).toEqual(abandonedAt);
+
+      expect(await recordWatch(userId, {
+        ...subject, sourceKey: nextKey(), onlyIfUnwatched: false,
+      }, tx)).toEqual({ recorded: true });
+      expect(await abandonedAtOf(tx, entryId)).toBeNull();
+    }));
+
   it("does not move progress backwards on a rewatch of an earlier episode, and up next holds", () =>
     inTransaction(async (tx) => {
       const userId = await seedUser(tx, "adham");
