@@ -175,7 +175,64 @@ function world(draw: Draw) {
 
   let minted = 0;
   const failures = createWriteFailureStore();
-  const marks = createWatchMarks({ writer, failures, mintKey: () => `key-${(minted += 1)}` });
+
+  /* A press the store drops changes neither the screen nor what it should show. So each press
+     that must save is checked as it is made: it asks for its own save, and no other. One rightly
+     asks for nothing yet: a stroke's *Undo* while the stroke is unanswered. It reaches the store,
+     and this check, once that answer hands it what to take back, which is checked too. */
+  let dropped: string | null = null;
+  let asked: { save: string; sourceKey: string; outcome: Promise<TitleWriteOutcome> }[] = [];
+  const heard = Object.fromEntries(
+    Object.entries(writer).map(([save, send]) => [
+      save,
+      (params: Record<string, string>) => {
+        const of = params.episodeId ?? params.upToEpisodeId ?? params.sourceKey;
+        const outcome = send(params as never);
+        asked.push({
+          save: `${save} ${key(params.libraryEntryId, of)}`,
+          sourceKey: params.sourceKey,
+          outcome,
+        });
+        return outcome;
+      },
+    ]),
+  ) as unknown as WatchWriter;
+  const store = createWatchMarks({
+    writer: heard,
+    failures,
+    mintKey: () => `key-${(minted += 1)}`,
+  });
+
+  function saves<Answer>(press: () => Answer, ...oneOf: string[]): Answer {
+    asked = [];
+    const answer = press();
+    const got = asked.map((one) => one.save);
+    if (got.length !== 1 || !oneOf.includes(got[0])) {
+      dropped ??= `a press that must save "${oneOf.join('" or "')}" saved ${JSON.stringify(got)}`;
+    }
+    return answer;
+  }
+
+  /** Keys whose answer handed back an Undo: a second press with one is the same save, and has none. */
+  const handed = new Set<string>();
+  const idOf = (one: WatchSubject) => key(one.libraryEntryId, one.episodeId!);
+  const marks: typeof store = {
+    ...store,
+    mark: (on, ...rest) => saves(() => store.mark(on, ...rest), `record ${idOf(on)}`),
+    unwatch: (on, names) => saves(() => store.unwatch(on, names), `remove ${idOf(on)}`),
+    undo: (on, names) => saves(() => store.undo(on, names), `undo ${idOf(on)}`),
+    undoUpTo: (one, names) =>
+      saves(() => store.undoUpTo(one, names), `undoUpTo ${key(one.libraryEntryId, one.sourceKey)}`),
+    async markUpTo(on, ...rest) {
+      const pressing = saves(() => store.markUpTo(on, ...rest), `recordUpTo ${idOf(on)}`);
+      const [save] = asked;
+      const landed = save?.outcome.then(({ ok }) => ok, () => false);
+      const press = await pressing;
+      if (press) handed.add(save.sourceKey);
+      else if ((await landed) && !handed.has(save.sourceKey)) dropped ??= `no Undo for ${idOf(on)}`;
+      return press;
+    },
+  };
 
   const subject = (title: string, episode: string): WatchSubject => ({
     libraryEntryId: title,
@@ -247,10 +304,10 @@ function world(draw: Draw) {
   /* What `main` gets wrong with no save lost, held back while the switch is off (#757). */
 
   /**
-   * A *watched up to* that saves an episode its count left out, or one made while an earlier one
+   * An *Also mark* that saves an episode its count left out, or a *watched up to* made while an earlier one
    * on the same episode is unanswered, which shares its key, and that has something to save.
    */
-  function faultyUpTo(title: string, through: string, covered: readonly string[]): boolean {
+  function faultyUpTo(title: string, through: string, covered: readonly string[], also = false): boolean {
     const after = soon();
     const before = after.rows.length;
     fake.markWatchedUpTo(after, EPISODES, title, through, "trial");
@@ -258,7 +315,9 @@ function world(draw: Draw) {
     const shares = out.some(
       (one) => one.upTo?.at === key(title, through) && !landed.has(one.upTo.sourceKey),
     );
-    return writes.some((row) => !covered.includes(row.episodeId)) || (shares && writes.length > 0);
+    // Only *Also mark*'s count is from an earlier press. The others count as they are pressed.
+    const leftOut = also && writes.some((row) => !covered.includes(row.episodeId));
+    return leftOut || (shares && writes.length > 0);
   }
 
   /**
@@ -407,7 +466,7 @@ function world(draw: Draw) {
         bar = null;
         undo();
       });
-      if (also && (WITH_742_FAULTS || !faultyUpTo(also.title, also.through, also.covered))) {
+      if (also && (WITH_742_FAULTS || !faultyUpTo(also.title, also.through, also.covered, true))) {
         add("also mark", "also mark earlier", () => {
           bar = null;
           void markUpTo(also.title, also.through, also.covered);
@@ -418,7 +477,11 @@ function world(draw: Draw) {
     for (const failure of failures.get()) {
       if (!failure.retry) continue;
       // The alert stays up while the save is tried again, so it can be pressed twice.
-      add("try again", `try again ${failure.title} ${failure.episode}`, failure.retry);
+      const { retry } = failure;
+      const of = key(failure.title, failure.episode!);
+      add("try again", `try again ${failure.title} ${failure.episode}`, () =>
+        saves(retry, ...["record", "recordUpTo"].map((save) => `${save} ${of}`)),
+      );
     }
 
     return list;
@@ -460,6 +523,7 @@ function world(draw: Draw) {
 
   /** The first episode that shows something else than it should, in words. */
   function wrong(): string | null {
+    if (dropped !== null) return dropped;
     const expected = soon();
     for (const title of TITLES) {
       for (const { id } of EPISODES) {
