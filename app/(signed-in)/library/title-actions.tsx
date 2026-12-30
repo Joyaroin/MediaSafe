@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 
 import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
 import { MENU_ITEM, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/app/buttons";
@@ -163,6 +163,8 @@ function placeStateMenu(trigger: HTMLButtonElement, panel: HTMLDivElement) {
   )}px`;
 }
 
+const noSubscription = () => () => {};
+
 /** The title page uses the raised menu rows with a native top-layer popover for light dismissal. */
 export function HeroState({
   libraryEntryId,
@@ -181,6 +183,8 @@ export function HeroState({
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  /* The server's drawing and the browser's first one say false. */
+  const mounted = useSyncExternalStore(noSubscription, () => true, () => false);
   const dropped = state === "abandoned";
   const naming = { title: titleName };
   const items = () => Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
@@ -262,8 +266,10 @@ export function HeroState({
         aria-expanded={open}
         aria-controls={id}
         // The menu's own button, so a press on it isn't one outside, which would close the menu
-        // before the click asks whether it is open. The click then does the toggling.
-        popoverTarget={id}
+        // before the click asks whether it is open. The click then does the toggling. Until this
+        // has mounted the browser would open the menu by itself, unplaced and with nothing behind
+        // its items, so it isn't the menu's button yet.
+        popoverTarget={mounted ? id : undefined}
         onClick={(event) => {
           event.preventDefault();
           if (menu.current?.matches(":popover-open")) close(true);

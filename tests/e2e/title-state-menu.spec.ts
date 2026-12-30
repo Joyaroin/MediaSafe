@@ -199,6 +199,32 @@ for (const { press, width } of [{ press: "tap", width: 390 }, { press: "click", 
   });
 }
 
+test("a press on the state before the page's scripts have loaded opens nothing", async ({ page, tmdb }) => {
+  const userId = await signIn(page);
+  const show = await seedShowWithSeason(userId, { episodes: 3, watched: [1], tmdbId: tmdb().tmdbId });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  const scripts: Route[] = [];
+  let holding = true;
+  await page.route("**/_next/static/**/*.js", (route) => {
+    if (holding) scripts.push(route);
+    else return route.continue();
+  });
+  await page.goto(titlePath(show), { waitUntil: "commit" });
+  await stateButton(page).click();
+  await expect(menu(page)).toBeHidden();
+  expect(scripts.length).toBeGreaterThan(0);
+
+  holding = false;
+  await Promise.all(scripts.splice(0).map((route) => route.continue()));
+  await expect(stateButton(page)).toHaveAttribute("popovertarget");
+  await stateButton(page).click();
+  await expect(menu(page).getByRole("menuitem", { name: "Stop watching" })).toBeFocused();
+  // React would report a first drawing that differs from the server's.
+  expect(errors).toEqual([]);
+});
+
 test("with a large font the state's word is whole and nothing in its button passes the edge", async ({ page, tmdb }) => {
   const userId = await signIn(page);
   const show = (options: Partial<Parameters<typeof seedShowWithSeason>[1]>) =>
