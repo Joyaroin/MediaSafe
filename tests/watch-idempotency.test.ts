@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
-import { asUserId, getTitleDetail, markWatchedUpTo, ownedBy, recordWatch, type UserId } from "@/db/access";
+import { asUserId, getTitleDetail, markWatchedUpTo, ownedBy, recordWatch, undoWatch, type UserId } from "@/db/access";
 import type { Transaction } from "@/db/client";
 import { episode, libraryEntry, title, user, watch } from "@/db/schema";
 import { database, inTransaction, setUpTestDatabase } from "./support/database";
@@ -577,4 +577,66 @@ describe("recordWatch", () => {
 
       expect(await watchesOnEpisode(tx, owner, episodeIds["1-1"])).toHaveLength(0);
     }));
+});
+
+describe("a named Undo", () => {
+  it.each(["episode", "film", "imported", "undated"] as const)(
+    "only removes the watch named by a freshly loaded %s",
+    (kind) => inTransaction(async (tx) => {
+      const userId = await seedUser(tx, "undo");
+      let libraryEntryId: string;
+      let episodeId: string | null;
+      if (kind === "film") {
+        ({ entryId: libraryEntryId } = await seedFilm(tx, userId));
+        episodeId = null;
+      } else {
+        const show = await seedShow(tx, userId, [{ seasonNo: 1, episodeNo: 1 }]);
+        libraryEntryId = show.entryId;
+        episodeId = show.episodeIds["1-1"];
+        if (kind === "imported" || kind === "undated") {
+          const dates = kind === "undated"
+            ? [null, null]
+            : [new Date("2024-01-01"), new Date("2025-01-01")];
+          for (const date of dates) {
+            await importedWatch(tx, userId, libraryEntryId, show.titleId, episodeId, date);
+          }
+        }
+      }
+      const subject = { libraryEntryId, episodeId };
+      if (kind === "film" || kind === "episode") {
+        await recordWatch(userId, { ...subject, sourceKey: nextKey() }, tx);
+        await recordWatch(userId, { ...subject, sourceKey: nextKey() }, tx);
+      }
+      async function read() {
+        const title = await getTitleDetail(userId, libraryEntryId, tx);
+        return episodeId === null ? title.filmWatchTargets! : title.episodes[0].watchTargets!;
+      }
+
+      const before = await read();
+      expect(before).toHaveLength(2);
+      const [older, target] = before;
+      expect(target).not.toBe(older);
+      expect(await undoWatch(userId, { ...subject, target }, tx)).toEqual({ removed: true });
+      expect(await read()).toEqual([older]);
+
+      expect(await undoWatch(userId, { ...subject, target }, tx)).toEqual({ removed: false });
+      expect(await read()).toEqual([older]);
+    }),
+  );
+
+  it("preserves a watch added after another tab read the history", () =>
+    inTransaction(async (tx) => {
+      const userId = await seedUser(tx, "two-tabs");
+      const { entryId: libraryEntryId } = await seedFilm(tx, userId);
+      const subject = { libraryEntryId, episodeId: null };
+      const first = nextKey();
+      const later = nextKey();
+      await recordWatch(userId, { ...subject, sourceKey: first }, tx);
+      const [target] = (await getTitleDetail(userId, libraryEntryId, tx)).filmWatchTargets!;
+      await undoWatch(userId, { ...subject, target }, tx);
+      await recordWatch(userId, { ...subject, sourceKey: later }, tx);
+      expect(await undoWatch(userId, { ...subject, target }, tx)).toEqual({ removed: false });
+      expect((await getTitleDetail(userId, libraryEntryId, tx)).filmWatchTargets).toEqual([`app:${later}`]);
+    }),
+  );
 });

@@ -4,6 +4,7 @@ import type { TitleWriteOutcome } from "@/app/(signed-in)/library/watch-action";
 import {
   createWatchMarks,
   inTurn,
+  type WatchMarkSeed,
   type WatchMarkView,
   type WatchSubject,
   type WatchWriter,
@@ -79,6 +80,7 @@ function harness() {
   const answerUpTo: Array<
     (outcome: TitleWriteOutcome) => void
   > = [];
+  const undoTargets: Array<fake.WatchTarget | undefined> = [];
   const answerUndo: Array<(outcome: TitleWriteOutcome) => void> = [];
   /** Every stroke Undo the writer was handed — issue #408. */
   const undoneUpTo: Array<{ readonly libraryEntryId: string; readonly sourceKey: string }> = [];
@@ -98,7 +100,8 @@ function harness() {
       /* Undo is a different write (`db/access.ts`'s `undoWatch` — one row, not all of
          them), and it queues on its own answers so a test can hold one open without
          holding the other. */
-      undo() {
+      undo({ target }) {
+        undoTargets.push(target);
         return new Promise((resolve) => answerUndo.push(resolve));
       },
       recordUpTo(params) {
@@ -121,9 +124,11 @@ function harness() {
   });
 
   /** A surface showing this episode: what it renders, and how often it was told to. */
-  function surface(subject: WatchSubject, initial = UNWATCHED) {
+  function surface(subject: WatchSubject, initial: WatchMarkSeed = UNWATCHED) {
     let renders = 0;
-    const unsubscribe = marks.subscribe(subject, initial, () => {
+    const watchTargets = initial.watchTargets ?? Array.from({ length: initial.watches },
+      (_, index) => `id:seed-${index}` as const);
+    const unsubscribe = marks.subscribe(subject, { ...initial, watchTargets }, () => {
       renders += 1;
     });
     return {
@@ -142,6 +147,7 @@ function harness() {
     answerRecord,
     answerRemove,
     answerRemoveOne: answerUndo,
+    undoTargets,
     upTo,
     answerUpTo,
     undoneUpTo,
@@ -480,10 +486,7 @@ describe("an Undo is one watch fewer", () => {
   /** The fake's rows of the episode, as an answered save hands them back. */
   function saved(server: fake.FakeServer): TitleWriteOutcome {
     const { libraryEntryId, episodeId } = EPISODE;
-    const appKeys = server.rows
-      .filter((row) => row.libraryEntryId === libraryEntryId && row.episodeId === episodeId)
-      .map((row) => row.sourceKey);
-    return { ...SAVED, episodeWatches: [{ episodeId, watches: appKeys.length, appKeys }] };
+    return { ...SAVED, episodeWatches: [fake.episodeReading(server, libraryEntryId, episodeId)] };
   }
 
   it.each(["saved, its answer lost", "never sent", "still saving"])(
@@ -580,8 +583,9 @@ describe("an Undo is one watch fewer", () => {
       await again;
       expect(h.recorded).toEqual(["key-1", "key-1"]);
       expect(row.view()).toMatchObject({ watches: 2, pending: false });
-      // The lost removal's own alert stays; it has nothing to try again.
-      expect(h.failures.get().map(({ retry }) => retry)).toEqual([undefined]);
+      expect(h.failures.get().map(({ retry }) => typeof retry)).toEqual([
+        removal === "undo" ? "function" : "undefined",
+      ]);
     },
   );
 
@@ -592,7 +596,7 @@ describe("an Undo is one watch fewer", () => {
     ["two Undos at once, both lost", null, 3],
   ] as const)("counts a lost Rewatch pressed again once after %s", async (_, retried, watches) => {
     const h = harness();
-    const row = h.surface(EPISODE, seen(2));
+    const row = h.surface(EPISODE, { ...seen(2), watchTargets: ["app:older", "app:newer"] });
     const server = fake.createServer();
     const { libraryEntryId } = EPISODE;
     const episodeId = EPISODE.episodeId!;
@@ -607,12 +611,14 @@ describe("an Undo is one watch fewer", () => {
 
     if (retried === null) {
       const undoing = [h.marks.undo(EPISODE, NAMING), h.marks.undo(EPISODE, NAMING)];
+      expect(h.undoTargets).toEqual(["app:newer", "app:older"]);
       for (const answer of h.answerRemoveOne) answer(LOST);
       await Promise.all(undoing);
+      expect(h.failures.get().slice(1).map(({ retry }) => typeof retry)).toEqual(["function", "function"]);
     } else {
       const { retry } = onlyToast(h.failures)!;
       const undoing = h.marks.undo(EPISODE, NAMING);
-      fake.undoWatch(server, libraryEntryId, episodeId);
+      fake.undoWatch(server, libraryEntryId, episodeId, h.undoTargets[0]);
       h.answerRemoveOne[0](saved(server));
       await undoing;
       retry!();
@@ -630,8 +636,9 @@ describe("an Undo is one watch fewer", () => {
     expect(new Set(h.recorded)).toEqual(new Set(["key-1"]));
     expect(fake.countOf(server, libraryEntryId, episodeId)).toBe(watches);
     expect(row.view()).toMatchObject({ watches, pending: false });
-    // A lost Undo's own alert stays; it has nothing to try again.
-    expect(h.failures.get().map(({ retry }) => retry)).toEqual(retried === null ? [undefined] : []);
+    expect(h.failures.get().map(({ retry }) => typeof retry)).toEqual(
+      retried === null ? ["function", "function"] : [],
+    );
   });
 
   it("counts a Rewatch after two Undos as a new press when only the first was lost", async () => {
@@ -652,19 +659,15 @@ describe("an Undo is one watch fewer", () => {
     expect(row.view()).toMatchObject({ watches: 3, pending: false });
   });
 
-  it("after every watch was removed, leaves the row unwatched, landed or lost", async () => {
-    for (const answer of [SAVED, LOST]) {
-      const { marks, answerRemove, answerRemoveOne, surface } = harness();
-      const row = surface(EPISODE, seen(1));
-      const unwatching = marks.unwatch(EPISODE, NAMING);
-      answerRemove[0](SAVED);
-      await unwatching;
-      // The bar of an earlier mark can still be up, and its *Undo* has nothing left to take.
-      const undoing = marks.undo(EPISODE, NAMING);
-      answerRemoveOne[0](answer);
-      await undoing;
-      expect(row.view()).toEqual(seen(0));
-    }
+  it("leaves the row unwatched when a stale Undo bar is pressed after Unwatch", async () => {
+    const { marks, answerRemove, undoTargets, surface } = harness();
+    const row = surface(EPISODE, seen(1));
+    const unwatching = marks.unwatch(EPISODE, NAMING);
+    answerRemove[0](SAVED);
+    await unwatching;
+    await marks.undo(EPISODE, NAMING);
+    expect(undoTargets).toEqual([]);
+    expect(row.view()).toEqual(seen(0));
   });
 
   it.each([
@@ -698,11 +701,6 @@ describe("an Undo is one watch fewer", () => {
     ["undo", "mark", "undo"],
     ["unwatch", "mark"],
   ] as const;
-  const AFTER = {
-    mark: (rows: number) => rows + 1,
-    undo: (rows: number) => Math.max(0, rows - 1),
-    unwatch: () => 0,
-  };
   const overlaps = PRESSES.flatMap((presses) =>
     [1, 2, 3].flatMap((before) =>
       Array.from({ length: 2 ** presses.length }, (_, bits) => {
@@ -717,29 +715,45 @@ describe("an Undo is one watch fewer", () => {
     const { presses, before, lands } = given;
     const forwards = presses.map((_, index) => index);
     for (const order of [forwards, forwards.toReversed()]) {
-      const { marks, answerRecord, answerRemove, answerRemoveOne, surface } = harness();
+      const h = harness();
+      const { marks, answerRecord, answerRemove, answerRemoveOne, surface } = h;
       const answers = { mark: answerRecord, undo: answerRemoveOne, unwatch: answerRemove };
-      const row = surface(EPISODE, seen(before));
+      const server = fake.createServer();
+      const { libraryEntryId, episodeId } = EPISODE;
+      for (let index = 0; index < before; index += 1) {
+        fake.recordWatch(server, libraryEntryId, episodeId, `earlier-${index}`);
+      }
+      const row = surface(EPISODE, { ...seen(before), watchTargets: fake.episodeReading(server, libraryEntryId, episodeId).watchTargets });
       const out = presses.map((press) => {
         const ordinaryTick = press === "mark" && !row.view()?.watched;
         const done = marks[press](EPISODE, NAMING);
-        return { press, ordinaryTick, done, answer: answers[press].at(-1)! };
+        const answer = answers[press].at(-1);
+        if (press === "mark") {
+          const sourceKey = h.recorded.at(-1)!;
+          return { done, answer, write: () => fake.recordWatch(server, libraryEntryId, episodeId, sourceKey, ordinaryTick) };
+        }
+        if (press === "unwatch") return { done, answer, write: () => fake.unwatch(server, libraryEntryId, episodeId) };
+        const target = h.undoTargets.at(-1)!;
+        expect(target).toBeDefined();
+        return { done, answer, write: () => fake.undoWatch(server, libraryEntryId, episodeId, target) };
       });
-      let rows = before;
       for (const index of order) {
-        const { press, ordinaryTick, done, answer } = out[index];
-        if (lands[index]) rows = ordinaryTick ? Math.max(rows, 1) : AFTER[press](rows);
-        answer(lands[index] ? SAVED : LOST);
+        const { done, answer, write } = out[index];
+        if (lands[index]) write();
+        answer!(lands[index] ? saved(server) : LOST);
         await done;
       }
       marks.settle(EPISODE);
+      const rows = fake.countOf(server, libraryEntryId, episodeId);
       expect(row.view(), `answered ${order}`).toEqual(seen(rows));
 
-      /* And the next *Undo* starts from it. */
+      // The next Undo starts with the confirmed watches.
+      if (rows === 0) continue;
       const undoing = marks.undo(EPISODE, NAMING);
+      expect(h.undoTargets.at(-1)).toBe(fake.episodeReading(server, libraryEntryId, episodeId).watchTargets.at(-1));
       answerRemoveOne.at(-1)!(SAVED);
       await undoing;
-      expect(row.view()).toEqual(seen(Math.max(0, rows - 1)));
+      expect(row.view()).toEqual(seen(rows - 1));
     }
   });
 
@@ -885,7 +899,9 @@ describe("a lost write is quiet only while its own kind's alert still stands", (
     const marking = h.marks.mark(EPISODE, NAMING);
     h.answerRecord.at(-1)!(SAVED);
     await marking;
-    expect(h.failures.get().map(({ retry }) => retry)).toEqual([undefined]);
+    expect(h.failures.get().map(({ retry }) => typeof retry)).toEqual([
+      first === "undo" || second === "undo" ? "function" : "undefined",
+    ]);
     const unwatching = h.marks.unwatch(EPISODE, NAMING);
     h.answerRemove.at(-1)!(SAVED);
     await unwatching;
@@ -1505,20 +1521,21 @@ describe("whether any save of a title is unanswered", () => {
 
   it("is so from the press to the answer, for every kind of save, landed or lost", async () => {
     for (const answer of [SAVED, LOST]) {
-      const h = harness();
       const press = { libraryEntryId, sourceKey: "key-0", covered: [] };
       for (const [save, answers] of [
-        [() => h.marks.mark(EPISODE, NAMING), h.answerRecord],
-        [() => h.marks.undo(EPISODE, NAMING), h.answerRemoveOne],
-        [() => h.marks.unwatch(EPISODE, NAMING), h.answerRemove],
-        [() => h.marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING), h.answerUpTo],
-        [() => h.marks.undoUpTo(press, THROUGH_NAMING), h.answerUndoUpTo],
+        [(h: ReturnType<typeof harness>) => h.marks.mark(EPISODE, NAMING), (h: ReturnType<typeof harness>) => h.answerRecord],
+        [(h: ReturnType<typeof harness>) => h.marks.undo(EPISODE, NAMING), (h: ReturnType<typeof harness>) => h.answerRemoveOne],
+        [(h: ReturnType<typeof harness>) => h.marks.unwatch(EPISODE, NAMING), (h: ReturnType<typeof harness>) => h.answerRemove],
+        [(h: ReturnType<typeof harness>) => h.marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING), (h: ReturnType<typeof harness>) => h.answerUpTo],
+        [(h: ReturnType<typeof harness>) => h.marks.undoUpTo(press, THROUGH_NAMING), (h: ReturnType<typeof harness>) => h.answerUndoUpTo],
       ] as const) {
+        const h = harness();
+        h.surface(EPISODE, WATCHED);
         expect(h.marks.saving(libraryEntryId)).toBe(false);
-        const saved = save();
+        const saved = save(h);
         expect(h.marks.saving(libraryEntryId)).toBe(true);
         expect(h.marks.saving("entry-2")).toBe(false);
-        answers[0](answer);
+        answers(h)[0](answer);
         await saved;
         expect(h.marks.saving(libraryEntryId)).toBe(false);
       }
@@ -1541,8 +1558,8 @@ describe("whether any save of a title is unanswered", () => {
   });
 
   /* What the title page counts from these ticks (issue #716) goes back with them. */
-  it("leaves the episode watched when its Undo is lost, and offers no Try again", async () => {
-    const { marks, failures, answerRecord, answerRemoveOne, surface } = harness();
+  it("restores the episode after a refused Undo and retries the same watch", async () => {
+    const { marks, failures, answerRecord, answerRemoveOne, undoTargets, surface } = harness();
     const row = surface(EPISODE);
     const marking = marks.mark(EPISODE, NAMING);
     answerRecord[0](SAVED);
@@ -1555,7 +1572,17 @@ describe("whether any save of a title is unanswered", () => {
 
     expect(row.view()).toMatchObject({ watched: true, pending: false });
     expect(onlyToast(failures)).toBeDefined();
-    expect(onlyToast(failures)!.retry).toBeUndefined();
+    const retry = onlyToast(failures)!.retry!;
+    expect(undoTargets[0]).toBe("app:key-1");
+    retry();
+    expect(undoTargets).toEqual(["app:key-1", "app:key-1"]);
+    expect(row.view()).toMatchObject({ watched: false, pending: true });
+    expect(failures.get()).toHaveLength(1);
+    answerRemoveOne[1](SAVED);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(row.view()).toMatchObject({ watched: false, pending: false });
+    expect(failures.get()).toEqual([]);
   });
 });
 

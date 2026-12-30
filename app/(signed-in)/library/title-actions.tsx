@@ -5,7 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 
 import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
 import { MENU_ITEM, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/app/buttons";
-import type { EpisodeDetail, LibraryState } from "@/db/access";
+import type { EpisodeDetail, LibraryState, WatchTarget } from "@/db/access";
 import type { TitleKind } from "@/tmdb/mirror";
 import { AddToListControl } from "./add-to-list-control";
 import { CheckmarkIcon } from "./checkmark-icon";
@@ -29,6 +29,7 @@ export function TitleActions({
   kind,
   state,
   nextEpisode,
+  filmWatchTargets,
   saving,
 }: {
   libraryEntryId: string;
@@ -38,6 +39,7 @@ export function TitleActions({
   state: LibraryState;
   /** The episode the main button offers, read live from the season list's marks. */
   nextEpisode: EpisodeDetail | null;
+  filmWatchTargets?: readonly WatchTarget[];
   saving: boolean;
 }) {
   const action = titlePrimaryAction({ owned: true, kind, state, nextEpisode });
@@ -59,6 +61,7 @@ export function TitleActions({
         <MarkFilmButton
           label={action.label}
           watched={action.kind === "rewatch-film"}
+          watchTargets={filmWatchTargets}
           libraryEntryId={libraryEntryId}
           titleName={titleName}
           saving={saving}
@@ -85,6 +88,7 @@ function MarkEpisodeButton({
   const { watched, pending, attempt } = useWatchMark({
     initialWatched: episode.watched,
     initialWatches: episode.watches,
+    watchTargets: episode.watchTargets,
     libraryEntryId,
     episodeId: episode.id,
     titleName,
@@ -108,18 +112,22 @@ function MarkEpisodeButton({
 function MarkFilmButton({
   label,
   watched,
+  watchTargets,
   libraryEntryId,
   titleName,
   saving,
 }: {
   label: string;
   watched: boolean;
+  watchTargets?: readonly WatchTarget[];
   libraryEntryId: string;
   titleName: string;
   saving: boolean;
 }) {
   const { pending, attempt } = useWatchMark({
     initialWatched: watched,
+    initialWatches: watchTargets?.length,
+    watchTargets,
     libraryEntryId,
     episodeId: null,
     titleName,

@@ -108,6 +108,7 @@ export function ProgrammeNoteContent({
             kind={detail.kind}
             state={state}
             nextEpisode={nextEpisode}
+            filmWatchTargets={detail.filmWatchTargets}
             saving={saving}
           />
         }

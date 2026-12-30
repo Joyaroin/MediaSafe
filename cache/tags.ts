@@ -739,7 +739,7 @@ export function cachedTitleDetail(
 ): Promise<TitleDetailRow> {
   const read = unstable_cache(
     getTitleDetail,
-    ["getTitleDetail", userId, serverDay()],
+    ["getTitleDetail", "watch-targets", userId, serverDay()],
     { tags: [tagFor("title-detail", userId)] },
   );
 

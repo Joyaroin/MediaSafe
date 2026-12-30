@@ -418,18 +418,12 @@ export function markFromCard(
   );
 }
 
-/** Take one back — the same store's `unwatch`, which removes every watch of that episode
- *  (#145) and raises its own toast, without a *Try again*, if the delete is lost. */
+/** Undo the card's visible watch through the shared store, which keeps its target for retry. */
 export function undoFromCard(
   marks: WatchMarks,
   entry: Pick<UpNextEntry, "libraryEntryId" | "titleName">,
   episode: QueuedEpisode,
 ): Promise<void> {
-  /* `undo`, not `unwatch`. This offers to take back the mark the reader just pressed, and
-     `unwatch` removes **every** watch of the episode — so on one of the 1,156 episodes
-     carrying imported rewatches this was quietly deleting years of
-     history while claiming to reverse one press. `db/access.ts`'s `undoWatch` is the
-     inverse of the mark, and nothing else. */
   return holdOverWhile(
     marks.undo(subjectOf(entry.libraryEntryId, episode), namingFor(entry.titleName, episode)),
   );
