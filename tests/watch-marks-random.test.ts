@@ -524,6 +524,8 @@ async function play(seed: number) {
 describe("the watch store, pressed at random", () => {
   it("shows what the server has, with the unanswered presses written into it", async () => {
     const only = process.env.WATCH_STORE_SEED;
+    // A mistyped seed would otherwise run some other one, and pass.
+    if (only) expect(only).toMatch(/^\d+$/);
     const seeds = only ? [Number(only)] : Array.from({ length: SEEDS }, (_, index) => index + 1);
     console.log(
       `Watch store seeds: ${seeds[0]} to ${seeds.at(-1)}${WITH_742_FAULTS ? ", with #742's faults" : ""}`,
