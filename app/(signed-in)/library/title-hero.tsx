@@ -197,8 +197,10 @@ function HeroBand({ posterPath }: { posterPath: string | null }) {
  * and the whole name stays in the DOM, so a screen reader hears all of it.
  *
  * `break-words` splits a word that is wider than the column at 1.625rem. The browser
- * hyphenates from `lg:` only: below it, it can split a word that would fit. A Korean name is
- * kept to its words there too (`break-keep`), where the browser would break inside one.
+ * hyphenates from `lg:` only, and balances the lines from there only (`max-lg:text-wrap` undoes
+ * `bill-title`'s): below it, either can split a word that would fit. Chromium's balancing did,
+ * under the three-line clamp. A Korean name is kept to its words below `lg:` (`break-keep`),
+ * where the browser would break inside one.
  *
  * The padding keeps an *Ü*'s dots and a *g*'s foot inside the box the clamp cuts to, and the
  * margins take the room back.
@@ -207,7 +209,7 @@ function HeroName({ name }: { name: string }) {
   return (
     <div className="@container self-stretch">
       <h1
-        className={`bill-title -mt-[0.1em] -mb-[0.08em] line-clamp-3 break-words pt-[0.1em] pb-[0.08em] text-[length:var(--name-size)] text-text hyphens-manual lg:line-clamp-2 lg:text-bill-xl lg:hyphens-auto ${
+        className={`bill-title -mt-[0.1em] -mb-[0.08em] line-clamp-3 break-words pt-[0.1em] pb-[0.08em] text-[length:var(--name-size)] text-text hyphens-manual max-lg:text-wrap lg:line-clamp-2 lg:text-bill-xl lg:hyphens-auto ${
           /\p{Script=Hangul}/u.test(name) ? "max-lg:break-keep" : ""
         }`}
         style={{ "--name-size": titleNameSize(name) } as CSSProperties}
