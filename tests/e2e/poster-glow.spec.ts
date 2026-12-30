@@ -520,5 +520,5 @@ test("a click on the top edge of a list's risen take-off disc takes the title of
   await page.mouse.down();
   await page.mouse.up();
   await expect(tiles).toHaveCount(before - 1);
-  await expect(page.getByText("Taken off Lift list.")).toBeVisible();
+  await expect(page.locator("[data-undo-bar]").getByText("Taken off Lift list.")).toBeVisible();
 });

@@ -301,6 +301,53 @@ test("the take-off cross turns danger under a pointer, in both list views", asyn
   await expect(second).toBeVisible();
 });
 
+test("a title's Try again still takes it off after the reader has left the list", async ({ page }) => {
+  const userId = await signIn(page);
+  const shows = [
+    await seedShowWithSeason(userId, { name: "First show", episodes: 2, watched: [1] }),
+    await seedShowWithSeason(userId, { name: "Second show", episodes: 2, watched: [1] }),
+  ];
+  await withDb(async (db) => {
+    const [list] = await db.insert(schema.list).values({ userId, name: "Leaving list" }).returning();
+    for (const [index, show] of shows.entries()) {
+      const [entry] = await db
+        .select()
+        .from(schema.libraryEntry)
+        .where(eq(schema.libraryEntry.id, show.libraryEntryId));
+      await db.insert(schema.listMembership)
+        .values({ userId, listId: list!.id, titleId: entry!.titleId, position: index + 1 });
+    }
+  });
+
+  await openList(page, "Leaving list");
+  const takeOff = page.getByRole("button", { name: "Take First show off this list" });
+  const held = await holdAction(page);
+  await takeOff.click();
+  const route = await held.arrived;
+  await page.getByRole("link", { name: "Library", exact: true }).filter({ visible: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Leaving list" })).toHaveCount(0);
+
+  await neverArrives(route);
+  const alert = page.getByRole("alert").filter({ hasText: "That did not save" });
+  await expect(alert).toContainText("First show");
+
+  let sent = 0;
+  await onActions(page, (action, nth) => {
+    sent = nth;
+    return action.fallback();
+  });
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(alert).toHaveCount(0);
+  const bar = page.locator("[data-undo-bar]");
+  await expect(bar).toContainText("First show");
+  await expect(bar).toContainText("Taken off Leaving list.");
+  expect(sent).toBe(1);
+
+  await openList(page, "Leaving list");
+  await expect(page.getByRole("button", { name: "Take Second show off this list" })).toBeVisible();
+  await expect(takeOff).toHaveCount(0);
+});
+
 async function expectDestructive(page: Page, button: Locator) {
   const text = await token(button, "text");
   await page.mouse.move(0, 0);
@@ -652,7 +699,7 @@ async function expectStopped(page: Page, counts: string) {
 
 async function expectDone(page: Page, counts: string) {
   await expect(page.getByRole("heading", { name: "Import done" })).toBeVisible({ timeout: WIDE });
-  await expect(page.getByRole("status")).toHaveText(counts);
+  await expect(page.getByRole("main").getByRole("status")).toHaveText(counts);
 }
 
 test("Import: a request that never arrives stops the run, in the first chunk, a later one and on Try again", async ({
@@ -838,6 +885,14 @@ test("Undo keeps its room while failed saves scroll", async ({ page }) => {
       const box = (await bar.boundingBox())!;
       const button = (await undo.boundingBox())!;
       expect(button.y).toBe((await also.boundingBox())!.y);
+      // The title and the episode are each cut at two lines, and both are longer than that.
+      expect(
+        await bar.locator("p").evaluateAll((names) =>
+          names.slice(0, 2).map((name) =>
+            Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)),
+          ),
+        ),
+      ).toEqual([2, 2]);
       const floor = size.width < 1024 ? (await tabs.boundingBox())!.y : size.height;
       expect(box.y + box.height).toBeLessThan(floor);
       if (count > 0) {
@@ -948,6 +1003,68 @@ test("Undo keeps its room while failed saves scroll", async ({ page }) => {
   await page.reload();
   await expect(mark).toBeEnabled();
 });
+
+for (const [length, name, episodeName] of [
+  ["short", "Severance", "Good News About Hell"],
+  ["long", "W".repeat(96), "M".repeat(120)],
+] as const) {
+  test(`at 200% text the bar's buttons are whole and can be pressed, with a ${length} name`, async ({
+    page,
+  }) => {
+    const userId = await signIn(page);
+    const show = await seedShowWithSeason(userId, { name, episodeName, episodes: 130, watched: [1] });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1360, height: 900 });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(Date.now() + 1000));
+    const bar = page.locator("[data-undo-bar]");
+    const buttons = [
+      bar.getByRole("button", { name: /^Also mark \d+ earlier$/ }),
+      bar.getByRole("button", { name: "Undo", exact: true }),
+    ];
+    // Its last row is the most it can offer to mark.
+    await page.getByRole("region", { name: "Episodes" })
+      .getByRole("button", { name: /^Mark Season 1, Episode 130 —/ }).press("Enter");
+    await expect(buttons[0]).toHaveText("Also mark 128 earlier");
+
+    for (const percent of [100, 200]) {
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = `${size}%`;
+      }, percent);
+      for (const size of [{ width: 390, height: 664 }, { width: 640, height: 360 }]) {
+        await page.setViewportSize(size);
+        await expect(bar).toBeInViewport({ ratio: 1 });
+        const box = (await bar.boundingBox())!;
+        const tabs = await page.locator("nav.phone-tab-bar").evaluate(
+          (nav) => parseFloat(getComputedStyle(nav).getPropertyValue("--tab-bar-height")) || 0,
+        );
+        expect(box.y + box.height).toBeLessThanOrEqual(size.height - tabs);
+        for (const button of buttons) {
+          await expect(button).toBeInViewport({ ratio: 1 });
+          const { missed, words } = await button.evaluate((node) => {
+            const own = node.getBoundingClientRect();
+            const at = (x: number, y: number) => node.contains(document.elementFromPoint(x, y));
+            const middle = { x: own.x + own.width / 2, y: own.y + own.height / 2 };
+            return {
+              missed: [
+                at(own.left + 2, middle.y), at(own.right - 2, middle.y),
+                at(middle.x, own.top + 2), at(middle.x, own.bottom - 2),
+              ].filter((hit) => !hit).length,
+              words: node.scrollWidth - node.clientWidth,
+            };
+          });
+          expect(missed).toBe(0);
+          expect(words).toBeLessThanOrEqual(0);
+        }
+        const [also, undo] = await Promise.all(buttons.map(async (one) => (await one.boundingBox())!));
+        if (percent === 100) expect(also!.y).toBe(undo!.y);
+        // The words gave way, and some of them are still there to read.
+        expect((await bar.locator("> div").first().boundingBox())!.height).toBeGreaterThan(40);
+      }
+    }
+  });
+}
 
 test("Undo clears the desktop selection bar and restores keyboard focus on expiry", async ({ page }) => {
   test.setTimeout(60_000);
