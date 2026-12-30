@@ -103,9 +103,9 @@ function inUtc(day: string, format: Intl.DateTimeFormatOptions): string {
 }
 
 /**
- * `6 Nov` — a day and a month, no year. What a *Later* row prints in its Meta line, and the
- * date beside a weekday heading. The countdown beside it says how far off it is, so a date
- * in January cannot be misread as last January.
+ * `6 Nov` — a day and a month, no year. What a row of Coming up and of Tonight's preview
+ * prints. Each row also says how far off it is, so a date in January cannot be misread as
+ * last January.
  */
 export function dayMonthInWords(day: string): string {
   return inUtc(day, { day: "numeric", month: "short" });
@@ -163,8 +163,7 @@ export function readerDay(zone: string, at: Date): string {
  *
  * A day with nothing on it has no heading, which is the rule for a rail applied
  * to a group, and it is why the buckets are discovered from the rows rather than laid out
- * in advance. A page with no rows at all returns no groups, and the surface answers that
- * with the handoff's sentence rather than four empty headings.
+ * in advance.
  */
 export function groupUpcoming<T extends { readonly airDate: string }>(
   episodes: readonly T[],
@@ -227,8 +226,9 @@ function bucketFor(
 
 /**
  * How far away a dated thing is, in words: *Today*, *Tomorrow*, *In 5 days* — what
- * Tonight's preview and `episode-facts.ts` print. Both arguments are calendar days (`YYYY-MM-DD`), and `today`
- * is the reader's own (`readerDay`), so two readers either side of midnight read their own.
+ * Tonight's preview and `episode-facts.ts` print. Both arguments are calendar days
+ * (`YYYY-MM-DD`), and `today` is the reader's own (`readerDay`), so two readers either side
+ * of midnight read their own.
  */
 export function daysUntilInWords(day: string, today: string): string {
   return countdownInWords(calendarDay(day) - calendarDay(today));
@@ -242,19 +242,7 @@ function countdownInWords(ahead: number): string {
 
 /**
  * One entry per **show**, not one per episode — the soonest thing coming, and how much
- * else is announced behind it.
- *
- * ── The bug this fixes ──────────────────────────────────────────────────────────────
- *
- * `listUpcomingEpisodes` returns every future-dated episode of every show you are
- * watching, and the surface drew a row for each. A show with a whole season announced —
- * an anime dropping weekly for three months — filled the entire screen with itself: nine
- * rows of *JoJo's Bizarre Adventure*, same poster, same name, differing only in a number
- * and a date.
- *
- * That is a list about episodes. This screen answers *what am I waiting for*, and the
- * answer is a show. So a show appears once, dated by the next episode of it, and the rest
- * of the season becomes a count.
+ * else is announced behind it. Tonight's preview of Coming up takes this.
  *
  * ── The soonest, and why no sorting happens here ────────────────────────────────────
  *

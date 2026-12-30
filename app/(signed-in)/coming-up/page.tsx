@@ -7,16 +7,14 @@ import { ComingUpHeading } from "./coming-up-heading";
 
 /**
  * Coming up — a destination of its own since Charcoal slice 5 (issue #399). Until then it
- * was the second page of the landing pager on `/up-next`; it shows exactly what that page
- * showed, and slice 7 redraws it.
+ * was the second page of the landing pager on `/up-next`.
  *
  * Two reads and the reader's zone, concurrently. All three are unguarded: `unstable_cache`
  * stores only a resolved value, so a rejection propagates and `error.tsx` draws the
  * read-failure treatment. *No release dates yet* is reachable only from reads that
  * succeeded — `AGENTS.md`'s rule, on the screen where *nothing coming* is most plausible.
  *
- * The surface's modules still live beside Up next's, where the pager put them. They move
- * with the redraw rather than in a change that only renames them.
+ * The surface's modules still live beside Up next's, where the pager put them.
  */
 export const dynamic = "force-dynamic";
 
@@ -41,6 +39,8 @@ export default async function ComingUpPage() {
     <NavTransition>
       <main className="flex w-full flex-1 flex-col">
         <ComingUpHeading />
+        {/* The calendar buttons go here (#777). */}
+        {/* The next 7 days go here (#775). */}
 
         <div className="w-full lg:max-w-6xl">
           <UpcomingSurface episodes={episodes} films={films} today={today} />

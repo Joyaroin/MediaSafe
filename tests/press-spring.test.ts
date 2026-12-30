@@ -929,8 +929,7 @@ const PRESS_CALL_SITES: Readonly<Record<string, readonly Register[]>> = {
      episode row is `RECORDING_HIT_BOX`'s, declared in `watch-mark-motion.tsx` below and
      not spelled here. */
   "app/(signed-in)/up-next/up-next-episode-row.tsx": ["surface", "surface"],
-  "app/(signed-in)/up-next/upcoming-films.tsx": ["surface"],
-  "app/(signed-in)/up-next/upcoming-row.tsx": ["surface"],
+  "app/(signed-in)/up-next/upcoming-row.tsx": ["surface", "surface"],
   "app/(signed-in)/you/you-title-tile.tsx": ["surface"],
 
   // Bare controls — a 44px hit box with no surface of its own. Scale and the pop and

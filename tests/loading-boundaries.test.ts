@@ -168,4 +168,11 @@ describe("Coming up — its own heading, and rows in the shape they become", () 
     // Never another surface's heading — the failure this boundary exists to rule out.
     expect(markup).not.toContain(">Tonight<");
   });
+
+  /** A list of dated rows (spec #722, section 11): no shelf of cards under them. */
+  it("waits as one list of rows, each with a poster", () => {
+    expect(markup.match(/<ul\b/g)).toHaveLength(1);
+    expect(markup.match(/<li\b/g)).toHaveLength(6);
+    expect(markup.match(/aspect-\[2\/3\]/g)).toHaveLength(6);
+  });
 });
