@@ -143,20 +143,18 @@ export function useWatchMark({
      * and `up-next-mark.ts`'s rail cards have carried their own six-second inline *Undo*
      * since issue #220, which this must not duplicate on top of.
      */
-    attempt: () =>
-      watchMarks.mark(subject, naming, () => {
-        if (inlineUndo) {
-          onRecorded?.();
-          return;
-        }
-        actionToasts.raise({
+    attempt: () => {
+      if (inlineUndo) return watchMarks.mark(subject, naming, onRecorded);
+      const press = actionToasts.begin();
+      return watchMarks.mark(subject, naming, () => {
+        press.show({
           title: titleName,
           episode: episodeName,
           undo: () => void watchMarks.undo(subject, naming),
           also: also?.(),
         });
-        onRecorded?.();
-      }),
+      });
+    },
     unwatch: () => watchMarks.unwatch(subject, naming),
     /** Takes back the newest watch only, and restores the appearance the row had before
      *  the mark being undone — `watch-marks.ts`'s `undo`. Offered to every caller; drawn

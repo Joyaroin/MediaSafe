@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 
 import { SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
 import { PendingLine } from "@/app/pending-line";
@@ -19,8 +19,8 @@ import {
 import { airDateShort } from "./episode-facts";
 import { coveredUpTo, markUpToCount } from "./mark-up-to";
 import { MarkUpToDialog } from "./mark-up-to-dialog";
-import { upNextAfterStroke } from "./paint-to-mark";
-import { PaintStrokeBar } from "./paint-stroke-bar";
+import { actionToasts } from "./action-toast-store";
+import { episodeCount, strokeSummary, upNextAfterStroke } from "./paint-to-mark";
 import { usePaintToMark } from "./use-paint-to-mark";
 import { PROGRAMME_NOTE_SECTION } from "./programme-note-section";
 import { HOLD_MS, HOLDABLE, useHoldGesture } from "./use-hold-to-select";
@@ -30,7 +30,7 @@ import { defaultSeason, episodeFullName, groupBySeason } from "./season-grouping
 import { useLiveEpisodes } from "./use-live-episodes";
 import { finishedSeasons, seasonMarkTarget } from "./title-page";
 import { useWatchMark } from "./use-watch-mark";
-import { watchMarks, type UpToPress, type WatchNaming, type WatchSubject } from "./watch-marks";
+import { watchMarks, type WatchSubject } from "./watch-marks";
 import {
   RECORDING_GLYPH,
   RECORDING_GLYPH_UP_NEXT,
@@ -245,17 +245,6 @@ function SeasonList({
   const [currentSeason, currentEpisodes] =
     seasons.find(([seasonNo]) => seasonNo === selectedSeason) ?? seasons[0];
 
-  /* The stroke just recorded, while its one Undo is on offer. `key` restarts the bar's
-     window when a second stroke lands inside the first one's. */
-  const [stroke, setStroke] = useState<{
-    readonly key: number;
-    readonly count: number;
-    readonly pressing: Promise<UpToPress | null>;
-    readonly naming: WatchNaming;
-    readonly startId: string;
-  } | null>(null);
-  const dismissStroke = useCallback(() => setStroke(null), []);
-
   const list = useRef<HTMLOListElement>(null);
   const paint = usePaintToMark({
     episodes: currentEpisodes,
@@ -273,35 +262,40 @@ function SeasonList({
         title: titleName,
         episode: `${markUpToCount(covered)}, through ${episodeFullName(to)}`,
       };
+      const offer = actionToasts.begin();
       const pressing = watchMarks.markUpTo(subject(to), covered.map(subject), naming);
+      const after = { for: episodes, upNext: upNextAfterStroke(live.map((one) => one.id), to.id) };
+      const restoreUpNext = () =>
+        setMoved((now) => (now === after ? { for: episodes, upNext: from.id } : now));
 
-      setMoved({ for: episodes, upNext: upNextAfterStroke(live.map((one) => one.id), to.id) });
-      setStroke((last) => ({
-        key: (last?.key ?? 0) + 1,
-        count: covered.length,
-        pressing,
-        naming,
-        startId: from.id,
-      }));
-      // A lost stroke has nothing to undo: the toast says so, and Up next goes back.
-      void pressing.then((press) => {
-        if (press !== null) return;
-        setStroke((now) => (now?.pressing === pressing ? null : now));
-        setMoved({ for: episodes, upNext: from.id });
+      setMoved(after);
+      offer.show({
+        title: titleName,
+        message: strokeSummary(covered.length),
+        undoLabel: `Undo marking ${episodeCount(covered.length)} watched`,
+        undo() {
+          restoreUpNext();
+          // Undo waits for this stroke's write, including after leaving the title page.
+          void pressing.then((press) =>
+            press === null ? undefined : watchMarks.undoUpTo(press, naming),
+          );
+        },
       });
+
+      void pressing.then(
+        (press) => {
+          if (press !== null) return;
+          offer.dismiss();
+          restoreUpNext();
+        },
+        (error: unknown) => {
+          offer.dismiss();
+          restoreUpNext();
+          throw error;
+        },
+      );
     },
   });
-
-  function undoStroke(): void {
-    if (stroke === null) return;
-    const { pressing, naming, startId } = stroke;
-    setStroke(null);
-    setMoved({ for: episodes, upNext: startId });
-    // The Undo waits for the stroke's own write to land, so it reverses exactly that.
-    void pressing.then((press) =>
-      press === null ? undefined : watchMarks.undoUpTo(press, naming),
-    );
-  }
 
   const seasonTarget = seasonMarkTarget(live, currentSeason, today);
 
@@ -359,15 +353,6 @@ function SeasonList({
           episodeName={episodeFullName(menuFor)}
           initialWatches={menuFor.watches}
           onClosed={() => setMenuFor(null)}
-        />
-      )}
-
-      {stroke === null ? null : (
-        <PaintStrokeBar
-          key={stroke.key}
-          count={stroke.count}
-          onUndo={undoStroke}
-          onDone={dismissStroke}
         />
       )}
 

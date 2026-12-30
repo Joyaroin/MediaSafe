@@ -228,14 +228,27 @@ test("renaming a list to a name already taken says so in text, with the sign", a
 });
 
 test("the take-off cross turns danger under a pointer, in both list views", async ({ page }) => {
-  await page.goto(`/titles/${show.libraryEntryId}`);
-  await page.getByRole("button", { name: /^List: add / }).click();
-  const added = page.waitForResponse((response) => response.request().method() === "POST");
-  await page.getByRole("dialog").getByRole("button", { name: `Add to ${LIST}` }).click();
-  await added;
+  const session = await seedFixtureSession();
+  await page.context().addCookies([{ ...session.cookie, domain: "localhost" }]);
+  const listName = "Undo list";
+  const titles = await Promise.all([
+    seedShowWithSeason(session.userId, { name: "First show", episodes: 2, watched: [1] }),
+    seedShowWithSeason(session.userId, { name: "Second show", episodes: 2, watched: [1] }),
+  ]);
+  await page.goto("/lists");
+  await page.getByRole("textbox", { name: "List name" }).fill(listName);
+  await page.getByRole("button", { name: "New list" }).click();
+  await expect(page.getByRole("link", { name: new RegExp(listName) })).toBeVisible();
+  for (const title of titles) {
+    await page.goto(`/titles/${title.libraryEntryId}`);
+    await page.getByRole("button", { name: /^List: add / }).click();
+    const added = page.waitForResponse((response) => response.request().method() === "POST");
+    await page.getByRole("dialog").getByRole("button", { name: `Add to ${listName}` }).click();
+    await added;
+  }
 
-  await openList(page, LIST);
-  const takeOff = page.getByRole("button", { name: `Take ${show.titleName} off this list` });
+  await openList(page, listName);
+  const takeOff = page.getByRole("button", { name: "Take First show off this list" });
   const cross = takeOff.locator("svg");
   for (const view of ["Icons", "List"]) {
     await page.getByRole("button", { name: view, exact: true }).click();
@@ -244,6 +257,41 @@ test("the take-off cross turns danger under a pointer, in both list views", asyn
     await takeOff.hover();
     await expect(cross).toHaveCSS("stroke", await token(takeOff, "danger"));
   }
+
+  const bar = page.locator("[data-undo-bar]");
+  const first = page.getByRole("button", { name: "Reorder First show, position 1 of 2" });
+  const second = page.getByRole("button", { name: "Reorder First show, position 2 of 2" });
+  await expect(first).toBeVisible();
+  const restore = await dropActions(page);
+  await takeOff.click();
+  const alert = page.getByRole("alert").filter({ hasText: "That did not save" });
+  await expect(alert).toHaveCount(1);
+  await expect(alert).toContainText("First show");
+  await expect(first).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  await restore();
+
+  const reordered = page.waitForResponse((response) => response.request().method() === "POST");
+  await first.press("ArrowDown");
+  await reordered;
+  await expect(second).toBeVisible();
+
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(takeOff).toHaveCount(0);
+  await expect(bar).toContainText(`Taken off ${listName}.`);
+  await expect(alert).toHaveCount(0);
+  const responses: string[] = [];
+  page.on("response", (response) => {
+    if (response.request().method() === "POST") responses.push(response.url());
+  });
+  await bar.getByRole("button", { name: "Undo" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(takeOff).toBeVisible();
+  // The add and the move back each send a write.
+  await expect.poll(() => responses.length).toBe(2);
+  await page.reload();
+  await expect(second).toBeVisible();
 });
 
 async function expectDestructive(page: Page, button: Locator) {
@@ -771,4 +819,279 @@ test("Import: a cookie that is gone stops the run, and a reload goes to sign-in"
   await page.unroute("**/*");
   await page.reload();
   await expectSignIn(page);
+});
+
+test("Undo keeps its room while failed saves scroll", async ({ page }) => {
+  test.setTimeout(120_000);
+  const session = await seedFixtureSession();
+  await page.context().addCookies([{
+    ...session.cookie, domain: "localhost",
+  }]);
+  const titleName = "W".repeat(96);
+  const title = await seedShowWithSeason(session.userId, {
+    name: titleName,
+    episodeName: "<>" + "M".repeat(120),
+    episodes: 8,
+    watched: [1],
+  });
+  const sizes = [
+    { width: 390, height: 664 },
+    { width: 844, height: 390 },
+    { width: 640, height: 360 },
+    { width: 1360, height: 900 },
+  ];
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize(sizes[3]);
+  await page.goto(`/titles/${title.libraryEntryId}`);
+
+  const alerts = page.getByRole("alert").filter({ hasText: "That did not save" });
+  const episode = (n: number) => page.getByRole("region", { name: "Episodes" })
+    .getByRole("button", { name: new RegExp(`^Mark Season 1, Episode ${n} —`) });
+  const restore = await dropActions(page);
+  for (const n of [2, 3, 4, 5, 6]) {
+    await episode(n).press("Enter");
+    await expect(alerts).toHaveCount(n - 1);
+    await expect(episode(n)).toBeVisible();
+  }
+  await restore();
+  const failures = page.getByRole("region", { name: "Failed saves" });
+  await page.setViewportSize(sizes[2]);
+  const heightWithoutUndo = await failures.evaluate((node) => node.clientHeight);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  const mark = episode(8);
+  await mark.press("Enter");
+  await expect(mark).toHaveCount(0);
+
+  const bar = page.locator("[data-undo-bar]");
+  const undo = bar.getByRole("button", { name: "Undo", exact: true });
+  const also = bar.getByRole("button", { name: "Also mark 6 earlier" });
+  await expect(bar).toContainText(titleName);
+  await expect(page.getByRole("status").filter({ hasText: titleName })).toHaveCount(1);
+  expect(await failures.evaluate((node) => node.clientHeight)).toBeLessThan(heightWithoutUndo);
+  const snapshots = process.env.UNDO_SCREENSHOTS;
+
+  for (const count of [5, 2, 1, 0]) {
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      const tabs = page.locator("nav.phone-tab-bar");
+      await expect(alerts).toHaveCount(count);
+      await expect(bar).toHaveCount(1);
+      await expect(bar).toBeInViewport({ ratio: 1 });
+      await expect(undo).toBeInViewport({ ratio: 1 });
+      await expect(undo).toBeEnabled();
+      await expect(also).toBeInViewport({ ratio: 1 });
+
+      const box = (await bar.boundingBox())!;
+      const button = (await undo.boundingBox())!;
+      expect(button.y).toBe((await also.boundingBox())!.y);
+      const floor = size.width < 1024 ? (await tabs.boundingBox())!.y : size.height;
+      expect(box.y + box.height).toBeLessThan(floor);
+      if (count > 0) {
+        const failed = (await failures.boundingBox())!;
+        expect(box.y + box.height).toBeLessThan(failed.y);
+        expect(failed.y + failed.height).toBeLessThanOrEqual(floor);
+      } else if (size.width < 1024) {
+        expect(floor - box.y - box.height).toBeCloseTo(12);
+      }
+      // Check both hit testing and horizontal containment without letting click auto-scroll.
+      expect(await undo.evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      })).toBe(true);
+      expect(await bar.evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(Math.ceil(box.width));
+      if (count === 5 || size.width === 390 || size.width === 1360) {
+        if (snapshots) await page.screenshot({ path: path.join(snapshots, `failures-${count}-${size.width}.png`) });
+      }
+    }
+
+    if (count === 5) {
+      await page.setViewportSize(sizes[2]);
+      const scrollTop = () => failures.evaluate((node) => node.scrollTop);
+      const observeScroll = async () => {
+        await failures.evaluate((node) => node.scrollTo({ top: 0, behavior: "instant" }));
+        await expect.poll(scrollTop).toBe(0);
+        await failures.evaluate((node) => {
+          node.removeAttribute("data-scroll-ended");
+          function ended() {
+            if (node.scrollTop === 0) return;
+            node.setAttribute("data-scroll-ended", "true");
+            node.removeEventListener("scrollend", ended);
+          }
+          node.addEventListener("scrollend", ended);
+        });
+      };
+      const expectScrolled = async () => {
+        await expect(failures).toHaveAttribute("data-scroll-ended", "true");
+        expect(await scrollTop()).toBeGreaterThan(0);
+      };
+      expect(await failures.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+      await observeScroll();
+      await page.mouse.move(100, (await failures.boundingBox())!.y + 12);
+      await page.mouse.wheel(0, 300);
+      await expectScrolled();
+      await failures.focus();
+      await expect(failures).toBeFocused();
+      await observeScroll();
+      await page.keyboard.press("PageDown");
+      await expectScrolled();
+      await observeScroll();
+      const client = await page.context().newCDPSession(page);
+      const y = Math.floor((await failures.boundingBox())!.y + 70);
+      await client.send("Input.dispatchTouchEvent", {
+        type: "touchStart", touchPoints: [{ x: 100, y }],
+      });
+      for (const dy of [12, 28, 50]) {
+        await client.send("Input.dispatchTouchEvent", {
+          type: "touchMove", touchPoints: [{ x: 100, y: y - dy }],
+        });
+      }
+      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await client.detach();
+      await expectScrolled();
+      if (snapshots) {
+        await page.screenshot({ path: path.join(snapshots, "landscape-scrolled.png") });
+      }
+      await failures.focus();
+      for (const alert of await alerts.all()) {
+        for (const name of ["Try again", "Dismiss"]) {
+          await page.keyboard.press("Tab");
+          const control = alert.getByRole("button", { name });
+          await expect(control).toBeFocused();
+          await expect(control).toBeInViewport();
+        }
+      }
+    }
+
+    const dismissals = count === 5 ? 3 : count > 0 ? 1 : 0;
+    for (let i = 0; i < dismissals; i += 1) {
+      await alerts.first().getByRole("button", { name: "Dismiss" }).click();
+      // Progress the exit animation, leaving the six-second offer well within its window.
+      await page.clock.runFor(300);
+      await expect(alerts).toHaveCount(count - i - 1);
+    }
+  }
+
+  await page.setViewportSize(sizes[0]);
+  const box = (await bar.boundingBox())!;
+  const beside = { x: 5, y: box.y + box.height / 2 };
+  await page.evaluate(({ x, y }) => {
+    document.querySelector("main")!.addEventListener("click", () => {
+      document.querySelector("main")!.dataset.pressedBesideUndo = "true";
+    }, { once: true });
+    const target = document.elementFromPoint(x, y);
+    if (!target?.closest("main")) throw new Error("No page content beside Undo");
+  }, beside);
+  await page.mouse.click(beside.x, beside.y);
+  await expect(page.getByRole("main")).toHaveAttribute("data-pressed-beside-undo", "true");
+
+  const undone = page.waitForResponse((response) => response.request().method() === "POST");
+  await undo.click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(mark).toBeVisible();
+  await expect(mark).toBeEnabled();
+  await undone;
+  await page.reload();
+  await expect(mark).toBeEnabled();
+});
+
+test("Undo clears the desktop selection bar and restores keyboard focus on expiry", async ({ page }) => {
+  test.setTimeout(60_000);
+  const session = await seedFixtureSession();
+  await page.context().addCookies([{ ...session.cookie, domain: "localhost" }]);
+  const show = await seedShowWithSeason(session.userId, { episodes: 3, watched: [1] });
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+  await page.goto(`/titles/${show.libraryEntryId}`);
+  const primary = page.getByRole("link", { name: "Library", exact: true }).filter({ visible: true });
+  const mark = page.getByRole("region", { name: "Episodes" })
+    .getByRole("button", { name: /^Mark Season 1, Episode 2 —/ });
+  const bar = page.locator("[data-undo-bar]");
+  const undo = bar.getByRole("button", { name: "Undo", exact: true });
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await mark.click();
+  await expect(bar).toContainText(show.titleName);
+  await primary.click();
+  await page.getByRole("link", { name: /in Watching, see all/i }).click();
+  const cell = page.getByRole("button", { name: new RegExp(show.titleName) });
+  await expect(cell).toHaveClass(/\bselect-none\b/);
+  await cell.click({ trial: true });
+  await expect(cell).toBeVisible();
+  const cellBox = (await cell.boundingBox())!;
+  await page.mouse.move(cellBox.x + cellBox.width / 2, cellBox.y + cellBox.height / 2);
+  await page.mouse.down();
+  await expect(cell).toHaveAttribute("data-holding", "true");
+  await page.clock.runFor(500);
+  await expect(cell).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.up();
+  const selection = page.getByRole("navigation", { name: "Selected titles" });
+  await expect(selection).toBeVisible();
+  const box = (await bar.boundingBox())!;
+  expect(box.y + box.height).toBeLessThan((await selection.boundingBox())!.y);
+  if (process.env.UNDO_SCREENSHOTS) {
+    await page.screenshot({ path: path.join(process.env.UNDO_SCREENSHOTS, "desktop-selection.png") });
+  }
+
+  await selection.getByRole("button", { name: "Done" }).click();
+  await page.clock.runFor(300);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await primary.focus();
+    for (let i = 0; i < 24; i += 1) {
+      await page.keyboard.press("Tab");
+      if (await undo.evaluate((button) => button === document.activeElement)) break;
+    }
+    await expect(undo).toBeFocused();
+    await expect(undo).toHaveCSS("outline-color", await token(bar, "ground"));
+    await expect(undo).toHaveCSS("outline-width", "2px");
+    await expect(bar).toHaveCSS("animation-name", "none");
+    if (process.env.UNDO_SCREENSHOTS) {
+      const width = colorScheme === "light" ? 1360 : 390;
+      await page.setViewportSize({ width, height: 664 });
+      await page.screenshot({ path: path.join(process.env.UNDO_SCREENSHOTS, `focus-${colorScheme}.png`) });
+    }
+  }
+
+  await page.clock.runFor(6000);
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeFocused();
+});
+
+test("Also mark 2 earlier from Undo marks both gaps and survives a reload", async ({ page }) => {
+  const session = await seedFixtureSession();
+  await page.context().addCookies([{ ...session.cookie, domain: "localhost" }]);
+  const title = await seedShowWithSeason(session.userId, { episodes: 4, watched: [1] });
+  await page.goto(`/titles/${title.libraryEntryId}`);
+  const mark = (n: number) => page.getByRole("region", { name: "Episodes" })
+    .getByRole("button", { name: new RegExp(`^Mark Season 1, Episode ${n} —`) });
+  const watched = (n: number) => page.getByRole("region", { name: "Episodes" })
+    .getByRole("button", { name: new RegExp(`^Season 1, Episode ${n} —.*Change this watch`) });
+  await expect(mark(2)).toBeEnabled();
+  await expect(mark(3)).toBeEnabled();
+  await mark(4).click();
+  const bar = page.locator("[data-undo-bar]");
+  const also = bar.getByRole("button", { name: "Also mark 2 earlier" });
+  await expect(also).toBeVisible();
+
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST" || !request.headers()["next-action"] ||
+      !request.postData()?.includes('"upToEpisodeId"')) return route.fallback();
+    await pending;
+    await route.continue();
+  });
+  await also.click();
+  await expect(bar).toHaveCount(0);
+  await expect(watched(2)).toBeDisabled();
+  await expect(watched(3)).toBeDisabled();
+  release();
+  await expect(watched(2)).toBeEnabled();
+  await expect(watched(3)).toBeEnabled();
+  await page.reload();
+  await expect(watched(2)).toBeEnabled();
+  await expect(watched(3)).toBeEnabled();
 });

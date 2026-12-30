@@ -46,6 +46,12 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   and on You, and plain in Search, lists and Coming up: black in light and very faint in dark, as for
   a title without a colour. Nothing lifts on touch or with reduced motion (#646).
 
+## Shared Undo from #706
+
+[Section 6 of #706](https://github.com/Joyaroin/MediaSafe/issues/706) governs shared Undo on
+title pages and lists (§§8.5–8.7) and after painting (§11.3). The latest press owns one bar
+above failed saves. It clears the phone tabs and the desktop Library selection bar.
+
 Written 11 October 2026 against `main` at `efb4b59`. Design name: **Charcoal**.
 
 > **Status: built.** The redesign shipped in PRs #419 to #424 and later work. Some files this
@@ -613,7 +619,7 @@ Tapping always works. A gesture is a shortcut to something a tap already does.
 - Press and hold the Up next episode's tick. A ring closes around it over the **long-press time**, 500ms, with 10px of slop. Those are `HOLD_MS` and `HOLD_SLOP_PX` in `library/use-hold-to-select.ts`, a different constant from the mark hold despite the shared name. Share them; do not copy them.
 - Once the ring closes, the list stops scrolling for this pointer. Dragging down fills each tick the finger passes, with one short vibration each, and the count and progress bar follow. Dragging back up empties them again.
 - Release records the stroke as one write: mark watched up to the last filled episode (the existing path behind `library/mark-up-to.ts` and `mark-up-to-dialog.tsx`). The "Up next" label and raised row move to the first episode after the stroke at once.
-- A bar appears at the foot of the screen, where the selection action bar sits: "4 episodes marked" and a quiet "Undo" that reverses the whole stroke. It stays for the Undo window, with the same draining ring, then leaves.
+- The shared Undo bar names the show and says "4 episodes marked". One Undo reverses the whole stroke. The latest press owns the bar for six seconds. It sits above failed saves and clears the phone tabs or desktop selection bar.
 - A short hold, or a hold that moves more than the slop before the ring closes, is an ordinary tap or scroll.
 - See open questions 2 and 3.
 

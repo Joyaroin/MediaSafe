@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 import { seedFixtureSession } from "./support/fixture-session";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
@@ -134,7 +134,10 @@ test.describe("swipe a row to mark", () => {
 test.describe("paint to mark", () => {
   // Tall enough that the whole season is on screen at once: a stroke is drawn over rows the
   // reader can see, and a mouse cannot press outside the viewport.
-  test.use({ viewport: { width: 1280, height: 1800 } });
+  test.use({
+    viewport: { width: 1280, height: 1800 },
+    contextOptions: { reducedMotion: "reduce" },
+  });
 
   const episodes = (page: Page) => page.getByRole("region", { name: "Episodes" });
   const tick = (page: Page, episode: number) =>
@@ -144,6 +147,50 @@ test.describe("paint to mark", () => {
   const episodeRow = (page: Page, episode: number) =>
     episodes(page).locator("li", { hasText: `Fixture Episode ${episode}` });
 
+  const bar = (page: Page) => page.locator("[data-undo-bar]");
+  const failed = (page: Page) => page.getByRole("alert").filter({ hasText: "That did not save" });
+
+  async function paint(page: Page, from: number, through: number) {
+    await episodeRow(page, through).scrollIntoViewIfNeeded();
+    const startTick = tick(page, from);
+    await expect(episodeRow(page, from)).toContainText("Up next");
+    await startTick.click({ trial: true });
+    const start = (await startTick.boundingBox())!;
+    const last = (await episodeRow(page, through).boundingBox())!;
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await expect(startTick.locator("[data-hold-ring]")).toHaveCount(1);
+    await expect(startTick).toHaveAttribute("data-painting", "");
+    await page.mouse.move(start.x + start.width / 2, last.y + last.height / 2, { steps: 16 });
+    await expect(tick(page, through).locator(".bg-text")).toBeVisible();
+    await page.mouse.up();
+  }
+
+  async function holdWrite(page: Page, field: "upToEpisodeId" | "episodeId") {
+    let capture!: (route: Route) => void;
+    const captured = new Promise<Route>((resolve) => { capture = resolve; });
+    let resume!: (outcome: "continue" | "abort") => void;
+    const decision = new Promise<"continue" | "abort">((resolve) => { resume = resolve; });
+    let holding = false;
+    async function hold(route: Route) {
+      if (holding || !isAction(route.request()) || !route.request().postData()?.includes(`"${field}"`)) {
+        return route.fallback();
+      }
+      holding = true;
+      capture(route);
+      if (await decision === "abort") await route.abort("failed");
+      else await route.continue();
+    }
+    await page.route("**/*", hold);
+    return {
+      captured,
+      async release(outcome: "continue" | "abort" = "continue") {
+        await captured;
+        resume(outcome);
+      },
+    };
+  }
+
   test("a hold that drifts before the ring closes is a scroll, and records nothing", async ({
     page,
   }) => {
@@ -152,55 +199,159 @@ test.describe("paint to mark", () => {
     await page.mouse.up();
 
     await expect(tick(page, 2)).toBeVisible();
-    await expect(page.locator("[data-paint-stroke]")).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
   });
 
   test("hold, drag down, let go: one write for the stroke, and one Undo for all of it", async ({
     page,
   }) => {
     await page.goto(`/titles/${painted.libraryEntryId}`);
-    await episodeRow(page, 5).scrollIntoViewIfNeeded();
-    const start = (await tick(page, 2).boundingBox())!;
-    const fifth = (await episodeRow(page, 5).boundingBox())!;
-
-    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
-    await page.mouse.down();
-    await expect(tick(page, 2).locator("[data-hold-ring]")).toHaveCount(1);
-    // The ring closes over the long-press time, and the stroke begins.
-    await expect(tick(page, 2)).toHaveAttribute("data-painting", "");
-
-    await page.mouse.move(start.x + start.width / 2, fifth.y + fifth.height / 2, { steps: 16 });
-    for (const filled of [2, 3, 4, 5]) {
-      await expect(episodeRow(page, filled).locator(".bg-text").first()).toBeVisible();
-    }
-
-    let writes = 0;
+    const held = await holdWrite(page, "upToEpisodeId");
+    const requests: Request[] = [];
     page.on("request", (request) => {
-      if (isAction(request)) writes += 1;
+      if (isAction(request)) requests.push(request);
     });
-    // Waited on by response, not by `networkidle` — on a page already loaded that returns at
-    // once, and a reload would then cancel the write it was meant to wait for.
-    const marked = page.waitForResponse((response) => isAction(response.request()));
-    await page.mouse.up();
+    await paint(page, 2, 5);
 
-    const bar = page.locator("[data-paint-stroke]");
-    await expect(bar).toContainText("4 episodes marked");
-    // Up next moved to the first episode after the stroke at once.
+    const stroke = await held.captured;
+    await expect(bar(page)).toHaveCount(1);
+    await expect(bar(page)).toContainText(painted.titleName);
+    await expect(bar(page)).toContainText("4 episodes marked");
+    for (const filled of [2, 3, 4, 5]) await expect(tick(page, filled)).toHaveCount(0);
     await expect(episodeRow(page, 6)).toContainText("Up next");
 
-    await marked;
-    expect(writes).toBe(1);
+    const snapshots = process.env.UNDO_SCREENSHOTS;
+    if (snapshots) {
+      const desktop = page.viewportSize()!;
+      await page.screenshot({ path: path.join(snapshots, "saving-stroke-desktop.png") });
+      await page.setViewportSize({ width: 390, height: 664 });
+      await expect(bar(page)).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: path.join(snapshots, "saving-stroke-phone.png") });
+      await page.setViewportSize(desktop);
+    }
 
-    const undone = page.waitForResponse((response) => isAction(response.request()));
-    await bar.getByRole("button", { name: "Undo marking 4 episodes watched" }).click();
-    await expect(bar).toHaveCount(0);
-    await expect(tick(page, 2)).toBeVisible();
-    await expect(episodeRow(page, 2)).toContainText("Up next");
+    await bar(page).getByRole("button", { name: "Undo marking 4 episodes watched" }).click();
+    await expect(bar(page)).toHaveCount(0);
+    await expect(page.getByRole("main")).toBeFocused();
+    expect(requests).toEqual([stroke.request()]);
 
+    const undone = page.waitForResponse((response) =>
+      isAction(response.request()) && response.request() !== stroke.request(),
+    );
+    await held.release();
     await undone;
-    expect(writes).toBe(2);
+    await expect(tick(page, 2)).toBeEnabled();
+    await expect(episodeRow(page, 2)).toContainText("Up next");
+    expect(requests).toHaveLength(2);
+    expect(JSON.parse(requests[1].postData()!)[0].sourceKey)
+      .toBe(JSON.parse(stroke.request().postData()!)[0].sourceKey);
     await page.reload();
-    for (const unwatched of [2, 3, 4, 5]) await expect(tick(page, unwatched)).toBeVisible();
+    for (const unwatched of [2, 3, 4, 5]) await expect(tick(page, unwatched)).toBeEnabled();
+  });
+
+  test("a dropped stroke restores its rows and takes away just its own offer", async ({ page }) => {
+    await page.goto(`/titles/${painted.libraryEntryId}`);
+    const held = await holdWrite(page, "upToEpisodeId");
+    await paint(page, 2, 3);
+    await held.captured;
+    await expect(bar(page)).toContainText("2 episodes marked");
+    await expect(tick(page, 3)).toHaveCount(0);
+    await bar(page).getByRole("button", { name: /^Undo/ }).focus();
+
+    await held.release("abort");
+    await expect(failed(page)).toHaveCount(1);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(page.getByRole("main")).toBeFocused();
+    await expect(tick(page, 3)).toBeEnabled();
+    await page.reload();
+    await expect(tick(page, 3)).toBeEnabled();
+  });
+
+  test("seeded marks and strokes keep one Undo when writes answer out of order", async ({ page }) => {
+    test.setTimeout(120_000);
+    const session = await seedFixtureSession();
+    await page.context().addCookies([{ ...session.cookie, domain: "localhost" }]);
+    const seed = Number(process.env.UNDO_TEST_SEED ?? 710);
+    console.log(`Undo press seed: ${seed}`);
+    let next = seed;
+    function draw(count: number) {
+      next = (Math.imul(next, 1664525) + 1013904223) >>> 0;
+      return Math.floor((next / 2 ** 32) * count);
+    }
+
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        if (document.querySelectorAll("[data-undo-bar]").length > 1) {
+          document.documentElement.dataset.duplicateUndo = "true";
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+
+    for (const [index, strokeFirst, drops] of [
+      [1, false, false],
+      [2, true, false],
+      [3, true, true],
+    ] as const) {
+      const single = 6 + draw(3);
+      const through = 3 + draw(3);
+      const earlier = await seedShowWithSeason(session.userId, {
+        name: `Earlier show ${index}`, episodes: 8, watched: [1],
+      });
+      const later = await seedShowWithSeason(session.userId, {
+        name: `Later show ${index}`, episodes: 8, watched: [1],
+      });
+      await page.goto(`/titles/${earlier.libraryEntryId}`);
+      const held = await holdWrite(page, strokeFirst ? "upToEpisodeId" : "episodeId");
+      if (strokeFirst) await paint(page, 2, through);
+      else await tick(page, single).click();
+      const lateRequest = (await held.captured).request();
+      expect(JSON.parse(lateRequest.postData()!)[0].libraryEntryId).toBe(earlier.libraryEntryId);
+      await expect(bar(page)).toHaveCount(strokeFirst ? 1 : 0);
+
+      // A client navigation lets the next action run while the old one is still held.
+      await page.getByRole("link", { name: "Library", exact: true }).filter({ visible: true }).click();
+      await expect(page).toHaveURL(/\/library/);
+      const titleLink = page.getByRole("button", { name: new RegExp(later.titleName) });
+      await titleLink.click();
+      await expect(page).toHaveURL(new RegExp(later.libraryEntryId));
+      if (strokeFirst) await expect(bar(page)).toContainText(earlier.titleName);
+
+      const newer = page.waitForResponse((response) =>
+        isAction(response.request()) && response.request() !== lateRequest,
+      );
+      if (strokeFirst) await tick(page, single).click();
+      else await paint(page, 2, through);
+      await expect(bar(page)).toHaveCount(1);
+      await expect(bar(page)).toContainText(later.titleName);
+      const newerResponse = await newer;
+      expect(JSON.parse(newerResponse.request().postData()!)[0].libraryEntryId).toBe(later.libraryEntryId);
+
+      const late = drops
+        ? page.waitForEvent("requestfailed", (request) => request === lateRequest)
+        : page.waitForResponse((response) => response.request() === lateRequest);
+      await held.release(drops ? "abort" : "continue");
+      await late;
+      if (drops) {
+        await expect(failed(page)).toHaveCount(1);
+        await expect(failed(page)).toContainText(earlier.titleName);
+      }
+      await expect(bar(page)).toHaveCount(1);
+      await expect(bar(page)).toContainText(later.titleName);
+
+      const undone = page.waitForResponse((response) => isAction(response.request()));
+      await bar(page).getByRole("button", { name: /^Undo/ }).click();
+      await undone;
+      const target = strokeFirst ? single : through;
+      await expect(bar(page)).toHaveCount(0);
+      await expect(tick(page, target)).toBeEnabled();
+      await expect(page.locator("html")).not.toHaveAttribute("data-duplicate-undo");
+      await page.reload();
+      await expect(tick(page, target)).toBeEnabled();
+      await page.goto(`/titles/${earlier.libraryEntryId}`);
+      const previous = tick(page, strokeFirst ? through : single);
+      if (drops) await expect(previous).toBeEnabled();
+      else await expect(previous).toHaveCount(0);
+    }
   });
 
   test("a stroke and its bar are not the only way: a tap still marks one episode", async ({
@@ -210,6 +361,7 @@ test.describe("paint to mark", () => {
     await tick(page, 2).click();
 
     await expect(tick(page, 2)).toHaveCount(0);
-    await expect(page.locator("[data-paint-stroke]")).toHaveCount(0);
+    await expect(bar(page)).toContainText(painted.titleName);
+    await expect(bar(page)).toContainText("Watched.");
   });
 });
