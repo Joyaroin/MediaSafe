@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   castFrom,
   crewFrom,
+  synopsisAndGenresFrom,
   synopsisFrom,
   watchProvidersFrom,
   whereToWatchFrom,
@@ -33,6 +34,47 @@ const movieCredits = fixture<TmdbCreditsPayload>("movie-credits");
 const tvCredits = fixture<TmdbCreditsPayload>("tv-credits");
 const movieProviders = fixture<TmdbWatchProvidersPayload>("movie-watch-providers");
 const tvProviders = fixture<TmdbWatchProvidersPayload>("tv-watch-providers");
+
+/** The synopsis read's answer, issue #716: the text, and up to three genres. */
+describe("synopsisAndGenresFrom", () => {
+  const genres = (...names: (string | null | undefined)[]) =>
+    names.map((name, id) => ({ id, name }));
+
+  it("takes the text and the genres from the one response", () => {
+    expect(
+      synopsisAndGenresFrom({ overview: "A heist.", genres: genres("Drama", "Crime") }),
+    ).toEqual({ synopsis: "A heist.", genres: ["Drama", "Crime"] });
+  });
+
+  it("keeps the first three, in TMDB's order", () => {
+    expect(synopsisAndGenresFrom({ genres: genres("E", "D", "C", "B", "A") }).genres).toEqual([
+      "E",
+      "D",
+      "C",
+    ]);
+  });
+
+  it("has no genres where TMDB lists none", () => {
+    for (const payload of [{}, { genres: [] }, { genres: null }]) {
+      expect(synopsisAndGenresFrom(payload).genres).toEqual([]);
+    }
+  });
+
+  it("passes over a genre with no name, and a name said twice", () => {
+    expect(
+      synopsisAndGenresFrom({
+        genres: genres("", "  ", null, undefined, " Drama ", "Drama", "War"),
+      }).genres,
+    ).toEqual(["Drama", "War"]);
+  });
+
+  it("has no synopsis where TMDB wrote nothing, or only spaces", () => {
+    for (const overview of ["", " \n\t ", null, undefined]) {
+      expect(synopsisAndGenresFrom({ overview }).synopsis).toBeNull();
+    }
+    expect(synopsisAndGenresFrom({ overview: "  A heist.  " }).synopsis).toBe("A heist.");
+  });
+});
 
 describe("synopsisFrom", () => {
   it("passes an overview through", () => {

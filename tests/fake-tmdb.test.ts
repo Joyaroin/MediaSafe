@@ -191,6 +191,28 @@ describe("what happens to a read", () => {
     expect(() => tmdb.end({ passed: true })).not.toThrow();
   });
 
+  it("is held, then fails once the test lets it go", async () => {
+    const title = tmdb.title({ details: "held then fails" });
+    const request = ask(film(title));
+    const state = watch(request);
+    await vi.waitFor(() => expect(title.asked("details")).toBe(1));
+    await aWhile();
+    expect(state.answered).toBe(false);
+
+    await title.release("details");
+    expect((await request).status).toBe(500);
+    // Every time: a Try again fails too, with nothing left to let go.
+    expect((await ask(film(title))).status).toBe(500);
+    expect(() => tmdb.end({ passed: true })).not.toThrow();
+  });
+
+  it("says when a read held then failed was never let go", async () => {
+    const title = tmdb.title({ credits: "held then fails" });
+    expect(() => tmdb.end({ passed: true })).toThrow(
+      `The credits read of title ${title.tmdbId} was held back and never let go`,
+    );
+  });
+
   it("is let go only once the server is asking for it", async () => {
     const title = tmdb.title({ details: "held" });
     let letGo = false;

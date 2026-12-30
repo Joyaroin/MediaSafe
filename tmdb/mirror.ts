@@ -23,7 +23,7 @@
  *
  * | Mirrored in Postgres | Fetched live, never stored |
  * | --- | --- |
- * | name, kind, release year, release date, poster path | synopsis / overview |
+ * | name, kind, release year, release date, poster path | synopsis / overview, genres |
  * | backdrop path, `in_production`, runtime | cast and crew |
  * | every episode's number, name, air date, still | watch providers |
  * | one external id — IMDb, else TVDB | |

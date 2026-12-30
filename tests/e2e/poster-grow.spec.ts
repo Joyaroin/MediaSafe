@@ -965,7 +965,7 @@ test.describe("on a phone, one movement: the copy's, to one place", () => {
         /* A phone's name takes three lines at most (#709). */
         expect(lines).toBe(shape === "a short name" ? 1 : 3);
         if (shape === "a show with progress") {
-          await expect(page.locator("main")).toContainText("1 of 3 · Season 1");
+          await expect(page.locator("main")).toContainText("1 of 3 in season 1, 2 episodes left in all");
         }
 
         const left = frames.map((box) =>

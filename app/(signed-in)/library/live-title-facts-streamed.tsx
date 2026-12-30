@@ -7,6 +7,7 @@ import {
   CastAndCrewFactSection,
   LiveFactPlaceholder,
   SynopsisFactSection,
+  SynopsisPlaceholder,
   WatchProvidersFactSection,
 } from "./live-title-facts";
 import { WhereToWatchLine } from "./title-credits";
@@ -74,7 +75,7 @@ export function SynopsisStreamed({
   return (
     <Suspense
       key={`synopsis:${kind}:${tmdbId}`}
-      fallback={<LiveFactPlaceholder heading="Synopsis" nested />}
+      fallback={<SynopsisPlaceholder />}
     >
       <SynopsisBoundary userId={userId} kind={kind} tmdbId={tmdbId} nested />
     </Suspense>

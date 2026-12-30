@@ -90,7 +90,7 @@ const tryAgain = (page: Page) => line(page).getByRole("button", { name: "Try aga
 const credit = (page: Page) =>
   main(page).getByText("Where to watch is for Canada, from JustWatch.");
 /** What stands under the line on a show's page. */
-const progress = (page: Page) => main(page).getByText("1 of 2 · Season 1");
+const progress = (page: Page) => main(page).getByText("1 of 2 in season 1, 1 episode left in all");
 const section = (page: Page, heading: string) =>
   main(page)
     .locator("div")

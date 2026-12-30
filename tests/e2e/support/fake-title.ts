@@ -32,7 +32,10 @@ const READS = ["details", "credits", "providers"] as const;
 export type Read = (typeof READS)[number];
 
 /** A read with no fate is answered. */
-type Fate = "held" | "fails once" | "fails" | "never";
+type Fate = "held" | "held then fails" | "fails once" | "fails" | "never";
+
+/** The fates a test lets go with `release`. */
+const isHeld = (fate: Fate | undefined) => fate === "held" || fate === "held then fails";
 
 /** What is left out is the full answer. */
 export interface Choices extends Partial<Record<Read, Fate>> {
@@ -89,7 +92,7 @@ export function standIn() {
       tmdbId: one.tmdbId,
       asked: (read) => asked(one.tmdbId, read),
       async release(read) {
-        if (choices[read] !== "held") {
+        if (!isHeld(choices[read])) {
           throw new Error(`The ${read} read of title ${one.tmdbId} is not held back.`);
         }
         const giveUp = Date.now() + HANG_MS;
@@ -123,7 +126,7 @@ export function standIn() {
         if (fate === undefined) continue;
         const of = `The ${read} read of title ${tmdbId}`;
         const times = asked(tmdbId, read);
-        if (fate === "held" && !released.includes(read)) {
+        if (isHeld(fate) && !released.includes(read)) {
           wrong.push(
             `${of} was held back and never let go (the server asked for it ${times} times). Call release("${read}").`,
           );

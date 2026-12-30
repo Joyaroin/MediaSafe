@@ -1,9 +1,18 @@
 import type { EpisodeDetail } from "@/db/access";
+import { hasAired } from "./title-page";
+
+/** What the title page's progress bar and the line under it are drawn from. */
+export interface SeasonProgress {
+  readonly seasonNo: number;
+  readonly watched: number;
+  readonly total: number;
+  /** Aired, unwatched episodes of every regular season. */
+  readonly leftInAll: number;
+}
 
 /**
- * How far through **one season** you are — the title hero's *1 of 8 · Season 1* (Charcoal
- * §8.6), read from the same `episodes` `getTitleDetail` already hands the page rather than
- * a second query.
+ * How far through **one season** you are, and how many episodes are left in all (Charcoal
+ * §8.6, issue #716), read from the episodes the page holds rather than a second query.
  *
  * The season is the one the next episode is in; with nothing next (caught up or finished),
  * the last regular season. Specials are never that season: they are mirrored and
@@ -16,7 +25,8 @@ import type { EpisodeDetail } from "@/db/access";
 export function seasonWatchProgress(
   episodes: readonly EpisodeDetail[],
   next: EpisodeDetail | null,
-): { readonly seasonNo: number; readonly watched: number; readonly total: number } | null {
+  today: string,
+): SeasonProgress | null {
   const regular = episodes.filter((one) => one.seasonNo > 0);
   if (regular.length === 0) return null;
   const seasonNo =
@@ -29,5 +39,13 @@ export function seasonWatchProgress(
     seasonNo,
     watched: season.filter((one) => one.watched).length,
     total: season.length,
+    leftInAll: regular.filter((one) => !one.watched && hasAired(one, today)).length,
   };
+}
+
+/** *3 of 10 in season 2, 7 episodes left in all*; the second half goes when none is left. */
+export function progressWords({ seasonNo, watched, total, leftInAll }: SeasonProgress): string {
+  const season = `${watched} of ${total} in season ${seasonNo}`;
+  if (leftInAll === 0) return season;
+  return `${season}, ${leftInAll} ${leftInAll === 1 ? "episode" : "episodes"} left in all`;
 }

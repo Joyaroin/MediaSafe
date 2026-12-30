@@ -3,11 +3,12 @@ import "server-only";
 import {
   castFrom,
   crewFrom,
-  synopsisFrom,
+  synopsisAndGenresFrom,
   whereToWatchFrom,
   type CastMember,
   type CrewMember,
   type TmdbCreditsPayload,
+  type SynopsisAndGenres,
   type TmdbOverviewPayload,
   type TmdbWatchProvidersPayload,
   type WhereToWatch,
@@ -197,9 +198,9 @@ export async function searchCatalogue(query: string): Promise<CatalogueResult[]>
  * database has never heard of — so a read that requires a mirror row cannot serve it.
  *
  * No episodes come back, and that is deliberate rather than a gap: episodes cost a request
- * per season, and `UnownedEpisodes` (issue #148) is inert anyway. What the screen loses by
- * not listing them is a list you cannot press; what it would cost to have them is a
- * fan-out of requests on a glance.
+ * per season. What the screen loses by not listing them is a list with nothing to mark
+ * (`UnownedEpisodes`); what it would cost to have them is a fan-out of requests on a
+ * glance.
  */
 export interface CatalogueSummary {
   readonly kind: TitleKind;
@@ -431,12 +432,12 @@ function titlePath(kind: TitleKind, tmdbId: number): string {
  * failure covering all three.
  */
 
-/** `null` when TMDB has not written a synopsis, or has written the empty string. */
+/** The synopsis and the genres, out of the one response. */
 export async function titleSynopsis(
   kind: TitleKind,
   tmdbId: number,
-): Promise<string | null> {
-  return synopsisFrom(await get<TmdbOverviewPayload>(titlePath(kind, tmdbId)));
+): Promise<SynopsisAndGenres> {
+  return synopsisAndGenresFrom(await get<TmdbOverviewPayload>(titlePath(kind, tmdbId)));
 }
 
 export interface CastAndCrew {

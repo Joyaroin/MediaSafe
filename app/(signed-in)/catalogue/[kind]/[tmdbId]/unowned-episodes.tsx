@@ -1,45 +1,39 @@
+"use client";
+
+import { useState } from "react";
+
 import type { UnownedEpisodeDetail } from "@/db/access";
 import type { TitleKind } from "@/tmdb/mirror";
-import {
-  EPISODE_NAME_CELL,
-  EPISODE_NUMBER,
-  EPISODE_ROW,
-  SEASON_LIST,
-} from "@/app/(signed-in)/library/episode-line";
+import { EpisodeRow, SeasonRows } from "@/app/(signed-in)/library/episode-row";
 import { PROGRAMME_NOTE_SECTION } from "@/app/(signed-in)/library/programme-note-section";
-import {
-  groupBySeason,
-  seasonHeading,
-} from "@/app/(signed-in)/library/season-grouping";
+import { SeasonChips } from "@/app/(signed-in)/library/season-chips";
+import { groupBySeason } from "@/app/(signed-in)/library/season-grouping";
 
 /**
- * The season/episode list for a title you do not own — issue #148.
+ * The season/episode list for a title you do not own — issue #148, and as an added title's
+ * since issue #717: its season buttons (`season-chips.tsx`) and its rows
+ * (`episode-row.tsx`), one season at a time.
  *
- * ── Why this is a second component and not a prop on the first ────────────────────────
+ * ── Why this is a second list and not a prop on the first ─────────────────────────────
  *
- * `programme-note-episodes.tsx` is a client component whose every row is a control: mark
- * watched, rewatch, unwatch, and the *Up next* chip on the one episode that is next for
- * you. All four are answers to *where are you in this*, and there is no honest answer for
- * a title you have never added — so the ticket's *no progress, no state, no up-next
- * marking* is not a set of props to pass as `false`. A row that could be told it was
- * watched is a row that will be, the first time something reads a stale detail or a
- * defaulted argument.
- *
- * The type is what enforces it rather than the review that noticed: `UnownedEpisodeDetail`
- * has no `watched` and no `upNext` to read (`db/access.ts`), so this file could not draw a
- * mark if it tried. It renders no controls, so it is a **server component** — the whole
- * page below the live facts needs no browser at all.
- *
- * What it does share is shape, through `season-grouping.ts`: the same grouping and the
- * same season headings as the owned list, because the borrowed half of the page is
- * unchanged and *Specials* is one word with one meaning.
+ * Every control on the added title's list (`programme-note-episodes.tsx`) answers *where
+ * are you in this*: the tick, the counts, *Mark season*, *Up next*, the hold and the watch
+ * menu. There is no honest answer for a title you have never added, so this list gives the
+ * buttons and rows nothing to say it with. `UnownedEpisodeDetail` has no `watched` and no
+ * `upNext` to read (`db/access.ts`), and nothing here records anything.
  */
 export function UnownedEpisodes({
   kind,
   episodes,
+  titleKey,
+  today,
 }: {
-  kind: TitleKind;
-  episodes: readonly UnownedEpisodeDetail[];
+  readonly kind: TitleKind;
+  readonly episodes: readonly UnownedEpisodeDetail[];
+  /** Which title this is, for `SeasonChips`. */
+  readonly titleKey: string;
+  /** The reader's day, `YYYY-MM-DD`, for how soon an episode airs. */
+  readonly today: string;
 }) {
   /**
    * A film has no episode list. On the owned page this slot holds the film recording
@@ -62,40 +56,43 @@ export function UnownedEpisodes({
     );
   }
 
+  return <Seasons episodes={episodes} titleKey={titleKey} today={today} />;
+}
+
+function Seasons({
+  episodes,
+  titleKey,
+  today,
+}: {
+  readonly episodes: readonly UnownedEpisodeDetail[];
+  readonly titleKey: string;
+  readonly today: string;
+}) {
+  const seasons = groupBySeason(episodes);
+  // Opens on the first regular season, or on Specials when there is nothing else:
+  // `groupBySeason` puts Specials last.
+  const [selected, setSelected] = useState(() => seasons[0][0]);
+  const [currentSeason, currentEpisodes] =
+    seasons.find(([seasonNo]) => seasonNo === selected) ?? seasons[0];
+
   return (
     <>
-      {groupBySeason(episodes).map(([seasonNo, inSeason]) => (
-        // No chips here — every season is listed in turn — so each is headed
-        // at Heading size, `h3` under the page's hidden *Episodes* `h2` (Charcoal §12).
-        // `first:mt-1` because the first sits right under the synopsis.
-        <div key={seasonNo} className={`${PROGRAMME_NOTE_SECTION} first:mt-1`}>
-          <h3 className="bill-title text-bill-lg text-text">{seasonHeading(seasonNo)}</h3>
-          <ol className={SEASON_LIST}>
-            {inSeason.map((one) => (
-              /* The row's measure is `episode-line.ts`'s, shared with the owned list
-                 rather than copied from it: those numbers are a measurement
-                 (`programme-note-episodes.tsx` records how), and a second copy of them is
-                 a row nobody measured. */
-              <li key={one.id} className={EPISODE_ROW}>
-                <span className={EPISODE_NUMBER} data-numeric>
-                  {one.episodeNo}
-                </span>
-
-                {/* The Named Episode Rule: an episode is always its name.
-                    `null` is TMDB not having named it yet — not a licence to print the
-                    number a second time in its place. Never dimmed, never struck: the
-                    dimmed name means *watched* on the owned list, and there is nobody
-                    here it could be watched by. */}
-                <span className={EPISODE_NAME_CELL}>
-                  <span className="block truncate">
-                    {one.name === null ? "Not yet named" : one.name}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      ))}
+      <SeasonChips
+        seasons={seasons.map(([seasonNo]) => seasonNo)}
+        selected={currentSeason}
+        onSelect={setSelected}
+        titleKey={titleKey}
+      />
+      <SeasonRows seasonNo={currentSeason}>
+        {currentEpisodes.map((one) => (
+          <EpisodeRow
+            key={one.id}
+            // A copy of the read cached before issue #717 has neither field.
+            episode={{ ...one, airDate: one.airDate ?? null, runtimeMins: one.runtimeMins ?? null }}
+            today={today}
+          />
+        ))}
+      </SeasonRows>
     </>
   );
 }
