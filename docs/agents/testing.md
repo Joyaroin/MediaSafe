@@ -6,6 +6,13 @@
 | Whole Vitest suite | `npx vitest run`, through `heavy` | Once per batch, on the batch branch before it merges. Needs the local Docker Postgres and `.env` |
 | Browser | `npx playwright test tests/e2e/<file>.spec.ts`, 1 worker | Builder, only the specs touched. Needs Postgres and `.env`. Not in CI |
 
+- **Scratch databases.** A database test makes its own, `msrun_<random>_<the name its file
+  gives>` (`tests/support/scratch-database.ts`), so runs from several worktrees on one Postgres
+  don't share one. The files of a run still go one after another. A killed run leaves its
+  databases behind, and the next run to make one drops them. One that somebody is still connected
+  to, say from `psql`, is left, and the run that meets it waits about five seconds for Postgres to
+  refuse. `tests/fixtures/scratch-database/` is a run made to fail, for
+  `tests/scratch-database.test.ts`.
 - **Playwright's port.** `playwright.config.ts` uses `TEST_PORT` when it is set and 3100 when it
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
   ports, or one tests the other's build.
