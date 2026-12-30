@@ -7,7 +7,8 @@ import {
 } from "@/cache/tags";
 import { requireTimezone, requireUserId } from "@/lib/session";
 import { TonightComingUp } from "./tonight-coming-up";
-import { NOT_STARTED_POOL_SIZE, NOT_STARTED_READ_SIZE } from "./not-started";
+import { NOT_STARTED_POOL_SIZE } from "./not-started";
+import { headingDate } from "./up-next-heading";
 import { readerDay } from "./upcoming-grouping";
 import { UpNextWatching } from "./up-next-rails";
 import { HoldOver } from "./hold-over";
@@ -75,10 +76,9 @@ import { NavTransition } from "../nav-transition";
  *
  * ── Not started, a fourth read — issue #551 ─────────────────────────────────────────
  *
- * `cachedNotStartedShows` (#540) feeds the Not started group and, when nothing is in Continue
- * watching, the featured slot. It reads `NOT_STARTED_POOL_SIZE` shows (#765), and the screen
- * is handed the first `NOT_STARTED_READ_SIZE` of them: the group's three and one for that
- * slot. Unguarded like the others: its failure throws into `error.tsx`.
+ * `cachedNotStartedShows` (#540) reads `NOT_STARTED_POOL_SIZE` shows (#765), and all of them
+ * reach Tonight: the pick is chosen from them when nothing is being watched, and the Not
+ * started group holds three. Unguarded like the others: its failure throws into `error.tsx`.
  *
  * ── One empty state, and an empty rail is not it ──────────────────────────────────────
  *
@@ -119,11 +119,13 @@ export default async function UpNextPage() {
      drawn when a hold lets go, and the empty screen's own read is then still on the way if the
      write was slow: the route would fall back to its loading screen, over the card being
      tossed (#648). */
+  const today = readerDay(zone, new Date());
   const watching = await UpNextWatching({
+    date: headingDate(today),
     rails,
     films,
-    notStarted: notStarted.slice(0, NOT_STARTED_READ_SIZE),
-    comingUp: <TonightComingUp episodes={upcoming} today={readerDay(zone, new Date())} />,
+    notStarted,
+    comingUp: <TonightComingUp episodes={upcoming} today={today} />,
     readLibraryIsEmpty,
   });
 
@@ -134,7 +136,7 @@ export default async function UpNextPage() {
             phone copy and a desktop copy, one hidden by CSS — which mounted every card
             twice: two marks stores' worth of subscriptions, and two `ViewTransition`s per
             poster sharing a name, which breaks the poster morph on both. The `h1` is drawn
-            inside it, over the featured artwork or as a Screen heading. */}
+            inside it, over the pick's card. */}
         <div data-toss-stage="" className="relative w-full lg:max-w-6xl">
           <HoldOver>{watching}</HoldOver>
         </div>

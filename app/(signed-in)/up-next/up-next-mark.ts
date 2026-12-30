@@ -379,15 +379,9 @@ export function seasonProgress(
 /**
  * Whether this card still belongs on the next-episodes rail — the rule, written once.
  *
- * `useEntriesOnRail` asks it of every entry, and `tonight-surface.tsx` is its one caller,
- * so that a list whose last card has been marked away takes its heading with it and the
- * card stops rendering. The row (`up-next-episode-row.tsx`) does not ask it: once the list
- * has let the row go, the row closes on its own mark state (`mark.finished`, `mark.held`).
- * One rule decides what the list holds: a list that disagreed with its own cards would
- * leave a heading over an empty track, which *an empty rail is absent* forbids as surely
- * as a count would.
- * (This used to name `up-next-episode-rail.tsx` and `up-next-episode-card.tsx`; both
- * files are gone: the rail since #400, the card since #358.)
+ * `tonight-screen.ts` asks it of every show, so that one marked away leaves the lists and
+ * the pick, and one still held stays. The row (`up-next-episode-row.tsx`) does not ask it:
+ * it closes on its own mark state (`mark.finished`, `mark.held`).
  *
  * ── The arrived-empty branch, and why it is not `finished` (#250) ────────────────────
  *
@@ -410,30 +404,6 @@ export function stillOnRail(
   if (queue.episodes.length === 0) return true;
   const reading = readUpNextMark(marks, libraryEntryId, queue);
   return !reading.finished || reading.phase === "marking";
-}
-
-/**
- * Whether a Not started row is still on Tonight's group — issue #551.
- *
- * A row in that group offers one thing: the show's starting episode. Once it is marked the show
- * is `watching`, belongs in Also ready on the next read, and has no business here, so the
- * row closes — **after the hold**, as every row does: while the mark is still `marking` the
- * row stays, washed, with *Undo* beside it, and `settle()` lets it go. An Undo, or a lost
- * write that rolls the mark back, puts the starting episode back to unwatched and the row stays.
- *
- * This is not `stillOnRail`'s rule and cannot be: that one leaves a card when its run is
- * spent, and marking the starting episode spends nothing — the run goes on to the next one. An
- * entry handed an empty run was never markable, so it stays, as there.
- */
-export function stillNotStarted(
-  marks: WatchMarks,
-  libraryEntryId: string,
-  queue: UpNextQueue,
-): boolean {
-  if (queue.episodes.length === 0) return true;
-  const first = queue.episodes[0];
-  const view = marks.read(subjectOf(libraryEntryId, first));
-  return !view?.watched || view.phase === "marking";
 }
 
 /** Record a watch of `episode` from a card. The key, the rollback and the toast are all
@@ -583,74 +553,4 @@ export function useUpNextMark(
  */
 function namingFor(titleName: string, episode: QueuedEpisode): WatchNaming {
   return { title: titleName, episode: queuedEpisodeFullName(episode) };
-}
-
-/**
- * The next-episodes rail's surviving cards — issue #220, widened to the whole rail by
- * #250.
- *
- * Held by the rail rather than by the cards so that a rail whose every card has been
- * marked away renders nothing at all: an empty rail is absent, and a client-side emptying
- * has to reach the same answer. The rule is `stillOnRail` above, asked once per entry, so
- * this and the card cannot disagree about which cards are gone.
- *
- * **The nothing-at-all state is not re-derived here.** `up-next-rails.tsx` decides the
- * screen's own sentence from two reads that succeeded, on the server, and a library
- * emptied card by card between two loads keeps an absent rail and no sentence until the
- * next one. That is a stale empty state rather than a wrong one — the rail it would speak
- * for is already absent — and reconstructing it in the browser would mean the phrase that
- * must never stand in for a failed read (`AGENTS.md`) having a second author.
- */
-export function useEntriesOnRail(
-  entries: readonly UpNextEntry[],
-  marks: WatchMarks = watchMarks,
-): readonly UpNextEntry[] {
-  return useSurvivors(entries, stillOnRail, marks);
-}
-
-/**
- * Tonight's Not started group's surviving rows — issue #551. The same subscription as
- * `useEntriesOnRail`, asking `stillNotStarted`'s question instead.
- */
-export function useNotStartedOnList(
-  entries: readonly UpNextEntry[],
-  marks: WatchMarks = watchMarks,
-): readonly UpNextEntry[] {
-  return useSurvivors(entries, stillNotStarted, marks);
-}
-
-function useSurvivors(
-  entries: readonly UpNextEntry[],
-  stays: (marks: WatchMarks, libraryEntryId: string, queue: UpNextQueue) => boolean,
-  marks: WatchMarks,
-): readonly UpNextEntry[] {
-  const subscribe = useCallback(
-    (onChange: () => void) => {
-      const offs = entries.map((entry) =>
-        subscribeToQueue(marks, entry.libraryEntryId, entry.queue, onChange),
-      );
-      return () => {
-        for (const off of offs) off();
-      };
-    },
-    [marks, entries],
-  );
-  /** A string again, and for `useSyncExternalStore`'s reason: the surviving *set* is what
-   *  changes, and a fresh array per call would re-render for ever. */
-  const read = useCallback(
-    () =>
-      entries
-        .filter((entry) => stays(marks, entry.libraryEntryId, entry.queue))
-        .map((entry) => entry.libraryEntryId)
-        .join(","),
-    [marks, entries, stays],
-  );
-  const surviving = useSyncExternalStore(subscribe, read, () =>
-    entries.map((entry) => entry.libraryEntryId).join(","),
-  );
-
-  return useMemo(() => {
-    const live = new Set(surviving === "" ? [] : surviving.split(","));
-    return entries.filter((entry) => live.has(entry.libraryEntryId));
-  }, [entries, surviving]);
 }
