@@ -1731,6 +1731,73 @@ describe("a lost Mark season is never silent", () => {
     expect(w.rows[0].view()).toMatchObject({ watches: 2, pending: false });
   });
 
+  /** A lost mark, then before any other answer: the same mark again, *Undo*, *Mark season* when
+   *  asked for, and *Try again*. All answered but that last one. */
+  async function lostThenUndone(watches: number, withSeason: boolean) {
+    const w = world();
+    const { marks, answerRecord, answerRemoveOne, recorded, failures } = w.h;
+    for (let older = 0; older < watches; older += 1) {
+      fake.recordWatch(w.server, libraryEntryId, FIRST.episodeId!, `older-${older}`);
+    }
+    const row = w.h.surface(FIRST, watches > 0 ? { ...WATCHED, watches } : undefined);
+    const press = () => (watches > 0 ? marks.rewatch(FIRST, NAMING) : marks.mark(FIRST, NAMING));
+
+    const lost = press();
+    answerRecord[0](LOST);
+    await lost;
+    const again = press();
+    const undoing = marks.undo(FIRST, NAMING);
+    const season = withSeason ? marks.markUpTo(FIRST, [FIRST], THROUGH_NAMING) : null;
+    onlyToast(failures)!.retry!();
+    expect(recorded).toEqual(["key-1", "key-1", "key-1"]);
+
+    fake.recordWatch(w.server, libraryEntryId, FIRST.episodeId!, recorded[1]);
+    answerRecord[1](w.read(FIRST));
+    await again;
+    fake.undoWatch(w.server, libraryEntryId, FIRST.episodeId!);
+    answerRemoveOne[0](w.read(FIRST));
+    await undoing;
+    if (season) {
+      w.h.answerUpTo[0](LOST);
+      await season;
+    }
+    expect(failures.get()).toEqual([]);
+    return { ...w, row };
+  }
+
+  it.each([
+    ["a tick", 0, false],
+    ["a tick with a lost Mark season", 0, true],
+    ["a Rewatch", 1, false],
+  ])("raises %s again when its Try again is lost after an Undo took its watch", async (_, watches, withSeason) => {
+    const w = await lostThenUndone(watches, withSeason);
+    const { answerRecord, recorded, failures } = w.h;
+    answerRecord[2](LOST);
+    await flush();
+    expect(w.row.view()).toMatchObject({ watches, pending: false });
+
+    onlyToast(failures)!.retry!();
+    expect(recorded[3]).toBe("key-1");
+    fake.recordWatch(w.server, libraryEntryId, FIRST.episodeId!, recorded[3]);
+    answerRecord[3](w.read(FIRST));
+    await flush();
+    expect(w.count(FIRST)).toBe(watches + 1);
+    expect(w.row.view()).toMatchObject({ watches: watches + 1, pending: false });
+    expect(failures.get()).toEqual([]);
+  });
+
+  it("says nothing of that Try again when an Undo was pressed after it too", async () => {
+    const w = await lostThenUndone(0, false);
+    const undoing = w.h.marks.undo(FIRST, NAMING);
+    w.h.answerRecord[2](LOST);
+    await flush();
+    expect(w.h.failures.get()).toEqual([]);
+    w.h.answerRemoveOne[1](w.read(FIRST));
+    await undoing;
+    expect(w.h.failures.get()).toEqual([]);
+    expect(w.row.view()).toMatchObject({ watches: 0, pending: false });
+  });
+
   it.each(["undo", "unwatch"] as const)(
     "gives Undo and Unwatch an alert each, and a landed %s settles the other's only at no watches",
     async (landing) => {

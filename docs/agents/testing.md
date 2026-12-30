@@ -66,8 +66,9 @@
     a read it chose to hold, fail or never answer was never asked for. What a test chose for the
     answers to hold isn't checked: a page that never asked for them still passes.
   - **While a read is held** the page never finishes loading, so `goto` waits for `"commit"`. While
-    the page streams, React can hold a hidden second copy of a section, so find its text inside
-    `main`.
+    the page streams, React can hold a hidden second copy of a section, with a `<main>` of its
+    own. So find a part by its role, inside `getByRole("main")` or not, which leaves the hidden
+    copy out, or add `.filter({ visible: true })`. `locator("main …")` and `getByText` find both.
 - **A hold by real touch.** `tests/e2e/gestures.spec.ts`, *a hold takes no press from the
   finger that opened it*, sends touches with CDP's `Input.dispatchTouchEvent`, so Chromium makes
   the lifted finger's `mousedown` and `click` itself. It sends no `contextmenu` for a long press:
@@ -78,7 +79,8 @@
   database or browser. `WATCH_STORE_SEED=<n>` runs one seed. The test draws bulk marks, a second
   one lost among them, requests that never reach the server, and saves that commit before their
   answers are lost. It compares the alerts as well as the counts. The same file plays every short
-  order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode.
+  order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode. It plays longer
+  ones after a lost mark that was pressed again and undone.
 - **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store against a small
   server of its own, over `tonight-screen.ts`, with no database or browser.
   `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the

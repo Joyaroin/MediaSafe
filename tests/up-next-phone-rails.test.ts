@@ -256,9 +256,13 @@ describe("empty and failed are never the same thing", () => {
   it("renders an empty list as absent, with no heading over nothing", () => {
     // Pending titles are rows of Keep watching like any other (#272). A list is drawn while
     // it has rows, or its last one is still closing (`use-section-open.ts`).
-    for (const list of ["tonight-list", "tonight-been-a-while", "tonight-not-started", "film-row"]) {
+    for (const list of ["tonight-been-a-while", "tonight-not-started", "film-row"]) {
       expect(sourceAt(`${UP_NEXT}/${list}.tsx`)).toMatch(/if \(!section\.open\) return null;/);
     }
+    // Only its episode rows say when they have closed, so the section waits for those alone.
+    const list = sourceAt(LIST);
+    expect(list).toMatch(/useSectionOpen\(episodes\.length\)/);
+    expect(list).toMatch(/if \(!section\.open && pending\.length === 0\) return null;/);
   });
 
   /** A screen with nothing at all is a *different* fact from the list being empty, and

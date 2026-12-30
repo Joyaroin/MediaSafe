@@ -560,7 +560,20 @@ function world(draw: Draw, firstEpisodeWatched = false) {
   /** `save` is answered as lost, and is no longer in `out`. */
   function lostSave(save: Unanswered, scope: readonly string[]) {
     const { title, params } = save;
-    if (save.save === "record") asks.get(params.sourceKey!)!.lost = true;
+    if (save.save === "record") {
+      const ask = asks.get(params.sourceKey!)!;
+      ask.lost = true;
+      // Saved by an earlier attempt, then taken away: this one was its only way back. Every other
+      // save of the title still out was pressed after it.
+      if (
+        ask.saved && !isOut(params.sourceKey!) && !lists(ask.at, params.sourceKey!) &&
+        !(ask.tick && fake.countOf(soon(), title, params.episodeId!) > 0) &&
+        !out.some((one) => one.title === title && removes(one) && one.covers(server).includes(params.episodeId!))
+      ) {
+        ask.saved = false;
+        seen.add("mark lost after its watch was taken away");
+      }
+    }
     if (save.save === "remove" || save.save === "undo") {
       removalLost.add(`${key(title, params.episodeId!)}|${save.save}`);
     }
@@ -866,6 +879,7 @@ describe("the watch store, pressed at random", () => {
       "lost second bulk press",
       "bulk alert",
       "bulk alert taken down",
+      "mark lost after its watch was taken away",
     ];
     expect(kinds.filter((kind) => !seen.has(kind))).toEqual([]);
   }, 60_000);
@@ -884,7 +898,7 @@ describe("the watch store, pressed at random", () => {
  * *Mark season* is offered only then, over this episode alone.
  *
  * Not covered: strokes, a second episode, a double press of a tick (the seeds above and
- * `tests/watch-marks.test.ts` have those), and longer orders.
+ * `tests/watch-marks.test.ts` have those), and longer orders but for the ones in the second test.
  *
  * The watches are compared with its presses done one at a time on a server of their own, where a
  * press is the same watch as the last one like it that isn't known to be saved, unless an *Undo* or
@@ -892,10 +906,12 @@ describe("the watch store, pressed at random", () => {
  */
 const ORDER_STEPS = 7;
 const ORDER_PRESSES = 4;
+const UNDONE_STEPS = 10;
+const UNDONE_PRESSES = 5;
 const ANSWERS = ["saved", "answer lost", "never sent"];
 const ONE_EPISODE = [{ id: "episode", seasonNo: 1, episodeNo: 1 }];
 
-async function playOrder(start: number, order: readonly string[]) {
+async function playOrder(start: number, order: readonly string[], most = ORDER_PRESSES) {
   const server = fake.createServer();
   const oneAtATime = fake.createServer();
   for (let count = 0; count < start; count += 1) {
@@ -967,6 +983,7 @@ async function playOrder(start: number, order: readonly string[]) {
   const removalLost = new Set<"Undo" | "Unwatch">();
   const listed = (sourceKey: string) => confirmed.rows.some((row) => row.sourceKey === sourceKey);
   let secondBulkLost = false;
+  let lostAfterTaken = false;
   let wrongAlerts: string | null = null;
 
   function press(one: Omit<Made, "fate">, run: () => void) {
@@ -996,7 +1013,20 @@ async function playOrder(start: number, order: readonly string[]) {
         if (server.rows.length === 0) removalLost.clear();
       }
     } else {
-      if (save.watch) lost.add(save.watch);
+      if (save.watch) {
+        lost.add(save.watch);
+        // Saved by an earlier attempt, then taken away: this one was its only way back.
+        const expected = fake.copyOf(confirmed);
+        for (const { made: later } of out) later.apply(expected);
+        if (
+          save.watch.saved && ![...save.watch.keys].some(listed) &&
+          !(save.watch.tick && expected.rows.length > 0) &&
+          !out.some(({ made: later }) => later.watch === save.watch || later.removal)
+        ) {
+          save.watch.saved = false;
+          lostAfterTaken = true;
+        }
+      }
       if (save.removal) removalLost.add(save.removal);
       if (save.bulkKey) {
         if (made.some((one) => one !== save && one.bulkKey && made.indexOf(one) < made.indexOf(save))) {
@@ -1072,7 +1102,7 @@ async function playOrder(start: number, order: readonly string[]) {
     "Rewatch",
     ...(watches() > 0 ? ["Undo", "Unwatch"] : ["Mark season"]),
     ...alerts().map((_, index) => `Try again ${index + 1}`),
-  ].filter(() => made.length < ORDER_PRESSES);
+  ].filter(() => made.length < most);
   if (out.length > 0) next.push(...ANSWERS);
 
   let lastSaved = order.at(-1) === "saved";
@@ -1084,7 +1114,7 @@ async function playOrder(start: number, order: readonly string[]) {
       (lastSaved && watches() !== server.rows.length
         ? `the screen shows ${watches()}, not ${server.rows.length}`
         : null);
-  return { next, wrong, secondBulkLost };
+  return { next, wrong, secondBulkLost, lostAfterTaken };
 }
 
 describe("the watch store, pressed in every order", () => {
@@ -1109,6 +1139,36 @@ describe("the watch store, pressed in every order", () => {
     );
     // The search reached the case it is here for: it takes four presses from none.
     if (start === 0) expect(secondBulkLost).toBeGreaterThan(0);
+    expect(failed.slice(0, 5), `${failed.length} of ${played} orders end wrong`).toEqual([]);
+  }, 60_000);
+
+  /* A mark that is saved, taken away by an *Undo*, and then lost when it is tried again takes eight
+     steps, and ten with a *Mark season* among them. So these orders all open with its first four. */
+  it.each([0, 1])("ends right when a lost mark is pressed again and undone, from %i watches", async (start) => {
+    const failed: string[] = [];
+    let orders = [["Rewatch", "never sent", "Rewatch", "Undo"]];
+    let played = 0;
+    let lostAfterTaken = 0;
+    const lateSeason = ["Mark season", "Try again 1", "saved", "saved", "never sent", "never sent"];
+    let sawLateSeason = false;
+    for (let steps = 4; steps <= UNDONE_STEPS; steps += 1) {
+      const longer: string[][] = [];
+      for (const order of orders) {
+        const game = await playOrder(start, order, UNDONE_PRESSES);
+        played += 1;
+        if (game.lostAfterTaken) lostAfterTaken += 1;
+        if (order.slice(4).join() === lateSeason.join()) sawLateSeason = true;
+        if (game.wrong) failed.push(`${order.join(", ")}: ${game.wrong}`);
+        if (steps < UNDONE_STEPS) for (const step of game.next) longer.push([...order, step]);
+      }
+      orders = longer;
+    }
+    console.log(
+      `Watch store orders after an Undo from ${start}: ${played}, ${lostAfterTaken} with a mark lost after it was taken away, ${failed.length} wrong`,
+    );
+    expect(lostAfterTaken).toBeGreaterThan(0);
+    // *Mark season* is offered only while the episode shows unwatched.
+    expect(sawLateSeason).toBe(start === 0);
     expect(failed.slice(0, 5), `${failed.length} of ${played} orders end wrong`).toEqual([]);
   }, 60_000);
 });

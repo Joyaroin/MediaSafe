@@ -20,9 +20,11 @@ import { useSectionOpen } from "./use-section-open";
 export function TonightList({ entries }: { entries: readonly UpNextRailEntry[] }) {
   const pending = entries.filter(isPendingEntry);
   const episodes = entries.filter(isEpisodeEntry);
-  const section = useSectionOpen(entries.length);
+  /* Its episode rows only: they alone close through `AnimatePresence`, and an arriving row goes at
+     once. */
+  const section = useSectionOpen(episodes.length);
 
-  if (!section.open) return null;
+  if (!section.open && pending.length === 0) return null;
 
   return (
     <section aria-labelledby="tonight-list-title" className="px-gutter pt-5 lg:px-0">

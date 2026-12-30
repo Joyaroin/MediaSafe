@@ -80,7 +80,7 @@ async function tonight(
   return seeded;
 }
 
-const featured = (page: Page) => page.locator("[data-featured]");
+const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
 const tossed = (page: Page) => page.locator("[data-tossed]");
 /** The empty screen's sentence while it fades in after a toss, and how much of the heading
  *  shows. */
@@ -599,7 +599,8 @@ test("a row's title pressed mid-toss: its poster flies, and no copy of either ki
     Element.prototype.animate = function (...args: Parameters<typeof animate>) {
       const animation = animate.apply(this, args);
       if (this.matches(".poster-grow")) {
-        animation.pause();
+        /* Not `pause()`: the flight is given its start time next, which would set it going. */
+        animation.playbackRate = 0;
         seen.flight = animation;
       }
       return animation;
@@ -632,7 +633,9 @@ test("a row's title pressed mid-toss: its poster flies, and no copy of either ki
   await expect(page.locator("h1", { hasText: pressed.titleName })).toBeVisible();
   await expect(page.locator("body > .poster-grow")).toHaveCount(1);
 
-  await page.evaluate(() => (window as unknown as { flight: Animation }).flight.play());
+  await page.evaluate(() => {
+    (window as unknown as { flight: Animation }).flight.playbackRate = 1;
+  });
   await expect(page.locator(".poster-flight")).toHaveCount(0);
   await expect(page.locator("html[data-poster-growing]")).toHaveCount(0);
   await expect(tossed(page)).toHaveCount(0);

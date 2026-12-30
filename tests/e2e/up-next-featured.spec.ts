@@ -38,7 +38,7 @@ test.beforeAll(async () => {
 test.use({ storageState: path.join(__dirname, ".auth", "up-next-featured-session.json") });
 
 /** Tonight's featured block — a section of its own since Charcoal (issue #400), not a row. */
-const featured = (page: Page) => page.locator("[data-featured]");
+const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
 
 for (const [device, size] of [
   ["phone", { width: 500, height: 900 }],

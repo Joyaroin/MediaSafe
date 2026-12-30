@@ -101,9 +101,9 @@ export function fadesInAfterToss(): boolean {
 }
 
 /**
- * The fade has started to show, so it is spent: a toss is followed by one. The empty screen
- * can come later than that, from a slow write or a film marked since, and it just shows. One
- * that comes sooner, with the heading still waiting for the toss, waits in its turn.
+ * The fade has started to show, so it is spent: a toss is followed by one. The empty screen can
+ * come after the toss is over, from a slow save. Its sentence is then hidden for the fade's delay,
+ * the toss's own time, and fades in as it does behind a toss.
  */
 export function fadeStarted(): void {
   emptyOwed = null;

@@ -349,9 +349,9 @@ interface Mark {
    * `read()` that built a fresh object each call would re-render for ever.
    */
   view: WatchMarkView;
-  /** This episode's marks not known to be saved, its own and the bulk presses over it, and its
-   *  removals not known to be lost, in the order they were last pressed. What a new mark can join
-   *  and whether a lost bulk press left it undone are read from it. */
+  /** This episode's marks not known to be saved, or with an attempt still out, its own and the bulk
+   *  presses over it, and its removals not known to be lost, in the order they were last pressed.
+   *  What a new mark can join and whether a lost press left it undone are read from it. */
   pressed: (WatchWrite | Change)[];
   /** The one rule for the count: the page shows the last answered one, plus what the presses
    *  still out would change. A press that lands moves `answered`; a lost one only leaves `out`. */
@@ -579,9 +579,11 @@ export function createWatchMarks({
     }
   }
 
+  /** Saved. While another attempt of it is out it keeps its place among the presses: an *Undo* or
+   *  *Unwatch* before that attempt can still take this save away. */
   function resolveMark(one: Mark, write: WatchWrite): void {
     write.saved = true;
-    one.pressed = one.pressed.filter((other) => other !== write);
+    if (write.inFlight === 0) one.pressed = one.pressed.filter((other) => other !== write);
     write.raised?.resolve();
     write.raised = null;
     write.filled?.();
@@ -602,6 +604,7 @@ export function createWatchMarks({
       (other) =>
         typeof other === "function" ||
         (!other.filled &&
+          !other.saved &&
           (other.onlyIfUnwatched === onlyIfUnwatched ||
             // A second press of a tick still saving finds the row watched. It is that tick
             // again, unless it came from the menu.
@@ -652,16 +655,10 @@ export function createWatchMarks({
     write.inFlight -= 1;
     one.inFlight -= 1;
 
-    if (write.saved) {
-      const reading = outcome.ok ? outcome.episodeWatches?.[0] : undefined;
-      answer(one, change, outcome.ok, reading);
-      show(one, stillPending(one));
-      return;
-    }
-
     if (outcome.ok) {
       answer(one, change, true, outcome.episodeWatches?.[0]);
-      show(one, stillPending(one), one.view.phase === "unwatched" ? "marking" : one.view.phase);
+      const { phase } = one.view;
+      show(one, stillPending(one), phase !== "unwatched" ? phase : write.saved ? "settled" : "marking");
       resolveMark(one, write);
       for (const landed of write.landed.splice(0)) landed();
       return;
@@ -671,12 +668,17 @@ export function createWatchMarks({
       write.landed.length = 0;
     }
     answer(one, change, false);
-    show(one, stillPending(one), "settled");
-    // Another save's answer may have listed the key while this attempt was out.
-    if (write.inFlight === 0 && listed(one, write)) {
+    show(one, stillPending(one), write.saved ? undefined : "settled");
+    /* Another save's answer may have listed the key while this attempt was out. And what an
+       earlier attempt saved may have been taken away since: then this one was the only way back. */
+    const saved = write.saved
+      ? write.inFlight > 0 || !leftUndone(one, write)
+      : write.inFlight === 0 && listed(one, write);
+    if (saved) {
       resolveMark(one, write);
       return;
     }
+    write.saved = false;
     write.raised = raiseLost(write.raised, {
       title: naming.title,
       episode: naming.episode,
@@ -946,10 +948,15 @@ export function createWatchMarks({
     return null;
   }
 
-  /** Whether a lost bulk press is why this episode shows unwatched, and nothing since took it back. */
-  function leftUndone(one: Mark, share: WatchWrite): boolean {
-    const since = one.pressed.slice(one.pressed.indexOf(share) + 1);
-    return !one.view.watched && !since.some((other) => typeof other === "function");
+  /** Whether a lost press is why this episode is a watch short, and nothing since took it back. Any
+   *  watch will do for a press that only fills a gap, one still being saved included. A *Rewatch* is
+   *  one more, so only its own will. */
+  function leftUndone(one: Mark, write: WatchWrite): boolean {
+    const since = one.pressed.slice(one.pressed.indexOf(write) + 1);
+    return (
+      !(write.onlyIfUnwatched ? one.view.watched : listed(one, write)) &&
+      !since.some((other) => typeof other === "function")
+    );
   }
 
   /** An episode a lost bulk press left out has its watch: the alert goes with the last one. */

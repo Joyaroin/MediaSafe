@@ -3688,10 +3688,8 @@ export interface UpNextPendingEntry {
 /**
  * What Ongoing holds — an ordinary entry, or a title still waiting for its episodes.
  *
- * Only Ongoing is widened. *Coming back* is a caught-up show with a dated episode ahead of
- * it and *Old friends* is the cold tail of *watching*; a title whose episodes have not
- * arrived is neither of those things, and the spec puts it on Ongoing precisely so that the
- * rails stay three.
+ * Only Ongoing is widened. *Old friends* is the cold tail of *watching*, and a title whose
+ * episodes have not arrived is not that, so it is on Ongoing rather than in a group of its own.
  */
 export type UpNextRailEntry = UpNextEntry | UpNextPendingEntry;
 
@@ -3780,14 +3778,13 @@ function upNextOrder(lastWatchedAt: SQL.Aliased<string | null>): UpNextOrder {
 }
 
 /**
- * Up next's membership and order, built once and read three ways — the desktop page's
- * three rails (issue #137).
+ * Up next's membership and order, written once (issue #137). `listUpNextRails` reads it once
+ * and slices Tonight's two groups of shows from the answer.
  *
- * ── Why this is a builder and not three queries ───────────────────────────────────────
+ * ── Why this is a builder and not a query in its caller ───────────────────────────────
  *
- * `upNextOrder` is five terms in a cascade, and a rail that restated the `ORDER BY` would
- * be a fourth place for that sequence to be written down and a fourth place for it to
- * drift. **A wrong order does not throw.** It puts the wrong show at the top of the
+ * `upNextOrder` is five terms in a cascade, and a second read that restated the `ORDER BY`
+ * would be a second place for that sequence to be written down and to drift. **A wrong order does not throw.** It puts the wrong show at the top of the
  * surface opened every night, and the only person who could notice is the one assuming
  * the app is right.
  *
@@ -4108,13 +4105,11 @@ export const ONGOING_RAIL_SIZE = 12;
  * bounds it with a horizontal scroll, and `app/poster.tsx`'s `loading="lazy"` is what keeps
  * the artwork off the wire until a poster is scrolled towards.
  *
- * ── Two reads, in this order ──────────────────────────────────────────────────────────
+ * ── The reads, in this order ──────────────────────────────────────────────────────────
  *
- * Sequential rather than concurrent: an `Executor` can be a transaction, and a transaction
- * runs one statement at a time. They are two reads rather than one because they are two
- * memberships — the alternative is a single read of *watching or coming back* partitioned
- * in memory, which would need the state on every row and would put a third rule (*which
- * rail is this?*) somewhere other than in the predicate that defines it.
+ * The watching shows and the titles still waiting for their episodes, side by side: they are
+ * two memberships, and neither read takes the other's rows. Then the queues, which take the
+ * watching shows' entry ids.
  */
 /**
  * One episode a tile can mark, and the four facts it takes to mark it — issue #220.
@@ -4204,9 +4199,8 @@ export interface QueuedEpisode {
  * *Empty, and nothing more released* means one thing when the run **ran out under the
  * reader's thumb** — they marked the last released episode, and the card has done its job
  * and leaves the rail — and quite another when it **arrived empty from the server**, which
- * is every *coming back* entry: a caught-up show whose next episode airs on a date TMDB
- * has published. That card must stay, show the dated episode it is announcing, and offer
- * no control.
+ * only the fallback for a queue that was not found makes (`listUpNextRails` and
+ * `listNotStartedShows`). That card must stay and offer no control: nobody pressed anything.
  *
  * The two are told apart by *when*, not by the pair, and the distinguishing fact is the
  * server render: an empty run in the props is the second reading, an empty run reached by

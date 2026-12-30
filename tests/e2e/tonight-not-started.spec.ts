@@ -120,7 +120,7 @@ test.beforeAll(async () => {
   saveSession("takeover", taking);
 });
 
-const featured = (page: Page) => page.locator("[data-featured]");
+const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
 const group = (page: Page) => page.getByRole("region", { name: "Not started" });
 const keepWatching = (page: Page) => page.getByRole("region", { name: "Keep watching" });
 const rowIn = (scope: ReturnType<Page["locator"]>, show: SeededTitle) =>
