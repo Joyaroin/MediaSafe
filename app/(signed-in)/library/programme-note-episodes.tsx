@@ -539,7 +539,7 @@ function EpisodeLine({
   function openMenu(event: React.MouseEvent): void {
     event.preventDefault();
     if (!watched) return;
-    // A phone's own long press comes through here, and can come before the hold's time.
+    // A phone's own long press comes through here too, and may come before the hold's time.
     refuseThisPress();
     onOpenMenu(episode);
   }

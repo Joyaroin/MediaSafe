@@ -931,7 +931,7 @@ test.describe("a hold takes no press from the finger that opened it", () => {
     const { show, saves } = await openShow(page);
     const touch = await finger(page);
 
-    // A small slide is still a tap to the browser: it makes a click where the finger ends.
+    // After a small slide the browser still makes a click.
     let at = await rowAt(page, 500);
     await touch.down(at);
     await arrived(page);
@@ -946,7 +946,15 @@ test.describe("a hold takes no press from the finger that opened it", () => {
     at = await rowAt(page, 500);
     await touch.down(at);
     await arrived(page);
+    await page.evaluate(() => {
+      window.addEventListener(
+        "touchmove",
+        (event) => (document.documentElement.dataset.slidTo = String(event.touches[0]!.clientY)),
+        true,
+      );
+    });
     for (const dy of [20, 60, 140]) await touch.move({ x: at.x, y: at.y - dy });
+    await expect(page.locator("html")).toHaveAttribute("data-slid-to", String(at.y - 140));
     await touch.up();
     await expect(dialog(page)).toHaveCount(1);
     await clicks(page);
@@ -1100,7 +1108,7 @@ test.describe("a hold takes no press from the finger that opened it", () => {
         at,
       ),
     ).toBe("dialog");
-    // This browser makes no click from a stroke's finger: the captured tick has gone.
+    // This browser sends the page no click from this finger.
     expect(await clicks(page)).not.toContain("taken");
     await expect(dialog(page)).toHaveCount(0);
     await expect(page.locator("[data-undo-bar]")).toHaveCount(1);
@@ -1187,6 +1195,8 @@ test.describe("a hold takes no press from the finger that opened it", () => {
         await cells.first().hover();
         await page.mouse.down();
         await expect(cells.first()).toHaveAttribute("aria-pressed", "true");
+        // Let go away from the cell, so no click reaches it.
+        await page.mouse.move(2, 2);
         await page.mouse.up();
         await expect(target).toBeVisible();
         await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
