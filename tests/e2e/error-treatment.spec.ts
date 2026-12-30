@@ -1243,18 +1243,23 @@ async function expectAsReloaded(page: Page, order: readonly string[]) {
 
 test("a move lost again after its alert was dismissed says so again", async ({ page }) => {
   await openOrder(page, ["Heat", "Ronin", "Fargo"]);
-  await onActions(page, neverArrives);
+  const held = await holdAction(page);
   const alert = lostAlerts(page);
   const announced = page.locator('[aria-live="polite"]', { hasText: "moved to position" });
 
   await handle(page, "Heat").press("ArrowDown");
+  const route = await held.arrived;
   await expect(announced).toHaveText("Heat moved to position 2 of 3.");
+  await expect.poll(() => onScreen(page)).toEqual(["Ronin", "Heat", "Fargo"]);
+  await expect(handle(page, "Heat")).toBeFocused();
+  await neverArrives(route);
   await expect(alert).toHaveCount(1);
   await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
   await expect(handle(page, "Heat")).toBeFocused();
   await alert.getByRole("button", { name: "Dismiss" }).click();
   await expect(alert).toHaveCount(0);
 
+  await onActions(page, neverArrives);
   await handle(page, "Heat").press("ArrowDown");
   await expect(alert).toHaveCount(1);
   await expect(alert).toContainText("Heat");
@@ -1315,6 +1320,30 @@ test("Try again on a list left and come back to shows the move", async ({ page }
   await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Heat", "Fargo"]);
   await expectAsReloaded(page, ["Ronin", "Heat", "Fargo"]);
 });
+
+/* The answer to a move can come after the reader has left the list: the order is then asked
+   for again, or the list was left with the old one. */
+for (const answered of ["after the reader is back", "while the reader is away"] as const) {
+  test(`a move answered ${answered} is on the list when they see it`, async ({ page }) => {
+    const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+    const held = await holdAction(page);
+    await handle(page, "Heat").press("ArrowDown");
+    const route = await held.arrived;
+    await page.getByRole("link", { name: "Library", exact: true }).filter({ visible: true }).click();
+    await expect(handles(page)).toHaveCount(0);
+
+    const back = async () => {
+      await page.goBack();
+      await expect(handles(page)).toHaveCount(3);
+    };
+    if (answered === "after the reader is back") await back();
+    await route.continue();
+    await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Heat", "Fargo"]);
+    if (answered === "while the reader is away") await back();
+
+    await expect.poll(() => onScreen(page)).toEqual(["Ronin", "Heat", "Fargo"]);
+  });
+}
 
 /** A write the page has made: `to` is a place from 1. A `planned` one is not sent yet. */
 interface Write {
