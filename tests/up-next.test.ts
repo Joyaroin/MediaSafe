@@ -867,12 +867,20 @@ describe("listUpNextRails — what each rail contains", () => {
         ],
       });
       await markWatched(tx, show, 0, daysAgo(1));
+      await tx
+        .update(title)
+        .set({ tmdbId: 95396, backdropPath: "/severance-wide.jpg" })
+        .where(eq(title.id, show.titleId));
 
       const [entry] = (await listUpNextRails(reader, tx)).ongoing;
 
       expect(entry).toEqual({
         libraryEntryId: show.entryId,
         titleId: show.titleId,
+        // Issue #765: what Tonight's pick, card and where to watch read.
+        kind: "show",
+        tmdbId: 95396,
+        backdropPath: "/severance-wide.jpg",
         titleName: "Severance",
         releaseYear: 2022,
         posterPath: "/severance.jpg",
@@ -908,6 +916,8 @@ describe("listUpNextRails — what each rail contains", () => {
               lastAiredInSeason: true,
               seasonAiring: false,
               lastOfShow: false,
+              // Issue #765: each queued episode's own length.
+              runtimeMins: 76,
               seasonReleased: 2,
               // Issue #362: each queued episode's own still, for the featured card.
               stillPath: "/cold-harbor.jpg",
@@ -920,6 +930,7 @@ describe("listUpNextRails — what each rail contains", () => {
               lastAiredInSeason: true,
               seasonAiring: false,
               lastOfShow: true,
+              runtimeMins: null,
               seasonReleased: 1,
               stillPath: null,
             },
@@ -927,6 +938,22 @@ describe("listUpNextRails — what each rail contains", () => {
           more: false,
         },
       });
+    });
+  });
+
+  /** Issue #765: a show TMDB has no wide picture for, on both rails. */
+  it("says there is no wide picture where there is none", async () => {
+    await inTransaction(async (tx) => {
+      const reader = await seedUser(tx, "reader");
+      await fillOngoing(tx, reader);
+      await seedWatching(tx, reader, { name: "Cold", watchedAt: daysAgo(900) });
+
+      const rails = await listUpNextRails(reader, tx);
+
+      expect(rails.oldFriends.map((entry) => entry.titleName)).toEqual(["Cold"]);
+      for (const entry of [rails.ongoing[0], rails.oldFriends[0]]) {
+        expect(entry).toMatchObject({ kind: "show", backdropPath: null, tmdbId: expect.any(Number) });
+      }
     });
   });
 

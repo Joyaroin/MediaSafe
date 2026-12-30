@@ -298,6 +298,17 @@ const CACHED = {
   listYouRails: (userId: typeof mine) => cachedYouRails(userId),
 } as const;
 
+/**
+ * The last key part of each read whose answer has changed shape since it was first cached: a
+ * copy cached before a release outlives it, so the new code must not look where the old one
+ * wrote. Issue #765 changed the first three.
+ */
+const SHAPE: Partial<Record<keyof typeof CACHED, readonly string[]>> = {
+  listUpNextRails: ["shape-2"],
+  listNotStartedShows: ["shape-2"],
+  listWatchlistFilms: ["shape-2"],
+};
+
 /** What the fake behind `read` answers `userId` with. The library's is a list of rows,
  *  because the assertions that predate #226 are about rows; the rest need only to name
  *  the account they were read for. */
@@ -401,12 +412,35 @@ describe("every key carries an account", () => {
       const disposition = CACHED_READS[read];
       expect(cacheState.constructed).toEqual([
         {
-          keyParts: disposition.readsCurrentDate
-            ? [read, mine, serverDay()]
-            : [read, mine],
+          keyParts: [
+            read,
+            mine,
+            ...(disposition.readsCurrentDate ? [serverDay()] : []),
+            ...(SHAPE[read] ?? []),
+          ],
           tags: [`${disposition.cachedAs}:${mine}`],
         },
       ]);
+    },
+  );
+
+  /**
+   * Issue #765: each of these answered in another shape until then, under the key of name,
+   * account and day. Read as the new answer, an entry has no `kind`, `tmdbId` or `addedAt`,
+   * so it is never read. The stand-in for Next derives a key from the read's source too,
+   * which a build may or may not leave the same: here it is.
+   */
+  it.each(Object.keys(SHAPE) as (keyof typeof CACHED)[])(
+    "never reads a copy of %s cached before its shape changed",
+    async (read) => {
+      reads[read].mockResolvedValueOnce("cached before the release");
+      const userId = mine;
+      const before = unstable_cache(reads[read], [read, userId, serverDay()]);
+      /* The release before called the read with what this one does, bar the limit. */
+      const args: unknown[] = read === "listNotStartedShows" ? [mine, 3] : [mine];
+      expect(await before(...(args as never[]))).toBe("cached before the release");
+
+      expect(await CACHED[read](mine)).toEqual(ownedBy(mine));
     },
   );
 
