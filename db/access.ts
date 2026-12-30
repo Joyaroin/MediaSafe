@@ -5364,7 +5364,7 @@ export interface TitleDetailRow {
   readonly releaseYear: number | null;
   readonly posterPath: string | null;
   /** The wide picture's path, or `null` for none. A row cached before issue #712 has no
-   *  such field, so `app/(signed-in)/library/hero-backdrop.tsx` takes `undefined` too. */
+   *  such field, so `app/(signed-in)/library/title-hero.tsx` takes `undefined` too. */
   readonly backdropPath: string | null;
   /** `#rrggbb`, or `null` for no tint — issue #361; `app/poster-tint.ts` clamps it. */
   readonly posterColour: string | null;

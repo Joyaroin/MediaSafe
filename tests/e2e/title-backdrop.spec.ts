@@ -27,8 +27,8 @@ import { settled } from "./support/view-transition";
 
 const COLOUR = "#2b6f8f";
 
-/** The wide picture as TMDB's CDN answers it: two halves, so that it can be told apart from a
- *  flat colour. */
+/** A stand-in for the wide picture: two halves, so that it can be told apart from a flat
+ *  colour. */
 const WIDE = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#e8d5a0"/><rect width="640" height="720" fill="#a0303a"/></svg>`;
 const POSTER = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="#204060"/></svg>`;
 
@@ -264,8 +264,8 @@ async function pixels(page: Page): Promise<Buffer> {
   return sharp(await page.screenshot({ animations: "disabled" })).raw().toBuffer();
 }
 
-/** The band's own colour behind where the picture goes. */
-async function paintedColour(page: Page) {
+/** The colour the band is given, behind where the picture goes. */
+async function bandColour(page: Page) {
   return main(page)
     .locator(".hero-recede-band")
     .evaluate((band) => getComputedStyle(band).getPropertyValue("--band").trim());
@@ -284,7 +284,7 @@ for (const fate of ["answers 404", "is dropped", "never answers"] as const) {
     /* On its way: the colour alone. */
     await expect(picture(page)).toHaveCSS("opacity", "0");
     expect(await picture(page).evaluate((img: HTMLImageElement) => img.complete)).toBe(false);
-    expect(await paintedColour(page)).toBe(bandFor(COLOUR));
+    expect(await bandColour(page)).toBe(bandFor(COLOUR));
     await expect
       .poll(() =>
         main(page)
