@@ -1336,7 +1336,7 @@ test("Undo puts a title back first with one write", async ({ page }) => {
   await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
   const answered = page.waitForResponse((response) => response.request() === route.request());
   await route.continue();
-  await (await answered).finished();
+  await answered;
 
   await expect.poll(() => inDatabase(listId)).toEqual(["Heat", "Ronin", "Fargo"]);
   await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
