@@ -223,6 +223,10 @@ describe("Try again after a stroke or bulk mark", () => {
 
   it("lets the retry that saves a stroke put its own Undo on the bar", async () => {
     const { covered, libraryEntryId } = await loseMark("stroke");
+    void tick({ titleName: "Ronin" }).attempt();
+    record[0](SAVED);
+    await settle();
+    expect(bar()).toBe("Ronin");
     tryAgain();
     expect(bar()).toBeNull();
     expect(watchMarks.saving(libraryEntryId)).toBe(true);
@@ -278,21 +282,41 @@ describe("Try again after a stroke or bulk mark", () => {
     expect(writeFailures.get()).toHaveLength(0);
   });
 
-  it("gives overlapping retries one stroke Undo, as soon as either saves", async () => {
+  it("does not give a later bulk save the Undo of a refused stroke retry", async () => {
+    const { covered } = await loseMark("stroke");
+    tryAgain();
+    expect(wire.bulk[1].params).toEqual(wire.bulk[0].params);
+    wire.bulk[1].answer(LOST);
+    await settle();
+    expect(bar()).toBeNull();
+    expect(writeFailures.get()).toHaveLength(1);
+
+    const bulk = watchMarks.markUpTo(covered[1], covered, naming);
+    expect(wire.bulk[2].params).toEqual(wire.bulk[1].params);
+    expect(bar()).toBeNull();
+    wire.bulk[2].answer(SAVED);
+    expect(await bulk).not.toBeNull();
+    expect(bar()).toBeNull();
+    expect(writeFailures.get()).toHaveLength(0);
+  });
+
+  it.each([SAVED, LOST])("gives overlapping retries one stroke Undo when the first answers $ok", async (first) => {
     const { libraryEntryId } = await loseMark("stroke");
     tryAgain();
     tryAgain();
     expect(wire.bulk).toHaveLength(2);
     expect(bar()).toBeNull();
-    wire.bulk[1].answer(SAVED);
+    wire.bulk[1].answer(first);
     await settle();
     expect(watchMarks.saving(libraryEntryId)).toBe(true);
     const saved = actionToasts.get().offer;
-    expect(saved).toMatchObject({ title: naming.title, ...offer });
+    if (first.ok) expect(saved).toMatchObject({ title: naming.title, ...offer });
+    else expect(saved).toBeNull();
     expect(wire.bulk[2].params).toEqual(wire.bulk[1].params);
     wire.bulk[2].answer(SAVED);
     await settle();
-    expect(actionToasts.get().offer).toBe(saved);
+    expect(actionToasts.get().offer).toMatchObject({ title: naming.title, ...offer });
+    if (first.ok) expect(actionToasts.get().offer).toBe(saved);
     expect(watchMarks.saving(libraryEntryId)).toBe(false);
     expect(writeFailures.get()).toHaveLength(0);
   });

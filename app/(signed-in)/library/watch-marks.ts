@@ -385,10 +385,7 @@ export function createWatchMarks({
   const marks = new Map<string, Mark>();
   /**
    * The outstanding *watched up to here* press against each episode it was pressed on —
-   * issue #196, and a second map rather than two more fields on `Mark` because the press
-   * is not a fact about the episode it names. `markUpTo`'s docblock carries the
-   * argument; the shape is the two fields a `Mark` holds for its own write, minus the
-   * appearance, which the covered episodes hold individually.
+   * issue #196. The covered episodes hold their individual appearances.
    */
   const upToWrites = new Map<
     string,
@@ -757,6 +754,7 @@ export function createWatchMarks({
 
     write.key ??= mintKey();
     const sourceKey = write.key;
+    const attemptedRetry = write.retryLanded;
 
     // Every covered row, optimistically watched and settled.
     const marked = covered.map((subject) => ensure(subject, UNSEEN));
@@ -793,6 +791,7 @@ export function createWatchMarks({
       return press;
     }
 
+    if (write.retryLanded === attemptedRetry) delete write.retryLanded;
     // One toast per lost write, not one per attempt — and here, not one per episode.
     write.raised = raiseLost(write.raised, {
       title: naming.title,
@@ -876,8 +875,7 @@ export function createWatchMarks({
    * A bulk write does not get to clear `pending` on an episode whose **own** write is
    * still on the wire — a single mark and a press through it can be outstanding at the
    * same time, and a row whose control comes back under a write it cannot see is a row
-   * that can be pressed twice. `inFlight` is the question, and its own docblock says why
-   * `key !== null` is not: a key survives a failed attempt on purpose.
+   * that can be pressed twice. A key survives a failed attempt, so check `inFlight`.
    */
   function stillPending(one: Mark): boolean {
     return one.inFlight > 0;
