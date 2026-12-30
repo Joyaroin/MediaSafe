@@ -150,6 +150,20 @@ async function kill(run: ChildProcess): Promise<void> {
 }
 
 describe("a scratch database", () => {
+  // One after the other, so a name that came out the same fails here rather than on the lock.
+  it(
+    "has a new name each time its label is used",
+    async () => {
+      const first = await createScratchDatabase("used_twice");
+      await first.drop();
+      const second = await createScratchDatabase("used_twice");
+      await second.drop();
+
+      expect(nameOf(second.connectionString)).not.toBe(nameOf(first.connectionString));
+    },
+    HANG,
+  );
+
   it(
     "is each run's own whatever name it is given, is kept while it runs, and goes when dropped",
     async () => {
