@@ -128,7 +128,7 @@ const TAB =
  * It is a class token and nothing else: no state, no handler, and the press's one
  * delegated listener (`motion-provider.tsx`) is still the whole of this bar's runtime.
  */
-const TAB_ICON = "press-lead h-[19px] w-[19px]";
+const TAB_ICON = "press-lead h-[22px] w-[22px]";
 
 /** The label is for screen readers only: on a phone the bar shows icons alone (Adham,
  *  2026-11-19). It is still the link's accessible name, so each tab is announced as
