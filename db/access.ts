@@ -1815,19 +1815,15 @@ export interface MarkWatchedUpToOutcome {
 async function regularEpisodesThrough(
   tx: Executor,
   titleId: string,
-  params: Pick<MarkWatchedUpToParams, "libraryEntryId" | "upToEpisodeId">,
-): Promise<string[]> {
+  upToEpisodeId: string,
+): Promise<string[] | null> {
   const episodes = await tx
     .select({ id: episode.id, seasonNo: episode.seasonNo, episodeNo: episode.episodeNo })
     .from(episode)
     .where(eq(episode.titleId, titleId))
     .orderBy(episode.seasonNo, episode.episodeNo);
-  const through = episodes.findIndex((one) => one.id === params.upToEpisodeId);
-  if (through === -1) {
-    throw new Error(
-      `Episode ${params.upToEpisodeId} is not an episode of library entry ${params.libraryEntryId}'s title.`,
-    );
-  }
+  const through = episodes.findIndex((one) => one.id === upToEpisodeId);
+  if (through === -1) return null;
   return episodes.slice(0, through + 1).filter((one) => one.seasonNo > 0).map((one) => one.id);
 }
 
@@ -1923,7 +1919,12 @@ export async function markWatchedUpTo(
   return executor.transaction(async (tx) => {
     const entry = await lockWatchEntry(userId, params.libraryEntryId, tx);
 
-    const coveredEpisodeIds = await regularEpisodesThrough(tx, entry.titleId, params);
+    const coveredEpisodeIds = await regularEpisodesThrough(tx, entry.titleId, params.upToEpisodeId);
+    if (coveredEpisodeIds === null) {
+      throw new Error(
+        `Episode ${params.upToEpisodeId} is not an episode of library entry ${params.libraryEntryId}'s title.`,
+      );
+    }
     const watchedRows = await tx
       .select({ episodeId: watch.episodeId })
       .from(watch)
@@ -2000,10 +2001,7 @@ export async function undoMarkWatchedUpTo(
   return executor.transaction(async (tx) => {
     const entry = await lockWatchEntry(userId, params.libraryEntryId, tx);
     const covered = params.upToEpisodeId === undefined ? null :
-      await regularEpisodesThrough(tx, entry.titleId, {
-        libraryEntryId: params.libraryEntryId,
-        upToEpisodeId: params.upToEpisodeId,
-      });
+      await regularEpisodesThrough(tx, entry.titleId, params.upToEpisodeId);
 
     const removed = await tx
       .delete(watch)
@@ -2047,7 +2045,10 @@ export async function readEpisodeWatches(
     .where(and(
       ownedBy(userId, watch),
       eq(watch.libraryEntryId, libraryEntryId),
-      ids.length === 0 ? isNull(watch.episodeId) : inArray(watch.episodeId, ids),
+      or(
+        ids.length > 0 ? inArray(watch.episodeId, ids) : undefined,
+        episodeIds.includes(null) ? isNull(watch.episodeId) : undefined,
+      ),
     ))
     .orderBy(sql`${watch.watchedAt} asc nulls first`, watch.id);
   const keys = new Map<string | null, (string | null)[]>(
