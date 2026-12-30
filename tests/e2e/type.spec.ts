@@ -1,7 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { drizzle } from "drizzle-orm/neon-serverless";
+
+import { createPool, requireDatabaseUrl } from "@/db/driver";
+import * as schema from "@/db/schema";
 
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
@@ -12,6 +17,9 @@ import { toStorageState } from "./support/storage-state";
  * word *Tonight* over the artwork stays large text, a clamped title shows its letters
  * whole, no measured heading's letters reach what is under it, and a long word in a
  * dialog's heading stays inside the dialog.
+ *
+ * Issue #719's size of a title page's name below `lg:` is swept at the end, from 320px up, at
+ * browser font sizes set larger and smaller, in the fallback font and in the first frame.
  *
  * The names are written into the headings the app drew, because a section heading never
  * shows a title's name and only one show at a time is featured.
@@ -283,3 +291,294 @@ for (const [device, size] of SIZES) {
     expect(px).toBeGreaterThanOrEqual(24);
   });
 }
+
+/* ── A title page's name below `lg:`, issue #719 ─────────────────────────────────────── */
+
+/** `main` by its role: React's hidden copy of a page still arriving has a `<main>` too. */
+const titleName = (page: Page) => page.getByRole("main").getByRole("heading", { level: 1 });
+
+const SWEPT = [
+  "Severance",
+  "Westworld",
+  "Wednesday",
+  "Mindhunter",
+  "Homecoming",
+  /* 26 characters and 27. */
+  "Mindhunter: Homecoming Two",
+  "Mindhunter: Homecoming Four",
+  "Spider-Man: Homecoming",
+  "WOMAN MAMMOTH",
+  "Преступление и наказание",
+  "오징어 게임",
+  "千と千尋の神隠し",
+  /* One word of 30 letters. */
+  "Donaudampfschifffahrtsgesellsc",
+];
+
+/** Names in letters the estimate has widths for, so what it makes of them is close. */
+const LATIN = SWEPT.filter((name) => /^[\x20-\x7e]+$/.test(name));
+
+const WIDTHS = [320, 340, 360, 375, 390, 414, 430, 480, 540, 600, 720, 768, 900, 1023, 1024];
+
+interface Named {
+  readonly name: string;
+  /** Its page as a title you haven't added, and as one you dropped. */
+  readonly pages: readonly string[];
+}
+
+/** The name as drawn: its size, and any word the lines split. */
+async function drawnName(page: Page) {
+  return titleName(page).evaluate(async (h1) => {
+    const style = getComputedStyle(h1);
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    await document.fonts.load(`650 16px ${style.fontFamily}`, h1.textContent!);
+    await document.fonts.ready;
+    const context = document.createElement("canvas").getContext("2d")!;
+    const widthAt = (text: string, px: number) => {
+      context.font = `650 ${px}px ${style.fontFamily}`;
+      context.letterSpacing = `${-0.01 * px}px`;
+      return context.measureText(text).width;
+    };
+    const node = h1.firstChild as Text;
+    const size = parseFloat(style.fontSize);
+    /* A word is what the browser may not break: to a space, to after a hyphen, or one Chinese
+       or Japanese character. */
+    const words = [
+      ...node.data.matchAll(
+        /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|[^\s\-\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]+-?/gu,
+      ),
+    ].map((found) => ({ word: found[0], from: found.index, to: found.index + found[0].length }));
+    const range = document.createRange();
+    const lineOf = (index: number) => {
+      range.setStart(node, index);
+      range.setEnd(node, index + 1);
+      return Math.round(range.getClientRects()[0]!.top);
+    };
+    const split = words.filter(({ from, to }) => {
+      for (let index = from + 1; index < to; index += 1) {
+        if (Math.abs(lineOf(index) - lineOf(from)) > 2) return true;
+      }
+      return false;
+    });
+    const room = h1.clientWidth;
+    return {
+      size,
+      rem,
+      room,
+      wide: matchMedia("(min-width: 64rem)").matches,
+      split: split.map(({ word }) => word),
+      splitThoughItFits: split
+        .filter(({ word }) => widthAt(word, 1.625 * rem) <= room)
+        .map(({ word }) => word),
+      widest: Math.max(...words.map(({ word }) => widthAt(word, size))),
+      pageOver:
+        document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      nameOver: h1.scrollWidth - h1.clientWidth,
+      fonts: [...document.fonts]
+        .filter((face) => face.family.replaceAll('"', "") === "Instrument Sans")
+        .map((face) => face.status),
+    };
+  });
+}
+
+/** Everything that is wrong with the name as drawn, in words. */
+function faultsOf(name: string, at: Awaited<ReturnType<typeof drawnName>>): string[] {
+  const floor = 1.625 * at.rem;
+  const ceiling = 2.8 * at.rem;
+  const faults: string[] = [];
+  if (at.pageOver > 0) faults.push(`the page scrolls ${at.pageOver}px sideways`);
+  if (at.nameOver > 0) faults.push(`the name is ${at.nameOver}px wider than its box`);
+  if (at.wide) {
+    if (Math.abs(at.size - ceiling) > 0.05) faults.push(`${at.size}px from lg:, not ${ceiling}px`);
+    return faults;
+  }
+  if (at.splitThoughItFits.length > 0) faults.push(`split though it fits: ${at.splitThoughItFits}`);
+  if (at.size < floor - 0.05 || at.size > ceiling + 0.05) faults.push(`${at.size}px`);
+  if ([...name].length > 26) {
+    if (Math.abs(at.size - floor) > 0.05) faults.push(`${at.size}px over 26 characters`);
+    return faults;
+  }
+  /* Above the floor, the widest word fits: the estimate is not too small. */
+  if (at.size > floor + 0.05 && at.widest > at.room + 0.5) {
+    faults.push(`the widest word is ${at.widest}px in ${at.room}px`);
+  }
+  /* And under Title size, it is not much smaller than it could be. */
+  if (
+    LATIN.includes(name) &&
+    at.size > floor + 0.05 &&
+    at.size < ceiling - 0.05 &&
+    at.widest < 0.85 * at.room
+  ) {
+    faults.push(`smaller than it need be: ${at.widest}px in ${at.room}px`);
+  }
+  return faults;
+}
+
+test.describe("a title page's name, below lg:", () => {
+  let swept: Named[];
+
+  test.beforeAll(async () => {
+    const session = await seedFixtureSession();
+    const pool = createPool(requireDatabaseUrl());
+    try {
+      const db = drizzle(pool, { schema });
+      swept = [];
+      for (const name of SWEPT) {
+        const tmdbId = Math.floor(Math.random() * 200_000_000);
+        const [title] = await db
+          .insert(schema.title)
+          .values({
+            kind: "film",
+            tmdbId,
+            name,
+            releaseYear: 2020,
+            releaseDate: "2020-01-01",
+            posterPath: `/e2e-fixture-${randomUUID()}.jpg`,
+          })
+          .returning({ id: schema.title.id });
+        const [entry] = await db
+          .insert(schema.libraryEntry)
+          .values({ userId: session.userId, titleId: title!.id, abandonedAt: new Date() })
+          .returning({ id: schema.libraryEntry.id });
+        swept.push({ name, pages: [`/catalogue/film/${tmdbId}`, `/titles/${entry!.id}`] });
+      }
+    } finally {
+      await pool.end();
+    }
+    writeFileSync(
+      path.join(__dirname, ".auth", "name-size-session.json"),
+      JSON.stringify(toStorageState(session), null, 2),
+    );
+  });
+
+  test.use({ storageState: path.join(__dirname, ".auth", "name-size-session.json") });
+  test.describe.configure({ timeout: 240_000 });
+
+  /** Opens a title's page and waits for its name. */
+  async function open(page: Page, url: string, name: string) {
+    await page.goto(url);
+    await expect(titleName(page)).toHaveText(name, { timeout: 30_000 });
+  }
+
+  const named = (name: string) => swept.find((title) => title.name === name)!;
+
+  test("from 320 up to lg:, no word splits that fits, and the page never widens", async ({
+    page,
+  }) => {
+    const faults: string[] = [];
+    const sizes: number[] = [];
+    for (const title of swept) {
+      for (const [at, url] of title.pages.entries()) {
+        /* A title you haven't added is at the same size: a few widths say so. */
+        const widths = at === 0 ? [320, 390, 720] : WIDTHS;
+        await page.setViewportSize({ width: 390, height: 844 });
+        await open(page, url, title.name);
+        for (const width of widths) {
+          await page.setViewportSize({ width, height: 844 });
+          const drawn = await drawnName(page);
+          expect(drawn.wide).toBe(width >= 1024);
+          if (title.name === "Mindhunter") sizes.push(drawn.size);
+          faults.push(
+            ...faultsOf(title.name, drawn).map((fault) => `${title.name}, ${width}: ${fault}`),
+          );
+          /* The long word doesn't fit at 320 and is split, so a split is seen when there is one. */
+          if (title.name.startsWith("Donau") && width === 320) {
+            expect(drawn.split).toEqual([title.name]);
+          }
+        }
+      }
+    }
+    expect(faults).toEqual([]);
+    /* And a name did shrink: "Mindhunter" is smaller at 320 than at 720. */
+    expect(Math.min(...sizes)).toBeLessThan(Math.max(...sizes) - 8);
+  });
+
+  test("at 390 with the browser's font set larger and smaller", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const devtools = await page.context().newCDPSession(page);
+    await devtools.send("Page.enable");
+    const faults: string[] = [];
+    for (const font of [9, 12, 20, 26, 32]) {
+      await devtools.send("Page.setFontSizes", { fontSizes: { standard: font, fixed: font } });
+      for (const title of swept) {
+        await open(page, title.pages[1]!, title.name);
+        const drawn = await drawnName(page);
+        expect(drawn.rem, "the browser's font is set").toBe(font);
+        expect(drawn.wide).toBe(false);
+        faults.push(
+          ...faultsOf(title.name, drawn).map((fault) => `${title.name}, ${font}px: ${fault}`),
+        );
+      }
+    }
+    expect(faults).toEqual([]);
+  });
+
+  test("in the font that stands in while the app's own loads", async ({ page }) => {
+    await page.route("**/*.woff2", (route) => route.abort());
+    const faults: string[] = [];
+    for (const name of LATIN) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await open(page, named(name).pages[1]!, name);
+      for (const width of [320, 360, 390, 430]) {
+        await page.setViewportSize({ width, height: 844 });
+        const drawn = await drawnName(page);
+        expect(drawn.fonts, "the app's font did not load").not.toContain("loaded");
+        faults.push(
+          ...faultsOf(name, drawn)
+            /* The stand-in is narrower in places, which only leaves room over. */
+            .filter((fault) => !fault.startsWith("smaller than"))
+            .map((fault) => `${name}, ${width}: ${fault}`),
+        );
+      }
+    }
+    expect(faults).toEqual([]);
+  });
+
+  test("the size in the first painted frame is its last", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const url = named("Mindhunter").pages[1]!;
+    /* The server writes the rule into the page: nothing has to run for it. */
+    expect(await (await page.request.get(url)).text()).toContain("--name-size:clamp(1.625rem");
+
+    /* The name's size in every frame it is drawn in, read before the frame is painted. */
+    await page.addInitScript(() => {
+      const sizes: string[] = [];
+      Object.assign(window, { __sizes: sizes });
+      const look = () => {
+        for (const h1 of document.querySelectorAll("main h1")) {
+          if (h1.getClientRects().length > 0) sizes.push(getComputedStyle(h1).fontSize);
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await page.route("**/*.woff2", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const sizes = () => page.evaluate(() => (window as unknown as { __sizes: string[] }).__sizes);
+
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await expect.poll(async () => (await sizes()).length, { timeout: 30_000 }).toBeGreaterThan(3);
+    const first = (await sizes())[0]!;
+    /* The app's font is still on its way, and the name is already between the two sizes. */
+    expect(
+      await page.evaluate(() =>
+        [...document.fonts]
+          .filter((face) => face.family.replaceAll('"', "") === "Instrument Sans")
+          .map((face) => face.status),
+      ),
+    ).not.toContain("loaded");
+    expect(parseFloat(first)).toBeGreaterThan(26);
+    expect(parseFloat(first)).toBeLessThan(44.8);
+
+    release();
+    await page.waitForLoadState("load");
+    await page.evaluate(() => document.fonts.ready);
+    const drawn = (await sizes()).length;
+    await expect.poll(async () => (await sizes()).length).toBeGreaterThan(drawn + 3);
+    expect([...new Set(await sizes())]).toEqual([first]);
+  });
+});
