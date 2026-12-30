@@ -334,6 +334,31 @@ test.describe("paint to mark", () => {
     for (const unwatched of [2, 3, 4, 5]) await expect(tick(page, unwatched)).toBeEnabled();
   });
 
+  test("a stroke that catches up a show and its Undo update the title state", async ({ page }) => {
+    const userId = await signIn(page);
+    const show = await seedShowWithSeason(userId, { episodes: 4, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    const main = page.getByRole("main");
+    const watching = main.getByRole("button", { name: "Watching", exact: true });
+    const caughtUp = main.getByRole("button", { name: "Waiting for new episodes", exact: true });
+    await expect(watching).toBeVisible();
+
+    const held = await holdWrite(page, "upToEpisodeId");
+    await paint(page, 2, 4);
+    const stroke = await held.captured;
+    expect(stroke.request().postData()).toContain(show.libraryEntryId);
+    await expect(bar(page)).toContainText("3 episodes marked");
+    await expect(watching).toBeVisible();
+    await held.release();
+    await expect(caughtUp).toBeVisible();
+
+    await bar(page).getByRole("button", { name: /^Undo/ }).click();
+    await expect(watching).toBeVisible();
+    await page.reload();
+    await expect(watching).toBeVisible();
+    await expect(tick(page, 2)).toBeEnabled();
+  });
+
   test("a dropped stroke restores its rows and takes away just its own offer", async ({ page }) => {
     await page.goto(`/titles/${painted.libraryEntryId}`);
     const held = await holdWrite(page, "upToEpisodeId");
