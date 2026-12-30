@@ -1177,3 +1177,338 @@ test("Also mark 2 earlier from Undo marks both gaps and survives a reload", asyn
   await expect(watched(2)).toBeEnabled();
   await expect(watched(3)).toBeEnabled();
 });
+
+/* ── A list's hand order (#756): once every answer is in, the screen is the server's ── */
+
+/** A new account's list of these titles, open in its rows, where they are moved by hand. */
+async function openOrder(page: Page, names: readonly string[]) {
+  const userId = await signIn(page);
+  const shows: SeededTitle[] = [];
+  for (const name of names) {
+    shows.push(await seedShowWithSeason(userId, { name, episodes: 1, watched: [] }));
+  }
+  const listId = await withDb(async (db) => {
+    const [list] = await db.insert(schema.list).values({ userId, name: "By hand" }).returning();
+    for (const [index, show] of shows.entries()) {
+      const [entry] = await db
+        .select()
+        .from(schema.libraryEntry)
+        .where(eq(schema.libraryEntry.id, show.libraryEntryId));
+      await db
+        .insert(schema.listMembership)
+        .values({ userId, listId: list!.id, titleId: entry!.titleId, position: index + 1 });
+    }
+    return list!.id;
+  });
+
+  await page.goto(`/lists/${listId}`);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await expect(handles(page)).toHaveCount(names.length);
+  return listId;
+}
+
+const handles = (page: Page) => page.getByRole("button", { name: /^Reorder / });
+const handle = (page: Page, name: string) =>
+  page.getByRole("button", { name: new RegExp(`^Reorder ${name},`) });
+const lostAlerts = (page: Page) =>
+  page.locator('[role="alert"]:not([data-leaving])', { hasText: "That did not save" });
+
+/** The names on screen, top to bottom. */
+const onScreen = (page: Page) =>
+  handles(page).evaluateAll((nodes) =>
+    nodes.map((node) => /^Reorder (.*), position/.exec(node.getAttribute("aria-label")!)![1]!),
+  );
+
+/** The names the server holds, in order. */
+const inDatabase = (listId: string) =>
+  withDb(async (db) =>
+    (
+      await db
+        .select({ name: schema.title.name, position: schema.listMembership.position })
+        .from(schema.listMembership)
+        .innerJoin(schema.title, eq(schema.title.id, schema.listMembership.titleId))
+        .where(eq(schema.listMembership.listId, listId))
+    )
+      .sort((a, b) => a.position - b.position)
+      .map((row) => row.name),
+  );
+
+/** The screen holds `order`, and so does a fresh read of the page. */
+async function expectAsReloaded(page: Page, order: readonly string[]) {
+  await expect.poll(() => onScreen(page)).toEqual(order);
+  await page.unroute("**/*");
+  await page.reload();
+  await expect.poll(() => onScreen(page)).toEqual(order);
+}
+
+test("a move lost again after its alert was dismissed says so again", async ({ page }) => {
+  await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  const held = await holdAction(page);
+  const alert = lostAlerts(page);
+  const announced = page.locator('[aria-live="polite"]', { hasText: "moved to position" });
+
+  await handle(page, "Heat").press("ArrowDown");
+  const route = await held.arrived;
+  await expect(announced).toHaveText("Heat moved to position 2 of 3.");
+  await expect.poll(() => onScreen(page)).toEqual(["Ronin", "Heat", "Fargo"]);
+  await expect(handle(page, "Heat")).toBeFocused();
+  await neverArrives(route);
+  await expect(alert).toHaveCount(1);
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+  await expect(handle(page, "Heat")).toBeFocused();
+  await alert.getByRole("button", { name: "Dismiss" }).click();
+  await expect(alert).toHaveCount(0);
+
+  await onActions(page, neverArrives);
+  await handle(page, "Heat").press("ArrowDown");
+  await expect(alert).toHaveCount(1);
+  await expect(alert).toContainText("Heat");
+  await expectAsReloaded(page, ["Heat", "Ronin", "Fargo"]);
+});
+
+test("a drag that was lost shows where Try again put it", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  await onActions(page, neverArrives);
+  const alert = lostAlerts(page);
+
+  const from = (await handle(page, "Heat").boundingBox())!;
+  const to = (await handle(page, "Fargo").boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2, to.y + to.height, { steps: 8 });
+  await page.mouse.up();
+  await expect(alert).toContainText("Heat");
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+
+  const held = await holdAction(page);
+  await alert.getByRole("button", { name: "Try again" }).click();
+  const route = await held.arrived;
+  await expect.poll(() => onScreen(page)).toEqual(["Ronin", "Fargo", "Heat"]);
+  await route.continue();
+  await expect(alert).toHaveCount(0);
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo", "Heat"]);
+  await expectAsReloaded(page, ["Ronin", "Fargo", "Heat"]);
+});
+
+test("a drag by touch moves the row, and it stays", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  const from = (await handle(page, "Heat").boundingBox())!;
+  const to = (await handle(page, "Fargo").boundingBox())!;
+  const client = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+    client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: y === undefined ? [] : [{ x: from.x + from.width / 2, y }],
+    });
+
+  await touch("touchStart", from.y + from.height / 2);
+  await touch("touchMove", (from.y + to.y) / 2);
+  await touch("touchMove", to.y + to.height);
+  await touch("touchEnd");
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo", "Heat"]);
+  await expectAsReloaded(page, ["Ronin", "Fargo", "Heat"]);
+});
+
+test("Undo brings back the only title of a list it left empty", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat"]);
+  await page.getByRole("button", { name: "Take Heat off this list" }).click();
+  // The page has been read again, with nothing on the list, before Undo is pressed.
+  await expect(handles(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "List", exact: true })).toHaveCount(0);
+  await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => inDatabase(listId)).toEqual(["Heat"]);
+  await expectAsReloaded(page, ["Heat"]);
+  await expect(lostAlerts(page)).toHaveCount(0);
+});
+
+test("a move the server did and never answered is put right by the next that lands", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  await onActions(page, (route, nth) => (nth === 1 ? answerLost(route) : route.fallback()));
+
+  await handle(page, "Heat").press("ArrowDown");
+  await expect(lostAlerts(page)).toHaveCount(1);
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+  expect(await inDatabase(listId)).toEqual(["Ronin", "Heat", "Fargo"]);
+
+  await handle(page, "Fargo").press("ArrowUp");
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Fargo", "Heat"]);
+  await expectAsReloaded(page, ["Ronin", "Fargo", "Heat"]);
+});
+
+test("Try again on a list left and come back to shows the move", async ({ page }) => {
+  const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+  await onActions(page, (route, nth) => (nth === 1 ? neverArrives(route) : route.fallback()));
+  await handle(page, "Heat").press("ArrowDown");
+  const alert = lostAlerts(page);
+  await expect(alert).toHaveCount(1);
+
+  await page.getByRole("link", { name: "Library", exact: true }).filter({ visible: true }).click();
+  await expect(handles(page)).toHaveCount(0);
+  await page.goBack();
+  await expect.poll(() => onScreen(page)).toEqual(["Heat", "Ronin", "Fargo"]);
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(alert).toHaveCount(0);
+  await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Heat", "Fargo"]);
+  await expectAsReloaded(page, ["Ronin", "Heat", "Fargo"]);
+});
+
+/* The answer to a move can come after the reader has left the list: the order is then asked
+   for again, or the list was left with the old one. */
+for (const answered of ["after the reader is back", "while the reader is away"] as const) {
+  test(`a move answered ${answered} is on the list when they see it`, async ({ page }) => {
+    const listId = await openOrder(page, ["Heat", "Ronin", "Fargo"]);
+    const held = await holdAction(page);
+    await handle(page, "Heat").press("ArrowDown");
+    const route = await held.arrived;
+    await page.getByRole("link", { name: "Library", exact: true }).filter({ visible: true }).click();
+    await expect(handles(page)).toHaveCount(0);
+
+    const back = async () => {
+      await page.goBack();
+      await expect(handles(page)).toHaveCount(3);
+    };
+    if (answered === "after the reader is back") await back();
+    await route.continue();
+    await expect.poll(() => inDatabase(listId)).toEqual(["Ronin", "Heat", "Fargo"]);
+    if (answered === "while the reader is away") await back();
+
+    await expect.poll(() => onScreen(page)).toEqual(["Ronin", "Heat", "Fargo"]);
+  });
+}
+
+/** A write the page has made: `to` is a place from 1. A `planned` one is not sent yet. */
+interface Write {
+  readonly kind: "move" | "take-off" | "add" | "place";
+  readonly title: string;
+  readonly to?: number;
+  readonly planned?: boolean;
+}
+
+/** What `db/access.ts` does with it: a title not held, or a place past the end, is left. */
+function made(order: readonly string[], write: Write): readonly string[] {
+  const held = order.includes(write.title);
+  if (write.kind === "add") return held ? order : [...order, write.title];
+  if (!held || (write.to !== undefined && write.to > order.length)) return order;
+  const rest = order.filter((name) => name !== write.title);
+  if (write.kind !== "take-off") rest.splice(write.to! - 1, 0, write.title);
+  return rest;
+}
+
+for (const seed of [756, 1149, 4021]) {
+  test(`any moves, losses and retries with a take-off and Undo end as a reload (seed ${seed})`, async ({
+    page,
+  }) => {
+    // Two dozen steps, each waited for: the limit only stops a hang.
+    test.setTimeout(WIDE);
+    console.log(`A list's hand order: seed ${seed}`);
+    let state = seed;
+    const random = (below: number) => {
+      state = (state * 48271) % 2147483647;
+      return state % below;
+    };
+
+    const names = ["Heat", "Ronin", "Fargo", "Alien", "Brazil"];
+    const listId = await openOrder(page, names);
+    const held: Route[] = [];
+    await onActions(page, (route) => void held.push(route));
+
+    let server: readonly string[] = names;
+    let writes: Write[] = [];
+    /** Each standing alert's title, and the place its *Try again* would send it. */
+    const alerts = new Map<string, number>();
+    const count = { lost: 0, retried: 0, overlapped: 0, takenOff: 0, putBack: 0 };
+
+    const screen = () => writes.reduce(made, server);
+    const sent = () => writes.filter((write) => !write.planned);
+    const move = (title: string, to: number) => {
+      if (sent().length > 0) count.overlapped += 1;
+      writes.push({ kind: "move", title, to });
+    };
+
+    /** The oldest write is answered: it reaches the server, or is lost on the way there. */
+    async function answer(lose: boolean) {
+      const write = sent()[0]!;
+      await expect.poll(() => held.length, { timeout: WIDE }).toBe(1);
+      const route = held.shift()!;
+      await (lose ? neverArrives(route) : route.continue());
+
+      const landed =
+        !lose &&
+        (write.kind === "take-off" ||
+          write.kind === "add" ||
+          (server.includes(write.title) && write.to! <= server.length));
+      const from = server.indexOf(write.title) + 1;
+      const planned = writes.find((one) => one.planned);
+      if (landed) server = made(server, write);
+      writes = writes.filter((one) => one !== write && !(write.kind === "add" && one.planned));
+
+      if (write.kind === "move") {
+        if (landed) alerts.delete(write.title);
+        else alerts.set(write.title, write.to!);
+        if (lose) count.lost += 1;
+      }
+      if (write.kind === "take-off") {
+        // Undo, at once: its bar is up for six seconds.
+        await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).press("Enter");
+        writes.push({ kind: "add", title: write.title });
+        writes.push({ kind: "place", title: write.title, to: from, planned: true });
+        count.putBack += 1;
+      }
+      if (write.kind === "add") {
+        // The page sends the move back once it has this answer, unless the reader has moved
+        // that title since: nothing is pressed before.
+        const moved = writes.some((one) => one.kind === "move" && one.title === write.title);
+        if (!moved) writes.push({ ...planned!, planned: false });
+        await expect.poll(() => held.length, { timeout: WIDE }).toBe(1);
+      }
+    }
+
+    /** The screen is the server's order with the writes still out made to it. */
+    async function settled() {
+      await expect.poll(() => onScreen(page), { timeout: WIDE }).toEqual(screen());
+      await expect(lostAlerts(page)).toHaveCount(alerts.size, { timeout: WIDE });
+      for (const title of alerts.keys()) {
+        await expect(lostAlerts(page).filter({ hasText: title })).toHaveCount(1);
+      }
+    }
+
+    for (let step = 0; step < 24; step += 1) {
+      const shown = screen();
+      const roll = random(8);
+      if (step === 6) {
+        const title = shown[random(shown.length)]!;
+        if (sent().length > 0) count.overlapped += 1;
+        await page.getByRole("button", { name: `Take ${title} off this list` }).press("Enter");
+        writes.push({ kind: "take-off", title });
+        count.takenOff += 1;
+      } else if (roll < 3 || sent().length === 0) {
+        const from = random(shown.length);
+        const down = from === 0 || (from < shown.length - 1 && random(2) === 0);
+        await handle(page, shown[from]!).press(down ? "ArrowDown" : "ArrowUp");
+        move(shown[from]!, down ? from + 2 : from);
+      } else if (roll === 3 && alerts.size > 0) {
+        const [title, to] = [...alerts][random(alerts.size)]!;
+        await lostAlerts(page).filter({ hasText: title }).getByRole("button", { name: "Try again" }).click();
+        move(title, to);
+        count.retried += 1;
+      } else {
+        const write = sent()[0]!;
+        await answer(write.kind === "move" && (count.lost === 0 || random(3) === 0));
+      }
+      await settled();
+    }
+    while (sent().length > 0) {
+      await answer(sent()[0]!.kind === "move" && random(3) === 0);
+      await settled();
+    }
+
+    // The run did what its name says.
+    expect(count).toMatchObject({ takenOff: 1, putBack: 1 });
+    expect(count.lost).toBeGreaterThan(0);
+    expect(count.retried).toBeGreaterThan(0);
+    expect(count.overlapped).toBeGreaterThan(0);
+    await expect.poll(() => inDatabase(listId), { timeout: WIDE }).toEqual(server);
+    await expectAsReloaded(page, await inDatabase(listId));
+  });
+}

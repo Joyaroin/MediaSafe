@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import { useSyncExternalStore } from "react";
 
 import type { ListDetailTitleRow } from "@/db/access";
 import { formatTitleCount } from "../title-count";
@@ -14,7 +14,6 @@ import {
   type ListViewMode,
 } from "./list-view-mode";
 import { ReorderableTitleList } from "./reorderable-title-list";
-import { useTakeOff } from "./take-off";
 
 /**
  * A list's titles, in whichever view the reader last chose — and the toggle that chooses.
@@ -37,17 +36,15 @@ import { useTakeOff } from "./take-off";
  * happens can carry it. `list-view-mode.ts` says why that is not today.
  */
 export function ListDetailBody({
-  listId,
-  listName,
   order,
-  setOrder,
+  onMove,
+  onTakeOff,
 }: {
-  readonly listId: string;
-  readonly listName: string;
   /** One order for both views, so a title taken off in one is gone from the other. Owned
    *  by `list-detail-surface.tsx`, whose delete dialog says how many titles are left. */
   readonly order: readonly ListDetailTitleRow[];
-  readonly setOrder: Dispatch<SetStateAction<readonly ListDetailTitleRow[]>>;
+  readonly onMove: (title: ListDetailTitleRow, position: number) => void;
+  readonly onTakeOff: (title: ListDetailTitleRow) => void;
 }) {
   /* Read out of `localStorage` rather than held in state: the value lives outside React,
      and `useSyncExternalStore`'s server snapshot is the one form that lets the server and
@@ -57,8 +54,6 @@ export function ListDetailBody({
     rememberedListViewMode,
     defaultListViewMode,
   );
-
-  const takeOff = useTakeOff({ listId, listName, order, setOrder });
 
   function choose(mode: ListViewMode): void {
     keepListViewMode(mode);
@@ -76,16 +71,11 @@ export function ListDetailBody({
       </div>
 
       {view === "icons" ? (
-        <ListIconGrid titles={order} onTakeOff={takeOff} />
+        <ListIconGrid titles={order} onTakeOff={onTakeOff} />
       ) : (
         /* The reordering surface. `list-icon-grid.tsx` records why the grid is not one
            yet, and that it is this pass's stated limit rather than an oversight. */
-        <ReorderableTitleList
-          listId={listId}
-          order={order}
-          setOrder={setOrder}
-          onTakeOff={takeOff}
-        />
+        <ReorderableTitleList order={order} onMove={onMove} onTakeOff={onTakeOff} />
       )}
     </>
   );

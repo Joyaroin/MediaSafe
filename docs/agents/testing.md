@@ -8,7 +8,8 @@
 
 - **Playwright's port.** `playwright.config.ts` uses `TEST_PORT` when it is set and 3100 when it
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
-  ports, or one tests the other's build.
+  ports, or one tests the other's build. For a browser run against shared local Valkey, set
+  `VALKEY_CACHE_PREFIX` to a run-specific prefix for the Next server.
 - **Screen changes in a browser.** `tests/e2e/support/view-transition.ts` stops a view
   transition's own clock at a chosen millisecond, so a slide or a fade is looked at without
   racing it. Screens slide below `lg:` alone, so a test of a slide sets a phone's viewport;
@@ -30,8 +31,8 @@
   watch providers, so a browser route never sees the request. `playwright.config.ts` preloads
   `tests/e2e/support/fake-tmdb.mjs` into the server it starts. It answers for a film or a show
   whose id is 1,900,000,000 or more, and passes every other request on. A server started by hand,
-  which Playwright then reuses, needs the same `NODE_OPTIONS`, or `title-credits.spec.ts`,
-  `title-backdrop.spec.ts` and `tmdb-stand-in.spec.ts` fail.
+  which Playwright then reuses, needs the same `NODE_OPTIONS`, or tests that depend on the
+  stand-in's answers fail.
   - **It answers** the details (name, year, synopsis, genres, poster and wide picture), the
     credits, and where to watch with services, rent and buy. It has no episodes.
   - **A test asks** with `test` from `tests/e2e/support/fake-title.ts` and its `tmdb` fixture.
@@ -65,6 +66,10 @@
   the lifted finger's `mousedown` and `click` itself. It sends no `contextmenu` for a long press:
   the test of Android's dispatches one. `tests/refuse-this-press.test.ts` is the same rule with
   no browser.
+- **The watch store at random.** `tests/watch-marks-random.test.ts` presses the real store and
+  compares it with a fake server that keeps rows (`tests/support/fake-watch-server.ts`). It needs no
+  database or browser. `WATCH_STORE_SEED=<n>` runs one seed; `WATCH_STORE_742=1` adds lost saves
+  and the presses `main` gets wrong (#742, #757), and fails until they are fixed.
 - **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
   and runs five seeded write sequences, comparing each answered press with a fresh tab.
   With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open
