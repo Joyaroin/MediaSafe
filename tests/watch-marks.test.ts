@@ -895,6 +895,33 @@ describe("marking watched up to an episode", () => {
     expect(recorded).toHaveLength(1);
   });
 
+  it("leaves a lost Rewatch's alert standing when a bulk save covers its episode", async () => {
+    const { marks, failures, surface, answerRecord, answerUpTo, recorded } = harness();
+    const row = surface(EPISODE, WATCHED);
+    const rewatch = marks.rewatch(EPISODE, NAMING);
+    answerRecord[0]({ ok: false, reference: null });
+    await rewatch;
+    const lost = onlyToast(failures);
+    expect(lost?.retry).toBeTypeOf("function");
+
+    // The bulk save found the episode watched, so it wrote no second watch of it.
+    const bulk = marks.markUpTo(THROUGH, COVERED, THROUGH_NAMING);
+    answerUpTo[0]({
+      ...SAVED,
+      episodeWatches: [{ episodeId: EPISODE.episodeId, watches: 1, appKeys: ["original"] }],
+    });
+    await bulk;
+    expect(failures.get()).toEqual([lost]);
+    expect(row.view()).toMatchObject({ watches: 1, pending: false });
+
+    lost!.retry!();
+    expect(recorded).toEqual(["key-1", "key-1"]);
+    answerRecord[1](SAVED);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(row.view()).toMatchObject({ watches: 2, pending: false });
+    expect(failures.get()).toHaveLength(0);
+  });
+
   it("leaves a lost removal alert standing when a bulk save covers its episode", async () => {
     const { marks, failures, surface, answerRemove, answerUpTo } = harness();
     const row = surface(EPISODE, WATCHED);

@@ -556,6 +556,13 @@ export function createWatchMarks({
     write.raised = null;
   }
 
+  /** A bulk save fills gaps only: it saves a lost tick, never a lost *Rewatch*. */
+  function resolveLostTicks(one: Mark): void {
+    for (const lost of one.lostMarks) {
+      if (lost.onlyIfUnwatched && lost.inFlight === 0) resolveMark(one, lost);
+    }
+  }
+
   function mark(
     subject: WatchSubject,
     naming: WatchNaming,
@@ -821,17 +828,11 @@ export function createWatchMarks({
     }
     for (const [one, reading] of readings) {
       one.answered = reading;
-      for (const lost of one.lostMarks) {
-        if (lost.inFlight === 0) resolveMark(one, lost);
-      }
+      resolveLostTicks(one);
     }
     for (const { one, atLeastOne } of marked) {
       answer(one, atLeastOne, news && outcome.ok, readings.get(one));
-      if (news && outcome.ok && !outcome.episodeWatches) {
-        for (const lost of one.lostMarks) {
-          if (lost.inFlight === 0) resolveMark(one, lost);
-        }
-      }
+      if (news && outcome.ok && !outcome.episodeWatches) resolveLostTicks(one);
       show(one, stillPending(one));
       readings.delete(one);
     }

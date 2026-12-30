@@ -530,6 +530,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
     wrong,
     seen,
     unanswered: () => out.length,
+    alerts: () => failures.get().length,
     titlesOut: () => sent.length,
     count: (title: string, episode: string) => fake.countOf(server, title, episode),
     bulk: (through: string) => markUpTo("entry-a", through),
@@ -583,6 +584,29 @@ async function play(seed: number) {
 }
 
 describe("the watch store, pressed at random", () => {
+  it("counts once a tick lost after Mark season was pressed over it", async () => {
+    const game = world(() => 0);
+    await makePress(game, "tick entry-a s1e2");
+    await makePress(game, "mark season 1 of entry-a");
+    await makePress(game, "lose entry-a's save", true);
+    expect(game.count("entry-a", "s1e2")).toBe(0);
+    expect(game.unanswered()).toBe(1);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e2")).toBe(1);
+    expect(game.alerts()).toBe(0);
+  });
+
+  it("keeps a bulk mark's episode ticked when the Undo pressed before it answers", async () => {
+    const game = world(() => 0, true);
+    await makePress(game, "menu undo entry-a s1e1");
+    await makePress(game, "mark season 1 of entry-a");
+    expect(game.unanswered()).toBe(2);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(0);
+    await makePress(game, "answer entry-a", true);
+    expect(game.count("entry-a", "s1e1")).toBe(1);
+  });
+
   it("a shared bulk key fills the episode an Unwatch removed between the two saves", async () => {
     const game = world(() => 0);
     await makePress(game, "mark season 1 of entry-a");

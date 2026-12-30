@@ -1078,7 +1078,9 @@ test.describe("paint to mark", () => {
         const before = await failed(page).count();
         await route!.abort("failed");
         await expect(failed(page)).toHaveCount(before + 1);
-        await failed(page).last().getByRole("button", { name: "Dismiss" }).press("Enter");
+        // A press before the alert has painted leaves it faded out but still on the page.
+        await expect(failed(page).last()).toHaveCSS("opacity", "1", { timeout: 15_000 });
+        await failed(page).last().getByRole("button", { name: "Dismiss" }).click();
         await expect(failed(page)).toHaveCount(before);
         done.lost += 1;
       } else {
@@ -1171,7 +1173,7 @@ test.describe("paint to mark", () => {
           const number = free[draw(free.length)]!;
           done.mark += 1;
           log.push(`${at} mark ${number}`);
-          await tick(page, number).press("Enter");
+          await tick(page, number).click();
           countWrite(show.libraryEntryId);
         }
         await waitForWrites();
