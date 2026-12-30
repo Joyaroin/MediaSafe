@@ -189,8 +189,9 @@ export async function seedShowWithSeason(
     const titleName = `E2E Fixture Season ${unique}`;
     const posterPath = `/e2e-fixture-${unique}.jpg`;
     // Capped so `tmdbId * 100 + episode` still fits `integer` (2^31 - 1); at 200M it
-    // overflowed about nine runs in ten.
-    const tmdbId = Math.floor(Math.random() * 20_000_000);
+    // overflowed about nine runs in ten. From 10M, far above TMDB's own ids: a real show's
+    // details load, and the tests that press their *Try again* need them to fail.
+    const tmdbId = 10_000_000 + Math.floor(Math.random() * 10_000_000);
 
     const [titleRow] = await db
       .insert(schema.title)

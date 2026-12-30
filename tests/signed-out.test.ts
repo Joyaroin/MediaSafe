@@ -220,6 +220,102 @@ describe("an action that fails once the reader has been sent to sign-in", () => 
   });
 });
 
+/*
+ * Issue #669: the old page stays up while sign-in loads, and a write pressed on it can be cut
+ * off with nothing said. The presses themselves are in `tests/e2e/signed-out.spec.ts`.
+ */
+describe("a page on its way to sign-in takes no presses", () => {
+  class FakeElement {
+    inert = false;
+    blur = vi.fn(() => void (page.activeElement = page.body));
+    focus = vi.fn();
+  }
+  const body = new FakeElement();
+  let page: {
+    documentElement: FakeElement;
+    body: FakeElement;
+    activeElement: FakeElement;
+    querySelectorAll: (selector: string) => FakeElement[];
+  };
+  let dialog: FakeElement;
+  let focused: FakeElement;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    dialog = new FakeElement();
+    focused = new FakeElement();
+    page = {
+      documentElement: new FakeElement(),
+      body,
+      activeElement: focused,
+      querySelectorAll: (selector) => (selector === "dialog[open]" ? [dialog] : []),
+    };
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("HTMLElement", FakeElement);
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  const inert = () => [page.documentElement.inert, dialog.inert];
+  const read = () => thrownBy(() => rethrowFromRead(toSignIn()));
+  const write = () => thrownBy(() => rethrowFromWrite(toSignIn()));
+
+  it.each([
+    ["a read", read],
+    ["a write", write],
+  ])("once %s was redirected, an open dialog with it, and focus goes", (_name, send) => {
+    send();
+    expect(inert()).toEqual([true, true]);
+    expect(focused.blur).toHaveBeenCalled();
+  });
+
+  it("does not begin at an answer that comes once sign-in is on screen", () => {
+    location.pathname = "/sign-in";
+    write();
+    expect(inert()).toEqual([false, false]);
+  });
+
+  it.each([
+    ["restored from the back-forward cache", () => listeners.get("pageshow")!()],
+    ["kept by a Back that calls the load off", () => listeners.get("popstate")!()],
+    ["replaced by sign-in in the same document", () => createArrival().subscribe(() => {})()],
+    ["replaced by a signed-in page in the same document", () => void takeLostChange()],
+    ["kept for longer than a load takes", () => void vi.advanceTimersByTime(10_000)],
+  ])("takes them again when it is %s", (_name, stay) => {
+    read();
+    vi.advanceTimersByTime(9_999);
+    expect(inert()).toEqual([true, true]);
+    stay();
+    expect(inert()).toEqual([false, false]);
+    expect(focused.focus).toHaveBeenCalledOnce();
+  });
+
+  it("leaves focus where the reader has put it since", () => {
+    read();
+    page.activeElement = new FakeElement();
+    listeners.get("popstate")!();
+    expect(focused.focus).not.toHaveBeenCalled();
+  });
+
+  it("goes on through a Back after a write, which loads sign-in again", () => {
+    write();
+    vi.advanceTimersByTime(9_999);
+    listeners.get("popstate")!();
+    vi.advanceTimersByTime(9_999);
+    expect(inert()).toEqual([true, true]);
+    vi.advanceTimersByTime(1);
+    expect(inert()).toEqual([false, false]);
+  });
+
+  it("still says a write that fails after the time ran out", () => {
+    read();
+    vi.advanceTimersByTime(10_000);
+    thrownBy(() => rethrowFromWrite(new Error("An unexpected response.")));
+    expect(inert()).toEqual([true, true]);
+    expect(location.replace).toHaveBeenCalledOnce();
+    expect(arriveAtSignIn()).toBe(true);
+  });
+});
+
 describe("the helper round a read", () => {
   it("lets a redirect to sign-in through, and leaves no note", () => {
     const error = toSignIn();
