@@ -1,6 +1,7 @@
 "use client";
 
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import {
   writeFailures,
   type WriteFailureHandle,
@@ -302,6 +303,7 @@ export function createBulkSelection({
         titleIds: titles.map((title) => title.titleId),
       });
     } catch (error) {
+      rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error, { surface: "bulk-add-to-list" }) };
     }
   }

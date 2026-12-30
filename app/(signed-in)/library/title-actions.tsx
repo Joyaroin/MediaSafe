@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { ICON_BUTTON_SQUARE, MENU_ITEM, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/app/buttons";
 import type { EpisodeDetail, LibraryState } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import type { TitleKind } from "@/tmdb/mirror";
 import { AddToListControl } from "./add-to-list-control";
@@ -313,6 +314,7 @@ async function giveUp(libraryEntryId: string): Promise<ToggleOutcome> {
   try {
     return await giveUpAction(libraryEntryId);
   } catch (error) {
+    rethrowFromWrite(error);
     return { ok: false, reference: referenceFor(error, { surface: "give-up" }) };
   }
 }
@@ -321,6 +323,7 @@ async function resume(libraryEntryId: string): Promise<ToggleOutcome> {
   try {
     return await resumeAction(libraryEntryId);
   } catch (error) {
+    rethrowFromWrite(error);
     return { ok: false, reference: referenceFor(error, { surface: "resume" }) };
   }
 }

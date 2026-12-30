@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { FAILURE_SECTION } from "@/errors/failure-treatment";
 import { ReferenceLine } from "@/errors/reference-line";
 import { ERROR_RECOVERY } from "@/errors/recovery-buttons";
+import { rethrowFromRead } from "@/errors/signed-out";
 import { WarningSign } from "@/errors/warning-sign";
 import type { CastAndCrew } from "@/tmdb/catalogue";
 import type { WatchProvider } from "@/tmdb/live-facts";
@@ -232,10 +233,15 @@ function LiveFactSection<T>({
   function retry() {
     const request = ++newestRequest.current;
     setPhase({ kind: "loading" });
-    refetch().then((outcome) => {
-      if (request !== newestRequest.current) return;
-      setPhase(outcomeToPhase(outcome));
-    });
+    refetch()
+      .catch((error: unknown) => {
+        rethrowFromRead(error);
+        throw error;
+      })
+      .then((outcome) => {
+        if (request !== newestRequest.current) return;
+        setPhase(outcomeToPhase(outcome));
+      });
   }
 
   if (phase.kind === "loading") {

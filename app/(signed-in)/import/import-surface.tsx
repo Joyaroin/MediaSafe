@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { unstable_rethrow } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { PRIMARY_BUTTON } from "@/app/buttons";
@@ -12,6 +11,7 @@ import {
 } from "@/errors/failure-treatment";
 import { ERROR_RECOVERY } from "@/errors/recovery-buttons";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { ReferenceLine } from "@/errors/reference-line";
 import { WarningSign } from "@/errors/warning-sign";
 import { chunkImportFile } from "@/import/chunking";
@@ -117,7 +117,7 @@ export function ImportSurface() {
         outcome = await applyImportChunkAction(file.source, chunk.titles, chunk.watches);
       } catch (error) {
         // An expired session's redirect rejects the call too, and it is not a failure.
-        unstable_rethrow(error);
+        rethrowFromWrite(error);
         outcome = { ok: false, reference: referenceFor(error, { surface: "import-chunk" }) };
       }
 

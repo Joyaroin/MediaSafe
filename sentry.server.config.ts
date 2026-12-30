@@ -1,5 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 
+import { sentryFilter } from "./errors/sentry-filter";
+
 /**
  * Sentry on the Node.js runtime, loaded by `instrumentation.ts`'s `register()`.
  *
@@ -21,4 +23,7 @@ Sentry.init({
   // The one identifier a reader ever sees is the event id, so it has to be readable back
   // over a support conversation rather than buried under duplicates of the same error.
   sendDefaultPii: false,
+
+  // What keeps a reader's private data out of a report: `errors/sentry-filter.ts`.
+  ...sentryFilter,
 });
