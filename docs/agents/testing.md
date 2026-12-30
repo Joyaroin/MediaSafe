@@ -68,8 +68,8 @@
   no browser.
 - **The watch store at random.** `tests/watch-marks-random.test.ts` presses the real store and
   compares it with a fake server that keeps rows (`tests/support/fake-watch-server.ts`). It needs no
-  database or browser. `WATCH_STORE_SEED=<n>` runs one seed; `WATCH_STORE_742=1` adds lost saves
-  and the bulk-mark cases held for #742.
+  database or browser. `WATCH_STORE_SEED=<n>` runs one seed. The test draws bulk marks, requests
+  that never reach the server, and saves that commit before their answers are lost.
 - **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
   `tests/e2e/gestures.spec.ts` saves the failure, pending retry, returned Undo, result after Undo,
   and a newer press's bar at phone and desktop widths.

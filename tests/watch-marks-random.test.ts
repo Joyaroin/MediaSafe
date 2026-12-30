@@ -26,9 +26,6 @@ import * as fake from "./support/fake-watch-server";
  * `WATCH_STORE_SEED=<n>` runs that seed alone. A failure prints its presses.
  */
 
-// Off: hold back lost saves and the bulk marks covered by #742.
-const WITH_742_FAULTS = process.env.WATCH_STORE_742 === "1";
-
 const SEEDS = 500;
 const STEPS = 40;
 const TODAY = "2026-06-01";
@@ -59,7 +56,7 @@ function drawFrom(seed: number): Draw {
 interface Sent {
   readonly params: { readonly libraryEntryId: string };
   answer(outcome: TitleWriteOutcome): void;
-  neverArrives(): void;
+  drop(reason: string): void;
 }
 
 /** One save the store has asked for and not yet heard about. */
@@ -67,13 +64,6 @@ interface Unanswered {
   readonly params: object;
   readonly title: string;
   write(server: fake.FakeServer): void;
-  readonly upTo?: Keyed;
-}
-
-interface Keyed {
-  /** `title|episode`. */
-  readonly at: string;
-  readonly sourceKey: string;
 }
 
 interface Press {
@@ -92,8 +82,6 @@ function world(draw: Draw) {
   /** Saves not yet answered, in the order they were pressed. */
   let out: Unanswered[] = [];
   let sent: Sent[] = [];
-  /** Keys of saves that have landed: the store mints a new one for the next press. */
-  const landed = new Set<string>();
   /** Episodes a press has touched: from then on the store ignores a server read of them. */
   const written = new Set<string>();
   /** Episodes a newer read changed before any press on them. */
@@ -123,7 +111,7 @@ function world(draw: Draw) {
       sent.push({
         params,
         answer: resolve,
-        neverArrives: () => reject(new Error("never reached the server")),
+        drop: (reason) => reject(new Error(reason)),
       });
     });
   }
@@ -140,11 +128,10 @@ function world(draw: Draw) {
   function noted<Params extends { readonly libraryEntryId: string }>(
     send: (params: Params) => Promise<TitleWriteOutcome>,
     write: (server: fake.FakeServer, params: Params) => void,
-    keys?: (params: Params) => Pick<Unanswered, "upTo">,
   ) {
     return (params: Params) => {
       const title = params.libraryEntryId;
-      out.push({ params, title, write: (to) => write(to, params), ...keys?.(params) });
+      out.push({ params, title, write: (to) => write(to, params) });
       return send(params);
     };
   }
@@ -159,9 +146,6 @@ function world(draw: Draw) {
       turns.recordUpTo,
       (to, p) =>
         fake.markWatchedUpTo(to, EPISODES, p.libraryEntryId, p.upToEpisodeId, p.sourceKey),
-      (p) => ({
-        upTo: { at: key(p.libraryEntryId, p.upToEpisodeId), sourceKey: p.sourceKey },
-      }),
     ),
     undoUpTo: noted(turns.undoUpTo, (to, p) =>
       fake.undoMarkWatchedUpTo(to, p.libraryEntryId, p.sourceKey),
@@ -213,7 +197,7 @@ function world(draw: Draw) {
   let latest = 0;
   let bar: {
     undo: () => void;
-    also?: { title: string; through: string; covered: readonly string[] };
+    also?: { title: string; through: string };
   } | null = null;
   function beginBar() {
     const press = (latest += 1);
@@ -240,26 +224,16 @@ function world(draw: Draw) {
     return after;
   }
 
-  /* What `main` gets wrong with no save lost, held back while the switch is off (#757). */
-
-  /**
-   * A *watched up to* that saves an episode its count left out, or one made while an earlier one
-   * on the same episode is unanswered, which shares its key, and that has something to save.
-   */
-  function faultyUpTo(title: string, through: string, covered: readonly string[]): boolean {
-    const after = soon();
-    const before = after.rows.length;
-    fake.markWatchedUpTo(after, EPISODES, title, through, "trial");
-    const writes = after.rows.slice(before);
-    const shares = out.some(
-      (one) => one.upTo?.at === key(title, through) && !landed.has(one.upTo.sourceKey),
-    );
-    return writes.some((row) => !covered.includes(row.episodeId)) || (shares && writes.length > 0);
-  }
-
   function markUpTo(title: string, through: string, covered: readonly string[]) {
     if (marks.saving(title)) seen.add("bulk mark while saving");
-    for (const episode of covered) touch(title, episode);
+    const throughEpisode = EPISODES.find((episode) => episode.id === through)!;
+    for (const episode of EPISODES) {
+      if (episode.seasonNo <= 0) continue;
+      const atOrBefore =
+        episode.seasonNo < throughEpisode.seasonNo ||
+        (episode.seasonNo === throughEpisode.seasonNo && episode.episodeNo <= throughEpisode.episodeNo);
+      if (atOrBefore) touch(title, episode.id);
+    }
     return marks.markUpTo(
       subject(title, through),
       covered.map((episode) => subject(title, episode)),
@@ -269,16 +243,13 @@ function world(draw: Draw) {
 
   /** `use-watch-mark.ts`'s `attempt`. *Also mark* covers what was unwatched as it was pressed. */
   function tick(title: string, episode: EpisodeDetail) {
-    const earlier = (coveredUpTo(page(title), episode) ?? [])
-      .map((one) => one.id)
-      .filter((id) => id !== episode.id);
     touch(title, episode.id);
     void marks.mark(subject(title, episode.id), naming(title, episode.id), () => {
       const press = beginBar();
       return () =>
         press.show({
           undo: () => void marks.undo(subject(title, episode.id), naming(title, episode.id)),
-          also: earlier.length === 0 ? undefined : { title, through: episode.id, covered: earlier },
+          also: { title, through: episode.id },
         });
     });
   }
@@ -346,11 +317,9 @@ function world(draw: Draw) {
         const target = seasonMarkTarget(live, season, TODAY);
         if (target !== null) {
           const covered = target.covered.map((one) => one.id);
-          if (WITH_742_FAULTS || !faultyUpTo(title, target.through.id, covered)) {
-            add("mark season", `mark season ${season} of ${title}`, () => {
-              void markUpTo(title, target.through.id, covered);
-            });
-          }
+          add("mark season", `mark season ${season} of ${title}`, () => {
+            void markUpTo(title, target.through.id, covered);
+          });
         }
 
         const rows = live.filter((one) => one.seasonNo === season);
@@ -359,11 +328,9 @@ function world(draw: Draw) {
         for (let to = start; to <= lastPaintable(rows, start, TODAY); to += 1) {
           const through = rows[to];
           const covered = (coveredUpTo(live, through) ?? [through]).map((one) => one.id);
-          if (WITH_742_FAULTS || !faultyUpTo(title, through.id, covered)) {
-            add("stroke", `paint ${title} ${rows[start].id} to ${through.id}`, () =>
-              stroke(title, through.id, covered),
-            );
-          }
+          add("stroke", `paint ${title} ${rows[start].id} to ${through.id}`, () =>
+            stroke(title, through.id, covered),
+          );
         }
       }
     }
@@ -374,11 +341,18 @@ function world(draw: Draw) {
         bar = null;
         undo();
       });
-      if (also && (WITH_742_FAULTS || !faultyUpTo(also.title, also.through, also.covered))) {
-        add("also mark", "also mark earlier", () => {
-          bar = null;
-          void markUpTo(also.title, also.through, also.covered);
-        });
+      if (also) {
+        const live = page(also.title);
+        const through = live.find((episode) => episode.id === also.through)!;
+        const earlier = (coveredUpTo(live, through) ?? [])
+          .filter((episode) => episode.id !== through.id)
+          .map((episode) => episode.id);
+        if (earlier.length > 0) {
+          add("also mark", "also mark earlier", () => {
+            bar = null;
+            void markUpTo(also.title, also.through, earlier);
+          });
+        }
       }
     }
 
@@ -407,20 +381,26 @@ function world(draw: Draw) {
         run() {
           const save = take();
           save.write(server);
-          if (save.upTo) landed.add(save.upTo.sourceKey);
           request.answer({ ok: true, state: "watching", stateReadAt: (minted += 1) });
         },
       };
-      if (!WITH_742_FAULTS) return [lands];
       const lost: Press = {
         kind: "lose",
         name: `lose ${title}'s save`,
         run() {
           take();
-          request.neverArrives();
+          request.drop("never reached the server");
         },
       };
-      return [lands, lands, lands, lost];
+      const answerLost: Press = {
+        kind: "answer lost",
+        name: `commit ${title}'s save and lose its answer`,
+        run() {
+          take().write(server);
+          request.drop("answer lost");
+        },
+      };
+      return [lands, lands, lands, lost, answerLost];
     });
   }
 
@@ -493,9 +473,7 @@ describe("the watch store, pressed at random", () => {
     // A mistyped seed would otherwise run some other one, and pass.
     if (only) expect(only).toMatch(/^\d+$/);
     const seeds = only ? [Number(only)] : Array.from({ length: SEEDS }, (_, index) => index + 1);
-    console.log(
-      `Watch store seeds: ${seeds[0]} to ${seeds.at(-1)}${WITH_742_FAULTS ? ", with #742's faults" : ""}`,
-    );
+    console.log(`Watch store seeds: ${seeds[0]} to ${seeds.at(-1)}`);
 
     const failed = [];
     const seen = new Set<string>();
@@ -529,7 +507,9 @@ describe("the watch store, pressed at random", () => {
       "press after a newer read",
       "bulk mark while saving",
       "two titles saving",
-      ...(WITH_742_FAULTS ? ["lose", "try again"] : []),
+      "lose",
+      "answer lost",
+      "try again",
     ];
     expect(kinds.filter((kind) => !seen.has(kind))).toEqual([]);
   }, 60_000);
