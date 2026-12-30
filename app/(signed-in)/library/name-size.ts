@@ -10,8 +10,9 @@
  * A word's width is the sum of its letters' widths from `WIDTHS`: each the widest of
  * Instrument Sans at weight 650 and the Arial that stands in while it loads, measured in
  * Chromium and WebKit, in em and rounded up. `MARGIN` adds 5% on top, and the name's
- * -0.01em tracking is not taken off, which is a little more. An accented letter is as wide
- * as the letter under its accent, and a mark that only sits on a letter adds nothing.
+ * -0.01em tracking is not taken off, which is a little more. An accented letter the table
+ * doesn't list is as wide as the letter under its accent, and a mark that only sits on a
+ * letter adds nothing.
  *
  * A letter or a script the table doesn't have counts as `UNKNOWN`, 1.1em, wider than the
  * Cyrillic, Chinese, Japanese, Korean and emoji measured for it. Too wide only makes a

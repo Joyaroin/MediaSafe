@@ -133,7 +133,7 @@ const posterOf = (page: Page): Locator =>
  *
  * Below `lg:` a name's size depends on the name (issue #719), from 1.625rem up to Title size,
  * so the word is more than half the column at 1.625rem and still fits it at Title size or
- * shrinks to. A name of 26 characters or fewer is larger than that, one over 26 is exactly it.
+ * shrinks to. A name of 26 characters or fewer is at least that size, one over 26 exactly it.
  */
 async function namesFor(page: Page, column: Locator): Promise<{ name: string; lines: number }[]> {
   const word = await column.evaluate((h1) => {
