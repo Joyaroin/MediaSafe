@@ -150,6 +150,7 @@ function mirrorOf(kind: "film" | "show", tmdbId: number): TitleMirror {
     releaseYear: 2019,
     releaseDate: "2019-04-14",
     posterPath: "/poster.jpg",
+    backdropPath: null,
     inProduction: kind === "show" ? true : null,
     runtimeMins: kind === "film" ? 100 : null,
     episodes: [],
@@ -207,6 +208,8 @@ describe("getUnownedTitleDetail", () => {
       // (`libraryEntryId`, `state`, `rating`, and an episode's `watched` and `upNext`) is
       // one account's answer, and this read has no account to answer for.
       expect(Object.keys(detail).sort()).toEqual([
+        // Issue #712: the wide picture, the title's like the poster.
+        "backdropPath",
         "episodes",
         "kind",
         "name",

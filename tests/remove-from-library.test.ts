@@ -140,6 +140,7 @@ function showMirrorFixture(): TitleMirror {
     releaseYear: 2015,
     releaseDate: "2015-04-17",
     posterPath: "/poster.jpg",
+    backdropPath: null,
     inProduction: false,
     runtimeMins: null,
     episodes: [

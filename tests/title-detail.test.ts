@@ -1,9 +1,20 @@
 import { eq } from "drizzle-orm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { asUserId, getTitleDetail, type UserId } from "@/db/access";
+import { TitleHero } from "@/app/(signed-in)/library/title-hero";
+import {
+  addTitleToLibrary,
+  asUserId,
+  findUnownedTitleDetail,
+  getTitleDetail,
+  refreshTitleMirror,
+  type UserId,
+} from "@/db/access";
 import type { Transaction } from "@/db/client";
 import { episode, libraryEntry, title, user, watch } from "@/db/schema";
+import type { TitleMirror } from "@/tmdb/mirror";
 import { inTransaction, setUpTestDatabase } from "./support/database";
 
 /**
@@ -341,5 +352,83 @@ describe("getTitleDetail", () => {
       await expect(
         getTitleDetail(userId, "00000000-0000-0000-0000-000000000000", tx),
       ).rejects.toThrow();
+    }));
+});
+
+describe("the wide picture", () => {
+  const mirror = (kind: "film" | "show", backdropPath: string | null): TitleMirror => ({
+    kind,
+    tmdbId: 7_000_000 + nextNumber(),
+    externalId: null,
+    name: "Wide",
+    releaseYear: 2020,
+    releaseDate: "2020-01-01",
+    posterPath: "/poster.jpg",
+    backdropPath,
+    inProduction: kind === "show" ? false : null,
+    runtimeMins: kind === "film" ? 100 : null,
+    episodes: [],
+  });
+
+  /** What both title reads say the wide picture is. */
+  async function read(tx: Transaction, userId: UserId, entryId: string) {
+    const owned = await getTitleDetail(userId, entryId, tx);
+    const unowned = await findUnownedTitleDetail(owned.kind, owned.tmdbId, tx);
+    return [owned.backdropPath, unowned!.backdropPath];
+  }
+
+  for (const kind of ["film", "show"] as const) {
+    it(`is stored when a ${kind} is added and replaced by a refresh, with none too`, () =>
+      inTransaction(async (tx) => {
+        const userId = await seedUser(tx, "reader");
+        const added = mirror(kind, "/first.jpg");
+        await addTitleToLibrary(userId, added, tx);
+        const [entry] = await tx
+          .select({ id: libraryEntry.id })
+          .from(libraryEntry)
+          .where(eq(libraryEntry.userId, userId));
+        const entryId = entry!.id;
+
+        expect(await read(tx, userId, entryId)).toEqual(["/first.jpg", "/first.jpg"]);
+
+        await refreshTitleMirror({ ...added, backdropPath: "/second.jpg" }, tx);
+        expect(await read(tx, userId, entryId)).toEqual(["/second.jpg", "/second.jpg"]);
+
+        await refreshTitleMirror({ ...added, backdropPath: null }, tx);
+        expect(await read(tx, userId, entryId)).toEqual([null, null]);
+      }));
+  }
+
+  /* The cache outlives a release, so a copy of the row made before it has no such field. */
+  it("is no picture, not a broken address, in a row cached without the field", () =>
+    inTransaction(async (tx) => {
+      const userId = await seedUser(tx, "reader");
+      const { entryId } = await seedShow(tx, userId);
+      await tx
+        .update(title)
+        .set({ backdropPath: "/stored.jpg" })
+        .where(eq(title.id, await entryTitleId(tx, entryId)));
+      const fresh = await getTitleDetail(userId, entryId, tx);
+      /* As the cache holds it, and as it held it before the column was read. */
+      const cached = JSON.parse(JSON.stringify(fresh)) as typeof fresh;
+      const draw = (row: typeof fresh) =>
+        renderToStaticMarkup(
+          createElement(TitleHero, {
+            name: row.name,
+            posterPath: row.posterPath,
+            backdropPath: row.backdropPath,
+            posterColour: row.posterColour,
+            meta: null,
+            actions: null,
+            whereToWatch: null,
+            synopsis: null,
+          }),
+        );
+      expect(draw(cached)).toContain("/w780/stored.jpg");
+
+      delete (cached as { backdropPath?: string | null }).backdropPath;
+      const markup = draw(cached);
+      expect(markup).not.toContain("<picture");
+      expect(markup).not.toContain("image.tmdb.org");
     }));
 });
