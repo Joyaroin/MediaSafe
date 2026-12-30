@@ -68,9 +68,10 @@ import {
  * ── The key names the write, not the press ───────────────────────────────────────────
  *
  * A mark mints a key when there is no write to join. A duplicate mark or *Try again*
- * shares that write's key. A successful answer ends sharing, as does pressing a removal
- * while the mark is unanswered: the next mark follows the removal as a separate write.
- * The earlier write keeps its own key and still counts when it lands.
+ * shares that write's key. A successful answer ends sharing, as does a removal, whether the
+ * mark is unanswered or lost: the next mark follows the removal as a separate write. The
+ * earlier write keeps its own key and still counts when it lands. The menu's *Rewatch* shares
+ * an earlier *Rewatch*'s key, never a tick's.
  *
  * ── Why the whole appearance is shared, not only the key ─────────────────────────────
  *
@@ -330,6 +331,8 @@ interface Mark {
   view: WatchMarkView;
   /** The watch write a new attempt can still join. */
   recording: WatchWrite | null;
+  /** Which removal was pressed last, by identity. */
+  newestRemoval: object | null;
   /** The one rule for the count: the page shows the last answered one, plus what the presses
    *  still out would change. A press that lands moves `answered`; a lost one only leaves `out`. */
   answered: EpisodeWatches;
@@ -492,6 +495,7 @@ export function createWatchMarks({
     const fresh: Mark = {
       view: initial,
       recording: null,
+      newestRemoval: null,
       answered: { watches: initial.watches },
       out: [],
       lostMarks: new Set(),
@@ -563,6 +567,20 @@ export function createWatchMarks({
     }
   }
 
+  /**
+   * A mark after a removal is a press of its own. A removal that is lost removed nothing, so
+   * the write it was pressed over can be joined again, unless another removal was pressed
+   * since: call what this answers.
+   */
+  function endSharing(one: Mark): () => void {
+    const before = one.recording;
+    const removal = (one.newestRemoval = {});
+    one.recording = null;
+    return () => {
+      if (before && !before.saved && one.newestRemoval === removal) one.recording ??= before;
+    };
+  }
+
   function mark(
     subject: WatchSubject,
     naming: WatchNaming,
@@ -572,7 +590,8 @@ export function createWatchMarks({
     if (painting) return Promise.resolve();
     const one = ensure(subject, UNSEEN);
     const onlyIfUnwatched = !one.view.watched;
-    const existing = fromWatchMenu && !onlyIfUnwatched ? null : one.recording;
+    const overTick = fromWatchMenu && !onlyIfUnwatched && one.recording?.onlyIfUnwatched;
+    const existing = overTick ? null : one.recording;
     if (existing && (existing.inFlight > 0 || existing.onlyIfUnwatched === onlyIfUnwatched)) {
       return attemptMark(one, existing, subject, naming, onAttempt);
     }
@@ -668,7 +687,7 @@ export function createWatchMarks({
   async function unwatch(subject: WatchSubject, naming: WatchNaming): Promise<void> {
     if (painting) return;
     const one = ensure(subject, UNSEEN);
-    if (one.recording?.inFlight) one.recording = null;
+    const removalLost = endSharing(one);
     const noneLeft: Change = () => NO_WATCHES;
     press(one, noneLeft, "unwatched");
 
@@ -684,6 +703,7 @@ export function createWatchMarks({
       return;
     }
 
+    removalLost();
     one.lostRemoval = raiseLost(one.lostRemoval, {
       title: naming.title,
       episode: naming.episode,
@@ -715,7 +735,7 @@ export function createWatchMarks({
   async function undo(subject: WatchSubject, naming: WatchNaming): Promise<void> {
     if (painting) return;
     const one = ensure(subject, UNSEEN);
-    if (one.recording?.inFlight) one.recording = null;
+    const removalLost = endSharing(one);
     const oneFewer: Change = (before) =>
       before.watches <= 1 ? NO_WATCHES : {
         watches: before.watches - 1,
@@ -735,6 +755,7 @@ export function createWatchMarks({
       return;
     }
 
+    removalLost();
     one.lostRemoval = raiseLost(one.lostRemoval, {
       title: naming.title,
       episode: naming.episode,
@@ -912,10 +933,10 @@ export function createWatchMarks({
    */
   async function undoUpTo(stroke: UpToPress, naming: WatchNaming): Promise<void> {
     if (painting) return;
-    const rows = stroke.covered.map((subject) => ({
-      one: ensure(subject, UNSEEN),
-      episodeId: subject.episodeId,
-    }));
+    const rows = stroke.covered.map((subject) => {
+      const one = ensure(subject, UNSEEN);
+      return { one, episodeId: subject.episodeId, removalLost: endSharing(one) };
+    });
     const withoutStroke: Change = (before) => {
       if (before.appKeys === undefined) return before;
       const appKeys = before.appKeys.filter((key) => !key?.startsWith(`${stroke.sourceKey}:`));
@@ -923,7 +944,6 @@ export function createWatchMarks({
     };
 
     for (const { one } of rows) {
-      if (one.recording?.inFlight) one.recording = null;
       one.inFlight += 1;
       press(one, withoutStroke, "settled");
     }
@@ -951,6 +971,7 @@ export function createWatchMarks({
     }
     if (outcome.ok) return;
 
+    for (const { removalLost } of rows) removalLost();
     failures.raise({
       title: naming.title,
       episode: naming.episode,

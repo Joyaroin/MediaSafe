@@ -457,6 +457,157 @@ test.describe("paint to mark", () => {
     }
   });
 
+  const pressSeason = (page: Page, season: number) =>
+    page.getByRole("group", { name: "Choose a season" })
+      .getByRole("button", { name: new RegExp(`^Season ${season}(?:\\s|$)`) })
+      .press("Enter");
+
+  /** The stroke painted from episode 2 saved nothing, and the page's controls take a press. */
+  async function controlsAnswer(page: Page, show: SeededTitle, saves: readonly Request[]) {
+    await expect(episodes(page).locator("[data-hold-ring], [data-painting]")).toHaveCount(0);
+    const before = saves.length;
+    await episodeRow(page, 1).getByRole("button", { name: /Change this watch/ }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await tick(page, 5).click();
+    await expect(bar(page)).toContainText("Fixture Episode 5");
+    expect(saves).toHaveLength(before + 1);
+    expect(await watchesOf(show, 1)).toBe(1);
+    for (const painted of [3, 4]) expect(await watchesOf(show, painted)).toBe(0);
+    expect(await watchesOf(show, 5)).toBe(1);
+    // And a stroke starts again, from wherever Up next is now. It fills the gaps before it too.
+    const next = (await rowsOf(page)).findIndex((row) => row.includes("Up next")) + 1;
+    await paint(page, next, next + 1);
+    await expect(bar(page)).toContainText(/\d episodes marked/);
+  }
+
+  /** Every save the page asks for, reads of a title's state after a lost one aside. */
+  function savesOf(page: Page) {
+    const saves: Request[] = [];
+    page.on("request", (request) => {
+      if (isAction(request) && /"(episodeId|upToEpisodeId|sourceKey)"/.test(request.postData() ?? "")) {
+        saves.push(request);
+      }
+    });
+    return saves;
+  }
+
+  for (const [when, begin] of [
+    ["a stroke", (page: Page) => beginPaint(page, 2, 4)],
+    ["the hold before one", async (page: Page) => {
+      await tick(page, 2).hover();
+      await page.mouse.down();
+      await expect(tick(page, 2).locator("[data-hold-ring]")).toHaveCount(1);
+    }],
+  ] as const) {
+    test(`choosing another season during ${when} ends it, and every control still answers`, async ({ page }) => {
+      const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1], nextSeason: 2 });
+      await page.goto(`/titles/${show.libraryEntryId}`);
+      await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
+      const saves = savesOf(page);
+      const errors: Error[] = [];
+      page.on("pageerror", (error) => errors.push(error));
+
+      await begin(page);
+      await pressSeason(page, 2);
+      await expect(episodes(page).getByRole("button", { name: /^Mark Season 2, Episode 1 / })).toBeVisible();
+      await page.waitForTimeout(HOLD_MS + 200);
+      await expect(episodes(page).locator("[data-hold-ring], [data-painting]")).toHaveCount(0);
+      await page.mouse.move(400, 400, { steps: 4 });
+      await page.mouse.up();
+      expect(saves).toHaveLength(0);
+
+      await chooseSeason(page, 1);
+      expect(await watchesOf(show, 2)).toBe(0);
+      await controlsAnswer(page, show, saves);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  for (const [elsewhere, what] of [
+    [6, "moves Up next off the held tick"],
+    [2, "ticks the held episode"],
+  ] as const) {
+    test(`an answer that ${what} during a stroke ends it, and every control still answers`, async ({ page }) => {
+      const userId = await signIn(page);
+      const other = await seedShowWithSeason(userId, { episodes: 8, watched: [1] });
+      const show = await seedShowWithSeason(userId, { episodes: 8, watched: [1] });
+      // Another title's save, left behind unanswered: its answer reads this page again.
+      await page.goto(`/titles/${other.libraryEntryId}`);
+      const held = await holdWrite(page, "episodeId");
+      await tick(page, 2).click();
+      await held.captured;
+      await reopen(page, show);
+      const saves = savesOf(page);
+
+      await beginPaint(page, 2, 4);
+      await withDb(async (db) => {
+        const [there] = await db
+          .select({ episodeId: schema.episode.id, titleId: schema.episode.titleId })
+          .from(schema.episode)
+          .innerJoin(schema.title, eq(schema.title.id, schema.episode.titleId))
+          .where(and(eq(schema.title.name, show.titleName), eq(schema.episode.episodeNo, elsewhere)));
+        await db.insert(schema.watch).values({
+          ...there!, userId, libraryEntryId: show.libraryEntryId, watchedAt: new Date(),
+          source: "e2e-fixture", sourceKey: `elsewhere-${show.libraryEntryId}`,
+        });
+      });
+      await held.release();
+      await expect(episodeRow(page, elsewhere === 6 ? 7 : 3)).toContainText("Up next");
+      await expect(episodes(page).locator("[data-painting]")).toHaveCount(0);
+      // The finger is still down: moving and lifting it start and save nothing.
+      const row4 = (await episodeRow(page, 4).boundingBox())!;
+      await page.mouse.move(row4.x + 40, row4.y + 10, { steps: 4 });
+      await page.waitForTimeout(HOLD_MS + 200);
+      await expect(episodes(page).locator("[data-hold-ring], [data-painting]")).toHaveCount(0);
+      await page.mouse.up();
+      expect(saves).toHaveLength(0);
+      expect(await watchesOf(show, 2)).toBe(elsewhere === 2 ? 1 : 0);
+
+      await controlsAnswer(page, show, saves);
+    });
+  }
+
+  test("a page hidden during a stroke ends it, and lets the pointer go", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
+    const saves = savesOf(page);
+    const setVisibility = (state: "hidden" | "visible") => page.evaluate((visibilityState) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: visibilityState });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+    const holdsPointer = () => tick(page, 2).evaluate((button) => button.hasPointerCapture(1));
+
+    await beginPaint(page, 2, 4);
+    expect(await holdsPointer()).toBe(true);
+    await setVisibility("hidden");
+    await expect(episodes(page).locator("[data-painting]")).toHaveCount(0);
+    expect(await holdsPointer()).toBe(false);
+    await setVisibility("visible");
+    await page.mouse.move(400, 400, { steps: 4 });
+    await page.mouse.up();
+    expect(saves).toHaveLength(0);
+    expect(await watchesOf(show, 2)).toBe(0);
+    await controlsAnswer(page, show, saves);
+  });
+
+  test("Back during a stroke ends it, and the title's controls answer when it is opened again", async ({ page }) => {
+    const show = await seedShowWithSeason(await signIn(page), { episodes: 8, watched: [1] });
+    await page.goto("/library");
+    await reopen(page, show);
+    const saves = savesOf(page);
+    await beginPaint(page, 2, 4);
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL(/\/library/);
+    await page.mouse.up();
+    await reopen(page, show);
+    expect(saves).toHaveLength(0);
+    expect(await watchesOf(show, 2)).toBe(0);
+    await controlsAnswer(page, show, saves);
+  });
+
   test("Also mark counts the remaining earlier episodes and records them when pressed", async ({ page }) => {
     await keepUndoOpen(page);
     const show = await seedShowWithSeason(await signIn(page), {

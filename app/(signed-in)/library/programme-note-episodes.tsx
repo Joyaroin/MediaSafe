@@ -654,6 +654,7 @@ export function MarkWatchedButton({
       disabled={disabled}
       aria-label={label}
       className={`${RECORDING_HIT_BOX} ${IN_FLIGHT}`}
+      ref={paint?.tick}
       {...paint?.handlers}
       data-painting={paint?.through != null ? "" : undefined}
     >
