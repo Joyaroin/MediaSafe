@@ -122,13 +122,13 @@ test("clicking a library poster on a desktop opens the title's own page", async 
 
 // ── The title page ──────────────────────────────────────────────────────────────────
 
-test("Mark season watched records the season, and its chip takes a tick", async ({ page }) => {
+test("Mark the rest records the season, and its button says done", async ({ page }) => {
   const show = await seedShowWithSeason(userId, { episodes: 4, watched: [1] });
 
   await page.setViewportSize(DESKTOP);
   await page.goto(`/titles/${show.libraryEntryId}`);
 
-  await page.getByRole("button", { name: "Mark season watched" }).click();
+  await page.getByRole("button", { name: "Mark the rest" }).click();
   // Waited on by its response, not by `networkidle`, which returns at once on a loaded page
   // and would let the reload below cancel the write.
   const recorded = page.waitForResponse(
@@ -138,8 +138,8 @@ test("Mark season watched records the season, and its chip takes a tick", async 
   );
   await page.getByRole("dialog").getByRole("button", { name: "Record 3 episodes" }).click();
 
-  // The chip's name is its words and the tick's sr-only ", watched" — the icon between them
-  // puts a space before the comma, which is what a screen reader says anyway.
+  // The button's name is the season and its sr-only ", watched" — two flex items, so a space
+  // comes before the comma.
   const finished = page.getByRole("button", { name: /^Season 1\s*, watched$/ });
   await expect(finished).toBeVisible();
 

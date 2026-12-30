@@ -433,7 +433,7 @@ test("marking several at once draws nothing; only the one pressed draws", async 
   await page.getByRole("button", { name: "Also mark 1 earlier" }).click();
   await expectSettled(page, 2);
 
-  await episodes(page).getByRole("button", { name: "Mark season watched" }).click();
+  await episodes(page).getByRole("button", { name: "Mark the rest" }).click();
   await page.getByRole("button", { name: /^Record / }).click();
   await expectSettled(page, 4);
   await expectSettled(page, 5);
