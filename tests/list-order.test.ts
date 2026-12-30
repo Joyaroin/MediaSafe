@@ -51,9 +51,10 @@ vi.mock("@/app/(signed-in)/lists/actions", () => {
       }),
     // `addTitleToList`: at the place, or at the end of a shorter list, and the rows from
     // there on move down. A title already there stays where it is.
-    addTitleToListAction: (_list: string, titleId: string, place: number) =>
-      send(`add ${titleId} ${place}`, () => {
-        if (!wire.server.includes(titleId)) wire.server.splice(place - 1, 0, titleId);
+    addTitleToListAction: (_list: string, titleId: string, place?: number) =>
+      send(`add ${titleId}${place === undefined ? "" : ` ${place}`}`, () => {
+        const at = place === undefined ? wire.server.length : place - 1;
+        if (!wire.server.includes(titleId)) wire.server.splice(at, 0, titleId);
         return { ok: true };
       }),
   };
