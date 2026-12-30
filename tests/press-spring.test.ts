@@ -679,7 +679,8 @@ describe("the press answers the gesture the product is built around", () => {
     const source = codeOf(EPISODE_ROW);
 
     // The row element is not itself pressable. Its classes are `ROW`, shared with the
-    // film rows (`up-next-card-styles.ts`), and the hold adds a wash and nothing else.
+    // loading screen's rows (`up-next-card-styles.ts`), and the hold adds a wash and
+    // nothing else.
     const row = codeOf("app/(signed-in)/up-next/up-next-card-styles.ts").match(
       /export const ROW =\s*"([^"]*)"/,
     );

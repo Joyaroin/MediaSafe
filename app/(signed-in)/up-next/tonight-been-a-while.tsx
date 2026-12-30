@@ -2,7 +2,7 @@
 
 import { AnimatePresence } from "motion/react";
 
-import type { UpNextEntry } from "@/db/access";
+import type { TonightShow } from "@/db/access";
 import { ROW_LIST } from "./up-next-card-styles";
 import { UpNextEpisodeRow } from "./up-next-episode-row";
 import { useSectionOpen } from "./use-section-open";
@@ -16,7 +16,7 @@ export function TonightBeenAWhile({
   entries,
   above,
 }: {
-  entries: readonly UpNextEntry[];
+  entries: readonly TonightShow[];
   /** Rows listed over these, for which posters load at once. */
   above: number;
 }) {

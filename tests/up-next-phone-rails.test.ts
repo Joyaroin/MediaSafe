@@ -103,50 +103,43 @@ describe("the Up next row draws a poster and not a still", () => {
     // `ROW_POSTER_WIDTH`/`POSTER` rather than left beside the new box under a stale name.
     expect(code).not.toMatch(/\bSTILL\b/);
     expect(code).not.toMatch(/\bROW_STILL_WIDTH\b/);
-    // The row's poster box (`up-next-card-styles.ts`), shared with the film rows: the
-    // handoff's `36` by `54` at `--radius-1` (Charcoal, issue #400).
+    // The row's poster box (`up-next-card-styles.ts`): `48px` wide at `--radius-1`
+    // (spec #722 §6, issue #769, which replaces #400's `36px`).
     expect(code).toMatch(/className=\{ROW_POSTER\}/);
     expect(sourceAt(`${UP_NEXT}/up-next-card-styles.ts`)).toMatch(
-      /export const ROW_POSTER = "w-9 shrink-0 \[--poster-radius:var\(--radius-1\)\]";/,
+      /export const ROW_POSTER = "w-\[48px\] shrink-0 \[--poster-radius:var\(--radius-1\)\]";/,
     );
   });
 });
 
 /**
- * **Issue #321 — the meta line drops the air date and the runtime.** Same device as the
- * still's own describe block above, and for the identical reason: `up-next-episode-row.tsx`
- * cannot be rendered under Vitest, so this reads what the rendered markup would carry off
- * the source.
- *
- * `episode-card-line.ts`'s own suite (`tests/up-next-episode-card-line.test.ts`) proves the
- * two surviving strings are correct; this proves the row still calls them and calls nothing
- * else — the row's half of *removing two fields must not leave a gap*.
+ * **Issue #321 dropped the air date and the runtime from the row; #769 brings the length
+ * back** (spec #722 §6). The air date stays off. Same device as the describe block above:
+ * `up-next-episode-row.tsx` cannot be rendered under Vitest, so this reads what the rendered
+ * markup would carry off the source. What the line says is `rowLine`'s, whose own suite is
+ * `tests/up-next-episode-card-line.test.ts`.
  */
-describe("the Up next row's meta line carries no air date and no runtime", () => {
+describe("the Up next row's line says the episode and its length, and no air date", () => {
   const code = codeOf(sourceAt(TILE));
 
-  it("reads the episode code, the season count, and nothing else, from episode-card-line", () => {
+  it("takes the line from episode-card-line", () => {
     expect(code).toMatch(
-      /import \{ episodeCode, seasonCountInWords \} from "\.\/episode-card-line"/,
+      /import \{ episodeCode, rowLine, seasonCountInWords \} from "\.\/episode-card-line"/,
     );
+    expect(code).toMatch(/rowLine\(code, episodeName, runtimeMins\)/);
     expect(code).not.toMatch(/\bepisodeMetaLine\b/);
     expect(code).not.toMatch(/\bairDateInWords\b/);
   });
 
-  it("never reads an air date or a runtime off the entry or the queue", () => {
+  it("never reads an air date off the entry or the queue", () => {
     expect(code).not.toMatch(/\bairDate\b/);
-    expect(code).not.toMatch(/\bruntimeMins\b/);
   });
 
-  it("still names the episode as real text beside the code, never the code alone", () => {
-    // Charcoal (issue #400) sets the code and the episode's name on one Meta line, the
-    // handoff's *S1 E2 · Hands*. The name is still real text, and the code stands alone
-    // only where TMDB has not named the episode.
-    expect(code).toMatch(/\{episodeName === null \? code : `\$\{code\} · \$\{episodeName\}`\}/);
-  });
-
-  it("keeps the season count on the tabular-figures hook", () => {
-    expect(code).toMatch(/data-numeric>\s*\{seasonCountInWords\(progress\)\}/);
+  it("draws the season's bar and count from the row's one reading", () => {
+    expect(code).toMatch(/<RowSeasonBar progress=\{progress\} \/>/);
+    const bar = codeOf(sourceAt(`${UP_NEXT}/row-season-bar.tsx`));
+    expect(bar).toMatch(/data-numeric[^>]*>\s*\{progress\.watched\} of \{progress\.released\}/);
+    expect(bar).toMatch(/fillTransform\(progress\)/);
   });
 
   /** Issue #551: a Not started row says where the show starts, and carries no count. */
