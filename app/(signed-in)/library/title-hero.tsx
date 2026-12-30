@@ -187,7 +187,8 @@ function HeroBand({ backdropPath }: { backdropPath: string | null | undefined })
  * hyphenates from `lg:` only, and balances the lines from there only (`max-lg:text-wrap` undoes
  * `bill-title`'s): below it, either can split a word that would fit. Chromium's balancing did,
  * under the three-line clamp. A Korean name is kept to its words below `lg:` (`break-keep`),
- * where the browser would break inside one.
+ * where the browser would break inside one, and `line-break: strict` keeps a Japanese name's
+ * small kana with the letter before it, which Chromium doesn't by itself.
  *
  * The padding keeps an *Ü*'s dots and a *g*'s foot inside the box the clamp cuts to, and the
  * margins take the room back.
@@ -196,7 +197,7 @@ function HeroName({ name }: { name: string }) {
   return (
     <div className="@container self-stretch">
       <h1
-        className={`bill-title -mt-[0.1em] -mb-[0.08em] line-clamp-3 break-words pt-[0.1em] pb-[0.08em] text-[length:var(--name-size)] text-text hyphens-manual max-lg:text-wrap lg:line-clamp-2 lg:text-bill-xl lg:hyphens-auto ${
+        className={`bill-title -mt-[0.1em] -mb-[0.08em] line-clamp-3 break-words pt-[0.1em] pb-[0.08em] text-[length:var(--name-size)] text-text hyphens-manual max-lg:text-wrap max-lg:[line-break:strict] lg:line-clamp-2 lg:text-bill-xl lg:hyphens-auto ${
           /\p{Script=Hangul}/u.test(name) ? "max-lg:break-keep" : ""
         }`}
         style={{ "--name-size": titleNameSize(name) } as CSSProperties}

@@ -143,8 +143,8 @@ const SPACES_AND_HYPHENS = [
 
 const CHINESE_OR_JAPANESE = "[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}]";
 
-/** What stays with the character before it: closing and joining marks, the long vowel mark,
- *  small kana and repeat marks. */
+/** What stays with the character before it: closing and joining marks, the long
+ *  vowel mark, small kana and repeat marks (`line-break: strict` in `title-hero.tsx`). */
 const HOLDS_BEFORE =
   "[\\p{M}\\p{Pe}\\p{Pi}\\p{Pf}\\p{Po}\\p{Pd}\\u00A0\\u202F\\u2060°℃～゛゜ﾞﾟーｰ々〻ゝゞヽヾぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰ-ㇿｧ-ｯ]";
 

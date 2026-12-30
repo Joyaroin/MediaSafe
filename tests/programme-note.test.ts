@@ -475,6 +475,10 @@ describe("the title page's head", () => {
     expect(hero()).not.toContain("break-keep");
   });
 
+  it("keeps a Japanese name's small kana with the letter before it", () => {
+    expect(hero({ name: "シャーロック" })).toContain("max-lg:[line-break:strict]");
+  });
+
   it.each([
     ["show", "watching", "Watching", ["Stop watching"]],
     ["show", "caught_up", "Waiting for new episodes", ["Stop watching"]],
