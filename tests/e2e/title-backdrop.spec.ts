@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/neon-serverless";
 import sharp from "sharp";
 
 import { bandFor } from "@/app/poster-tint";
+import { asUserId, createListAndAddTitle } from "@/db/access";
 import { createPool, requireDatabaseUrl } from "@/db/driver";
 import * as schema from "@/db/schema";
 
@@ -34,12 +35,14 @@ const POSTER = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1360, height: 900 };
 
-/** A show in the account's library, and a film someone else has and this account doesn't. */
+/** A show in the account's library, and a film someone else has and this account doesn't,
+ *  which is on one of the account's lists. */
 let owned: SeededTitle;
 let ownedWide: string;
 let unownedUrl: string;
 let unownedPoster: string;
 let unownedWide: string;
+let listUrl: string;
 
 test.beforeAll(async () => {
   const session = await seedFixtureSession();
@@ -66,7 +69,17 @@ test.beforeAll(async () => {
         .set({ backdropPath, posterColour: COLOUR })
         .where(eq(schema.title.id, entry!.titleId))
         .returning({ tmdbId: schema.title.tmdbId });
-      if (entryId === film.libraryEntryId) unownedUrl = `/catalogue/film/${row!.tmdbId}`;
+      if (entryId === film.libraryEntryId) {
+        unownedUrl = `/catalogue/film/${row!.tmdbId}`;
+        const made = await createListAndAddTitle(
+          asUserId(session.userId),
+          "Wide pictures",
+          entry!.titleId,
+          db,
+        );
+        if (!made.ok) throw new Error("the list was not made");
+        listUrl = `/lists/${made.list.id}`;
+      }
     }
   } finally {
     await pool.end();
@@ -184,8 +197,7 @@ for (const [size, viewport, bucket] of [
     expect(files.wide()).toEqual([`${bucket}/e2e-backdrop.jpg`]);
   });
 
-  /* A page that React builds in the browser makes its elements one at a time, which a page
-     the server sent doesn't. */
+  /* Here React makes the images itself; on a full load the browser reads them from markup. */
   test(`at ${size} a title opened from Library asks for the ${bucket} file alone`, async ({
     page,
   }) => {
@@ -222,6 +234,30 @@ for (const [which, url, poster, wide] of [
     expect(second, files.asked.join()).toBeGreaterThan(first);
   });
 }
+
+/* The server asks for the poster ahead of its markup by itself. A page made in the browser
+   asks in the order it makes its images, and a list draws a smaller poster file than the
+   title page does, so both of these are asked for here. */
+test("the poster is asked for before the wide picture on a title opened from a list", async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  const files = await artwork(page);
+  await page.goto(listUrl);
+  const link = main(page).locator(`a[href="${unownedUrl}"]`).first();
+  await expect(link).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+  const soFar = files.asked.length;
+  await link.click();
+  await shown(page);
+  expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
+  const since = files.asked.slice(soFar);
+  const first = since.indexOf(`w342${unownedPoster}`);
+  const second = since.indexOf(`w780${unownedWide}`);
+  expect(first, since.join()).toBeGreaterThanOrEqual(0);
+  expect(second, since.join()).toBeGreaterThan(first);
+});
 
 /** The top of the page as drawn, raw: the band, the poster and the words. */
 async function pixels(page: Page): Promise<Buffer> {

@@ -8,8 +8,8 @@ import { backdropSrc } from "@/app/poster";
  * TMDB's wide picture across the title page's band (issue #712, `title-hero.tsx`).
  *
  * **One file, never both.** `<picture>` picks `w1280` from `lg:` (`64rem`) and `w780` below
- * it. The `<img>` has no `src` of its own: React sets an image's attributes before it puts
- * it inside its `<picture>`, so a `src` there could be asked for beside the chosen one.
+ * it. The `<img>` has no `src` of its own, so the only file it can ask for is the one its
+ * `<picture>` picks.
  *
  * **Invisible until it has loaded**, so a picture that fails or never answers leaves the
  * band's colour and nothing else. It then fades in, or with reduced motion just appears.
