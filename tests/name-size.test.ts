@@ -85,9 +85,9 @@ describe("a title's name size", () => {
   });
 
   it("counts a letter it doesn't know as wide, and an accented one as its letter", () => {
-    expect(longestWordEm("Щ")).toBeGreaterThan(longestWordEm("W") - 0.01);
-    expect(longestWordEm("ЩЩЩ")).toBeCloseTo(3 * longestWordEm("Щ"), 2);
-    expect(longestWordEm("🎬🎬")).toBe(longestWordEm("ЩЩ"));
+    expect(longestWordEm("한")).toBeGreaterThan(longestWordEm("W") - 0.01);
+    expect(longestWordEm("한한한")).toBeCloseTo(3 * longestWordEm("한"), 2);
+    expect(longestWordEm("🎬🎬")).toBe(longestWordEm("한한"));
     expect(longestWordEm("Amélie")).toBe(longestWordEm("Amelie"));
     /* The same name written as letters and combining marks. */
     expect(longestWordEm("Amélie".normalize("NFD"))).toBe(longestWordEm("Amélie"));
@@ -104,7 +104,42 @@ describe("a title's name size", () => {
     expect(longestWordEm("Toy\u00A0Story")).toBeGreaterThan(longestWordEm("Story"));
     /* Chinese and Japanese break between any two characters. */
     expect(longestWordEm("千と千尋の神隠し")).toBe(longestWordEm("神"));
-    /* Korean is kept to its words (`title-hero.tsx`). */
+    /* Korean is kept to its words (`title-hero.tsx`), the Chinese in the same name too. */
     expect(longestWordEm("오징어 게임")).toBe(longestWordEm("오징어"));
+    expect(longestWordEm("한 千尋千尋千尋")).toBe(longestWordEm("한한한한한한"));
+  });
+
+  it.each([
+    /* No break before a long vowel mark, a small kana, a repeat mark or a closing mark. */
+    ["ジョー", 3],
+    ["シャーロック", 3],
+    ["ファッション", 3],
+    ["人々の", 2],
+    ["映画！", 2],
+    ["レ・ミゼラブル", 2],
+    ["千、尋", 2],
+    /* Nor after an opening one. */
+    ["「ジョー」", 5],
+    ["（シャー）", 5],
+    ["『千と千尋』", 2],
+    ["君の名は。", 2],
+    /* Straight and curly quotes hold on both sides. */
+    ["“千尋”", 2],
+  ])("keeps the marks of %s with their letters: %i together at most", (name, together) => {
+    const most = Math.ceil(together * 1.1 * 1.05 * 1000 - 1e-6) / 1000;
+    expect(longestWordEm(name)).toBeLessThanOrEqual(most);
+    /* A quote or a mark narrower than a letter takes a little less than one's room. */
+    expect(longestWordEm(name)).toBeGreaterThan((together - 1) * 1.1 * 1.05 + 0.3);
+  });
+
+  it("knows how wide Cyrillic and Greek letters are", () => {
+    /* A short word is at Title size at 390, and a longer one is over the smallest. */
+    for (const name of ["Метод", "Τώρα"]) expect(sizeAt(name, 390, 16)).toBe(2.8 * 16);
+    for (const name of ["Преступление", "Κυνόδοντας"]) {
+      expect(sizeAt(name, 390, 16)).toBeGreaterThan(28);
+    }
+    /* None is narrower than Arial Bold draws it. */
+    expect(longestWordEm("Преступление")).toBeGreaterThan(7.06);
+    expect(longestWordEm("Κυνόδοντας")).toBeGreaterThan(5.83);
   });
 });

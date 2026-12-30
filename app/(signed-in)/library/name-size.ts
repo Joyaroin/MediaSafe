@@ -14,9 +14,12 @@
  * doesn't list is as wide as the letter under its accent, and a mark that only sits on a
  * letter adds nothing.
  *
+ * Instrument Sans has no Cyrillic or Greek, so those letters' widths are the widest of that
+ * Arial and the device's own font.
+ *
  * A letter or a script the table doesn't have counts as `UNKNOWN`, 1.1em, wider than the
- * Cyrillic, Chinese, Japanese, Korean and emoji measured for it. Too wide only makes a
- * name smaller; too narrow would split a word.
+ * Chinese, Japanese, Korean and emoji measured for it. Too wide only makes a name smaller;
+ * too narrow would split a word.
  */
 
 const WIDTHS: ReadonlyMap<string, number> = new Map(
@@ -69,6 +72,53 @@ const WIDTHS: ReadonlyMap<string, number> = new Map(
       [103, "Æ—…™"],
       [105, "@"],
       [109, "WŒ"],
+      // Cyrillic and Greek.
+      [29, "ІіјΙ"],
+      [30, "ι"],
+      [45, "г"],
+      [46, "ґғ"],
+      [48, "ζξ"],
+      [51, "т"],
+      [52, "з"],
+      [53, "τ"],
+      [54, "ς"],
+      [55, "кҐε"],
+      [56, "қ"],
+      [57, "эє"],
+      [58, "аесухЈѕәұүγκλν"],
+      [59, "ГҒ"],
+      [60, "чяθυχ"],
+      [62, "Γ"],
+      [63, "ТнопрђћџңөһΖΤβδημο"],
+      [64, "бвицьΣαρ"],
+      [65, "З"],
+      [66, "Удл"],
+      [67, "КҰҮΞ"],
+      [69, "ЕРХЅΕΛΡΥΧ"],
+      [70, "Қ"],
+      [71, "σ"],
+      [73, "ЛЧҺ"],
+      [74, "БИПЬЭЄЏΔφ"],
+      [75, "АВНСЯъΑΒΗΚΝΠ"],
+      [76, "Дм"],
+      [78, "ЦӘҢψ"],
+      [79, "π"],
+      [80, "ОӨΘΟ"],
+      [82, "ж"],
+      [83, "Ω"],
+      [86, "шΜΦΨ"],
+      [87, "Мщω"],
+      [88, "Фыю"],
+      [90, "ЪфЋ"],
+      [91, "Ђ"],
+      [94, "њ"],
+      [100, "љ"],
+      [101, "ЖЫ"],
+      [104, "Ш"],
+      [105, "Щ"],
+      [106, "Ю"],
+      [110, "Њ"],
+      [113, "Љ"],
     ] as const
   ).flatMap(([hundredths, letters]) =>
     [...letters].map((letter): [string, number] => [letter, hundredths / 100]),
@@ -82,20 +132,36 @@ const UNKNOWN = 1.1;
 
 const MARGIN = 1.05;
 
-/** Where the browser may end a line without splitting a word. */
+/** Where the browser may end a line in any name without splitting a word. */
+const SPACES_AND_HYPHENS = [
+  // Spaces, leaving out the ones that don't break.
+  "[\\t\\n\\v\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200B\\u205F\\u3000]+",
+  // After a hyphen or a dash with two letters on each side. With fewer, or a digit, the
+  // browser may hold the two together, so the estimate does too.
+  "(?<=\\p{L}{2}[-‐–—])(?=\\p{L}{2})",
+];
+
+const CHINESE_OR_JAPANESE = "[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}]";
+
+/** What stays with the character before it: closing and joining marks, the long vowel mark,
+ *  small kana and repeat marks. */
+const HOLDS_BEFORE =
+  "[\\p{M}\\p{Pe}\\p{Pi}\\p{Pf}\\p{Po}\\p{Pd}\\u00A0\\u202F\\u2060°℃～゛゜ﾞﾟーｰ々〻ゝゞヽヾぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰ-ㇿｧ-ｯ]";
+
+/** What stays with the character after it: opening marks, quotes and currency signs. */
+const HOLDS_AFTER = "[\\p{Ps}\\p{Pi}\\p{Pf}\\p{Sc}\"'\\u00A0\\u202F\\u2060]";
+
 const BREAKS = new RegExp(
   [
-    // Spaces, leaving out the ones that don't break.
-    "[\\t\\n\\v\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200B\\u205F\\u3000]+",
-    // After a hyphen or a dash with two letters on each side. With fewer, or a digit, the
-    // browser may hold the two together, so the estimate does too.
-    "(?<=\\p{L}{2}[-‐–—])(?=\\p{L}{2})",
-    // Either side of a Chinese or Japanese character.
-    "(?=[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}])",
-    "(?<=[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}])",
+    ...SPACES_AND_HYPHENS,
+    // Either side of a Chinese or Japanese character, but for the marks above.
+    `(?<!${HOLDS_AFTER})(?!${HOLDS_BEFORE})(?:(?=${CHINESE_OR_JAPANESE})|(?<=${CHINESE_OR_JAPANESE}))`,
   ].join("|"),
   "u",
 );
+
+/** A name with Korean in it breaks at its spaces alone (`break-keep` in `title-hero.tsx`). */
+const KOREAN_BREAKS = new RegExp(SPACES_AND_HYPHENS.join("|"), "u");
 
 function letterWidth(letter: string): number {
   const known = WIDTHS.get(letter);
@@ -111,7 +177,7 @@ function letterWidth(letter: string): number {
 export function longestWordEm(name: string): number {
   const widest = name
     .normalize("NFC")
-    .split(BREAKS)
+    .split(/\p{sc=Hangul}/u.test(name) ? KOREAN_BREAKS : BREAKS)
     .reduce(
       (most, word) =>
         Math.max(

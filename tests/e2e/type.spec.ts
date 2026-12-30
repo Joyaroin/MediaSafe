@@ -323,18 +323,22 @@ const SWEPT = [
   "Преступление и наказание",
   "오징어 게임",
   "千と千尋の神隠し",
+  "「ジョー」",
+  "（シャーロック）",
   /* One word of 30 letters. */
   "Donaudampfschifffahrtsgesellsc",
 ];
 
-/** Names in letters the estimate has widths for, so what it makes of them is close. */
 const LATIN = SWEPT.filter((name) => /^[\x20-\x7e]+$/.test(name));
+
+/** Names in letters the estimate has widths for, so what it makes of them is close. */
+const MEASURED = [...LATIN, "Преступление и наказание"];
 
 const WIDTHS = [320, 340, 360, 375, 390, 414, 430, 480, 540, 600, 720, 768, 900, 1023, 1024];
 
 interface Named {
   readonly name: string;
-  /** Its page as a title you haven't added, and as one you dropped. */
+  /** The page of a title of this name you haven't added, and of another you dropped. */
   readonly pages: readonly string[];
 }
 
@@ -355,10 +359,10 @@ async function drawnName(page: Page) {
     const node = h1.firstChild as Text;
     const size = parseFloat(style.fontSize);
     /* A word is what the browser may not break: to a space, to after a hyphen, or one Chinese
-       or Japanese character. */
+       or Japanese character with the marks that stay beside it. */
     const words = [
       ...node.data.matchAll(
-        /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|[^\s\-\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]+-?/gu,
+        /[「（]?[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}][ーャョッ」）]*|[^\s\-\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]+-?/gu,
       ),
     ].map((found) => ({ word: found[0], from: found.index, to: found.index + found[0].length }));
     const range = document.createRange();
@@ -416,7 +420,7 @@ function faultsOf(name: string, at: Awaited<ReturnType<typeof drawnName>>): stri
   }
   /* And under Title size, it is not much smaller than it could be. */
   if (
-    LATIN.includes(name) &&
+    MEASURED.includes(name) &&
     at.size > floor + 0.05 &&
     at.size < ceiling - 0.05 &&
     at.widest < 0.85 * at.room
@@ -435,7 +439,7 @@ test.describe("a title page's name, below lg:", () => {
     try {
       const db = drizzle(pool, { schema });
       swept = [];
-      for (const name of SWEPT) {
+      const seedTitle = async (name: string) => {
         const tmdbId = Math.floor(Math.random() * 200_000_000);
         const [title] = await db
           .insert(schema.title)
@@ -448,11 +452,16 @@ test.describe("a title page's name, below lg:", () => {
             posterPath: `/e2e-fixture-${randomUUID()}.jpg`,
           })
           .returning({ id: schema.title.id });
+        return { id: title!.id, tmdbId };
+      };
+      for (const name of SWEPT) {
+        const unowned = await seedTitle(name);
+        const dropped = await seedTitle(name);
         const [entry] = await db
           .insert(schema.libraryEntry)
-          .values({ userId: session.userId, titleId: title!.id, abandonedAt: new Date() })
+          .values({ userId: session.userId, titleId: dropped.id, abandonedAt: new Date() })
           .returning({ id: schema.libraryEntry.id });
-        swept.push({ name, pages: [`/catalogue/film/${tmdbId}`, `/titles/${entry!.id}`] });
+        swept.push({ name, pages: [`/catalogue/film/${unowned.tmdbId}`, `/titles/${entry!.id}`] });
       }
     } finally {
       await pool.end();
@@ -466,10 +475,12 @@ test.describe("a title page's name, below lg:", () => {
   test.use({ storageState: path.join(__dirname, ".auth", "name-size-session.json") });
   test.describe.configure({ timeout: 240_000 });
 
-  /** Opens a title's page and waits for its name. */
+  /** Opens a title's page and waits for its name. A title you have sends `/catalogue` on to its
+   *  own page, so the address says which page this is. */
   async function open(page: Page, url: string, name: string) {
     await page.goto(url);
     await expect(titleName(page)).toHaveText(name, { timeout: 30_000 });
+    await expect(page).toHaveURL(url);
   }
 
   const named = (name: string) => swept.find((title) => title.name === name)!;
