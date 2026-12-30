@@ -78,7 +78,8 @@
   database or browser. `WATCH_STORE_SEED=<n>` runs one seed. The test draws bulk marks, a second
   one lost among them, requests that never reach the server, and saves that commit before their
   answers are lost. It compares the alerts as well as the counts. The same file plays every short
-  order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode.
+  order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode. It plays longer
+  ones after a lost mark that was pressed again and undone.
 - **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store against a small
   server of its own, over `tonight-screen.ts`, with no database or browser.
   `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the
