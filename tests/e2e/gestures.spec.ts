@@ -805,7 +805,7 @@ test.describe("a hold takes no press from the finger that opened it", () => {
       second: (at: Point, other: Point) =>
         client.send("Input.dispatchTouchEvent", {
           type: "touchStart",
-          touchPoints: [at, { ...other, id: 1 }],
+          touchPoints: [at, other],
         }),
       async tap(target: Locator) {
         const box = (await target.boundingBox())!;
