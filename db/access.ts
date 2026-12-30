@@ -4989,10 +4989,10 @@ export interface UpcomingFilm {
  * something you are *waiting for*. It is excluded by a predicate rather than by a `null`
  * check downstream so that nothing has to decide what a row with no date would draw.
  *
- * Shows are out by `kind` and not by accident: a show's dates are its episodes'. A show's own `release_date` is the day its *first*
- * episode went out, which for anything in a library is years in the past — a predicate on
- * it would be quietly right for the wrong reason, and wrong the day a reader watchlists a
- * series that has not premiered.
+ * Shows are out by `kind` and not by accident: a show's dates are its episodes'. A show's
+ * own `release_date` is the day its *first* episode went out, which for anything in a
+ * library is years in the past — a predicate on it would be quietly right for the wrong
+ * reason, and wrong the day a reader watchlists a series that has not premiered.
  *
  * ── The same day-wide window, for the same timezone reason ───────────────────────────
  *
