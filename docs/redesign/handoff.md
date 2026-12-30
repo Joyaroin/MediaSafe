@@ -1,5 +1,23 @@
 # MediaSafe redesign: handoff spec
 
+## Replaced by #706
+
+[Spec #706](https://github.com/Joyaroin/MediaSafe/issues/706) replaces these parts of sections 8.6
+and 8.7, the title page. Where it and they differ, the spec wins; its visual reference is
+[`design/title-page/`](../../design/title-page/). Its sub-issues build it, so read the code for how
+much of it is there.
+
+- **The top:** TMDB's wide picture over the title's colour, in place of the softened poster on a
+  260px band. The poster hangs from the top of its row and the words sit at the row's foot: the
+  name, one line, then the state, with the progress bar no longer among them. The scrim is measured
+  from the words. A name takes up to three lines below `lg:` and two from there.
+- **The state:** a menu on the state itself, in place of the tag and the icon button for more.
+- **Under the main button:** where to watch on one line, then progress, then the synopsis with up to
+  three genres. From `lg:` they line up with the poster's left edge. Where to watch is no longer a
+  section after the synopsis, and its JustWatch credit moves under the cast.
+- **Seasons and episodes:** each season's button says how far you are, and each episode says when it
+  aired and how long it is. A title you haven't added shows seasons the same way, without the counts.
+
 ## Replaced by #638
 
 [Spec #638](https://github.com/Joyaroin/MediaSafe/issues/638) replaces these decisions. Where it and

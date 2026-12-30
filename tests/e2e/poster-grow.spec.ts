@@ -938,7 +938,7 @@ test.describe("on a phone, one movement: the copy's, to one place", () => {
   for (const surface of ["Tonight", "Library"]) {
     for (const [shape, titleOf] of [
       ["a short name", () => short],
-      ["a two-line name", () => long],
+      ["a name cut at three lines", () => long],
       ["a show with progress", () => watching],
     ] as const) {
       test(`from ${surface}, ${shape}: one place, and the copy never goes back`, async ({
@@ -962,7 +962,8 @@ test.describe("on a phone, one movement: the copy's, to one place", () => {
         const lines = await name.evaluate((h1) =>
           Math.round(h1.clientHeight / parseFloat(getComputedStyle(h1).lineHeight)),
         );
-        expect(lines).toBe(shape === "a short name" ? 1 : 2);
+        /* A phone's name takes three lines at most (#709). */
+        expect(lines).toBe(shape === "a short name" ? 1 : 3);
         if (shape === "a show with progress") {
           await expect(page.locator("main")).toContainText("1 of 3 · Season 1");
         }

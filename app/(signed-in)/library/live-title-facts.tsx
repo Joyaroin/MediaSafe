@@ -154,8 +154,7 @@ export function LiveFactPlaceholder({
  *
  * ── Why `nested` is a class swap and not a second component ──────────────────────────
  *
- * The synopsis is the one section that moved: it renders inside `TitleHero`'s card now,
- * under the poster row, rather than in a card below it. Everything else about it is
+ * The synopsis renders inside `TitleHero`, nested. Everything else about it is
  * unchanged — the same heading, the same three phases, the same inline failure with the
  * same sentence, the same reference id and the same *Try again*. That is exactly what
  * `LiveFactSection` exists to keep identical (its own docblock), so the difference is the

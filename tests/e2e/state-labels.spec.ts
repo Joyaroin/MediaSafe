@@ -51,11 +51,11 @@ function cellFor(page: Page, title: SeededTitle): Locator {
   return page.getByRole("listitem").filter({ has: page.getByText(title.titleName, { exact: true }) });
 }
 
-/** The title page's state tag: the paragraph straight after the name, in the hero. */
+/** The title page's state tag: the second paragraph after the name, under the name's line. */
 function stateTag(page: Page, title: SeededTitle): Locator {
   return page
     .getByRole("heading", { level: 1, name: title.titleName })
-    .locator("xpath=preceding-sibling::p[1]");
+    .locator("xpath=following-sibling::p[2]");
 }
 
 for (const viewport of [

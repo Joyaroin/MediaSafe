@@ -16,8 +16,7 @@ import {
  * fuller account; this file is the half of it that streams.
  *
  * Both title pages, held and unheld, take `SynopsisStreamed`, `WatchProvidersStreamed` and
- * `CastStreamed` one at a time, because the three sections land in three different places
- * (Charcoal §8.6, §8.7: the synopsis under the actions, the other two after the episodes).
+ * `CastStreamed` one at a time, because the three sections land in three different places.
  * The unheld page drew synopsis and providers as one pair until Charcoal gave both pages
  * one layout. All three exports share the same boundary components at the foot of this
  * file.
@@ -52,8 +51,7 @@ import {
  *
  * ── Why the pair came apart ─────────────────────────────────────────────────────────
  *
- * The synopsis sits inside `TitleHero`'s card now, under the poster row, and the watch
- * providers keep a card of their own below it. One node holding both could only place
+ * The synopsis sits inside `TitleHero`. One node holding it and the providers could only place
  * them together — the identical argument `CastStreamed` was split out on, one section
  * later. The group was never a fetching unit: each read had its own `Suspense` before this
  * and has its own now, so nothing about the streaming changed, only who decides where each
@@ -82,8 +80,7 @@ export function SynopsisStreamed({
   );
 }
 
-/** The watch providers alone — the other half of the split above, in a card of its own
- *  below the hero. */
+/** The watch providers alone — the other half of the split above. */
 export function WatchProvidersStreamed({
   userId,
   kind,
