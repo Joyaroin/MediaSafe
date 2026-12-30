@@ -136,7 +136,7 @@ export default async function UpNextPage() {
             phone copy and a desktop copy, one hidden by CSS — which mounted every card
             twice: two marks stores' worth of subscriptions, and two `ViewTransition`s per
             poster sharing a name, which breaks the poster morph on both. The `h1` is drawn
-            inside it, over the pick's card. */}
+            inside it, above the pick's card. */}
         <div data-toss-stage="" className="relative w-full lg:max-w-6xl">
           <HoldOver>{watching}</HoldOver>
         </div>

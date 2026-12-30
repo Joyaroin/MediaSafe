@@ -16,7 +16,7 @@ import { useSectionOpen } from "./use-section-open";
  * place. Its "See all" opens Library's Not started grid (#552).
  *
  * Each row says where the show starts and carries the usual mark ring. A marked row holds,
- * and when every hold is over the show leads *Keep watching* and leaves this group.
+ * and when every hold is over its show has left this group (`tonight-screen.ts`).
  */
 export function TonightNotStarted({ entries }: { entries: readonly UpNextEntry[] }) {
   const section = useSectionOpen(entries.length);
