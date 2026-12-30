@@ -197,9 +197,9 @@ export async function searchCatalogue(query: string): Promise<CatalogueResult[]>
  * database has never heard of — so a read that requires a mirror row cannot serve it.
  *
  * No episodes come back, and that is deliberate rather than a gap: episodes cost a request
- * per season, and `UnownedEpisodes` (issue #148) is inert anyway. What the screen loses by
- * not listing them is a list you cannot press; what it would cost to have them is a
- * fan-out of requests on a glance.
+ * per season. What the screen loses by not listing them is a list with nothing to mark
+ * (`UnownedEpisodes`); what it would cost to have them is a fan-out of requests on a
+ * glance.
  */
 export interface CatalogueSummary {
   readonly kind: TitleKind;

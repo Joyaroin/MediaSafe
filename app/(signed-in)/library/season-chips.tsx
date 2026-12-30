@@ -14,9 +14,8 @@ import { seasonCountWords, type SeasonCount } from "./title-page";
  * under that name (`chip.tsx`'s own docblock says so too, at the point it's first cited).
  *
  * `groupBySeason` already places season 0 after every real season, and `seasons` here is
- * that same order handed straight through — `SeasonList` is the one caller, and it is
- * also the one place that owns the live episode list this is grouped from, so there is no
- * second place a specials-last rule could drift from the row that renders it.
+ * that same order handed straight through, by both callers: the added title's `SeasonList`
+ * and `unowned-episodes.tsx` (issue #717).
  *
  * `py-1 -my-1` (and `mt-3` for the `mt-4` it was) is room for a chip's focus ring, which a
  * sideways scroller would otherwise clip, and it moves nothing.
@@ -29,17 +28,16 @@ export function SeasonChips({
   counts,
   selected,
   onSelect,
-  libraryEntryId,
+  titleKey,
 }: {
   seasons: readonly number[];
-  /** How far you are in each, printed on its button. */
-  counts: ReadonlyMap<number, SeasonCount>;
+  /** How far you are in each, printed on its button. None for a title you haven't added. */
+  counts?: ReadonlyMap<number, SeasonCount>;
   selected: number;
   onSelect: (seasonNo: number) => void;
-  /** Namespaces the travelling fill's `layoutId` (`chip.tsx`) to this title, so the
-   *  desktop pane and a phone route open on a different show at the same time never
-   *  share a shared-layout group. */
-  libraryEntryId: string;
+  /** Namespaces the travelling fill's `layoutId` (`chip.tsx`) to this title, so two shows'
+   *  season rows never share a shared-layout group. */
+  titleKey: string;
 }) {
   const row = useRef<HTMLDivElement>(null);
 
@@ -60,13 +58,13 @@ export function SeasonChips({
       aria-label="Choose a season"
     >
       {seasons.map((seasonNo) => {
-        const words = seasonCountWords(counts.get(seasonNo)!);
+        const words = counts === undefined ? null : seasonCountWords(counts.get(seasonNo)!);
         return (
           <ChipButton
             key={seasonNo}
             selected={seasonNo === selected}
             onClick={() => onSelect(seasonNo)}
-            layoutId={`season-chip-selected-${libraryEntryId}`}
+            layoutId={`season-chip-selected-${titleKey}`}
           >
             {seasonHeading(seasonNo)}
             {words === null ? null : (

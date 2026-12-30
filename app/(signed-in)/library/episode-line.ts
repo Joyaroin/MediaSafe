@@ -6,11 +6,9 @@ import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
  * own: a treatment copied is a treatment that becomes two treatments the first time one
  * of them is adjusted.
  *
- * Issue #148 is what made that a real risk rather than a tidiness argument. There are two
- * episode lists now — the owned one, whose every row is a control, and the unowned one,
- * whose rows are text — and `programme-note-episodes.tsx`'s docblock explains at length
- * why they are two components rather than one with the controls made optional. What that
- * argument justifies is two *components*, not two copies of the row's measurements.
+ * There are two episode lists — the added title's, whose rows carry ticks, and the unowned
+ * one (issue #148), whose rows carry none — and since issue #717 both draw them with
+ * `episode-row.tsx`.
  */
 
 /**

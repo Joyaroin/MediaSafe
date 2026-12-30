@@ -8,16 +8,7 @@ import type { EpisodeDetail } from "@/db/access";
 import { IN_FLIGHT } from "@/errors/recovery-buttons";
 import type { TitleKind } from "@/tmdb/mirror";
 import { CheckmarkIcon } from "./checkmark-icon";
-import {
-  EPISODE_FACTS,
-  EPISODE_NAME_CELL,
-  EPISODE_NUMBER,
-  EPISODE_NUMBER_UP_NEXT,
-  EPISODE_ROW,
-  EPISODE_ROW_UP_NEXT,
-  SEASON_LIST,
-} from "./episode-line";
-import { episodeFactsLine, unairedTag } from "./episode-facts";
+import { EpisodeRow, SeasonRows } from "./episode-row";
 import { coveredUpTo, markUpToCount } from "./mark-up-to";
 import { MarkUpToDialog } from "./mark-up-to-dialog";
 import { actionToasts } from "./action-toast-store";
@@ -27,12 +18,7 @@ import { PROGRAMME_NOTE_SECTION } from "./programme-note-section";
 import { HOLD_MS, HOLDABLE, useHoldGesture } from "./use-hold-to-select";
 import { WatchMenu } from "./watch-menu";
 import { SeasonChips } from "./season-chips";
-import {
-  defaultSeason,
-  episodeFullName,
-  groupBySeason,
-  seasonHeading,
-} from "./season-grouping";
+import { defaultSeason, episodeFullName, groupBySeason } from "./season-grouping";
 import { useLiveEpisodes } from "./use-live-episodes";
 import { seasonCounts, seasonMarkTarget, withUpNext } from "./title-page";
 import { useWatchMark } from "./use-watch-mark";
@@ -294,14 +280,14 @@ function SeasonList({
         counts={counts}
         selected={currentSeason}
         onSelect={setSelectedSeason}
-        libraryEntryId={libraryEntryId}
+        titleKey={libraryEntryId}
       />
 
-      <div className="arrive mt-1">
-        {/* The height is the button's, so the rows don't move when it goes. */}
-        <div className="flex min-h-11 items-center justify-between gap-3">
-          <h3 className="bill-title text-bill-lg text-text">{seasonHeading(currentSeason)}</h3>
-          {seasonTarget === null ? null : (
+      <SeasonRows
+        seasonNo={currentSeason}
+        listRef={list}
+        action={
+          seasonTarget === null ? null : (
             <button
               type="button"
               onClick={() => setConfirming(seasonTarget)}
@@ -309,29 +295,28 @@ function SeasonList({
             >
               {counts.get(currentSeason)!.watched > 0 ? "Mark the rest" : "Mark season"}
             </button>
-          )}
-        </div>
-        <ol ref={list} className={SEASON_LIST}>
-          {currentEpisodes.map((one, index) => (
-            <EpisodeLine
-              onOpenMenu={setMenuFor}
-              key={one.id}
-              episode={one}
-              painted={
-                paint.through !== null &&
-                paint.start !== null &&
-                index >= paint.start &&
-                index <= paint.through
-              }
-              paint={index === paint.start ? paint : null}
-              covered={coveredUpTo(live, one)}
-              libraryEntryId={libraryEntryId}
-              titleName={titleName}
-              today={today}
-            />
-          ))}
-        </ol>
-      </div>
+          )
+        }
+      >
+        {currentEpisodes.map((one, index) => (
+          <EpisodeLine
+            onOpenMenu={setMenuFor}
+            key={one.id}
+            episode={one}
+            painted={
+              paint.through !== null &&
+              paint.start !== null &&
+              index >= paint.start &&
+              index <= paint.through
+            }
+            paint={index === paint.start ? paint : null}
+            covered={coveredUpTo(live, one)}
+            libraryEntryId={libraryEntryId}
+            titleName={titleName}
+            today={today}
+          />
+        ))}
+      </SeasonRows>
 
       {menuFor === null ? null : (
         <WatchMenu
@@ -399,16 +384,14 @@ function SeasonList({
  * every glyph inside it is `26px`, so the slot's contents no longer change width when a
  * mark lands, settles, or is taken back. `tests/episode-row-trailing-slot.test.ts` is
  * what holds that.
+ *
+ * The slot itself is `episode-row.tsx`'s `TRAILING` since issue #717.
  */
-const TRAILING = "flex w-20 shrink-0 items-center justify-end gap-2";
 
 /**
- * The Episode Line: the number as a dim numeral; the episode **name** at `16/500`
- * as the actual content, its date and length under it; the tick in the trailing slot, or
- * how soon an unaired episode airs (`unairedTag`). The up-next episode's row is raised and
- * lined, its numeral in `text`, and says *Up next* to a screen reader alone; a watched
- * episode's name is dimmed, and nothing else marks it — issue #139 retired the
- * strike-through this row used to draw over it.
+ * A row of the added title's list: `episode-row.tsx`'s `EpisodeRow`, given its tick, its
+ * holds and its menu. A watched episode's name is dimmed, and nothing else marks it — issue
+ * #139 retired the strike-through this row used to draw over it.
  *
  * ── The three phases of one row ───────────────────────────────────────────────────────
  *
@@ -519,7 +502,6 @@ function EpisodeLine({
   /** The reader's day — an episode after it has not aired, and has no tick. */
   today: string;
 }) {
-  const facts = episodeFactsLine(episode.airDate, episode.runtimeMins, today);
   const fullName = episodeFullName(episode);
   const earlier = covered?.filter((one) => one.id !== episode.id) ?? [];
 
@@ -547,8 +529,6 @@ function EpisodeLine({
           }),
   });
 
-  const unaired = watched ? null : unairedTag(episode.airDate, today);
-
   /**
    * **Hold the row — or right-click it — for *Rewatch*, *Undo* and *Unwatch*.** Shortcuts
    * only: the watched mark itself is a button that opens the same menu, so none of the
@@ -570,101 +550,64 @@ function EpisodeLine({
   const draws = useDrawsMark(phase === "marking");
 
   return (
-    <li
-      className={`${EPISODE_ROW}${upNext ? ` ${EPISODE_ROW_UP_NEXT}` : ""}${watched || paint !== null ? ` ${HOLDABLE}` : ""}`}
+    <EpisodeRow
+      episode={episode}
+      today={today}
+      watched={watched}
+      nameClass={watched && phase === "settled" ? WATCHED_NAME : undefined}
+      upNext={upNext}
+      className={watched || paint !== null ? HOLDABLE : ""}
       {...hold.handlers}
       onContextMenu={openMenu}
       data-holding={hold.holding ? "true" : undefined}
       data-landed={hold.landed ? "true" : undefined}
     >
-      <span className="flex min-w-0 flex-1 items-center gap-3">
-        <span
-          className={upNext ? EPISODE_NUMBER_UP_NEXT : EPISODE_NUMBER}
-          data-numeric
-        >
-          {episode.episodeNo}
-        </span>
-
-        {/* The Named Episode Rule: an episode is always its name. `null` is TMDB not having
-            named it yet — not a licence to print the number a second time in its place. */}
-        <span className={EPISODE_NAME_CELL}>
-          <span
-            className={`block line-clamp-2 break-words ${
-              watched && phase === "settled"
-                ? WATCHED_NAME
-                : upNext
-                  ? "font-semibold"
-                  : ""
-            }`}
-          >
-            {episode.name === null ? "Not yet named" : episode.name}
+      {!watched ? (
+        <MarkWatchedButton
+          label={`Mark ${fullName} watched`}
+          upNext={episode.upNext}
+          filled={painted}
+          paint={paint}
+          onClick={() => {
+            // A landed hold is a stroke, and its release's click is not also a tap.
+            if (paint?.hold.consumeSwallowedClick()) return;
+            attempt();
+          }}
+          disabled={pending}
+        />
+      ) : phase === "marking" ? (
+        <span className={RECORDING_HIT_BOX}>
+          <span className={WATCHED_TICK}>
+            <DrawnTick className="block h-4 w-4" draw={draws} onDrawn={settle} />
           </span>
-          {facts === null ? null : (
-            <span className={EPISODE_FACTS} data-numeric>
-              {facts}
-            </span>
-          )}
-          {upNext ? <span className="sr-only">Up next</span> : null}
         </span>
-
-      </span>
-
-      <span className={TRAILING}>
-        {unaired !== null ? (
-          // Not aired yet, so there is nothing to have watched: how soon stands where the
-          // tick would be, and nothing when it is over two weeks off.
-          unaired.words === null ? null : (
-            <span className="whitespace-nowrap text-meta text-dim" data-numeric>
-              {unaired.words}
+      ) : (
+        <>
+          {/* ×2 and up — nothing is stored; it is counted from the watch rows on every
+              read. A single watch is what the mark itself says, so `×1` is never drawn. */}
+          {watches > 1 ? (
+            <span className="code-line text-dim" data-numeric>
+              ×{watches}
             </span>
-          )
-        ) : !watched ? (
-          <MarkWatchedButton
-            label={`Mark ${fullName} watched`}
-            upNext={episode.upNext}
-            filled={painted}
-            paint={paint}
-            onClick={() => {
-              // A landed hold is a stroke, and its release's click is not also a tap.
-              if (paint?.hold.consumeSwallowedClick()) return;
-              attempt();
-            }}
+          ) : null}
+
+          {/* A button, so Undo, Unwatch and Rewatch are reachable by keyboard and screen
+              reader — not only by holding or right-clicking the row. */}
+          <button
+            type="button"
+            onClick={() => onOpenMenu(episode)}
             disabled={pending}
-          />
-        ) : phase === "marking" ? (
-          <span className={RECORDING_HIT_BOX}>
-            <span className={WATCHED_TICK}>
-              <DrawnTick className="block h-4 w-4" draw={draws} onDrawn={settle} />
+            aria-label={`${fullName}, watched. Change this watch`}
+            aria-haspopup="dialog"
+            className={`${RECORDING_HIT_BOX} ${IN_FLIGHT}`}
+          >
+            <span className={SETTLED_GLYPH}>
+              <CheckmarkIcon className="block h-4 w-4" />
             </span>
-          </span>
-        ) : (
-          <>
-            {/* ×2 and up — nothing is stored; it is counted from the watch rows on every
-                read. A single watch is what the mark itself says, so `×1` is never drawn. */}
-            {watches > 1 ? (
-              <span className="code-line text-dim" data-numeric>
-                ×{watches}
-              </span>
-            ) : null}
-
-            {/* A button, so Undo, Unwatch and Rewatch are reachable by keyboard and screen
-                reader — not only by holding or right-clicking the row. */}
-            <button
-              type="button"
-              onClick={() => onOpenMenu(episode)}
-              disabled={pending}
-              aria-label={`${fullName}, watched. Change this watch`}
-              aria-haspopup="dialog"
-              className={`${RECORDING_HIT_BOX} ${IN_FLIGHT}`}
-            >
-              <span className={SETTLED_GLYPH}>
-                <CheckmarkIcon className="block h-4 w-4" />
-              </span>
-            </button>
-          </>
-        )}
-      </span>
-    </li>
+          </button>
+        </>
+      )}
+    </EpisodeRow>
   );
 }
 
