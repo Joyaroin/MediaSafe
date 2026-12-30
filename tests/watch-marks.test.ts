@@ -891,4 +891,22 @@ describe("whether any save of a title is unanswered", () => {
     await second;
     expect(marks.saving(libraryEntryId)).toBe(false);
   });
+
+  /* What the title page counts from these ticks (issue #716) goes back with them. */
+  it("leaves the episode watched when its Undo is lost, and offers no Try again", async () => {
+    const { marks, failures, answerRecord, answerRemoveOne, surface } = harness();
+    const row = surface(EPISODE);
+    const marking = marks.mark(EPISODE, NAMING);
+    answerRecord[0](SAVED);
+    await marking;
+
+    const undoing = marks.undo(EPISODE, NAMING);
+    expect(row.view()).toMatchObject({ watched: false, pending: true });
+    answerRemoveOne[0](LOST);
+    await undoing;
+
+    expect(row.view()).toMatchObject({ watched: true, pending: false });
+    expect(onlyToast(failures)).toBeDefined();
+    expect(onlyToast(failures)!.retry).toBeUndefined();
+  });
 });
