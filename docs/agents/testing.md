@@ -10,9 +10,9 @@
   gives>` (`tests/support/scratch-database.ts`), so runs from several worktrees on one Postgres
   don't share one. The files of a run still go one after another. A killed run leaves its
   databases behind, and the next run to make one drops them. One that somebody is still connected
-  to, say from `psql`, is left, and the run that meets it waits about five seconds for Postgres to
-  refuse. `tests/fixtures/scratch-database/` is a run made to fail, for
-  `tests/scratch-database.test.ts`.
+  to, say from `psql`, is left, and each database made meanwhile waits about five seconds for
+  Postgres to refuse. `tests/fixtures/scratch-database/` holds the runs
+  `tests/scratch-database.test.ts` starts: ones that stay until killed, and one made to fail.
 - **Playwright's port.** `playwright.config.ts` uses `TEST_PORT` when it is set and 3100 when it
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
   ports, or one tests the other's build.

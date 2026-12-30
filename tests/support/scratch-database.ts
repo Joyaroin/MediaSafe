@@ -23,8 +23,8 @@ import { createPool, requireDatabaseUrl, withPool } from "@/db/driver";
  * A killed run drops nothing, so the next one does. It tells that a run is over by a Postgres
  * advisory lock: a run holds one on its database's name from before the database exists until
  * it has dropped it, and Postgres releases it when the holder's session ends. No process id,
- * host name or clock is read. A database is dropped as left over only when its name is one
- * made here, its lock can be taken, and Postgres sees nobody connected to it.
+ * host name or clock is read. A database is dropped as left over only when its name has the
+ * form made here, its lock can be taken, and Postgres sees nobody connected to it.
  *
  * An advisory lock is seen only within one database, and runs' `DATABASE_URL`s name different
  * ones, so every lock is taken on `postgres`.
