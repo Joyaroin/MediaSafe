@@ -167,18 +167,25 @@ function Member({ member }: { member: CastMember }) {
 }
 
 /**
+ * Whether the cast's row is a tab stop: while it has somewhere to scroll, and for as long as
+ * it holds the focus. Taking the stop away then would drop the focus to the page.
+ */
+const takesFocus = (row: HTMLElement) =>
+  row.scrollWidth > row.clientWidth || row === document.activeElement;
+
+/**
  * The cast: below `lg`, one row that scrolls sideways to the screen's edges; from `lg`, a
  * list.
  */
 function Cast({ cast }: { cast: readonly CastMember[] }) {
   const track = useRef<HTMLOListElement>(null);
-  // Nothing in the row can be focused, so the row itself is, while it has somewhere to
-  // scroll: not every browser gives a scroller that by itself.
-  const [scrolls, setScrolls] = useState(false);
+  // Nothing in the row can be focused, so the row itself is: not every browser gives a
+  // scroller that by itself.
+  const [stop, setStop] = useState(false);
   useEffect(() => {
     const row = track.current;
     if (row === null) return;
-    const observer = new ResizeObserver(() => setScrolls(row.scrollWidth > row.clientWidth));
+    const observer = new ResizeObserver(() => setStop(takesFocus(row)));
     observer.observe(row);
     return () => observer.disconnect();
   }, []);
@@ -187,7 +194,8 @@ function Cast({ cast }: { cast: readonly CastMember[] }) {
     <RailTrack
       ref={track}
       aria-label="Cast"
-      tabIndex={scrolls ? 0 : undefined}
+      tabIndex={stop ? 0 : undefined}
+      onBlur={(event) => setStop(takesFocus(event.currentTarget))}
       // The ring is drawn inside: the row ends at the screen's edges, where one outside
       // would be cut off.
       className="-mx-gutter flex snap-x scroll-px-gutter gap-3 overflow-x-auto px-gutter py-1 [scrollbar-width:none] focus-visible:-outline-offset-2 lg:mx-0 lg:block lg:divide-y lg:divide-hair lg:overflow-visible lg:px-0 [&::-webkit-scrollbar]:hidden"

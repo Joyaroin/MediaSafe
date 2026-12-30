@@ -282,6 +282,33 @@ test("the cast row scrolls by touch and by keyboard", async ({ page }) => {
   await neverSideways(page);
 });
 
+test("the cast row keeps the focus when the window widens past `lg:`, and is no tab stop after", async ({
+  page,
+}) => {
+  await artwork(page);
+  await page.goto(await film());
+  await hydrated(page);
+  await row(page).focus();
+
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const overflows = () => row(page).evaluate((ol) => ol.scrollWidth > ol.clientWidth);
+  await expect.poll(overflows, WAIT).toBe(false);
+  // Past the observer that measures the row, and what React draws after it.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 100))),
+  );
+  await expect(row(page)).toBeFocused();
+
+  // The focus moves on, and leaves no stop on a list that does nothing.
+  await page.keyboard.press("Shift+Tab");
+  await expect(more(page)).toBeFocused();
+  await expect(row(page)).not.toHaveAttribute("tabindex", /.*/);
+
+  // A row again, it is a stop again.
+  await page.setViewportSize(PHONE);
+  await hydrated(page);
+});
+
 for (const [fails, failed, other] of [
   ["credits", "Cast & crew", "Where to watch"],
   ["providers", "Where to watch", "Cast & crew"],
