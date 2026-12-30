@@ -286,6 +286,20 @@ test.describe("paint to mark", () => {
 
   const seasonMark = (page: Page) => episodes(page).getByRole("button", { name: /^Mark (season|the rest)$/ });
   const confirmMark = (page: Page) => page.getByRole("dialog").getByRole("button", { name: /^Record / });
+  const earlierOffer = (page: Page) => bar(page).getByRole("button", { name: /^Also mark/ });
+
+  const keepUndoOpen = (page: Page) => page.addInitScript(() => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) =>
+      real(run, ms === 6000 ? 2 ** 30 : ms, ...rest)) as typeof window.setTimeout;
+  });
+
+  async function chooseSeason(page: Page, season: number) {
+    const chip = page.getByRole("group", { name: "Choose a season" })
+      .getByRole("button", { name: new RegExp(`^Season ${season},`) });
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+  }
 
   async function watchScreens(page: Page, state: string) {
     const folder = process.env.WATCH_742_SCREENSHOTS;
@@ -411,6 +425,67 @@ test.describe("paint to mark", () => {
     expect(await watchesOf(show, 2)).toBe(1);
     expect(await watchesOf(show, 4)).toBe(0);
     await matchesReload(page);
+  });
+
+  test("Also mark counts the remaining earlier episodes and records them when pressed", async ({ page }) => {
+    await keepUndoOpen(page);
+    const show = await seedShowWithSeason(await signIn(page), {
+      episodes: 4, watched: [1], nextSeason: 4,
+    });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    await chooseSeason(page, 2);
+    await episodes(page).getByRole("button", { name: /^Mark Season 2, Episode 2 / }).click();
+    await expect(earlierOffer(page)).toHaveText("Also mark 4 earlier");
+    await watchScreens(page, "earlier-four");
+
+    await chooseSeason(page, 1);
+    const bulk = await holdWrite(page, "upToEpisodeId");
+    await seasonMark(page).click();
+    await confirmMark(page).click();
+    await bulk.captured;
+    await expect(earlierOffer(page)).toHaveText("Also mark 1 earlier");
+    await bulk.release();
+    await expect(episodeRow(page, 4).getByRole("button", { name: /Change this watch/ })).toBeEnabled();
+    await watchScreens(page, "earlier-one");
+
+    await chooseSeason(page, 2);
+    const also = await holdWrite(page, "upToEpisodeId");
+    await earlierOffer(page).click();
+    await also.captured;
+    await expect(earlierOffer(page)).toHaveCount(0);
+    await also.release();
+    await expect(episodeRow(page, 1).getByRole("button", { name: /Change this watch/ })).toBeEnabled();
+    const live = await rowsOf(page);
+    await page.reload();
+    await chooseSeason(page, 2);
+    expect(await rowsOf(page)).toEqual(live);
+  });
+
+  test("the last earlier gap closing moves focus from Also mark to Undo", async ({ page }) => {
+    await keepUndoOpen(page);
+    const show = await seedShowWithSeason(await signIn(page), {
+      episodes: 4, watched: [1, 2, 3, 4], nextSeason: 4,
+    });
+    await page.goto(`/titles/${show.libraryEntryId}`);
+    await chooseSeason(page, 2);
+    await episodes(page).getByRole("button", { name: /^Mark Season 2, Episode 1 / }).click();
+    await expect(bar(page)).toContainText("Fixture Episode 1");
+    await expect(earlierOffer(page)).toHaveCount(0);
+
+    await chooseSeason(page, 1);
+    await episodeRow(page, 4).getByRole("button", { name: /Change this watch/ }).click();
+    const removal = await holdWrite(page, "episodeId");
+    await page.getByRole("dialog").getByRole("button", { name: /^Unwatch/ }).click();
+    expect((await removal.captured).request().postData()).not.toContain('"sourceKey"');
+    await expect(earlierOffer(page)).toHaveText("Also mark 1 earlier");
+    await earlierOffer(page).focus();
+    await expect(earlierOffer(page)).toBeFocused();
+    await removal.release("abort");
+    await expect(failed(page)).toHaveCount(1);
+    await expect(earlierOffer(page)).toHaveCount(0);
+    await expect(bar(page).getByRole("button", { name: "Undo", exact: true })).toBeFocused();
+    expect(await watchesOf(show, 4)).toBe(1);
+    await watchScreens(page, "earlier-gone");
   });
 
   test("a hold that drifts before the ring closes is a scroll, and records nothing", async ({
@@ -907,25 +982,49 @@ test.describe("paint to mark", () => {
     const draw = drawFrom(seed);
     await watchForTwoBars(page);
     // Only a press may take the bar away here, or how fast the machine is would change the run.
-    await page.addInitScript(() => {
-      const real = window.setTimeout.bind(window);
-      window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) =>
-        real(run, ms === 6000 ? 2 ** 30 : ms, ...rest)) as typeof window.setTimeout;
-    });
+    await keepUndoOpen(page);
 
     const waiting: Route[] = [];
+    const expected = new Map<string, number>();
+    const painting = new Set<string>();
+    const deferredUndo = new Set<string>();
+    function writeTitle(request: Request): string | undefined {
+      if (!isAction(request)) return undefined;
+      const body = request.postData();
+      return body?.startsWith("[") ? JSON.parse(body)[0]?.libraryEntryId : undefined;
+    }
     await page.route("**/*", (route) => {
-      if (!isAction(route.request())) return route.fallback();
+      if (!writeTitle(route.request())) return route.fallback();
       waiting.push(route);
     });
-    /** Until what a press or an answer sets off has been sent. */
-    const quiet = () => page.waitForTimeout(250);
-    async function answerOne() {
+    function countWrite(title: string) {
+      expected.set(title, (expected.get(title) ?? 0) + 1);
+    }
+    async function waitForWrites() {
+      await expect.poll(() => waiting.map((route) => writeTitle(route.request())).sort(), {
+        timeout: 15_000,
+      }).toEqual([...expected.keys()].sort());
+    }
+    async function answerOne(log: string[]) {
+      await waitForWrites();
       const [route] = waiting.splice(draw(waiting.length), 1);
-      const answered = page.waitForResponse((response) => response.request() === route!.request());
-      await route!.continue();
-      await answered;
-      await quiet();
+      const title = writeTitle(route!.request())!;
+      const left = expected.get(title)! - 1;
+      if (left === 0) expected.delete(title);
+      else expected.set(title, left);
+      const loses = draw(6) === 0;
+      log.push(`${loses ? "lose" : "answer"} one of ${waiting.length + 1}`);
+      if (loses) {
+        const before = await failed(page).count();
+        await route!.abort("failed");
+        await expect(failed(page)).toHaveCount(before + 1);
+        done.lost += 1;
+      } else {
+        const answered = page.waitForResponse((response) => response.request() === route!.request());
+        await route!.continue();
+        expect((await answered).ok()).toBe(true);
+      }
+      if (painting.delete(title) && deferredUndo.delete(title) && !loses) countWrite(title);
     }
 
     // Printed as the test ends, so a failure says which presses led to it.
@@ -938,7 +1037,9 @@ test.describe("paint to mark", () => {
       return settledRows(tab);
     }
 
-    const done = { mark: 0, stroke: 0, undo: 0, undoWhileSaving: 0, bothSaving: 0 };
+    const done = {
+      mark: 0, stroke: 0, undo: 0, undoWhileSaving: 0, bothSaving: 0, season: 0, earlier: 0, lost: 0,
+    };
     const undrawn = () => Object.values(done).includes(0);
     // Three rounds, and more for a seed that has not drawn every kind of press by then.
     for (let round = 1; round <= 3 || (round <= 8 && undrawn()); round += 1) {
@@ -956,49 +1057,69 @@ test.describe("paint to mark", () => {
       for (let step = 0; step < 10; step += 1) {
         // Next sends one page's saves in turn, so each press is made on a page just opened.
         const at = draw(2);
-        await reopen(page, shows[at]!);
-        await quiet();
+        const show = shows[at]!;
+        await reopen(page, show);
+        await waitForWrites();
         const rows = await rowsOf(page);
         const free = rows.flatMap((row, index) => (/\[ticked]|\[busy]/.test(row) ? [] : [index + 1]));
         const start = free.find((number) => rows[number - 1]!.includes("Up next"));
 
-        const press = draw(3);
+        const press = draw(5);
         if (press === 0 && (await bar(page).count()) > 0) {
+          const text = (await bar(page).innerText()).replace(/\s+/g, " ");
+          const owner = shows.find((candidate) => text.includes(candidate.titleName))!;
+          expect(owner, text).toBeDefined();
           done.undo += 1;
           if (waiting.length > 0) done.undoWhileSaving += 1;
-          log.push(`undo ${(await bar(page).innerText()).replace(/\s+/g, " ")}`);
+          log.push(`undo ${text}`);
           await bar(page).getByRole("button", { name: /^Undo/ }).click();
+          if (painting.has(owner.libraryEntryId)) deferredUndo.add(owner.libraryEntryId);
+          else countWrite(owner.libraryEntryId);
         } else if (press === 1 && start !== undefined) {
           let last = start;
           while (free.includes(last + 1)) last += 1;
           const through = start + draw(last - start + 1);
           // The app offers a stroke only while no save of this title is unanswered.
-          const saving = waiting.some((route) =>
-            route.request().postData()!.includes(shows[at]!.libraryEntryId),
-          );
+          const saving = expected.has(show.libraryEntryId);
           log.push(`${at} paint ${start} to ${through}${saving ? ", refused" : ""}`);
           if (saving) await paintsNothing(page, start, through);
           else {
             done.stroke += 1;
             await paint(page, start, through);
+            countWrite(show.libraryEntryId);
+            painting.add(show.libraryEntryId);
           }
+        } else if (press === 2 && (await seasonMark(page).count()) > 0) {
+          done.season += 1;
+          log.push(`${at} mark season`);
+          await seasonMark(page).click();
+          await confirmMark(page).click();
+          countWrite(show.libraryEntryId);
+        } else if (press === 3 && (await bar(page).getByRole("button", { name: /^Also mark/ }).count()) > 0) {
+          const text = await bar(page).innerText();
+          const owner = shows.find((candidate) => text.includes(candidate.titleName))!;
+          expect(owner, text).toBeDefined();
+          done.earlier += 1;
+          log.push(`also mark earlier for ${owner.titleName}`);
+          await bar(page).getByRole("button", { name: /^Also mark/ }).click();
+          countWrite(owner.libraryEntryId);
         } else if (free.length > 0) {
           const number = free[draw(free.length)]!;
           done.mark += 1;
           log.push(`${at} mark ${number}`);
           await tick(page, number).click();
+          countWrite(show.libraryEntryId);
         }
-        await quiet();
+        await waitForWrites();
         expect(await bar(page).count()).toBeLessThanOrEqual(1);
 
         if (waiting.length > 1) done.bothSaving += 1;
-        for (let answers = draw(3); answers > 0 && waiting.length > 0; answers -= 1) {
-          log.push(`answer one of ${waiting.length}`);
-          await answerOne();
+        for (let answers = draw(3); answers > 0 && expected.size > 0; answers -= 1) {
+          await answerOne(log);
         }
-        if (step === 9) while (waiting.length > 0) await answerOne();
+        if (step === 9) while (expected.size > 0) await answerOne(log);
         // The page as it stands, before leaving it reads the title again.
-        if (waiting.length === 0) expect(await settledRows(page)).toEqual(await loaded(shows[at]!));
+        if (expected.size === 0) expect(await settledRows(page)).toEqual(await loaded(show));
       }
 
       await expect(page.locator("html")).not.toHaveAttribute("data-duplicate-undo");

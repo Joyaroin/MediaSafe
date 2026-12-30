@@ -73,6 +73,11 @@
 - **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
   `tests/e2e/gestures.spec.ts` saves the failure, pending retry, returned Undo, result after Undo,
   and a newer press's bar at phone and desktop widths.
+- **Watch saves that lose their answer.** The random store test compares the last confirmed
+  rows for an episode until a later save answers for it. It checks the persisted watch count
+  even during that gap. The Postgres races in `tests/watch-idempotency.test.ts` hold one write
+  open while the other runs on another connection. In `tests/e2e/gestures.spec.ts`,
+  `WATCH_742_SCREENSHOTS` saves the focused cases at phone and desktop widths.
 - **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
   and runs five seeded write sequences, comparing each answered press with a fresh tab.
   With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open
