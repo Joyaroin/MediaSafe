@@ -6,7 +6,6 @@ import {
   paintedThrough,
   paintStartsOn,
   strokeSummary,
-  upNextAfterStroke,
   type PaintEpisode,
   type PaintRow,
 } from "@/app/(signed-in)/library/paint-to-mark";
@@ -34,13 +33,17 @@ const ROWS: readonly PaintRow[] = Array.from({ length: 6 }, (_, index) => ({
 
 describe("where a stroke can start — open question 2", () => {
   it("starts on the Up next episode, and on nothing else", () => {
-    expect(paintStartsOn(upNext)).toBe(true);
-    expect(paintStartsOn(ready)).toBe(false);
-    expect(paintStartsOn(watched)).toBe(false);
+    expect(paintStartsOn(upNext, false)).toBe(true);
+    expect(paintStartsOn(ready, false)).toBe(false);
+    expect(paintStartsOn(watched, false)).toBe(false);
   });
 
   it("does not start on an Up next episode the reader has just marked", () => {
-    expect(paintStartsOn({ ...upNext, watched: true })).toBe(false);
+    expect(paintStartsOn({ ...upNext, watched: true }, false)).toBe(false);
+  });
+
+  it("starts nowhere while a save of the title is unanswered", () => {
+    expect(paintStartsOn(upNext, true)).toBe(false);
   });
 });
 
@@ -97,19 +100,5 @@ describe("the foot bar's sentence", () => {
     expect(strokeSummary(1)).toBe("1 episode marked");
     expect(strokeSummary(4)).toBe("4 episodes marked");
     expect(strokeSummary(1200)).toBe("1,200 episodes marked");
-  });
-});
-
-describe("where Up next goes once the stroke is recorded", () => {
-  const ids = ["s1e1", "s1e2", "s1e3", "s2e1"];
-
-  it("moves to the episode after the stroke, across a season", () => {
-    expect(upNextAfterStroke(ids, "s1e2")).toBe("s1e3");
-    expect(upNextAfterStroke(ids, "s1e3")).toBe("s2e1");
-  });
-
-  it("is nothing once the stroke reached the last episode", () => {
-    expect(upNextAfterStroke(ids, "s2e1")).toBeNull();
-    expect(upNextAfterStroke(ids, "missing")).toBeNull();
   });
 });

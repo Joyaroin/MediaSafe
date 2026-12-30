@@ -75,6 +75,12 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   and on You, and plain in Search, lists and Coming up: black in light and very faint in dark, as for
   a title without a colour. Nothing lifts on touch or with reduced motion (#646).
 
+## Shared Undo from #706
+
+[Section 6 of #706](https://github.com/Joyaroin/MediaSafe/issues/706) governs shared Undo on
+title pages and lists (§§8.5–8.7) and after painting (§11.3). The latest press owns one bar
+above failed saves. It clears the phone tabs and the desktop Library selection bar.
+
 Written 11 October 2026 against `main` at `efb4b59`. Design name: **Charcoal**.
 
 > **Status: built.** The redesign shipped in PRs #419 to #424 and later work. Some files this
@@ -362,8 +368,8 @@ Reference: `tonight.dark`, `tonight.light`, `desktop-tonight.dark`, `desktop-ton
 
 - **Featured.** An artwork area at least 344px high. Over it, top left, the screen title "Tonight" in white serif at Heading size. Anchored to its foot: the "Up next" label, the title at Display size, a line with the episode ("S1 E2 · Hands", Row size at weight 500) and the season count ("1 of 8", Meta), the progress segments, and one 56px filled button, "Mark watched".
 - **Artwork** is whatever `featuredPicture()` in `up-next-mark.ts` returns today, over the title's band colour (section 10), which also shows while the image loads or when there is none.
-- **Also ready.** Heading with "See all N" on the right, then rows: poster, title, episode line, tick. The episode line ends with the season count in the featured slot's unit ("S01 · E02 · Primm · 1 of 10 this season"; a new season's first episode reads "0 of 8 this season"), never "+N remaining", which only Coming up's rows carry. The first five show; the rest are behind "See all" (open question 1).
-- **Not started.** A group under Also ready, headed "Not started": up to three shows in the library with no watches, that aren't Dropped and have an aired episode to start from (the earliest aired episode: of the aired episodes in seasons above 0, the lowest season number, then the lowest episode number; for most shows S1 E1), newest added first (`cachedNotStartedShows()`). Rows are Also ready's rows with the mark ring, and read "Start with S01 · E01 · {episode name}" (the code is the starting episode's own, so a show starting at episode 2 reads "Start with S01 · E02 · {episode name}") with no season count. Also ready's first five and "See all N" don't count them. Marking a row records its starting episode and closes the row in place with the existing close motion; the show is in Also ready on the next read. (Its own "See all" opens `/library?section=not-started`, wired with Library's sections.)
+- **Also ready.** Heading with "See all N" on the right, then rows: poster, title, episode line, tick. The episode line ends with the season count in the featured slot's unit ("S1 E2 · Primm · 1 of 10 this season"; a new season's first episode reads "0 of 8 this season"), never "+N remaining", which only Coming up's rows carry. The first five show; the rest are behind "See all" (open question 1).
+- **Not started.** A group under Also ready, headed "Not started": up to three shows in the library with no watches, that aren't Dropped and have an aired episode to start from (the earliest aired episode: of the aired episodes in seasons above 0, the lowest season number, then the lowest episode number; for most shows S1 E1), newest added first (`cachedNotStartedShows()`). Rows are Also ready's rows with the mark ring, and read "Start with S1 E1 · {episode name}" (the code is the starting episode's own, so a show starting at episode 2 reads "Start with S1 E2 · {episode name}") with no season count. Also ready's first five and "See all N" don't count them. Marking a row records its starting episode and closes the row in place with the existing close motion; the show is in Also ready on the next read. (Its own "See all" opens `/library?section=not-started`, wired with Library's sections.)
 - **Nothing in Continue watching** (no episode entry on load): the first Not started show's starting episode takes the featured slot, with "Mark watched", and is left out of the group. It behaves as any featured entry for the visit: marking that episode moves it on to the next. Marking the last Continue watching show away during a visit doesn't swap a Not started show in until the next load.
 - **Data.** `cachedUpNextRails()`, `cachedWatchlistFilms()` and `cachedNotStartedShows()`, exactly as `up-next/page.tsx` reads them. The featured entry is the one `tonight-surface.tsx` computes as `featured` (the first Continue watching entry). The list is the remaining Continue watching entries, then `oldFriends`, then Films to watch, which is the order the phone already concatenates in.
 - **Pending titles** (added, episodes not mirrored yet) appear as rows using the existing pending line, never as the featured entry.
@@ -446,7 +452,7 @@ Reference: `lists.*`, `list.*`, and the list cells in `states`.
 Reference: `title-show.dark`, `title-show.light`.
 
 - A 260px band in the title's tint (section 10) fading into the page, with a round back button over it.
-- Poster 108 by 162, and beside it a state tag ("Watching") with its own backing, the name at Title size, "Series · 2022", a single 4px progress bar and "1 of 8 · Season 1".
+- Poster 108 by 162, and beside it a state tag ("Watching") with its own backing, the name at Title size, "Series · 2 seasons · 2022", a single 4px progress bar and "1 of 8 · Season 1".
 - The name wraps to two lines at most, then truncates. As on Tonight, the scrim is measured from the text (section 10).
 - Actions: a 48px filled "Mark S1 E2 watched", then a 48px quiet "List" button (an icon with its visible label, as section 8.5 describes) and a 48px quiet icon button for more.
 - Synopsis, season chips, then the episode list. A row is the episode number as a serif numeral, the name, and the tick. Watched rows draw the name in `dim`. The Up next row is a raised, rounded row with the "Up next" label under the name and its ring in `text`. An unaired episode shows its date in Meta where the tick would be.
@@ -458,7 +464,7 @@ Reference: `title-show.dark`, `title-show.light`.
 
 Reference: `title-film.dark`, `title-film.light`.
 
-- The same header with no progress bar: state tag ("To watch"), name, "Film · 2021 · 155 min" (from `titleMetaLine`).
+- The same header with no progress bar: state tag ("To watch"), name, "Film · 2021 · 2 h 35 min" (from `titlePageMetaLine`).
 - Filled "Mark watched". Once watched, the action is the existing rewatch label, drawn quiet.
 - Synopsis, then "Where to watch" as a row of static chips, then "Cast" (below `lg:` one row that scrolls sideways, from `lg:` a list; the role under the name in Meta), then the existing TMDB attribution, which is below the fold on the board.
 - **Replaced by #701:** each service is its logo and name, not a chip, and each of the cast has a round photo (`design/refined/`).
@@ -643,8 +649,9 @@ Tapping always works. A gesture is a shortcut to something a tap already does.
 - Press and hold the Up next episode's tick. A ring closes around it over the **long-press time**, 500ms, with 10px of slop. Those are `HOLD_MS` and `HOLD_SLOP_PX` in `library/use-hold-to-select.ts`, a different constant from the mark hold despite the shared name. Share them; do not copy them.
 - Once the ring closes, the list stops scrolling for this pointer. Dragging down fills each tick the finger passes, with one short vibration each, and the count and progress bar follow. Dragging back up empties them again.
 - Release records the stroke as one write: mark watched up to the last filled episode (the existing path behind `library/mark-up-to.ts` and `mark-up-to-dialog.tsx`). The "Up next" label and raised row move to the first episode after the stroke at once.
-- A bar appears at the foot of the screen, where the selection action bar sits: "4 episodes marked" and a quiet "Undo" that reverses the whole stroke. It stays for the Undo window, with the same draining ring, then leaves.
+- The shared Undo bar names the show and says "4 episodes marked". One Undo reverses the whole stroke. The latest press owns the bar for six seconds. It sits above failed saves and clears the phone tabs or desktop selection bar.
 - A short hold, or a hold that moves more than the slop before the ring closes, is an ordinary tap or scroll.
+- No stroke starts while a save of that title is unanswered: a mark, an Undo or another stroke. The press is an ordinary tap or scroll until it is.
 - See open questions 2 and 3.
 
 `tests/gesture-rules.test.ts` is the model: keep the decisions in pure functions with a suite, and the pointer handling in a thin binding.

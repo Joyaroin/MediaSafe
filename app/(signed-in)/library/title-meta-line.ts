@@ -1,6 +1,19 @@
 import type { TitleKind } from "@/tmdb/mirror";
 
 /**
+ * `54 min`, `2 h`, `2 h 34 min`: a length in words (issue #711). It takes minutes and
+ * knows nothing about films. `null` for one that is unknown or 0, so nothing is printed.
+ */
+export function lengthInWords(minutes: number | null): string | null {
+  if (minutes === null || minutes <= 0) return null;
+
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest} min`;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+/**
  * Title detail's one line of borrowed metadata: the year, and for a film its runtime.
  *
  * Extracted for issue #148 from `programme-note-content.tsx`, which held it privately
@@ -24,24 +37,28 @@ export function titleMetaLine(facts: {
 }): string | null {
   const parts: string[] = [];
   if (facts.releaseYear !== null) parts.push(String(facts.releaseYear));
-  if (facts.kind === "film" && facts.runtimeMins !== null) {
-    parts.push(`${facts.runtimeMins} min`);
-  }
+  const length = facts.kind === "film" ? lengthInWords(facts.runtimeMins) : null;
+  if (length !== null) parts.push(length);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 /**
- * The title page's own meta line — *Series · 2022*, *Film · 2021 · 155 min* (Charcoal
- * §8.6, §8.7). The kind leads here and nowhere else: a title page is the one place the
- * line stands alone under a name with nothing else saying which kind it is, while Tonight's
- * rail and You's tiles already sit under a heading that does.
+ * The title page's own meta line — *Series · 2 seasons · 2022*, *Film · 1994 · 2 h 34 min*
+ * (Charcoal §8.6, §8.7). The kind leads here and nowhere else: a title page is the one
+ * place the line stands alone under a name with nothing else saying which kind it is.
+ *
+ * The seasons are the regular ones among the episodes handed in, so Specials are not
+ * counted, and nothing is said when there are none.
  */
 export function titlePageMetaLine(facts: {
   readonly kind: TitleKind;
   readonly releaseYear: number | null;
   readonly runtimeMins: number | null;
+  readonly episodes: readonly { readonly seasonNo: number }[];
 }): string {
-  const rest = titleMetaLine(facts);
   const kind = facts.kind === "film" ? "Film" : "Series";
-  return rest === null ? kind : `${kind} · ${rest}`;
+  const seasons = new Set(facts.episodes.map((one) => one.seasonNo).filter((no) => no > 0)).size;
+  const count = seasons === 0 ? null : seasons === 1 ? "1 season" : `${seasons} seasons`;
+
+  return [kind, count, titleMetaLine(facts)].filter((part) => part !== null).join(" · ");
 }

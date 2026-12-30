@@ -29,6 +29,9 @@ import { useHoldGesture, type HoldGesture } from "./use-hold-to-select";
  * - **Moving** fills or empties ticks by `paintedThrough`, one short vibration per move
  *   that fills.
  * - **Letting go** hands the stroke to `onStroke`; a cancelled pointer records nothing.
+ * - **While a save of the title is unanswered** a press starts no hold: no ring, the page
+ *   scrolls and a tap marks one episode. It is asked as the finger lands and again as the hold
+ *   does, never as the list is drawn, so an answer that arrives under a held finger starts nothing.
  *
  * `start` is the Up next episode's index in `episodes`, or `null` when the list has none to
  * start from — and then there is no hold at all.
@@ -37,12 +40,15 @@ export function usePaintToMark({
   episodes,
   today,
   list,
+  saving,
   onStroke,
 }: {
   readonly episodes: readonly PaintEpisode[];
   readonly today: string;
   /** The list whose children are the rows, in `episodes`' order. */
   readonly list: RefObject<HTMLElement | null>;
+  /** Whether a save of this title is unanswered at the moment of asking. */
+  readonly saving: () => boolean;
   /** The stroke ended on purpose: `start` through `through`, both indices into `episodes`. */
   readonly onStroke: (start: number, through: number) => void;
 }): {
@@ -52,8 +58,9 @@ export function usePaintToMark({
   readonly hold: HoldGesture;
   readonly handlers: HoldGesture["handlers"];
 } {
-  const found = episodes.findIndex(paintStartsOn);
+  const found = episodes.findIndex((one) => paintStartsOn(one, false));
   const start = found < 0 ? null : found;
+  const startsNow = () => start !== null && paintStartsOn(episodes[start], saving());
 
   const [through, setThrough] = useState<number | null>(null);
   const pointer = useRef<{ readonly id: number; readonly element: HTMLElement } | null>(null);
@@ -71,7 +78,7 @@ export function usePaintToMark({
       : () => {
           const held = pointer.current;
           const rows = list.current;
-          if (held === null || rows === null) return;
+          if (held === null || rows === null || !startsNow()) return;
 
           held.element.setPointerCapture(held.id);
           held.element.addEventListener("touchmove", refuseScroll, { passive: false });
@@ -115,6 +122,11 @@ export function usePaintToMark({
     handlers: {
       ...hold.handlers,
       onPointerDown(event) {
+        if (!startsNow()) {
+          // The last stroke's click may never have come, and must not swallow this tap's.
+          hold.consumeSwallowedClick();
+          return;
+        }
         pointer.current = { id: event.pointerId, element: event.currentTarget as HTMLElement };
         hold.handlers.onPointerDown(event);
       },

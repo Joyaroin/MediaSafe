@@ -122,7 +122,7 @@ export function UpNextEpisodeRow({
 
 /**
  * One row of Tonight's **Not started** group — issue #551. The same row as *Also ready*'s, with
- * the line "Start with S01 · E02 · {name}" (the starting episode's own code) and no season count,
+ * the line "Start with S1 E2 · {name}" (the starting episode's own code) and no season count,
  * and the same mark ring.
  *
  * Marking records the show's starting episode and the row holds, then closes in place by the
@@ -333,7 +333,7 @@ function RowBody({
   /** The tab this row's poster travels to as it leaves, or `null` when it is not leaving
    *  for one. */
   leavesFor: DestinationHref | null;
-  /** A Not started row (#551): "Start with S01 · E01 · name" (the starting episode's own code),
+  /** A Not started row (#551): "Start with S1 E1 · name" (the starting episode's own code),
    *  and no season count. */
   startsHere?: boolean;
   /** Swipe to mark's binding, on a row that can be marked (`useSwipeToMark`). */

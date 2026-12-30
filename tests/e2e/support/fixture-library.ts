@@ -169,6 +169,8 @@ export async function seedShowWithSeason(
     watchedAt = new Date(),
     inProduction = true,
     nextSeason = 0,
+    name,
+    episodeName,
   }: {
     readonly episodes: number;
     readonly watched: readonly number[];
@@ -182,6 +184,8 @@ export async function seedShowWithSeason(
     readonly inProduction?: boolean;
     /** Aired, unwatched episodes of a second season. */
     readonly nextSeason?: number;
+    readonly name?: string;
+    readonly episodeName?: string;
   },
 ): Promise<SeededTitle> {
   const pool = createPool(requireDatabaseUrl());
@@ -189,7 +193,7 @@ export async function seedShowWithSeason(
 
   try {
     const unique = randomUUID();
-    const titleName = `E2E Fixture Season ${unique}`;
+    const titleName = name ?? `E2E Fixture Season ${unique}`;
     const posterPath = `/e2e-fixture-${unique}.jpg`;
     // Capped so `tmdbId * 100 + episode` still fits `integer` (2^31 - 1); at 200M it
     // overflowed about nine runs in ten.
@@ -217,7 +221,7 @@ export async function seedShowWithSeason(
           tmdbEpisodeId: tmdbId * 100 + index + 1,
           seasonNo: 1,
           episodeNo: index + 1,
-          name: `Fixture Episode ${index + 1}`,
+          name: episodeName ?? `Fixture Episode ${index + 1}`,
           airDate: aired,
         })),
       )
