@@ -18,8 +18,8 @@ much of it is there.
 - **The line under the name:** a show's also counts its seasons, "Series · 2 seasons · 2022", and a
   film's length is in hours and minutes, "Film · 1994 · 2 h 34 min".
 - **The state:** a menu on the state itself, in place of the tag and the icon button for more.
-- **Under the main button:** where to watch on one line, then progress, then the synopsis with up to
-  three genres. From `lg:` they line up with the poster's left edge. Where to watch is no longer a
+- **Under the main button:** where to watch on one line, then progress (the bar, then *3 of 10 in
+  season 2, 7 episodes left in all*), then the synopsis with up to three genres. From `lg:` they line up with the poster's left edge. Where to watch is no longer a
   section after the synopsis, and its JustWatch credit moves under the cast.
 - **Cast:** headed *Cast* when there is no crew to name. A film's faces stay a row at every width,
   wrapping from `lg:`.

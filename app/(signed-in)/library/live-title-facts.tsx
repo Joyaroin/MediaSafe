@@ -216,9 +216,9 @@ function useLiveFact<T>(initial: Outcome<T>, refetch: () => Promise<Outcome<T>>)
 /**
  * The synopsis's and the cast's section. Generic over what TMDB hands back.
  *
- * `render` may return `null` (an empty synopsis): the section then renders nothing, which is
- * the honest answer to *TMDB has this field and it is empty* — not a failure, and not worth
- * a heading over nothing.
+ * `render` may return `null` (no synopsis and no genres): the section then renders nothing,
+ * which is the honest answer to *TMDB has these fields and they are empty* — not a failure,
+ * and not worth a heading over nothing.
  */
 function LiveFactSection<T>({
   heading,
