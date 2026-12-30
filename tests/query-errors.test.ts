@@ -213,6 +213,13 @@ describe("what Postgres says", () => {
     expectNoneOf(thrown, [value]);
   });
 
+  it("loses what follows a quote that never closes", () => {
+    const value = madeUp();
+    const refused = { severity: "ERROR", code: "42601", message: `unterminated name "${value}` };
+
+    expectNoneOf(withoutValues(refused), [value]);
+  });
+
   it("keeps a name the SQL wrote", async () => {
     const { cause } = await select(sql`select * from "made_up_table"`);
 
