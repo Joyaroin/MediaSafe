@@ -42,8 +42,9 @@
 
     A film takes `seedFilm`'s `tmdbId`. A title that isn't in the database needs no seeding:
     open `/catalogue/film/<id>` or `/catalogue/show/<id>`.
-  - **What it holds:** `genres` 0 to 5, `services` 0 to 8, `synopsis`, `crew` and `backdrop`
-    (`false` for none), `rent`, `buy`. What is left out is the full answer, with no rent or buy.
+  - **What it holds:** `genres` 0 to 5, `services` 0 to 8, `synopsis`, `cast`, `crew` and
+    `backdrop` (`false` for none), `rent`, `buy`. What is left out is the full answer, with no
+    rent or buy.
   - **What happens to a read** (`details`, `credits` or `providers`): answered, or `"held"`,
     `"fails once"`, `"fails"`, `"never"`. `asked("credits")` counts the server's requests.
     `"held"` waits for `release` however long that takes; `"never"` ends at the app's own 8 s

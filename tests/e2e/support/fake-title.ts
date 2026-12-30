@@ -40,6 +40,7 @@ export interface Choices extends Partial<Record<Read, Fate>> {
   readonly synopsis?: boolean;
   /** The wide picture. */
   readonly backdrop?: boolean;
+  readonly cast?: boolean;
   readonly crew?: boolean;
   /** Services that stream it. */
   readonly services?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;

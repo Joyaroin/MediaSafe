@@ -8,6 +8,7 @@ import {
   crewFrom,
   synopsisFrom,
   watchProvidersFrom,
+  whereToWatchFrom,
   type TmdbCreditsPayload,
   type TmdbOverviewPayload,
   type TmdbWatchProvidersPayload,
@@ -228,5 +229,39 @@ describe("watchProvidersFrom: each service once", () => {
   it("drops a name that is only spaces, and leaves an absurdly long one whole", () => {
     const long = `${"a".repeat(1_000)} Amazon Channel`;
     expect(listed("   ", "", long)).toEqual([long]);
+  });
+});
+
+/** What the *Where to watch* line is drawn from (#714). */
+describe("whereToWatchFrom", () => {
+  const listing = [{ provider_id: 2, provider_name: "Apple TV" }];
+  const netflix = { provider_id: 8, provider_name: "Netflix" };
+  const from = (region: Record<string, unknown>) =>
+    whereToWatchFrom({ results: { CA: region } }, "CA");
+
+  it.each([
+    ["rent only", { rent: listing }, true],
+    ["buy only", { buy: listing }, true],
+    ["both", { rent: listing, buy: listing }, true],
+    ["neither", {}, false],
+    ["empty lists", { rent: [], buy: [] }, false],
+  ])("says whether it can be rented or bought: %s", (_, region, rentOrBuy) => {
+    expect(from(region)).toEqual({ services: [], rentOrBuy });
+    expect(from({ ...region, flatrate: [netflix] })).toEqual({
+      services: [{ id: 8, name: "Netflix", logoPath: null }],
+      rentOrBuy,
+    });
+  });
+
+  it("names no shop", () => {
+    expect(JSON.stringify(from({ rent: listing, buy: listing }))).not.toContain("Apple");
+  });
+
+  it("reads another region's shops as neither", () => {
+    expect(whereToWatchFrom({ results: { US: { rent: listing } } }, "CA")).toEqual({
+      services: [],
+      rentOrBuy: false,
+    });
+    expect(whereToWatchFrom({}, "CA")).toEqual({ services: [], rentOrBuy: false });
   });
 });

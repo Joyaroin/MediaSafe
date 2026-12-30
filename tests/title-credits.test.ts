@@ -2,12 +2,21 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { Credits, Services } from "@/app/(signed-in)/library/title-credits";
+import {
+  WatchCredit,
+  WhereToWatchLine,
+  castHeading,
+  Credits,
+} from "@/app/(signed-in)/library/title-credits";
+import { WHERE_TO_WATCH_FAILURE } from "@/app/(signed-in)/library/live-fact-copy";
+import type { Phase } from "@/app/(signed-in)/library/retry-answer";
+import { ERROR_RECOVERY_COMPACT } from "@/errors/recovery-buttons";
+import type { WhereToWatch } from "@/tmdb/live-facts";
 
 /**
- * The server markup of the title page's cast and *Where to watch* (#701). What a browser
- * adds — a picture that fails, the *more* press, the sideways row — is
- * `tests/e2e/title-credits.spec.ts`.
+ * The server markup of the title page's cast and *Where to watch* (#701, #714). What a
+ * browser adds — a picture that fails, the presses, the sideways scrolling, how tall the line
+ * is — is `tests/e2e/title-credits.spec.ts`.
  */
 
 const NAMES = [
@@ -26,19 +35,35 @@ const castOf = (photo: (i: number) => string | null) =>
 
 const crew = [{ id: 100, name: "David Fincher", job: "Director" }];
 
-const cast = (credit: Parameters<typeof Credits>[0]["credit"]) =>
-  renderToStaticMarkup(createElement(Credits, { credit }));
+const cast = (
+  credit: Parameters<typeof Credits>[0]["credit"],
+  kind: Parameters<typeof Credits>[0]["kind"] = "show",
+) => renderToStaticMarkup(createElement(Credits, { credit, kind }));
 
-const services = (count: number, logo: (i: number) => string | null = (i) => `/logo${i}.jpg`) =>
-  renderToStaticMarkup(
-    createElement(Services, {
-      providers: Array.from({ length: count }, (_, i) => ({
-        id: i + 1,
-        name: `Service ${i + 1}`,
-        logoPath: logo(i),
-      })),
-    }),
-  );
+const line = (phase: Phase<WhereToWatch>) =>
+  renderToStaticMarkup(createElement(WhereToWatchLine, { phase }));
+
+const answer = (
+  count: number,
+  rentOrBuy = false,
+  logo: (i: number) => string | null = (i) => `/logo${i}.jpg`,
+): Phase<WhereToWatch> => ({
+  kind: "loaded",
+  value: {
+    rentOrBuy,
+    services: Array.from({ length: count }, (_, i) => ({
+      id: i + 1,
+      name: `Service ${i + 1}`,
+      logoPath: logo(i),
+    })),
+  },
+});
+
+const services = (count: number, logo?: (i: number) => string | null) =>
+  line(answer(count, false, logo));
+
+/** The line's own opening tag: what every state is drawn in. */
+const frame = (markup: string) => markup.match(/<div role="group"[^>]*>/)![0].replace(/ aria-labelledby="[^"]*"/, "");
 
 const count = (markup: string, piece: RegExp) => markup.match(piece)?.length ?? 0;
 const images = (markup: string) => markup.match(/<img[^>]*>/g) ?? [];
@@ -94,15 +119,52 @@ describe("the cast", () => {
 });
 
 describe("where to watch", () => {
-  const SOURCE = "In Canada · Data by JustWatch";
+  const STATES: [string, Phase<WhereToWatch>][] = [
+    ["loading", { kind: "loading" }],
+    ["failed", { kind: "failed", reference: "a".repeat(32) }],
+    ["failed with no reference", { kind: "failed", reference: null }],
+    ["neither streamed nor sold", answer(0)],
+    ["rent or buy only", answer(0, true)],
+    ...[1, 3, 4, 8].map((n): [string, Phase<WhereToWatch>] => [`${n} services`, answer(n)]),
+  ];
 
-  it("says nothing is listed for none, and keeps the region and JustWatch", () => {
-    const markup = services(0);
+  it.each(STATES)("is one 44px line that never wraps: %s", (_, phase) => {
+    const markup = line(phase);
 
-    expect(markup).toContain("Nothing listed for streaming.");
-    expect(markup).toContain(SOURCE);
-    expect(markup).not.toContain("<li");
-    expect(markup).not.toContain("<button");
+    expect(frame(markup)).toBe(frame(line({ kind: "loading" })));
+    const classes = frame(markup).match(/class="([^"]*)"/)![1]!.split(" ");
+    expect(classes).toEqual(
+      expect.arrayContaining(["h-11", "overflow-x-auto", "overflow-y-hidden", "whitespace-nowrap"]),
+    );
+    expect(markup).not.toMatch(/flex-wrap|line-clamp|whitespace-normal/);
+    expect(markup).toMatch(/<h2[^>]*class="sr-only"[^>]*>Where to watch<\/h2>/);
+  });
+
+  it("holds a grey logo and a grey bar while it loads, and is named for a screen reader", () => {
+    const markup = line({ kind: "loading" });
+
+    expect(count(markup, /pending-bar/g)).toBe(2);
+    expect(markup).toMatch(/<div role="status"[^>]*><span class="sr-only">Where to watch<\/span>/);
+    expect(markup).not.toContain("Watch on");
+  });
+
+  it("says it is not streaming only where nothing is listed at all", () => {
+    expect(services(0)).toContain("Not streaming in Canada");
+    expect(services(0)).not.toContain("Rent or buy only");
+    expect(line(answer(0, true))).toContain("Rent or buy only");
+    expect(line(answer(0, true))).not.toContain("Not streaming");
+    for (const markup of [services(0), line(answer(0, true))]) {
+      expect(markup).not.toContain("Watch on");
+      expect(markup).not.toContain("<li");
+      expect(markup).not.toContain("<button");
+    }
+  });
+
+  it("says nothing of renting or buying beside a service", () => {
+    const markup = line(answer(1, true));
+
+    expect(markup).toContain("Service 1");
+    expect(markup).not.toContain("Rent or buy only");
   });
 
   it.each([
@@ -113,6 +175,7 @@ describe("where to watch", () => {
   ])("shows $shown of $total services", ({ total, shown, more }) => {
     const markup = services(total);
 
+    expect(markup).toContain(">Watch on<");
     expect(images(markup)).toHaveLength(shown);
     images(markup).forEach((img, i) => {
       expect(img).toContain(`src="https://image.tmdb.org/t/p/w92/logo${i}.jpg"`);
@@ -122,7 +185,6 @@ describe("where to watch", () => {
     });
     expect(markup).toContain(`Service ${shown}`);
     expect(markup).not.toContain(`Service ${shown + 1}`);
-    expect(markup).toContain(SOURCE);
     if (more === null) expect(markup).not.toContain("<button");
     else expect(markup).toMatch(new RegExp(`<button[^>]*>${more}</button>`));
   });
@@ -135,5 +197,49 @@ describe("where to watch", () => {
     expect(count(first, /<span/g)).toBe(1);
     expect(second).toContain("<img");
     expect(count(second, /<span/g)).toBe(2);
+  });
+
+  /** A failed read never looks like an answer (`AGENTS.md`). */
+  it("says it did not load, with the sign, Try again and the reference, and no answer", () => {
+    const reference = "b".repeat(32);
+    const markup = line({ kind: "failed", reference });
+
+    const order = [
+      "data-warning-sign",
+      WHERE_TO_WATCH_FAILURE,
+      "Try again",
+      `Reference ${reference}`,
+    ].map((piece) => markup.indexOf(piece));
+    expect(order.every((at) => at > -1)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(markup).toContain(ERROR_RECOVERY_COMPACT);
+    expect(markup).not.toMatch(/Not streaming|Rent or buy|Watch on/);
+    expect(line({ kind: "failed", reference: null })).not.toContain("Reference");
+  });
+});
+
+describe("the credit for where to watch", () => {
+  it("names the region and JustWatch", () => {
+    expect(renderToStaticMarkup(createElement(WatchCredit))).toContain(
+      "Where to watch is for Canada, from JustWatch.",
+    );
+  });
+});
+
+describe("the cast's heading and row", () => {
+  const credit = { crew, cast: castOf(() => null) };
+
+  it("is headed Cast only when there is no crew to name", () => {
+    expect(castHeading(credit)).toBe("Cast & crew");
+    expect(castHeading({ ...credit, crew: [] })).toBe("Cast");
+    expect(castHeading({ crew: [], cast: [] })).toBe("Cast");
+    expect(castHeading({ crew, cast: [] })).toBe("Cast & crew");
+  });
+
+  it("is a list from lg for a show, and a wrapping row for a film", () => {
+    expect(cast(credit, "show")).toContain("lg:block");
+    expect(cast(credit, "show")).not.toContain("lg:flex-wrap");
+    expect(cast(credit, "film")).toContain("lg:flex-wrap");
+    expect(cast(credit, "film")).not.toMatch(/lg:block|lg:w-auto|lg:h-14/);
   });
 });

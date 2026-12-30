@@ -151,7 +151,10 @@ async function answer(kind, id, rest, signal) {
   }
 
   if (read === "credits") {
-    return Response.json({ cast, crew: choices.crew === false ? [] : crew });
+    return Response.json({
+      cast: choices.cast === false ? [] : cast,
+      crew: choices.crew === false ? [] : crew,
+    });
   }
   if (read === "providers") return Response.json(providers(choices));
   return Response.json(details(kind, id, choices));

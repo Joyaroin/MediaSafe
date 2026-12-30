@@ -8,6 +8,7 @@ import {
 } from "@/app/(signed-in)/library/live-title-facts-streamed";
 import { titlePageMetaLine } from "@/app/(signed-in)/library/title-meta-line";
 import { BackBar } from "@/app/(signed-in)/back-bar";
+import { WatchCredit } from "@/app/(signed-in)/library/title-credits";
 import { TitleHero } from "@/app/(signed-in)/library/title-hero";
 import { TmdbAttribution } from "@/app/tmdb-attribution";
 import { cachedFindUnownedTitleDetail } from "@/cache/borrowed-facts";
@@ -127,6 +128,7 @@ export async function UnownedTitleBody({
 
           <div className="flex min-w-0 flex-col gap-2">
             <CastStreamed userId={userId} kind={detail.kind} tmdbId={detail.tmdbId} />
+            <WatchCredit />
           </div>
         </div>
       </div>
