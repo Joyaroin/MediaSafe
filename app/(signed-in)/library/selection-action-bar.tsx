@@ -23,6 +23,7 @@ import {
 } from "@/errors/recovery-buttons";
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromRead } from "@/errors/signed-out";
 import { useBulkSelection, useBulkSelectionView } from "./bulk-selection-context";
 
 /**
@@ -321,6 +322,7 @@ async function readLists(): Promise<ListsForPickerOutcome> {
   try {
     return await listsForPickerAction();
   } catch (error) {
+    rethrowFromRead(error);
     return {
       ok: false,
       reference: referenceFor(error, { surface: "bulk-add-to-list" }),

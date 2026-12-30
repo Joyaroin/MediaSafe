@@ -1,3 +1,5 @@
+import { LostChangeToast } from "@/errors/lost-change-toast";
+
 import { PathnameMemory } from "../previous-pathname";
 import { ScreenChangePresses } from "../screen-change-presses";
 import { Sidebar } from "../sidebar";
@@ -95,6 +97,7 @@ export default function SignedInLayout({
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-[1800px] flex-col pb-[var(--tab-bar-height)] lg:flex-row lg:pb-0">
       <PathnameMemory />
+      <LostChangeToast />
       <ScreenChangePresses />
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col pt-3 lg:pt-0">{children}</div>

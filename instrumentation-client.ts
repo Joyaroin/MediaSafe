@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 
 import { announceScreenChange } from "./app/screen-change";
+import { sentryFilter } from "./errors/sentry-filter";
 
 /**
  * Sentry in the browser, initialised before the app becomes interactive.
@@ -22,6 +23,7 @@ Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
   tracesSampleRate: 0,
   sendDefaultPii: false,
+  ...sentryFilter,
 });
 
 /** Every navigation, as it starts: Sentry's breadcrumb, then which way the screen moves

@@ -2,6 +2,7 @@
 
 import { PRIMARY_BUTTON } from "@/app/buttons";
 import type { ListSummary } from "@/db/access";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { createListAction } from "./actions";
 import { ListNameForm } from "./list-name-form";
 
@@ -13,11 +14,10 @@ import { ListNameForm } from "./list-name-form";
  * The field, the duplicate-name message and the optimistic write are `list-name-form.tsx`
  * — issue #147's *Add to list* dialog needs the identical interaction to name a list from
  * title detail, and this is the caller that fixed the shared shape's two per-caller
- * questions first: the write is `createListAction` (unwrapped — this screen has always
- * let a transport failure surface as an unhandled rejection rather than the toast's
- * `"failed"` path, and this refactor preserves that rather than widening it), and the
- * toast, on loss, names the list itself — `(name) => name` — because there is no other
- * title on this screen for it to name instead.
+ * questions first: the write is `createListAction` (a transport failure is thrown on: this
+ * screen has always let it surface as an unhandled rejection rather than the toast's
+ * `"failed"` path), and the toast, on loss, names the list itself — `(name) => name` —
+ * because there is no other title on this screen for it to name instead.
  *
  * ── The filled button, once it is armed ──────────────────────────────────────────────
  *
@@ -41,7 +41,12 @@ export function CreateListForm({
       pendingLabel="Creating"
       submitClassName={PRIMARY_BUTTON}
       toastTitle={(name) => name}
-      submit={createListAction}
+      submit={(name) =>
+        createListAction(name).catch((error: unknown) => {
+          rethrowFromWrite(error);
+          throw error;
+        })
+      }
       onCreated={onCreated}
     />
   );

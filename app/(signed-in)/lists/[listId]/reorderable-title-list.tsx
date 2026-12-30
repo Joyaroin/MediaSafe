@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { reorderListAction, type ReorderListOutcome } from "@/app/(signed-in)/lists/actions";
 import type { ListDetailTitleRow } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { DragHandleIcon } from "./drag-handle-icon";
 import { ListTitleRow } from "./list-title-row";
@@ -326,6 +327,7 @@ export async function attemptReorder(
   try {
     return await reorderListAction(listId, titleId, newPosition);
   } catch (error) {
+    rethrowFromWrite(error);
     return { ok: false, reference: referenceFor(error, { surface: "lists" }) };
   }
 }

@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { referenceFor } from "@/errors/reference";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import {
   addToLibraryAction,
   markSeenAllAction,
@@ -43,6 +44,7 @@ export function useCatalogueAdd(result: MarkedResult): {
         try {
           return await addToLibraryAction(result.kind, result.tmdbId);
         } catch (error) {
+          rethrowFromWrite(error);
           return { ok: false, reference: referenceFor(error, { surface: "search-add" }) };
         }
       },
@@ -50,6 +52,7 @@ export function useCatalogueAdd(result: MarkedResult): {
         try {
           return await markSeenAllAction(libraryEntryId, sourceKey);
         } catch (error) {
+          rethrowFromWrite(error);
           return { ok: false, reference: referenceFor(error, { surface: "search-seen-all" }) };
         }
       },
@@ -57,6 +60,7 @@ export function useCatalogueAdd(result: MarkedResult): {
         try {
           return await undoSeenAllAction(libraryEntryId, sourceKey);
         } catch (error) {
+          rethrowFromWrite(error);
           return {
             ok: false,
             reference: referenceFor(error, { surface: "search-undo-seen-all" }),

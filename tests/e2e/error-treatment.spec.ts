@@ -1,13 +1,20 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Cookie, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/neon-serverless";
 
-import { createPool, requireDatabaseUrl } from "@/db/driver";
 import * as schema from "@/db/schema";
 
+import {
+  LOST_CHANGE,
+  endSessions,
+  expectSignIn,
+  seen,
+  signIn,
+  watchPage,
+  withDb,
+} from "./support/ended-session";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
@@ -380,33 +387,10 @@ test("a failed sign-out has all three cues, above a button that does not change"
 /** Only stops a hang: a chunk of the import is 25 TMDB lookups. */
 const WIDE = 90_000;
 
-async function signIn(page: Page, options?: Parameters<typeof seedFixtureSession>[0]) {
-  const session = await seedFixtureSession(options);
-  await page.context().clearCookies();
-  await page.context().addCookies(toStorageState(session).cookies as Cookie[]);
-  return session.userId;
-}
-
-async function withDb<T>(run: (db: ReturnType<typeof drizzle<typeof schema>>) => Promise<T>) {
-  const pool = createPool(requireDatabaseUrl());
-  try {
-    return await run(drizzle(pool, { schema }));
-  } finally {
-    await pool.end();
-  }
-}
-
 const answeredAt = (userId: string) =>
   withDb(async (db) => {
     const [row] = await db.select().from(schema.user).where(eq(schema.user.id, userId));
     return row!.importOfferAnsweredAt;
-  });
-
-/** The session row goes and the browser keeps its cookie: what an expired session is. */
-const endSessions = (userId: string) =>
-  withDb(async (db) => {
-    const gone = await db.delete(schema.session).where(eq(schema.session.userId, userId)).returning();
-    expect(gone).toHaveLength(1);
   });
 
 /** What this account holds, one item per row, so a row written twice shows. */
@@ -449,39 +433,6 @@ async function holdAction(page: Page) {
   const arrived = new Promise<Route>((resolve) => (held = resolve));
   await onActions(page, (route) => held(route));
   return { arrived };
-}
-
-/**
- * Records what the page hands to Sentry, and whether `failure` was ever on screen. Whether
- * there is a DSN is set here, not left to `.env`: without one nothing is reported at all.
- */
-async function watchPage(page: Page, failure: string, { dsn = true } = {}) {
-  await page.evaluate(({ failure, dsn }) => {
-    const seen = { reports: [] as string[], failure: false };
-    Object.assign(window, { seen });
-
-    type Client = {
-      getDsn: () => object | undefined;
-      captureException: (error: unknown) => string;
-    };
-    type Carrier = { defaultCurrentScope: { getClient: () => Client } };
-    const sentry = (window as unknown as { __SENTRY__: Record<string, unknown> }).__SENTRY__;
-    const client = (sentry[sentry.version as string] as Carrier).defaultCurrentScope.getClient();
-    client.getDsn = () => (dsn ? {} : undefined);
-    client.captureException = (error) => String(seen.reports.push(String(error)));
-
-    new MutationObserver(() => {
-      if (document.body.textContent?.includes(failure)) seen.failure = true;
-    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
-  }, { failure, dsn });
-}
-
-const seen = (page: Page) =>
-  page.evaluate(() => (window as unknown as { seen: { reports: string[]; failure: boolean } }).seen);
-
-async function expectSignIn(page: Page) {
-  await expect(page).toHaveURL(/\/sign-in$/);
-  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
 }
 
 const WELCOME_FAILURE = "That did not go through";
@@ -614,6 +565,7 @@ test("Welcome: a session the server has ended goes to sign-in, with no failure a
   await bring.click();
 
   await expectSignIn(page);
+  await expect(page.getByText(LOST_CHANGE)).toBeVisible();
   expect(await seen(page)).toEqual({ reports: [], failure: false });
 });
 
@@ -798,6 +750,7 @@ test("Import: a session the server has ended goes to sign-in, with no failure an
 
   await expect(page).toHaveURL(/\/sign-in$/, { timeout: WIDE });
   await expectSignIn(page);
+  await expect(page.getByText(LOST_CHANGE)).toBeVisible();
   expect(await seen(page)).toEqual({ reports: [], failure: false });
   expect((await written(userId)).entries).toHaveLength(1);
 });
