@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 
 import { DESTRUCTIVE_BUTTON_COMPACT, DIALOG_FRAME, PLAIN_BUTTON } from "@/app/buttons";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
+import { rethrowFromWrite } from "@/errors/signed-out";
 import { deleteListAction } from "./actions";
 import { formatTitleCount } from "./title-count";
 
@@ -54,7 +55,10 @@ export function DeleteListDialog({
   async function confirm(): Promise<void> {
     setInFlight(true);
 
-    const outcome = await deleteListAction(listId);
+    const outcome = await deleteListAction(listId).catch((error: unknown) => {
+      rethrowFromWrite(error);
+      throw error;
+    });
 
     if (outcome.ok) {
       raised.current?.resolve();
