@@ -497,6 +497,9 @@ test("one picture file is asked for, never two, and a failed one leaves the titl
     [390, `/t/p/w780${WIDE}`],
     [1360, `/t/p/w1280${WIDE}`],
   ] as const) {
+    /* Off the screen before the window is resized: a card already drawn would ask for the
+       other width's file as it changes. */
+    await page.goto("about:blank");
     asked.length = 0;
     await page.setViewportSize({ width, height: 844 });
     await open(page, who);
