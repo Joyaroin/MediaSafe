@@ -299,6 +299,7 @@ describe("what Settings reads for the signed-in reader", () => {
     }
 
     expect((await reading) === reader.feed).toBe(true);
+    expect(spy).toHaveBeenCalled();
     // The limit only stops a hang.
   }, 60_000);
 });
