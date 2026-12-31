@@ -54,7 +54,7 @@ function watch(request: Promise<Response>) {
 /** Longer than several of the stand-in's looks at a held read. */
 const aWhile = () => new Promise((done) => setTimeout(done, 150));
 
-it("passes every request outside its ids on, as it was given", async () => {
+it("passes on as it was given all but where to watch and its own ids' titles", async () => {
   const title = tmdb.title();
   const init = { headers: { Accept: "application/json" } };
   const outside = [
@@ -70,6 +70,19 @@ it("passes every request outside its ids on, as it was given", async () => {
 
   expect(real.mock.calls).toEqual(outside.map((url) => [url, init]));
   expect(real.mock.calls.every(([, given]) => given === init)).toBe(true);
+});
+
+it("says nowhere for a title no test made, low id or high, and passes nothing on", async () => {
+  // The high one is over every id `tmdb` draws, so no test running can have made it.
+  for (const tmdbId of [550, 2_100_000_001]) {
+    for (const kind of ["movie", "tv"]) {
+      const response = await ask(`/${kind}/${tmdbId}/watch/providers`);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ results: {} });
+    }
+  }
+  expect(real).not.toHaveBeenCalled();
 });
 
 it("answers a film and a show in the shapes the app reads", async () => {

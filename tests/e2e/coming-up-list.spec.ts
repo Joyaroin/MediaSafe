@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
 import { readerDay } from "@/app/(signed-in)/up-next/upcoming-grouping";
@@ -10,6 +10,7 @@ import { createPool, requireDatabaseUrl } from "@/db/driver";
 import * as schema from "@/db/schema";
 
 import { seedFixtureSession } from "./support/fixture-session";
+import { test } from "./support/slow-read";
 import { toStorageState } from "./support/storage-state";
 
 /**
@@ -32,8 +33,12 @@ function dayAhead(ahead: number): string {
   return readerDay("UTC", new Date(Date.now() + ahead * 86_400_000));
 }
 
+/** The account `beforeAll` seeds. */
+let reader = "";
+
 test.beforeAll(async () => {
   const session = await seedFixtureSession();
+  reader = session.userId;
   const userId = session.userId;
   const pool = createPool(requireDatabaseUrl());
   const db = drizzle(pool, { schema });
@@ -213,30 +218,20 @@ for (const viewport of [
 ]) {
   test(`a slow read shows a loading screen in the list's shape, at ${viewport.width}`, async ({
     page,
+    slowRead,
   }) => {
     await page.setViewportSize(viewport);
-    let answer!: () => void;
-    const answered = new Promise<void>((resolve) => (answer = resolve));
-    let held = 0;
-    await page.route("**/coming-up**", async (route) => {
-      const headers = route.request().headers();
-      if (headers["rsc"] === "1" && !headers["next-router-prefetch"]) {
-        held += 1;
-        await answered;
-      }
-      await route.continue();
-    });
-
     await page.goto("/up-next");
+    const read = slowRead(reader, "/coming-up");
     await page.locator('a[href="/coming-up"]').filter({ visible: true }).first().click();
 
     const waiting = page.getByRole("status").filter({ hasText: "Reading" });
     await expect(waiting).toBeVisible(PATIENCE);
-    expect(held).toBeGreaterThan(0);
+    await read.reached();
     await expect(rows(page)).toHaveCount(0);
     const skeleton = await across(waiting.locator("li span.aspect-\\[2\\/3\\]").first());
 
-    answer();
+    await read.release();
     await expect(rows(page).first()).toBeVisible(PATIENCE);
     await expect(waiting).toHaveCount(0);
     // The row's own entrance may still be moving it down; across, it is where it stays.

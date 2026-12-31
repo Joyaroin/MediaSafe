@@ -1,10 +1,11 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Cookie, type Page } from "@playwright/test";
 
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
+import { test } from "./support/slow-read";
 import { toStorageState } from "./support/storage-state";
 
 /**
@@ -32,9 +33,9 @@ import { toStorageState } from "./support/storage-state";
  * Tonight, which fades in a window of any width; its name paints only once the read has
  * completed.
  *
- * The slow case goes from Tonight to the Library and reads that the bars show.
- * The fixture account there carries no library entries, so `/library` resolves to
- * `EmptyLibrary` ("Your library is empty").
+ * The slow case goes from Tonight to the Library with the server's read held
+ * (`support/slow-read.ts`) until the bars have shown. Its account carries no library
+ * entries, so `/library` resolves to `EmptyLibrary` ("Your library is empty").
  */
 
 declare global {
@@ -58,47 +59,6 @@ async function watchForRevealedPending(page: Page): Promise<void> {
       },
       true,
     );
-  });
-}
-
-/**
- * Delays the client-side navigation fetch to `/library` — the `rsc` header Next's own
- * router sends (`node_modules/next/dist/client/components/app-router-headers.js`) — well
- * past `--dur-pending-hold` (300ms), without touching a single line of application code.
- *
- * ── Scoped to `/library`, not every request ───────────────────────────────────────────
- *
- * The sidebar carries five other destinations, each prefetched the moment `/up-next`
- * mounts. A first version of this delayed every `rsc` request, on the reasoning that
- * only `/library`'s traffic matters — which is true of what the assertion reads, but not
- * of what shares the wire with it: `next start` serves HTTP/1.1, capped at six
- * connections per origin in Chromium, and holding five unrelated prefetches open for
- * `delayMs` each was enough to queue the one request this test actually cares about
- * behind them. Narrowing the route to `/library` leaves that traffic to resolve at its
- * own speed and delays only the fetch under test.
- *
- * ── The prefetch is left alone; only the click's own fetch is delayed ────────────────
- *
- * `next-router-prefetch` marks the background request the sidebar link fires the moment
- * it enters the viewport, carrying the static shell up to and including `loading.tsx` for
- * a `force-dynamic` route — it is what lets the router paint the pending state the
- * instant a click resolves a distinct segment, before any dynamic data has come back at
- * all. A first version of this delayed that request too, on the same header both share
- * (`rsc: 1`), and the effect was not "the pending state also arrives 600ms late" — it was
- * that the router had nothing telling it there was a boundary to paint until *something*
- * came back, so the pending state's own appearance moved with the delay instead of
- * staying pinned to the click, and the two sometimes closed on the hold window from the
- * same side. Leaving the prefetch to resolve at its own (fast, local) speed and delaying
- * only the request that carries no `next-router-prefetch` header reproduces what a slow
- * connection actually looks like: the shell is ready immediately, the data is not.
- */
-async function delayClientNavigations(page: Page, delayMs: number): Promise<void> {
-  await page.route("**/library**", async (route) => {
-    const headers = route.request().headers();
-    if (headers["rsc"] === "1" && !headers["next-router-prefetch"]) {
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-    }
-    await route.continue();
   });
 }
 
@@ -137,17 +97,24 @@ test.describe("a navigation with no slide", () => {
   });
 });
 
-test("a navigation slower than the delay does show the pending state", async ({ page }) => {
-  // Slower than --dur-pending-hold's 300ms by a wide margin, so the assertion below is
-  // never a race against CI's own variance.
-  await delayClientNavigations(page, 1000);
+test("a navigation slower than the delay does show the pending state", async ({
+  page,
+  context,
+  slowRead,
+}) => {
+  /* Its own account, with nothing in its library. */
+  const reader = await seedFixtureSession();
+  await context.clearCookies();
+  await context.addCookies(toStorageState(reader).cookies as Cookie[]);
 
   await page.goto("/up-next");
   await watchForRevealedPending(page);
 
   await page.waitForLoadState("networkidle");
+  const read = slowRead(reader.userId, "/library");
   await libraryLink(page).click();
+  /* Held until the bars have shown, so no machine's speed is in it. */
+  await expect.poll(() => page.evaluate(() => window.__pendingRevealed)).toBe(true);
+  await read.release();
   await expect(emptyLibraryMarker(page)).toBeVisible({ timeout: 10_000 });
-
-  expect(await page.evaluate(() => window.__pendingRevealed)).toBe(true);
 });

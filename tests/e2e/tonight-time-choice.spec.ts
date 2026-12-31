@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
+import { expect, type BrowserContext, type Page, type Route } from "@playwright/test";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
@@ -11,6 +11,7 @@ import * as schema from "@/db/schema";
 import { seedFilm } from "./support/fixture-film";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
+import { test } from "./support/slow-read";
 import { toStorageState } from "./support/storage-state";
 
 /**
@@ -70,7 +71,7 @@ async function signIn(context: BrowserContext, films = 1) {
   const fresh = await show(session.userId, `Fresh ${unique}`, 5, [50, 50], []);
   const film = films === 0 ? null : await seedFilm(session.userId);
   await context.addCookies(toStorageState(session).cookies as never);
-  return { long, short, falls, half, fresh, film: film! };
+  return { userId: session.userId, long, short, falls, half, fresh, film: film! };
 }
 
 async function pictures(page: Page) {
@@ -544,20 +545,15 @@ for (const colorScheme of ["light", "dark"] as const) {
 test("the loading screen holds the choices' place, so the card arrives where its place was", async ({
   page,
   context,
+  slowRead,
 }) => {
-  await signIn(context);
+  const { userId } = await signIn(context);
   await pictures(page);
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
-    let answer!: () => void;
-    const answered = new Promise<void>((resolve) => (answer = resolve));
-    await page.route("**/up-next**", async (route) => {
-      const headers = route.request().headers();
-      if (headers["rsc"] === "1" && !headers["next-router-prefetch"]) await answered;
-      await route.continue();
-    });
     await page.goto("/library");
     await page.waitForLoadState("networkidle");
+    const read = slowRead(userId, "/up-next");
     await page.getByRole("link", { name: "Tonight" }).filter({ visible: true }).click();
     const loading = page.locator("main .pending-card").filter({ visible: true });
     await expect(loading).toHaveCount(1);
@@ -584,7 +580,7 @@ test("the loading screen holds the choices' place, so the card arrives where its
       await page.waitForTimeout(800);
       await picture(page, `loading-${width}`);
     }
-    answer();
+    await read.release();
     await expect(loading).toHaveCount(0);
     await expect(card(page)).toHaveCount(1);
     /* The page arrives with a fade that moves nothing by more than this. */
@@ -592,7 +588,6 @@ test("the loading screen holds the choices' place, so the card arrives where its
     await expect
       .poll(() => parts("[data-time-choice] > [role=group]"), { message: `the choices, ${width} wide` })
       .toEqual(waiting);
-    await page.unroute("**/up-next**");
   }
 });
 

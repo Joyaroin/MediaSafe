@@ -3,7 +3,7 @@ import path from "node:path";
 
 import {
   expect,
-  test,
+  
   webkit,
   type Browser,
   type Cookie,
@@ -18,6 +18,7 @@ import * as schema from "@/db/schema";
 
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
+import { test } from "./support/slow-read";
 import { toStorageState } from "./support/storage-state";
 import {
   drawnStrength,
@@ -55,9 +56,11 @@ declare global {
 
 let show: SeededTitle;
 let listId: string;
+let reader: string;
 
 test.beforeAll(async () => {
   const session = await seedFixtureSession();
+  reader = session.userId;
   show = await seedShowWithSeason(session.userId, { episodes: 3, watched: [1] });
   // Seeded before any page is read: the account's lists are cached from the first read on.
   await onDatabase(async (db) => {
@@ -173,18 +176,6 @@ function watchNetwork(page: Page): { quiet(): Promise<void> } {
   };
 }
 
-/** Holds back the answer to Coming up's own read, until the returned function is called. */
-async function holdComingUp(page: Page): Promise<() => void> {
-  let answer!: () => void;
-  const answered = new Promise<void>((resolve) => (answer = resolve));
-  await page.route("**/coming-up**", async (route) => {
-    const headers = route.request().headers();
-    if (headers["rsc"] === "1" && !headers["next-router-prefetch"]) await answered;
-    await route.continue();
-  });
-  return answer;
-}
-
 test("the navigation's motion begins against the press, not hundreds of milliseconds later", async ({
   page,
 }) => {
@@ -296,9 +287,12 @@ test("from `lg:` nothing slides: every change of screen is the fade, over its ow
   );
 });
 
-test("from `lg:` a slow read's loading screen fades in and keeps its hold", async ({ page }) => {
-  const answer = await holdComingUp(page);
+test("from `lg:` a slow read's loading screen fades in and keeps its hold", async ({
+  page,
+  slowRead,
+}) => {
   await open(page, "/up-next");
+  const read = slowRead(reader, "/coming-up");
   const hold = await duration(page, "--dur-pending-hold");
 
   await freezeTransition(page, { atMs: 0 });
@@ -313,7 +307,7 @@ test("from `lg:` a slow read's loading screen fades in and keeps its hold", asyn
   await releaseTransition(page);
   await settled(page, { loading: true });
 
-  answer();
+  await read.release();
   await expect(loading).toHaveCount(0);
 });
 
@@ -446,6 +440,7 @@ for (const screen of [
   test(`${screen.name} a loading screen behind the app's back button ${loads}`, async ({
     page,
     context,
+    slowRead,
   }) => {
     // Its own account: this marks an episode, which the other tests' Tonight must not see.
     const session = await seedFixtureSession();
@@ -456,21 +451,8 @@ for (const screen of [
 
     let answerWrite!: () => void;
     const written = new Promise<void>((resolve) => (answerWrite = resolve));
-    let answerRead!: () => void;
-    const read = new Promise<void>((resolve) => (answerRead = resolve));
-    let holdYou = false;
     await page.route("**/*", async (route) => {
-      const request = route.request();
-      const headers = request.headers();
-      if (headers["next-action"]) await written;
-      else if (
-        holdYou &&
-        headers["rsc"] === "1" &&
-        !headers["next-router-prefetch"] &&
-        new URL(request.url()).pathname === "/you"
-      ) {
-        await read;
-      }
+      if (route.request().headers()["next-action"]) await written;
       await route.continue();
     });
     const network = watchNetwork(page);
@@ -501,7 +483,7 @@ for (const screen of [
     await again;
     await network.quiet();
 
-    holdYou = true;
+    const read = slowRead(session.userId, "/you");
     await freezeTransition(page, { atMs: 0 });
     await backButton(page, "You").click();
     await waitForFrozen(page);
@@ -517,7 +499,7 @@ for (const screen of [
     await releaseTransition(page);
     await settled(page, { loading: true });
 
-    answerRead();
+    await read.release();
     await expect(loading).toHaveCount(0);
     await expect(heading(page, YOU)).toBeVisible();
   });
@@ -559,10 +541,11 @@ test("opening a title and leaving it, by its button or a tab, is a fade", async 
 
 test("a slow read slides its loading screen in, drawn from the first frame, and fades the page in", async ({
   page,
+  slowRead,
 }) => {
   await page.setViewportSize(PHONE);
-  const answer = await holdComingUp(page);
   await open(page, "/up-next");
+  const read = slowRead(reader, "/coming-up");
 
   await freezeTransition(page, { atMs: 0 });
   await barLink(page, "/coming-up").click();
@@ -579,7 +562,7 @@ test("a slow read slides its loading screen in, drawn from the first frame, and 
   await settled(page, { loading: true });
 
   await freezeTransition(page, { atMs: 0 });
-  answer();
+  await read.release();
   await waitForFrozen(page);
   await expect(loading).toHaveCount(0);
   // The page arrives in place: nothing slides a second time.

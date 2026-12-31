@@ -1,9 +1,11 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { createElement } from "react";
+import { Children, createElement, isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { HeroPoster } from "@/app/(signed-in)/library/hero-poster";
+import { EagerImage } from "@/app/eager-image";
 import { Poster } from "@/app/poster";
 
 /**
@@ -140,5 +142,34 @@ describe("the poster morph's transition-name family", () => {
       const cites = retired.test(readFileSync(file, "utf8"));
       expect({ file: relative, cites }).toEqual({ file: relative, cites: false });
     }
+  });
+});
+
+/**
+ * Issue #838: React holds a screen change for an eager `<img>` with no `onLoad`. A tab's
+ * picture is drawn so that it doesn't; the title page's still does, because its poster grows
+ * out of the loading screen that wait draws (`tests/e2e/poster-morph.spec.ts`).
+ */
+describe("whether a screen change waits for a poster", () => {
+  /** The element `Poster` draws its picture with: `"img"`, or `EagerImage`. */
+  const drawnWith = (props: Parameters<typeof Poster>[0]) =>
+    Children.toArray((Poster(props) as ReactElement<{ children: React.ReactNode }>).props.children)
+      .filter(isValidElement)
+      .map((child) => child.type)[0];
+
+  const poster = { posterPath: "/x.jpg", width: 154, className: "", aboveFold: true };
+
+  it("doesn't for a tab's poster", () => {
+    expect(drawnWith(poster)).toBe(EagerImage);
+  });
+
+  it("does where the caller says so", () => {
+    expect(drawnWith({ ...poster, holdsScreenChange: true })).toBe("img");
+  });
+
+  it("does for the title page's poster", () => {
+    const box = HeroPoster({ posterPath: "/x.jpg" }) as ReactElement<{ children: ReactElement }>;
+    expect(box.props.children.type).toBe(Poster);
+    expect(drawnWith(box.props.children.props as Parameters<typeof Poster>[0])).toBe("img");
   });
 });

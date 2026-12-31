@@ -37,12 +37,10 @@ export default defineConfig({
   testMatch: "**/*.spec.ts",
   globalSetup: path.join(__dirname, "tests/e2e/global-setup.ts"),
   /**
-   * One worker, deliberately, small as this suite is today. The slow-navigation case
-   * (`pending-hold.spec.ts`) proves its property by racing a real wall-clock delay
-   * against `--dur-pending-hold`, and a second Chromium instance competing for the same
-   * CPU measurably widens that race — verified directly: flaked under three parallel
-   * workers on a loaded machine, thirty-for-thirty clean at one. A machine dedicated to
-   * this one job, running two tests, has nothing worth parallelising yet.
+   * One worker, deliberately. `pending-hold.spec.ts`'s fast case needs its page to arrive
+   * before `--dur-pending-hold`, and a second Chromium competing for the same CPU
+   * measurably widens that race: it flaked under three parallel workers on a loaded
+   * machine, and was thirty-for-thirty clean at one.
    */
   workers: 1,
   fullyParallel: false,
@@ -91,9 +89,10 @@ export default defineConfig({
    * from a previous run can never be what the suite measures.
    */
   webServer: {
-    // The server is given `fake-tmdb.mjs`'s answers for the titles a test makes up; its own
-    // head says which. `npm run start` alone gets it: the build is not given it.
-    command: `npm run build && NODE_OPTIONS="--import ./tests/e2e/support/fake-tmdb.mjs" npm run start -- -p ${PORT}`,
+    // The server is given `fake-tmdb.mjs`'s answers and `slow-read.mjs`'s holds; each file's
+    // own head says which.
+    // `npm run start` alone gets them: the build is not given them.
+    command: `npm run build && NODE_OPTIONS="--import ./tests/e2e/support/fake-tmdb.mjs --import ./tests/e2e/support/slow-read.mjs" npm run start -- -p ${PORT}`,
     url: ORIGIN,
     timeout: 180_000,
     reuseExistingServer: !process.env.CI,

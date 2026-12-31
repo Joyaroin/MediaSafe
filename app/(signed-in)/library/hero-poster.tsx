@@ -32,6 +32,7 @@ export function HeroPoster({
         className="w-full shadow-[0_24px_48px_rgb(0_0_0/0.35)] [--poster-radius:var(--radius-4)]"
         placeholderSrc={libraryEntryId === undefined ? null : carriedShownFor(libraryEntryId)}
         aboveFold
+        holdsScreenChange
       />
     </div>
   );
