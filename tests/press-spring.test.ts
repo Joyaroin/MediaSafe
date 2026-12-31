@@ -945,8 +945,6 @@ const PRESS_CALL_SITES: Readonly<Record<string, readonly Register[]>> = {
   "app/(signed-in)/search/where-up-to.tsx": ["control"],
   // The search field's ✕ — clears the query and keeps the focus in the field.
   "app/(signed-in)/search/search-surface.tsx": ["control"],
-  // *Undo* while an Up next card holds after a mark — a bare pill inside the card.
-  "app/(signed-in)/up-next/up-next-card.tsx": ["control"],
 
   // The phone tab bar — issue #295. Four 44px hit boxes rendered from one `<Link>`, so
   // one class string is four call sites, and they are controls rather than surfaces.
@@ -1060,7 +1058,6 @@ describe("every pressable call site declares a register or is deliberately left 
       "app/(signed-in)/search/search-surface.tsx",
       "app/(signed-in)/search/where-up-to.tsx",
       "app/(signed-in)/up-next/tonight-shelf.tsx",
-      "app/(signed-in)/up-next/up-next-card.tsx",
       "app/(signed-in)/up-next/up-next-episode-row.tsx",
       "app/tab-bar.tsx",
     ]);
