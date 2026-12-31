@@ -25,8 +25,9 @@ test.use({ storageState: { cookies: [], origins: [] } });
 const DAY = 24 * 60 * 60 * 1000;
 const SHEET = process.env.TONIGHT_DATES_SHEET;
 const PHONE = { width: 390, height: 844 };
+/** One word wider than the row, then more words than two lines hold. */
 const LONG =
-  "The Extraordinarily Long-Winded Adventures of Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch";
+  "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch: the Extraordinarily Long-Winded Adventures";
 
 /** A date on Tonight: a show caught up with more to air, or a film not yet out. */
 interface Dated {
@@ -147,6 +148,14 @@ const card = (page: Page) => page.locator("[data-featured]").filter({ visible: t
 
 const box = async (target: Locator) => (await target.boundingBox())!;
 
+/** The shelf as far as it is drawn: its track keeps empty room under the posters, for a ring
+ *  and a shadow, which what follows it stands in. */
+async function shelfDrawn(page: Page) {
+  const all = await box(shelf(page));
+  const posters = await box(shelf(page).getByRole("listitem").first());
+  return { ...all, height: posters.y + posters.height - all.y };
+}
+
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -172,10 +181,13 @@ test("on a phone it is after the last list, five dates, and All dates goes to th
   await expect(comingUp(page)).not.toContainText("The Far One");
   await settled(page);
 
-  // The setup: the lists are there to be after.
-  await expect(keepWatching(page).getByRole("listitem")).toHaveCount(2);
+  // The setup: the lists are there to be after. The show airing today is in one of them too,
+  // which is meant: it can be watched tonight, and it has a date.
+  await expect(keepWatching(page).getByRole("listitem")).toHaveCount(3);
+  await expect(keepWatching(page)).toContainText("Match of the Day");
+  await expect(comingUp(page)).toContainText("Match of the Day");
   await expect(shelf(page).getByRole("listitem")).toHaveCount(2);
-  const last = await box(shelf(page));
+  const last = await shelfDrawn(page);
   const dates = await box(comingUp(page));
   expect(dates.y).toBeGreaterThanOrEqual(last.y + last.height);
   expect(await sideways(page)).toBe(0);
@@ -195,9 +207,12 @@ for (const width of [1024, 1280, 1360]) {
     await expect(comingUp(page).getByRole("listitem")).toHaveCount(5);
     await settled(page);
 
-    const parts = [card(page), keepWatching(page), shelf(page), comingUp(page)];
-    const boxes = [];
-    for (const part of parts) boxes.push(await box(part));
+    const boxes = [
+      await box(card(page)),
+      await box(keepWatching(page)),
+      await shelfDrawn(page),
+      await box(comingUp(page)),
+    ];
     const [pick, , last, dates] = boxes;
     if (width < 1280) {
       expect(dates.y).toBeGreaterThanOrEqual(last.y + last.height);
@@ -347,7 +362,8 @@ const PICTURES: readonly [string, Parameters<typeof signIn>[1]][] = [
     "long",
     { dated: [{ name: LONG, ahead: [1, 1, 8] }, { name: "Anora", film: true, ahead: [2] }] },
   ],
-  ["empty", { lists: false, dated: SIX.slice(0, 3) }],
+  // Nothing has aired that isn't watched: the first of the six airs today.
+  ["empty", { lists: false, dated: SIX.slice(1, 3) }],
 ];
 
 test("pictures of Coming up on Tonight", async ({ page, context }) => {
@@ -374,6 +390,8 @@ test("pictures of Coming up on Tonight", async ({ page, context }) => {
         await page.setViewportSize(size);
         await page.goto("/up-next");
         await expect(comingUp(page)).toBeVisible();
+        const nothing = page.getByRole("heading", { name: "Nothing queued for tonight" });
+        await expect(nothing).toHaveCount(state === "empty" ? 1 : 0);
         await page.waitForLoadState("networkidle");
         await settled(page);
         // A phone's dates are at the foot.
