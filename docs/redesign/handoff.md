@@ -19,8 +19,10 @@ of it is there.
 - **Coming up:** one list of episodes and films by date.
 - **Start something new:** films and shows on one shelf of posters without ticks, in place of the
   films' rows and the *Not started* group and its *See all*.
-- **Still to come from the spec:** the time choice, the rows' new look, *Not tonight*, Undo's place,
-  where to watch, the next dates, and on Coming up the calendar buttons.
+- **A row:** at least 92px, a 48px poster, the episode's length on its line, and one bar with
+  "1 of 10" for the season in place of the count.
+- **Still to come from the spec:** the time choice, *Not tonight*, Undo's place, where to watch, the
+  next dates, and on Coming up the calendar buttons.
 
 ## Replaced by #706
 

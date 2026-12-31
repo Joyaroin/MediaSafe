@@ -678,8 +678,9 @@ describe("the press answers the gesture the product is built around", () => {
   it("moves the checkmark and not the up-next row around it", () => {
     const source = codeOf(EPISODE_ROW);
 
-    // The row element is not itself pressable. Its classes are `ROW`
-    // (`up-next-card-styles.ts`), and the hold adds a wash and nothing else.
+    // The row element is not itself pressable. Its classes are `ROW`, shared with the
+    // loading screen's rows (`up-next-card-styles.ts`), and the hold adds a wash and
+    // nothing else.
     const row = codeOf("app/(signed-in)/up-next/up-next-card-styles.ts").match(
       /export const ROW =\s*"([^"]*)"/,
     );

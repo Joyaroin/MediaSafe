@@ -5,6 +5,7 @@ import * as m from "motion/react-m";
 import { useEffect, useRef, type Ref } from "react";
 
 import { PosterLink } from "@/app/(signed-in)/library/poster-link";
+import { lengthInWords } from "@/app/(signed-in)/library/title-meta-line";
 import {
   DrawnTick,
   RECORDING_GLYPH,
@@ -22,11 +23,12 @@ import { IN_FLIGHT } from "@/errors/recovery-buttons";
 import {
   isPendingEntry,
   type QueuedEpisode,
+  type TonightShow,
   type UpNextEntry,
   type UpNextPendingEntry,
   type UpNextRailEntry,
 } from "@/db/access";
-import { episodeCode, seasonCountInWords } from "./episode-card-line";
+import { episodeCode, rowLine, seasonCountInWords } from "./episode-card-line";
 import {
   finishesSomething,
   finishFactsFor,
@@ -35,7 +37,16 @@ import {
   WATCHED,
 } from "./finish-line";
 import { finishPulse, HeldControl, useHold } from "./up-next-card";
-import { ROW, ROW_POSTER, ROW_POSTER_WIDTH } from "./up-next-card-styles";
+import { RowSeasonBar } from "./row-season-bar";
+import { RowService } from "./row-service";
+import {
+  ROW,
+  ROW_LINE,
+  ROW_NAME,
+  ROW_POSTER,
+  ROW_POSTER_WIDTH,
+  ROW_PROGRESS,
+} from "./up-next-card-styles";
 import { useSwipeToMark } from "./use-swipe-to-mark";
 import {
   cardPicture,
@@ -50,23 +61,22 @@ import {
 /**
  * One row of Tonight's *Keep watching* and *Been a while* — Charcoal, issue #400 (handoff §6, §8.1).
  *
- * `up-next-episode-card.tsx` is where this content was worked out and its rules still
- * hold: the code line, the one count, the label that names the episode in full, the title's
- * poster rather than the episode's still (#320), no air date or runtime (#321).
+ * The label names the episode in full, and the picture is the title's poster rather than the
+ * episode's still (#320). No air date (#321).
  *
- * ── A row again, at the handoff's measure ────────────────────────────────────────────
+ * ── How long and how far — spec #722 §6, issue #769 ──────────────────────────────────
  *
- * `64px` (`68px` on a desktop), a `36` by `54` poster, the title at Row size, the code and
- * the episode's name on a Meta line under it, the tick at the end, a hairline between rows.
- * The UI overhaul's raised cards and the season bar on each poster go: the season's
- * progress is the pick's card's to show (`tonight-featured.tsx`), and a list of
- * cards each carrying a bar was seven bars saying one thing each.
+ * At least `92px` (`up-next-card-styles.ts`): a `48px` poster; the title; the code, the
+ * episode's name and its length on one line, where the name is cut and the length never is
+ * (`rowLine`); the season's bar with its count (`row-season-bar.tsx`), and on a *Keep
+ * watching* row the logo's place beside them (`row-service.tsx`); the tick at the end.
  *
  * ── The mark holds, then advances ────────────────────────────────────────────────────
  *
  * A press records the episode at once (`watch-marks.ts`, optimistic as ever), and the row
  * then **holds** on the episode it just recorded for `HOLD_MS`: washed, the tick filled and
- * drawn, *Undo* beside it with the ring draining round the tick. When the hold ends only
+ * drawn, *Undo* beside it with the ring draining round the tick. The bar and its count move
+ * at the press. When the hold ends
  * the episode line rolls to the next episode, or — if that was the last aired episode — the
  * row leaves. `useUpNextMark`'s `held` is the episode being held, and the store's own
  * `marking` phase is the hold: nothing new is stored.
@@ -92,10 +102,13 @@ import {
 export function UpNextEpisodeRow({
   entry,
   aboveFold = false,
+  service = false,
   ref,
 }: {
-  entry: UpNextEntry;
+  entry: TonightShow;
   aboveFold?: boolean;
+  /** A *Keep watching* row, which keeps the logo's place; *Been a while* rows have none. */
+  service?: boolean;
   /** `AnimatePresence`'s, so a leaving row can be lifted out of the flow as it closes. */
   ref?: Ref<HTMLLIElement>;
 }) {
@@ -106,6 +119,8 @@ export function UpNextEpisodeRow({
         entry={entry}
         code={episodeCode(entry.seasonNo, entry.episodeNo)}
         episodeName={entry.episodeName}
+        runtimeMins={entry.runtimeMins}
+        service={service}
         finish={null}
         held={false}
         picture={cardPicture(entry)}
@@ -117,7 +132,7 @@ export function UpNextEpisodeRow({
     );
   }
 
-  return <MarkableRow ref={ref} entry={entry} aboveFold={aboveFold} />;
+  return <MarkableRow ref={ref} entry={entry} aboveFold={aboveFold} service={service} />;
 }
 
 /**
@@ -174,10 +189,12 @@ export function pressWithPulse(entry: UpNextEntry, mark: UpNextMark): UpNextMark
 function MarkableRow({
   entry,
   aboveFold,
+  service,
   ref,
 }: {
-  entry: UpNextEntry;
+  entry: TonightShow;
   aboveFold: boolean;
+  service: boolean;
   ref?: Ref<HTMLLIElement>;
 }) {
   const mark = useUpNextMark(entry);
@@ -213,6 +230,8 @@ function MarkableRow({
       entry={entry}
       code={episodeCode(showing.seasonNo, showing.episodeNo)}
       episodeName={showing.episodeName}
+      runtimeMins={entry.queue.episodes[indexOf(entry, showing)].runtimeMins}
+      service={service}
       finish={line === WATCHED ? null : line}
       held={mark.held !== null}
       picture={mark.picture}
@@ -254,6 +273,8 @@ function RowBody({
   entry,
   code,
   episodeName,
+  runtimeMins,
+  service,
   finish,
   held,
   picture,
@@ -267,6 +288,10 @@ function RowBody({
   entry: UpNextEntry;
   code: string;
   episodeName: string | null;
+  /** The episode on the row's, through the hold too. */
+  runtimeMins: number | null;
+  /** Keeps the logo's place beside the count. */
+  service: boolean;
   /** The finish line (#367) the row says in place of the episode while it holds on a
    *  season's last episode, or `null`. */
   finish: string | null;
@@ -284,7 +309,16 @@ function RowBody({
   control: React.ReactNode;
   ref?: Ref<HTMLLIElement>;
 }) {
-  const label = `${entry.titleName} — ${code}${episodeName === null ? "" : `, ${episodeName}`}`;
+  const line = rowLine(code, episodeName, runtimeMins);
+  /* The whole line and the count, whatever is cut on screen. */
+  const label = [
+    `${entry.titleName} — ${code}`,
+    episodeName?.trim(),
+    lengthInWords(runtimeMins),
+    seasonCountInWords(progress),
+  ]
+    .filter(Boolean)
+    .join(", ");
   const link = useRef<HTMLAnchorElement>(null);
   useFlightOnLeave(link, leavesFor);
 
@@ -322,39 +356,42 @@ function RowBody({
         />
 
         <div className="min-w-0 flex-1">
-          <p className="truncate text-row font-semibold leading-tight text-text">
-            {entry.titleName}
-          </p>
+          <p className={`truncate text-text ${ROW_NAME}`}>{entry.titleName}</p>
 
           {/* The episode line rolls when it changes — the next episode after the hold, or the
               finish line in its place — so the row keeps its height and nothing else moves. */}
-          <Roll
-            rollKey={
-              finish ?? `${code}|${episodeName ?? ""}|${progress.watched}/${progress.released}`
-            }
-            className="mt-0.5 h-5"
-          >
-            {/* `h-5` and `leading-5` on both lines: the finish line is a size larger, and the
-                title above must not shift when it rolls in. */}
+          <Roll rollKey={finish ?? `${line.episode}|${line.length ?? ""}`} className={ROW_LINE}>
+            {/* `leading-5` on both lines: the finish line is a size larger, and the title
+                above must not shift when it rolls in. */}
             {finish !== null ? (
               <span className="finish-line block truncate text-row leading-5 text-text">
                 {finish}
               </span>
             ) : (
-              <span className="flex min-w-0 items-baseline gap-x-2 text-meta leading-5">
+              /* The name gives way first: it takes only what the length leaves. Where the
+                 length alone is wider than the words, as beside *Undo* at 320 with a large
+                 font, it goes to a line of its own, and wraps there rather than be cut. */
+              <span className="flex min-w-0 flex-wrap text-meta leading-5 text-dim">
                 {/* The code, then the episode's name where TMDB has one: an episode is
                     never referred to by number alone, and the code has said it once. */}
-                <span className="truncate text-dim">
-                  {episodeName === null ? code : `${code} · ${episodeName}`}
+                <span data-row-episode="" className="min-w-0 max-w-max grow basis-0 truncate">
+                  {line.episode}
                 </span>
-                {/* `data-numeric` is the tabular-figures hook. The season's count, the same
-                    unit as the featured slot's "N of M". */}
-                <span className="shrink-0 text-dim" data-numeric>
-                  {seasonCountInWords(progress)}
-                </span>
+                {line.length === null ? null : (
+                  <span data-row-length="" data-numeric className="max-w-full shrink-0 whitespace-pre-wrap">
+                    {line.length}
+                  </span>
+                )}
               </span>
             )}
           </Roll>
+
+          {/* Outside the roll: the bar stays where it is, full under a finish line, and
+              slides to what the line now says. */}
+          <div className={ROW_PROGRESS}>
+            <RowSeasonBar progress={progress} />
+            {service ? <RowService /> : null}
+          </div>
         </div>
       </PosterLink>
 
@@ -477,8 +514,9 @@ export function UpNextPendingRow({
            label, so this is the whole of what a screen reader hears for the link. */
         aria-label={`${entry.titleName} — episodes still arriving`}
       >
-        {/* The same box the episode row draws, so a pending row is exactly the height of
-            the row it becomes once the mirror lands. */}
+        {/* The same poster and the same three lines the episode row draws, the third empty,
+            so a pending row is exactly the height of the row it becomes once the mirror
+            lands. */}
         <Poster
           posterPath={entry.posterPath}
           name={entry.titleName}
@@ -488,11 +526,12 @@ export function UpNextPendingRow({
         />
 
         <div className="min-w-0 flex-1">
-          <p className="truncate text-row font-semibold leading-tight text-text">
-            {entry.titleName}
-          </p>
-          <div className="mt-0.5">
+          <p className={`truncate text-text ${ROW_NAME}`}>{entry.titleName}</p>
+          <div className={`${ROW_LINE} flex items-center`}>
             <PendingLine />
+          </div>
+          <div aria-hidden="true" className={ROW_PROGRESS}>
+            <span className="h-5" />
           </div>
         </div>
       </PosterLink>

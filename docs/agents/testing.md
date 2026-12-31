@@ -119,6 +119,9 @@
   reply, and activates *Try again* with the keyboard. It checks which watch was sent both times,
   where focus lands, and the count on reload. `WATCH_797_SCREENSHOTS` saves the five states at
   phone and desktop widths to an external directory.
+- **Tonight's rows.** `tests/e2e/up-next-rows.spec.ts` checks them at several widths and browser
+  fonts. With `ROW_SHEET` set to an external directory, it saves pictures of the rows, a held one,
+  a finish line and the loading screen there, at 390 and 1280 wide, light and dark.
 - **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
   and runs five seeded write sequences, comparing each answered press with a fresh tab.
   With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open
