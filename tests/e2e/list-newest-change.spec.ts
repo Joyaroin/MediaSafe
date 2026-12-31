@@ -87,6 +87,25 @@ const undo = (page: Page) => page.getByRole("button", { name: "Undo" }).filter({
 const row = (page: Page, list: List) =>
   page.locator(`a[href="/lists/${list.id}"]`).filter({ visible: true });
 
+/**
+ * With `LIST_SHEET` set to an external directory, the form as *Try again* opens it, on a phone
+ * and a desktop, light and dark.
+ */
+async function picture(page: Page, state: string) {
+  const to = process.env.LIST_SHEET;
+  if (!to) return;
+  const was = page.viewportSize()!;
+  for (const width of [390, 1280]) {
+    for (const scheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.screenshot({ path: `${to}/${state}-${width}-${scheme}.png` });
+    }
+  }
+  await page.setViewportSize(was);
+  await page.emulateMedia({ colorScheme: null });
+}
+
 /** A press before React has taken an element over is lost. */
 const ready = (page: Page) =>
   expect
@@ -271,4 +290,279 @@ test("taken off again after a return, then Undo: the first message is gone", asy
   await expect(takeOff(page, title!)).toHaveCount(1);
   await expect(messages(page)).toHaveCount(0);
   await agrees(page, list, "First");
+});
+
+/* ── A list's name ─────────────────────────────────────────────────────────────────────── */
+
+test("two lost renames: the one message sends the newer name", async ({ page }) => {
+  const list = await seedList(await signIn(page), "First");
+  await open(page, list);
+  const saves = await holdSaves(page, list);
+
+  await lost(page, saves, () => rename(page, "Older"));
+  await rename(page, "Newer");
+  await lose(await saves.next());
+  await expect(nameField(page)).toHaveCount(0);
+  await expect(messages(page)).toHaveCount(1);
+
+  await tryAgain(page).click();
+  const retry = await saves.next();
+  expect(asked(retry)).toEqual([list.id, "Newer"]);
+  await land(retry);
+
+  await expect(messages(page)).toHaveCount(0);
+  await agrees(page, list, "Newer");
+});
+
+test("a name another list has leaves an older message standing, which sends its own name", async ({
+  page,
+}) => {
+  const userId = await signIn(page);
+  await seedList(userId, "Taken");
+  const list = await seedList(userId, "First");
+  await open(page, list);
+  const saves = await holdSaves(page, list);
+
+  await lost(page, saves, () => rename(page, "Older"));
+  await rename(page, "Taken");
+  await land(await saves.next());
+  await expect(taken(page)).toBeVisible();
+  await expect(messages(page)).toHaveCount(1);
+  await cancel(page).click();
+  await expect(heading(page)).toHaveText("First");
+
+  await tryAgain(page).click();
+  const retry = await saves.next();
+  expect(asked(retry)).toEqual([list.id, "Older"]);
+  await land(retry);
+  await expect(messages(page)).toHaveCount(0);
+  await agrees(page, list, "Older");
+});
+
+/** The save of "Taken" never arrives, so only *Try again* is told that another list has it. */
+for (const form of ["shut", "open on another name"] as const) {
+  test(`Try again told the name is another list's opens the form with it, the form ${form}`, async ({
+    page,
+  }) => {
+    const userId = await signIn(page);
+    await seedList(userId, "Taken");
+    const list = await seedList(userId, "First");
+    await open(page, list);
+    const saves = await holdSaves(page, list);
+    await lost(page, saves, () => rename(page, "Taken"));
+    if (form !== "shut") {
+      await openRename(page);
+      await nameField(page).fill("Half typed");
+    }
+
+    await tryAgain(page).click();
+    await land(await saves.next());
+
+    await expect(messages(page)).toHaveCount(0);
+    await expect(taken(page)).toBeVisible();
+    await expect(nameField(page)).toHaveValue("Taken");
+    await expect(nameField(page)).toBeFocused();
+    await expect(saveName(page)).toBeEnabled();
+    await picture(page, `taken-${form === "shut" ? "from-shut" : "from-open"}`);
+
+    // The words go with the form: the next *Rename* starts from the list's name.
+    await cancel(page).click();
+    await openRename(page);
+    await expect(nameField(page)).toHaveValue("First");
+    await expect(taken(page)).toHaveCount(0);
+    await cancel(page).click();
+    await agrees(page, list, "First");
+  });
+}
+
+test("Try again told that, with the list's page left, keeps the message for the page", async ({
+  page,
+}) => {
+  const userId = await signIn(page);
+  await seedList(userId, "Taken");
+  const list = await seedList(userId, "First");
+  await open(page, list);
+  const saves = await holdSaves(page, list);
+  await lost(page, saves, () => rename(page, "Taken"));
+  await leave(page);
+
+  await tryAgain(page).click();
+  const away = await saves.next();
+  const answered = page.waitForEvent("requestfinished", (request) => request === away.request());
+  await land(away);
+  await answered;
+  // A whole trip after the answer, so it has been dealt with.
+  await back(page, list);
+  await expect(messages(page)).toHaveCount(1);
+  await expect(nameField(page)).toHaveCount(0);
+
+  await tryAgain(page).click();
+  await land(await saves.next());
+  await expect(taken(page)).toBeVisible();
+  await expect(messages(page)).toHaveCount(0);
+});
+
+test("the list's own name saved again sends nothing and takes the message away, a blank one leaves it", async ({
+  page,
+}) => {
+  const list = await seedList(await signIn(page), "First");
+  await open(page, list);
+  const saves = await holdSaves(page, list);
+  await lost(page, saves, () => rename(page, "Older"));
+
+  await rename(page, "   ");
+  await expect(nameField(page)).toHaveCount(0);
+  await expect(messages(page)).toHaveCount(1);
+
+  await rename(page, "  First ");
+  await expect(nameField(page)).toHaveCount(0);
+  await expect(messages(page)).toHaveCount(0);
+  expect(saves.sent()).toBe(1);
+  await agrees(page, list, "First");
+});
+
+/** Next sends a tab's Server Actions one at a time: the second goes once the first is back. */
+for (const fate of ["landed", "lost"] as const) {
+  test(`a cancelled rename, ${fate}, changes nothing while the next one is out`, async ({ page }) => {
+    const list = await seedList(await signIn(page), "First");
+    await open(page, list);
+    const saves = await holdSaves(page, list);
+
+    await rename(page, "One");
+    const first = await saves.next();
+    await cancel(page).click();
+    await rename(page, "Two");
+    await expect(saveName(page)).toBeDisabled();
+    await (fate === "landed" ? land(first) : lose(first));
+    const second = await saves.next();
+    expect(asked(second)).toEqual([list.id, "Two"]);
+
+    // The second is out, so the first has been answered and dealt with.
+    await expect(saveName(page)).toBeDisabled();
+    await expect(nameField(page)).toHaveValue("Two");
+    await expect(menu(page)).toHaveAttribute("aria-label", "More for Two");
+    await expect(messages(page)).toHaveCount(0);
+
+    await land(second);
+    await expect(nameField(page)).toHaveCount(0);
+    await expect(messages(page)).toHaveCount(0);
+    await agrees(page, list, "Two");
+  });
+}
+
+test("one list's message is untouched by another list's rename", async ({ page }) => {
+  const userId = await signIn(page);
+  const list = await seedList(userId, "First");
+  const other = await seedList(userId, "Second");
+  await open(page, list);
+  const saves = await holdSaves(page, list, other);
+  await lost(page, saves, () => rename(page, "Older"));
+
+  await leave(page);
+  await back(page, other);
+  await rename(page, "Renamed");
+  await land(await saves.next());
+  await expect(heading(page)).toHaveText("Renamed");
+  await expect(messages(page)).toHaveCount(1);
+
+  // Sent from the other list's page: the row on Lists says it, with nothing reloaded.
+  await leave(page);
+  await tryAgain(page).click();
+  const retry = await saves.next();
+  expect(asked(retry)).toEqual([list.id, "Older"]);
+  await land(retry);
+  await expect(messages(page)).toHaveCount(0);
+  await expect(row(page, list)).toContainText("Older");
+  await expect(row(page, other)).toContainText("Renamed");
+  await back(page, list);
+  await agrees(page, list, "Older");
+  expect(await storedName(other)).toBe("Renamed");
+});
+
+test("Try again sends nothing while a newer rename is on its way", async ({ page }) => {
+  const list = await seedList(await signIn(page), "First");
+  await open(page, list);
+  const saves = await holdSaves(page, list);
+  await lost(page, saves, () => rename(page, "Older"));
+
+  await rename(page, "Newer");
+  const newer = await saves.next();
+  await tryAgain(page).click();
+  await land(newer);
+  await expect(messages(page)).toHaveCount(0);
+  // Next would send a retry only now, so another save shows whether one was waiting.
+  await rename(page, "Newest");
+  const last = await saves.next();
+  expect(asked(last)).toEqual([list.id, "Newest"]);
+  await land(last);
+  await agrees(page, list, "Newest");
+});
+
+/* ── A title on a list ─────────────────────────────────────────────────────────────────── */
+
+test("a take-off lost twice, a return between, leaves one message", async ({ page }) => {
+  const list = await seedList(await signIn(page), "First", 2);
+  const [title] = list.titles;
+  await open(page, list);
+  const saves = await holdSaves(page, list);
+
+  await lost(page, saves, () => takeOff(page, title!).click());
+  await leave(page);
+  await back(page, list);
+  await takeOff(page, title!).click();
+  await lose(await saves.next());
+  await expect(takeOff(page, title!)).toHaveCount(1);
+  await expect(messages(page)).toHaveCount(1);
+  await agrees(page, list, "First");
+});
+
+test("Try again after a return takes the title off the page that is there, and an Undo lost there is sent again from another", async ({
+  page,
+}) => {
+  const list = await seedList(await signIn(page), "First", 2);
+  const [title, kept] = list.titles;
+  await open(page, list);
+  const saves = await holdSaves(page, list);
+  await lost(page, saves, () => takeOff(page, title!).click());
+  await leave(page);
+  await back(page, list);
+
+  await tryAgain(page).click();
+  await land(await saves.next());
+  await expect(takeOff(page, title!)).toHaveCount(0);
+  await expect(messages(page)).toHaveCount(0);
+
+  await lost(page, saves, () => undo(page).click());
+  await leave(page);
+  await back(page, list);
+  await expect(takeOff(page, title!)).toHaveCount(0);
+  await tryAgain(page).click();
+  await land(await saves.next());
+
+  await expect(takeOff(page, title!)).toHaveCount(1);
+  await expect(messages(page)).toHaveCount(0);
+  await agrees(page, list, "First", [title!, kept!]);
+});
+
+test("the same title on another list keeps a message of its own", async ({ page }) => {
+  const userId = await signIn(page);
+  const list = await seedList(userId, "First", 1);
+  const [title] = list.titles;
+  const other = await seedList(userId, "Second");
+  await withDb(async (db) => {
+    const [row] = await db.select().from(schema.title).where(eq(schema.title.name, title!));
+    await db
+      .insert(schema.listMembership)
+      .values({ listId: other.id, titleId: row!.id, userId, position: 1 });
+  });
+  await open(page, list);
+  const saves = await holdSaves(page, list, other);
+  await lost(page, saves, () => takeOff(page, title!).click());
+
+  await leave(page);
+  await back(page, other);
+  await takeOff(page, title!).click();
+  await land(await saves.next());
+  await expect(takeOff(page, title!)).toHaveCount(0);
+  await expect(messages(page)).toHaveCount(1);
 });
