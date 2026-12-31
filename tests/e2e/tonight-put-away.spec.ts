@@ -314,9 +314,18 @@ test("pictures of the put-away states", async ({ page, context }) => {
     for (const colorScheme of ["light", "dark"] as const) {
       await context.clearCookies();
       const userId = await signIn(context);
-      await show(userId, "Lighthouse", 1, 48);
-      await show(userId, "Tidal Pool", 2, 31);
-      await namedFilm(userId, "Night Train");
+      const titles = [
+        await show(userId, "Lighthouse", 1, 48),
+        await show(userId, "Tidal Pool", 2, 31),
+        await namedFilm(userId, "Night Train"),
+      ];
+      const colours = ["#254766", "#126957", "#ac7137"];
+      for (const [index, { libraryEntryId }] of titles.entries()) {
+        await editTitle(libraryEntryId, async (db, id) => {
+          await db.update(schema.title).set({ posterPath: null, posterColour: colours[index] })
+            .where(eq(schema.title.id, id));
+        });
+      }
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       await page.emulateMedia({ colorScheme });
       await openStopped(page);

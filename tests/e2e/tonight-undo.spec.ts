@@ -342,7 +342,7 @@ test("in WebKit, Undo is clear of the pick's buttons across the sweep", async ({
 /* A phone where the shared place, with no failed saves, is over the pick's buttons, and one
    where it is just under them. */
 const OVER: Size = { width: 390, height: 664 };
-const UNDER: Size = { width: 390, height: 844 };
+const UNDER: Size = { width: 390, height: 940 };
 
 test("with no resize, dismissing failed saves never lets Undo down onto the pick's buttons", async ({
   page,
@@ -394,13 +394,16 @@ test("with no resize, the pick's buttons moving down the page send Undo to the t
   await expect(bar(page)).toHaveCount(1);
   expect(await clearNow(page, "before")).toBe("shared");
 
-  /* Something taller above the card. */
-  await featured(page).evaluate((card) => {
+  const shared = await drawn(page);
+  const extra = shared.top - shared.rowBottom! + 16;
+  expect(extra).toBeGreaterThan(16);
+  await featured(page).evaluate((card, height) => {
     const above = document.createElement("div");
-    above.style.height = "48px";
+    above.style.height = `${height}px`;
     card.before(above);
-  });
+  }, extra);
   expect(await clearNow(page, "moved down")).toBe("top");
+  expect((await drawn(page)).rowBottom! - shared.rowBottom!).toBeCloseTo(extra, 1);
 });
 
 test("a window that only gets shorter, as when a browser's bar shows, sends Undo to the top", async ({
