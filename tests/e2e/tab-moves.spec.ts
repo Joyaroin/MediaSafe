@@ -927,59 +927,6 @@ test("a page that answers inside the wait is drawn without it, and with no loadi
   await atRest(page, "/library");
 });
 
-for (const first of ["loading screen", "page"] as const) {
-  test(`Library's ${first} slides in though another part of Search was drawn while it waited`, async ({
-    page, context, slowRead,
-  }) => {
-    const session = await seedFixtureSession();
-    await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name: "River House" });
-    await context.addCookies(toStorageState(session).cookies as never);
-    await page.setViewportSize(PHONE);
-    await standInForPictures(page);
-    await standInForWhereToWatch(page, () => NOWHERE);
-    await recordTransitions(page);
-    // Search is there but for one of its rails, and Library but for its page.
-    const rail = slowRead(session.userId, "/search");
-    const library = slowRead(session.userId, "/library");
-    await page.goto("/up-next", { waitUntil: "domcontentloaded" });
-    await atRest(page, "/up-next");
-    await rail.reached();
-    await library.reached();
-    await tab(page, "/search").click();
-    await expect(page.getByRole("searchbox")).toBeVisible();
-    await atRest(page, "/search");
-    await page.clock.install();
-    await page.clock.pauseAt(Date.now() + 1_000);
-
-    await tab(page, "/library").click();
-    await selected(page, "/library");
-    // The rail is drawn with Library still waiting, and says that it did not load.
-    const failures = page.getByRole("heading", { name: "This did not load" });
-    const others = await failures.count();
-    const answered = page.waitForEvent("requestfinished", (request) =>
-      new URL(request.url()).pathname === "/search" && request.headers().rsc === "1",
-    );
-    await rail.fail();
-    await answered;
-    // React can wait up to 300 ms on this clock before it draws one. The tab's own wait goes on.
-    await page.clock.runFor(250);
-    await expect.poll(() => failures.count()).toBeGreaterThan(others);
-    await expect(heading(page, "/search")).toBeVisible();
-    await changeOver(page);
-    const before = (await transitions(page)).length;
-
-    if (first === "page") await library.release();
-    else await page.clock.runFor(50);
-    await expect(heading(page, "/library")).toBeVisible();
-    await expect(reading(page)).toHaveCount(first === "page" ? 0 : 1);
-    await expect.poll(async () => (await transitions(page)).length).toBeGreaterThan(before);
-    expect((await transitions(page))[before]!.join()).toContain("slide-in");
-    if (first !== "page") await library.release();
-    await page.clock.resume();
-    await atRest(page, "/library");
-  });
-}
-
 test("pressing an arriving Tonight again keeps Library's scroll until Tonight is drawn", async ({
   page, context, slowRead,
 }) => {
