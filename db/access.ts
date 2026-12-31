@@ -3514,9 +3514,7 @@ export async function writeWithTitleState(
  *
  * #250 added a `remaining` count to this entry for the phone's next-episodes card. No
  * surface reads one from an entry any more: Tonight's rows print the season count
- * (`seasonWatched` over `seasonReleased`), and Coming up's rows print how many further
- * episodes of the show are already announced (`more`, `upcoming-grouping.ts`, counted from
- * `listUpcomingEpisodes`, which keeps `air_date >= current_date - 1`).
+ * (`seasonWatched` over `seasonReleased`).
  * The field was removed rather than left computed for nobody (#602). `remaining` is still
  * `library_entry_remaining`'s, and still orders Library and Up next (`upNextOrder`).
  *
@@ -4796,8 +4794,7 @@ export async function listWatchlistFilms(
 /**
  * One row of Upcoming — issue #251.
  *
- * Everything the handoff's compact row prints and nothing else: the still, the series, the
- * season and episode, the episode's name, and the date. `libraryEntryId` is not printed —
+ * `libraryEntryId` is not printed —
  * it is what the row navigates through, since an episode's own route lives beneath its
  * owning library entry (#254).
  *
@@ -4901,8 +4898,7 @@ export interface UpcomingEpisode {
  *
  * ── Ordered, and not capped ──────────────────────────────────────────────────────────
  *
- * By date first, because the page is a calendar and the groups come out of the read's own
- * order; then by title and by `(season_no, episode_no)`, so two episodes airing on one day
+ * By date first; then by title and by `(season_no, episode_no)`, so two episodes airing on one day
  * have a stable order and two loads give the same page. `lower(name)` for the tie-break is
  * `listWatchlistFilms`' expression, repeated rather than imported for the reason #138 gave.
  *

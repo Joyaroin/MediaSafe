@@ -2,6 +2,7 @@ import {
   cachedLibrarySections,
   cachedNotStartedShows,
   cachedUpcomingEpisodes,
+  cachedUpcomingFilms,
   cachedUpNextRails,
   cachedWatchlistFilms,
 } from "@/cache/tags";
@@ -9,7 +10,7 @@ import { requireTimezone, requireUserId } from "@/lib/session";
 import { TonightComingUp } from "./tonight-coming-up";
 import { NOT_STARTED_POOL_SIZE } from "./not-started";
 import { headingDate } from "./up-next-heading";
-import { readerDay } from "./upcoming-grouping";
+import { readerDay, tonightDates } from "./upcoming-grouping";
 import { UpNextWatching } from "./up-next-rails";
 import { HoldOver } from "./hold-over";
 import { NavTransition } from "../nav-transition";
@@ -17,7 +18,7 @@ import { NavTransition } from "../nav-transition";
 /**
  * Tonight — the screen the app opens on, at `/up-next`. One surface on every screen size
  * (`tonight-surface.tsx`): the pick, then *Keep watching*, *Been a while* and *Start something
- * new*, with Coming up's next rows beside them from `xl:`.
+ * new*, then *Coming up*, the next dates, which from `xl:` is a column beside the rest.
  *
  * ── What it reads ────────────────────────────────────────────────────────────────────
  *
@@ -25,11 +26,11 @@ import { NavTransition } from "../nav-transition";
  * - `cachedWatchlistFilms`: the films to watch.
  * - `cachedNotStartedShows` (#540): `NOT_STARTED_POOL_SIZE` shows (#765). The pick is chosen
  *   from all of them when nothing is being watched, and the shelf takes its shows from them.
- * - `cachedUpcomingEpisodes`: the same cached read `/coming-up` makes, for the column from
- *   `xl:`. The server does not know the viewport, so a narrower load pays for it too.
+ * - `cachedUpcomingEpisodes` and `cachedUpcomingFilms`: the same cached reads `/coming-up`
+ *   makes, for *Coming up*.
  * - The reader's timezone, to know which day *today* is.
  *
- * The four cached reads are keyed by this account and tagged `up-next` (`cache/tags.ts`), and
+ * The five cached reads are keyed by this account and tagged `up-next` (`cache/tags.ts`), and
  * every write that can change what they answer busts that tag inside its own action.
  *
  * Every read here is unguarded, and still is through the cache: `unstable_cache` stores a
@@ -55,11 +56,12 @@ export default async function UpNextPage() {
    * `Promise.all` rejects on the first rejection, which is what this page's error
    * discipline asks for — either failing throws into `error.tsx`. Nothing here catches.
    */
-  const [rails, films, notStarted, upcoming, zone] = await Promise.all([
+  const [rails, films, notStarted, upcoming, upcomingFilms, zone] = await Promise.all([
     cachedUpNextRails(userId),
     cachedWatchlistFilms(userId),
     cachedNotStartedShows(userId, NOT_STARTED_POOL_SIZE),
     cachedUpcomingEpisodes(userId),
+    cachedUpcomingFilms(userId),
     requireTimezone(),
   ]);
 
@@ -77,12 +79,13 @@ export default async function UpNextPage() {
      write was slow: the route would fall back to its loading screen, over the card being
      tossed (#648). */
   const today = readerDay(zone, new Date());
+  const dates = tonightDates(upcoming, upcomingFilms, today);
   const watching = await UpNextWatching({
     date: headingDate(today),
     rails,
     films,
     notStarted,
-    comingUp: <TonightComingUp episodes={upcoming} today={today} />,
+    comingUp: dates.length === 0 ? null : <TonightComingUp rows={dates} />,
     readLibraryIsEmpty,
   });
 

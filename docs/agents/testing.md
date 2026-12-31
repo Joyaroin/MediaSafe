@@ -137,6 +137,10 @@
   title and comes back, and closes it during holds with saves held and lost. With `BEEN_SHEET`
   set to an external directory, it saves pictures of it closed, open and with one row there, at
   390 and 1280 wide, light and dark.
+- **Tonight's dates.** `tests/e2e/tonight-coming-up.spec.ts` checks where *Coming up* stands on
+  Tonight, its keyboard order and a long name. With `TONIGHT_DATES_SHEET` set to an external
+  directory, it saves pictures of it with five rows, one row and a long name, on the empty
+  Tonight and on the loading screen, at 390, 1280 and 1360 wide, light and dark.
 - **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
   and runs five seeded write sequences, comparing each answered press with a fresh tab.
   With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open

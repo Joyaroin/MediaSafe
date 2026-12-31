@@ -7,14 +7,14 @@ import { describe, expect, it } from "vitest";
 
 import { WeekDays, WeekDaysLoading } from "@/app/(signed-in)/coming-up/week-days";
 import { TonightComingUp } from "@/app/(signed-in)/up-next/tonight-coming-up";
-import { nextPerTitle, timelineRows } from "@/app/(signed-in)/up-next/upcoming-grouping";
+import { timelineRows, tonightDates } from "@/app/(signed-in)/up-next/upcoming-grouping";
 import { UpcomingNothing } from "@/app/(signed-in)/up-next/upcoming-nothing";
 import { UpcomingSurface } from "@/app/(signed-in)/up-next/upcoming-surface";
 import type { UpcomingEpisode, UpcomingFilm } from "@/db/access";
 import { ReadFailure } from "@/errors/read-failure";
 
 /**
- * Coming up's list, rendered — issues #251, #252 and #774.
+ * Coming up's list, rendered — issues #251, #252 and #774 — and Tonight's *Coming up*, #776.
  *
  * `tests/upcoming-episodes.test.ts` and `tests/upcoming-films.test.ts` cover what the
  * database returns, and `tests/upcoming-grouping.test.ts` covers which rows come out of it,
@@ -27,7 +27,7 @@ import { ReadFailure } from "@/errors/read-failure";
  *     this whole application is shaped around.
  *  3. **A row keeps its shape** with no poster.
  *  4. **No release-type chip and no region** on a film.
- *  5. **Tonight's preview**, which still draws its own rows until #776.
+ *  5. **Tonight's *Coming up***, which draws those same rows under its own heading.
  *
  * ── Why this renders where `tests/up-next-phone-rails.test.ts` reads source ──────────
  *
@@ -502,41 +502,41 @@ describe("the next 7 days — spec #722, section 11", () => {
   });
 });
 
-describe("Tonight's preview, unchanged until #776", () => {
-  const preview = (episodes: readonly UpcomingEpisode[]) =>
-    renderToStaticMarkup(createElement(TonightComingUp, { episodes, today: TODAY }));
-
-  it("draws each show once, its date in the meta line and its countdown beside it", () => {
-    const markup = preview([
-      episodeOn(TODAY, { libraryEntryId: "show", episodeNo: 4 }),
-      episodeOn("2026-08-25", { libraryEntryId: "show", episodeNo: 5 }),
-    ]);
-
-    expect(rowCount(markup.replace('href="/coming-up"', ""))).toBe(1);
-    expect(markup).toContain(">S2 E4 · 24 Aug · +1 remaining</p>");
-    expect(markup).toContain(">Today</span>");
-    expect(markup).toContain(
-      'aria-label="Severance — S2 E4, Woe&#x27;s Hollow — +1 remaining — Today"',
+describe("Tonight's *Coming up* — spec #722, sections 1 and 10", () => {
+  const onTonight = (
+    episodes: readonly UpcomingEpisode[],
+    films: readonly UpcomingFilm[] = [],
+  ) =>
+    renderToStaticMarkup(
+      createElement(TonightComingUp, { rows: tonightDates(episodes, films, TODAY) }),
     );
-  });
 
-  it("stops at three, and draws nothing over no dates", () => {
-    const markup = preview([1, 2, 3, 4].map((day) => episodeOn(`2026-09-0${day}`)));
+  const episodes = [
+    episodeOn(TODAY, { libraryEntryId: "show", episodeNo: 4 }),
+    episodeOn("2026-08-25", { libraryEntryId: "show", episodeNo: 5 }),
+  ];
+  const films = [filmOn("2026-08-27", { titleName: "Anora" })];
 
-    expect(rowCount(markup)).toBe(3);
-    expect(preview([])).toBe("");
-  });
-
-  /** The preview takes the soonest episode of a show and counts the rest. */
-  it("takes the soonest episode of each show", () => {
-    const [only, ...rest] = nextPerTitle([
-      episodeOn(TODAY, { libraryEntryId: "jojo", episodeNo: 2 }),
-      episodeOn("2026-08-31", { libraryEntryId: "jojo", episodeNo: 3 }),
-      episodeOn("2026-09-07", { libraryEntryId: "jojo", episodeNo: 4 }),
+  it("draws each show once and the films, as the Coming up screen draws a row", () => {
+    expect(rowsOf(onTonight(episodes, films))).toEqual([
+      "24 Aug Severance S2 E4 · today Then 1 more this season",
+      "27 Aug Anora Film · in 3 days",
     ]);
+  });
 
-    expect(rest).toEqual([]);
-    expect(only).toMatchObject({ episodeNo: 2, more: 2 });
+  it("is headed *Coming up*, with *All dates* going to the screen", () => {
+    const markup = onTonight(episodes);
+
+    expect(markup).toMatch(/<h2 id="tonight-coming-up-title"[^>]*>Coming up<\/h2>/);
+    expect(markup).toMatch(/<a[^>]* href="\/coming-up"[^>]*>All dates<\/a>/);
+    // The link is before the rows, so a keyboard meets it first.
+    expect(markup.indexOf("All dates")).toBeLessThan(markup.indexOf("<li"));
+  });
+
+  it("has no heading over no dates", () => {
+    expect(onTonight([])).toBe("");
+    // Day 22 is past what Tonight looks at, so it is no date here either.
+    expect(onTonight([], [filmOn("2026-09-15")])).toBe("");
   });
 });
 
@@ -553,16 +553,14 @@ describe("Coming up is a route of its own, with both reads and one day", () => {
     expect(page).not.toMatch(/suggestion/i);
   });
 
-  /** Tonight no longer pays for reads it does not draw, and no longer draws a pager. */
-  it("leaves Tonight with no pager and no Coming up screen, only its preview's read", () => {
-    // Charcoal, issue #400 (handoff §8.1): from `xl:`, Tonight's right column previews the
-    // next three dated rows. That is the one upcoming read it makes — episodes, the same
-    // cached read Coming up makes — and it draws no part of Coming up's own surface.
+  /** Tonight's dates are Coming up's two reads, through the same cache, cut by one function. */
+  it("leaves Tonight with no pager and no Coming up screen, only its two reads", () => {
     const tonight = sourceAt(TONIGHT);
     expect(tonight).not.toContain("LandingPager");
     expect(tonight).not.toContain("<UpcomingSurface");
-    expect(tonight).not.toContain("cachedUpcomingFilms");
     expect(tonight.match(/cachedUpcomingEpisodes\(userId\)/g)).toHaveLength(1);
+    expect(tonight.match(/cachedUpcomingFilms\(userId\)/g)).toHaveLength(1);
+    expect(tonight).toContain("tonightDates(upcoming, upcomingFilms, today)");
     expect(tonight).toContain("<TonightComingUp");
   });
 

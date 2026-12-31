@@ -24,7 +24,9 @@ of it is there.
 - **Undo:** a mark on the card or a row offers it in the app's shared message, once the save lands,
   and never over the pick's buttons (spec section 8). The ring round the tick and `HeldControl`'s
   *Undo* on the card and in the row, which section 11.2 describes, are gone.
-- **Still to come from the spec:** the time choice, *Not tonight*, where to watch, the next dates, and
+- **The next dates:** *Coming up* is the first 5 within 21 days, each show once, films included,
+  with *All dates*; after the lists on every size, and from `xl:` a column beside them.
+- **Still to come from the spec:** the time choice, *Not tonight*, where to watch, and
   on Coming up the calendar buttons.
 
 ## Replaced by #706

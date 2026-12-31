@@ -142,10 +142,9 @@ describe("the Up next row's line says the episode and its length, and no air dat
     expect(bar).toMatch(/fillTransform\(progress\)/);
   });
 
-  /** Issue #538: Tonight's rows count the season; "+N remaining" is Coming up's alone. */
+  /** Issue #538: Tonight's rows count the season, and no "+N remaining". */
   it("never prints a remaining count on Tonight's rows", () => {
-    expect(code).not.toMatch(/\bremainingInWords\b/);
-    expect(code).not.toMatch(/\bremainingAfter\b/);
+    expect(code).not.toMatch(/remaining/i);
   });
 });
 
@@ -171,11 +170,16 @@ describe("the lists are made from the read's two orderings", () => {
     expect(list.indexOf("<UpNextPendingRow")).toBeLessThan(list.indexOf("<UpNextEpisodeRow"));
   });
 
-  it("orders Keep watching, Been a while and the shelf", () => {
+  it("orders Keep watching, Been a while, the shelf, Coming up and the lines at the foot", () => {
     const surface = sourceAt(EPISODE_RAIL);
-    const at = ["<TonightList", "<TonightBeenAWhile", "<TonightShelf"].map((tag) =>
-      surface.indexOf(tag),
-    );
+    const at = [
+      "<TonightList",
+      "<TonightBeenAWhile",
+      "<TonightShelf",
+      "{comingUp}",
+      "<TonightPutAway",
+      "<TonightCredit",
+    ].map((tag) => surface.indexOf(tag));
     expect(at.every((one) => one > -1)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
