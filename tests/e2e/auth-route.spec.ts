@@ -195,16 +195,12 @@ test("a sign-out the route refuses leaves the reader signed in, and told", async
 }) => {
   await inEngine("chromium", browser, baseURL!, async (page) => {
     const userId = await onSettings(page);
-    await page.route("**/api/auth/sign-out", async (route) =>
-      route.continue({
-        headers: {
-          ...(await route.request().allHeaders()),
-          origin: "https://elsewhere.example.test",
-        },
-      }),
+    // The browser keeps `Origin` to itself, so what it sends is changed: a field too many.
+    await page.route("**/api/auth/sign-out", (route) =>
+      route.continue({ postData: '{"everywhere":true}' }),
     );
 
-    expect(await pressSignOut(page)).toBe(403);
+    expect(await pressSignOut(page)).toBe(400);
     await expect(page.getByRole("heading", { name: "You are still signed in" })).toBeVisible();
     await expect(page).toHaveURL(/\/settings$/);
     expect(await sessionsOf(userId)).toHaveLength(1);
