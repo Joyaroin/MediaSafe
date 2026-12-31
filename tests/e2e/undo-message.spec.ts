@@ -667,6 +667,58 @@ test("a poster that doesn't load leaves no picture", async ({ page, context }) =
   expect(words.x - card.x).toBeCloseTo(18, 0);
 });
 
+test("while the poster is on its way, its place is kept and Undo is there", async ({
+  page,
+  context,
+}) => {
+  const userId = await account(context);
+  await show(userId, "The Bear", 1);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openStopped(page, "/up-next");
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let asked = 0;
+  await page.route("https://image.tmdb.org/t/p/w92/**", async (route) => {
+    asked += 1;
+    await held;
+    await route.fallback();
+  });
+
+  await markCard(page).click();
+  await expect(undo(page)).toBeVisible();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  const card = (await bar(page).boundingBox())!;
+  const words = () => bar(page).locator("p").first().boundingBox();
+  const before = (await words())!;
+  /* `44px` of picture and the gap after it. */
+  expect(before.x - card.x).toBeCloseTo(56, 0);
+
+  release();
+  await expect
+    .poll(() => bar(page).locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0);
+  expect((await words())!.x).toBe(before.x);
+  expect((await bar(page).boundingBox())!.height).toBe(card.height);
+});
+
+test("a message leaving after Also mark keeps what it said", async ({ page, context }) => {
+  const userId = await account(context);
+  const gaps = await show(userId, "Shrinking", 1);
+  await openStopped(page, `/titles/${gaps.libraryEntryId}`);
+  await page.addStyleTag({
+    content: ".undo-bar[data-leaving] .undo-card { animation-play-state: paused !important; }",
+  });
+  await episode(page, 6).press("Enter");
+  const also = bar(page).getByRole("button", { name: "Also mark 4 earlier" });
+  await expect(also).toBeVisible();
+
+  await also.press("Enter");
+  /* The setup: the earlier ones are marked, so there is nothing left to offer. */
+  await expect(episode(page, 3)).toHaveCount(0);
+  await expect(leaving(page)).toContainText("Also mark 4 earlier");
+  await expect(page.getByRole("main")).toBeFocused();
+});
+
 test("pictures of every message", async ({ page, context, baseURL }) => {
   const folder = process.env.MESSAGE_SHEET;
   test.skip(folder === undefined, "MESSAGE_SHEET names where to save them.");
