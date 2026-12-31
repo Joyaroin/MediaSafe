@@ -13,6 +13,7 @@ import { headingDate } from "./up-next-heading";
 import { readerDay, tonightDates } from "./upcoming-grouping";
 import { UpNextWatching } from "./up-next-rails";
 import { HoldOver } from "./hold-over";
+import { WhereToWatchVisit } from "./where-to-watch";
 import { NavTransition } from "../nav-transition";
 
 /**
@@ -98,6 +99,9 @@ export default async function UpNextPage() {
             poster sharing a name, which breaks the poster morph on both. The `h1` is drawn
             inside it, above the pick's card. */}
         <div data-toss-stage="" className="relative w-full lg:max-w-6xl">
+          {/* Tonight opened, for where to watch: outside `HoldOver`, so a hold never
+              touches it. */}
+          <WhereToWatchVisit reader={userId} />
           <HoldOver>{watching}</HoldOver>
         </div>
       </main>
