@@ -13,6 +13,7 @@ import {
 import { watchMarks, type WatchMarkView } from "@/app/(signed-in)/library/watch-marks";
 import { tossCard } from "./card-toss";
 import {
+  endHolds,
   filmSubject,
   finishedOnTonight,
   heldMarks,
@@ -33,8 +34,11 @@ const UNSEEN = { read: () => null };
  * is copied and thrown aside when the **last** hold ends and it has nothing left to watch,
  * whichever card or row that hold was on. It is done as the store changes, while the DOM
  * still shows the old card and before the next one asks whether it rises from behind it.
+ *
+ * A closed *Been a while* draws no rows, so a mark on one of its shows that is in its hold,
+ * or starts one (the alert's *Try again*), has its hold ended here.
  */
-export function useTonightScreen(data: TonightData): TonightAnswer {
+export function useTonightScreen(data: TonightData, beenAWhileOpen: boolean): TonightAnswer {
   const subscribe = useCallback((onChange: () => void) => subscribeAll(data, onChange), [data]);
   const facts = useSyncExternalStore(
     subscribe,
@@ -45,19 +49,21 @@ export function useTonightScreen(data: TonightData): TonightAnswer {
   const [last, setLast] = useState<TonightAnswer | null>(null);
   const screen = useMemo(() => {
     void facts;
-    return tonightScreen(data, watchMarks, last);
-  }, [data, facts, last]);
+    return tonightScreen(data, watchMarks, last, beenAWhileOpen);
+  }, [data, facts, last, beenAWhileOpen]);
   if (screen !== last) setLast(screen);
 
   const drawn = useRef(screen);
+  const open = useRef(beenAWhileOpen);
   useLayoutEffect(() => {
     drawn.current = screen;
-  }, [screen]);
+    open.current = beenAWhileOpen;
+  }, [screen, beenAWhileOpen]);
 
   useEffect(() => {
-    let held = heldMarks(data, watchMarks, drawn.current);
+    let held = heldMarks(data, watchMarks, drawn.current, open.current);
     return subscribeAll(data, () => {
-      const now = heldMarks(data, watchMarks, drawn.current);
+      const now = heldMarks(data, watchMarks, drawn.current, open.current);
       const last = held;
       held = now;
       const pick = drawn.current.pick?.libraryEntryId;
@@ -67,6 +73,13 @@ export function useTonightScreen(data: TonightData): TonightAnswer {
       if (card !== null) tossCard(card, pick);
     });
   }, [data]);
+
+  useEffect(() => {
+    if (beenAWhileOpen) return;
+    const end = () => endHolds(data, watchMarks, drawn.current.beenAWhile);
+    end();
+    return subscribeAll(data, end);
+  }, [data, screen.beenAWhile, beenAWhileOpen]);
 
   return screen;
 }

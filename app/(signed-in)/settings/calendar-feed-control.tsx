@@ -7,7 +7,7 @@ import { IN_FLIGHT_FOCUSABLE } from "@/app/button-states";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
-import { renewCalendarFeedAction } from "./calendar-feed-actions";
+import { calendarFeedLinkAction, renewCalendarFeedAction } from "./calendar-feed-actions";
 import { SETTING, SETTING_HELP, SETTING_LABEL } from "./settings-group";
 
 /**
@@ -52,12 +52,14 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
     }
   }, [url]);
 
-  async function renew(): Promise<void> {
+  /** `ask` is *Make a calendar link*'s action, which keeps a link that stands, or *Make a new
+   *  link*'s, which replaces it. A retry asks the same one. */
+  async function write(ask: typeof renewCalendarFeedAction): Promise<void> {
     setInFlight(true);
     setCopy("idle");
     setRenewed(false);
 
-    const outcome = await renewCalendarFeedAction().catch((error: unknown) => {
+    const outcome = await ask().catch((error: unknown) => {
       rethrowFromWrite(error);
       return { ok: false, reference: referenceFor(error) } as const;
     });
@@ -69,7 +71,7 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
       raised.current = writeFailures.raise({
         title: "Calendar link",
         reference: outcome.reference,
-        retry: () => void renew(),
+        retry: () => void write(ask),
       });
       return;
     }
@@ -106,7 +108,7 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
           type="button"
           ref={makeRef}
           onClick={() => {
-            if (!inFlight) void renew();
+            if (!inFlight) void write(calendarFeedLinkAction);
           }}
           aria-disabled={inFlight}
           className={`${SECONDARY_BUTTON_COMPACT} ${IN_FLIGHT_FOCUSABLE} mt-1 w-full`}
@@ -138,7 +140,7 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
             <button
               type="button"
               onClick={() => {
-                if (!inFlight) void renew();
+                if (!inFlight) void write(renewCalendarFeedAction);
               }}
               aria-disabled={inFlight}
               className={`${PLAIN_BUTTON} ${IN_FLIGHT_FOCUSABLE} flex-1`}

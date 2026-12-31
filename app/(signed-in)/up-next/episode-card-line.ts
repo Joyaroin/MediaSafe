@@ -29,25 +29,6 @@ export function episodeCode(seasonNo: number, episodeNo: number): string {
 }
 
 /**
- * `+8 remaining` — how many further episodes of the show are already announced beyond the
- * one a Coming up row is offering, or `null` when there are none (#250, narrowed by the UI
- * overhaul).
- *
- * The number is not derived here, and no `UpNextEntry` carries one (#602): it is Coming up's
- * `more` (`nextPerTitle` in `upcoming-grouping.ts`), the count of the other rows
- * `listUpcomingEpisodes` returned for the same library entry. That read keeps episodes dated
- * yesterday or later (`air_date >= current_date - 1`), so these are mostly unaired ones the
- * schedule already names. It is not `library_entry_remaining`, which counts every unwatched
- * episode, unaired ones too.
- *
- * **Zero is withheld.** `more` is `0` when the offered episode is the only one dated, and the
- * row already names it; a `+0` beside it would be noise on most rows.
- */
-export function remainingInWords(remainingAfter: number): string | null {
-  return remainingAfter > 0 ? `+${remainingAfter} remaining` : null;
-}
-
-/**
  * `S2 E2 · Pasta · 31 min` — a Tonight row's line (spec #722 §6), in the two parts the row
  * draws: `episode`, which is cut when the room runs out, and `length`, which never is. Any
  * part may be missing, and a separator stands only between two that are there: `length`
@@ -73,8 +54,6 @@ export function rowLine(
  * card prints (`tonight-featured.tsx`, `seasonProgress`). `watched` is what
  * is watched *before* the episode on show, so the first episode of a new season reads
  * `0 of 8 this season` and a season's last one reads `9 of 10 this season`.
- *
- * Tonight's rows only: Coming up's rows keep `remainingInWords`.
  */
 export function seasonCountInWords(progress: {
   readonly watched: number;

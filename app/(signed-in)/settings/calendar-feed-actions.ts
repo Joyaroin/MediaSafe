@@ -2,28 +2,43 @@
 
 import { headers } from "next/headers";
 
-import { renewCalendarFeedToken } from "@/db/access";
+import { ensureCalendarFeedToken, renewCalendarFeedToken, type UserId } from "@/db/access";
 import { referenceFor } from "@/errors/reference";
 import { calendarFeedUrl, publicOrigin } from "@/lib/calendar-feed";
 import { requireUserId } from "@/lib/session";
 
-export type RenewCalendarFeedOutcome =
+export type CalendarFeedOutcome =
   | { readonly ok: true; readonly url: string }
   | { readonly ok: false; readonly reference: string | null };
 
 /**
- * Makes this reader's calendar link, or a new one in place of the old — issue #366. The
- * same write does both: the token is replaced, so whatever URL came before answers 404.
- *
+ * The link that stands, made if there is none — spec #722, section 12. It never replaces
+ * one. *Make a calendar link* in Settings and both buttons on Coming up ask here.
+ */
+export async function calendarFeedLinkAction(): Promise<CalendarFeedOutcome> {
+  return linkFrom(ensureCalendarFeedToken);
+}
+
+/**
+ * Makes a new link in place of the old — issue #366: the token is replaced, so whatever URL
+ * came before answers 404. *Make a new link* in Settings, and nothing else.
+ */
+export async function renewCalendarFeedAction(): Promise<CalendarFeedOutcome> {
+  return linkFrom(renewCalendarFeedToken);
+}
+
+/**
  * Caught rather than thrown for `delete-account/actions.ts`'s reason: React strips a thrown
  * action error before the browser sees it, and catching is what gets the real exception to
- * Sentry and a reference id onto the toast. It reports; it does not pretend the link changed.
+ * Sentry and a reference id onto the toast. It reports; it does not pretend there is a link.
  */
-export async function renewCalendarFeedAction(): Promise<RenewCalendarFeedOutcome> {
+async function linkFrom(
+  write: (userId: UserId) => Promise<string>,
+): Promise<CalendarFeedOutcome> {
   const userId = await requireUserId();
 
   try {
-    const token = await renewCalendarFeedToken(userId);
+    const token = await write(userId);
     const origin = publicOrigin(process.env.BETTER_AUTH_URL, await headers());
     return { ok: true, url: calendarFeedUrl(origin, token) };
   } catch (error) {

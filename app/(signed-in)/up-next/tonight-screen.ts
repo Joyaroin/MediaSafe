@@ -22,7 +22,8 @@ import { readUpNextMark, stillOnRail } from "./up-next-mark";
  *
  * Only the pick and the rows are counted: a hold is ended by the card or row that draws it
  * (`useHold`), so a mark nothing draws would hold the screen for good. *Start something new*
- * has no ticks (`tonight-shelf.tsx`), so what is on it is never counted.
+ * has no ticks (`tonight-shelf.tsx`), so what is on it is never counted. Nor is a row of a
+ * closed *Been a while* (#778): it isn't drawn, and `endHolds` ends its hold.
  */
 export interface TonightData {
   /** `UpNextRails.ongoing`: titles still arriving, then at most twelve. */
@@ -63,8 +64,17 @@ export function finishedOnTonight(data: TonightData, marks: WatchMarks, id: stri
 }
 
 /** How many holds are on among the titles `screen` draws with a tick. */
-export function heldMarks(data: TonightData, marks: WatchMarks, screen: TonightAnswer): number {
-  const drawn = new Set([screen.pick?.libraryEntryId, ...screen.keepWatching, ...screen.beenAWhile]);
+export function heldMarks(
+  data: TonightData,
+  marks: WatchMarks,
+  screen: TonightAnswer,
+  beenAWhileOpen: boolean,
+): number {
+  const drawn = new Set([
+    screen.pick?.libraryEntryId,
+    ...screen.keepWatching,
+    ...(beenAWhileOpen ? screen.beenAWhile : []),
+  ]);
   let held = 0;
   for (const [id, show] of showsOf(data)) {
     if (drawn.has(id) && readUpNextMark(marks, id, show.queue).phase === "marking") held += 1;
@@ -74,6 +84,22 @@ export function heldMarks(data: TonightData, marks: WatchMarks, screen: TonightA
     if (drawn.has(film.libraryEntryId) && view?.watched && view.phase === "marking") held += 1;
   }
   return held;
+}
+
+/**
+ * Ends the holds of these shows' marks, for rows that aren't drawn and so can't end them:
+ * a closed *Been a while*'s. The watch stays as it is.
+ */
+export function endHolds(data: TonightData, marks: WatchMarks, ids: readonly string[]): void {
+  const shows = showsOf(data);
+  for (const libraryEntryId of ids) {
+    const show = shows.get(libraryEntryId);
+    if (show === undefined) continue;
+    const { marked, phase } = readUpNextMark(marks, libraryEntryId, show.queue);
+    if (phase === "marking" && marked !== null) {
+      marks.settle({ libraryEntryId, episodeId: marked.episodeId });
+    }
+  }
 }
 
 /** Every fact `tonightScreen` reads from the store, as one string, for React to compare. */
@@ -100,8 +126,9 @@ export function tonightScreen(
   data: TonightData,
   marks: WatchMarks,
   last: TonightAnswer | null,
+  beenAWhileOpen: boolean,
 ): TonightAnswer {
-  const held = last !== null && heldMarks(data, marks, last) > 0;
+  const held = last !== null && heldMarks(data, marks, last, beenAWhileOpen) > 0;
 
   /* A mount in the middle of a hold keeps the finished show (`stillOnRail`), so that the
      card or row is there to end the hold. */

@@ -2,16 +2,20 @@
 
 import { useMemo, type ReactNode } from "react";
 
+import { watchMarks } from "@/app/(signed-in)/library/watch-marks";
+
 import type { TonightFilm, TonightNotStartedShow, TonightShow, UpNextPendingEntry } from "@/db/access";
 import { TonightHeading, TonightNoPick } from "./tonight-arrivals";
 import { TonightBeenAWhile } from "./tonight-been-a-while";
+import { BESIDE_DATES } from "./tonight-coming-up";
 import { TonightCredit } from "./tonight-credit";
 import { TonightFeatured, TonightFeaturedFilm } from "./tonight-featured";
 import { TonightList } from "./tonight-list";
 import { TonightPutAway } from "./tonight-put-away";
-import { showsOf } from "./tonight-screen";
+import { endHolds, showsOf } from "./tonight-screen";
 import { shelfTitles, TonightShelf } from "./tonight-shelf";
 import { TonightTimeChoice } from "./tonight-time-choice";
+import { useBeenAWhileOpen } from "./use-section-open";
 import { useTonightScreen } from "./use-tonight-screen";
 
 /**
@@ -22,9 +26,9 @@ import { useTonightScreen } from "./use-tonight-screen";
  * 2. *How long have you got?* (`tonight-time-choice.tsx`, #771);
  * 3. the pick's card (`tonight-featured.tsx`);
  * 4. *Keep watching* (`tonight-list.tsx`);
- * 5. *Been a while* (`tonight-been-a-while.tsx`);
+ * 5. *Been a while* (`tonight-been-a-while.tsx`), closed until the reader opens it;
  * 6. *Start something new*, films and shows on one shelf (`tonight-shelf.tsx`);
- * 7. *Coming up* (`comingUp`, from `xl:` only until #776): its own column beside 2 to 6;
+ * 7. *Coming up* (`comingUp`, `tonight-coming-up.tsx`): from `xl:` its own column beside 2 to 6;
  * 8. the put-away line (`tonight-put-away.tsx`, #772);
  * 9. the JustWatch credit (`tonight-credit.tsx`, #773).
  *
@@ -49,14 +53,21 @@ export function TonightSurface({
   /** Shows with no watches, each with an aired episode to start from (its earliest aired
    *  episode, #603), newest added first (#540). */
   notStarted: readonly TonightNotStartedShow[];
-  /** The next dated rows from Coming up, server-rendered; shown from `xl:`. */
+  /** *Coming up*, server-rendered, or `null` with no dates. */
   comingUp: ReactNode;
 }) {
   const data = useMemo(
     () => ({ ongoing: rails.ongoing, oldFriends: rails.oldFriends, notStarted, films }),
     [rails.ongoing, rails.oldFriends, notStarted, films],
   );
-  const screen = useTonightScreen(data);
+  const [beenAWhileOpen, setBeenAWhileOpen] = useBeenAWhileOpen();
+  const screen = useTonightScreen(data, beenAWhileOpen);
+
+  function toggleBeenAWhile() {
+    /* Before the rows go: a hold that ends here ends as any other does. */
+    if (beenAWhileOpen) endHolds(data, watchMarks, screen.beenAWhile);
+    setBeenAWhileOpen(!beenAWhileOpen);
+  }
 
   const shows = useMemo(() => showsOf(data), [data]);
   const rows = useMemo(
@@ -84,7 +95,7 @@ export function TonightSurface({
         <TonightHeading date={date} />
       </div>
 
-      <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start xl:gap-x-10">
+      <div className={BESIDE_DATES}>
         <div className="min-w-0">
           <TonightTimeChoice />
           {/* Keyed by entry: a different pick is a different card, with no hold of the last
@@ -97,7 +108,12 @@ export function TonightSurface({
             <TonightNoPick />
           )}
           <TonightList entries={keepWatching} />
-          <TonightBeenAWhile entries={beenAWhile} above={keepWatching.length} />
+          <TonightBeenAWhile
+            entries={beenAWhile}
+            above={keepWatching.length}
+            open={beenAWhileOpen}
+            onToggle={toggleBeenAWhile}
+          />
           <TonightShelf
             heading="Start something new"
             time="any"
@@ -105,7 +121,7 @@ export function TonightSurface({
           />
         </div>
 
-        <div className="hidden xl:block">{comingUp}</div>
+        <div className="min-w-0">{comingUp}</div>
       </div>
 
       <TonightPutAway />

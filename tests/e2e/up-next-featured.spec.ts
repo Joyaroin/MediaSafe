@@ -62,7 +62,7 @@ test("the featured card marks, holds, takes an Undo, and advances like any card"
 
   await card.getByRole("button", { name: /^Mark .*, Season 1, Episode 2 — / }).click();
   await expect(card.getByText("Watched")).toBeVisible();
-  await card.getByRole("button", { name: /^Undo marking/ }).click();
+  await page.locator("[data-undo-bar]").getByRole("button", { name: /^Undo marking/ }).click();
   await expect(card.getByRole("button", { name: /^Mark .*, Season 1, Episode 2 — / })).toBeVisible();
   // Let the Undo's write and its render land first: an immediate re-mark is #390's race,
   // with its own spec (`up-next-undo-remark.spec.ts`).

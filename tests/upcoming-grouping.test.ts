@@ -3,31 +3,26 @@ import { describe, expect, it } from "vitest";
 import {
   dayMonthInWords,
   daysUntilInWords,
-  groupUpcoming,
   readerDay,
   timelineRows,
+  tonightDates,
   type TimelineRow,
 } from "@/app/(signed-in)/up-next/upcoming-grouping";
 
 /**
- * The Upcoming grouping, driven directly — issue #251, and the half of it the ticket asks
+ * The Upcoming rows, driven directly — issue #251, and the half of it the ticket asks
  * for Opus over.
  *
- * *Today* has to mean the reader's today, and a grouping that is wrong by one timezone is
- * wrong forever and looks entirely correct. So the cases below are not *does it bucket* —
+ * *Today* has to mean the reader's today, and a day that is wrong by one timezone is
+ * wrong forever and looks entirely correct. So the cases below are not *does it sort* —
  * that would pass on a broken module — they are **a real day boundary in a non-UTC zone,
  * crossed in both directions**. `tests/server-day.test.ts` is the prior art: a day is a
  * claim about a zone, so it is asserted against one.
  *
  * No clock is read here because none is read there: `readerDay` takes the instant and
- * `groupUpcoming` takes the day, which is exactly what makes 23:30 in Auckland a case a
+ * `timelineRows` takes the day, which is exactly what makes 23:30 in Auckland a case a
  * test can state.
  */
-
-/** A row of the shape the read returns, reduced to the one field grouping reads. */
-function on(airDate: string, name = airDate) {
-  return { airDate, name };
-}
 
 describe("the reader's today is the reader's, not the server's", () => {
   /**
@@ -65,156 +60,10 @@ describe("the reader's today is the reader's, not the server's", () => {
   });
 });
 
-describe("the same episode is grouped differently for two readers", () => {
-  /**
-   * One row and one instant; two zones. In Auckland it is already the 25th, so an episode
-   * dated the 25th is **Today**; in UTC it is still the 24th, so the same episode is
-   * **Tomorrow**. Both are right, and a module that read a clock could assert neither.
-   */
-  const instant = new Date("2026-08-24T13:30:00Z");
-  const episodes = [on("2026-08-25")];
-
-  it("is today for the reader whose day has already turned", () => {
-    const groups = groupUpcoming(episodes, readerDay("Pacific/Auckland", instant));
-    expect(groups.map((group) => group.label)).toEqual(["Today"]);
-  });
-
-  it("is tomorrow for the reader whose day has not", () => {
-    const groups = groupUpcoming(episodes, readerDay("UTC", instant));
-    expect(groups.map((group) => group.label)).toEqual(["Tomorrow"]);
-  });
-});
-
-describe("the four buckets", () => {
-  const today = "2026-08-24"; // a Monday
-
-  const groups = groupUpcoming(
-    [
-      on("2026-08-24", "today"),
-      on("2026-08-25", "tomorrow"),
-      on("2026-08-26", "wednesday"),
-      on("2026-08-30", "sunday"),
-      on("2026-08-31", "later — the seventh day"),
-      on("2026-12-01", "later — months out"),
-    ],
-    today,
-  );
-
-  it("names them Today, Tomorrow, a weekday and Later, in date order", () => {
-    expect(groups.map((group) => group.label)).toEqual([
-      "Today",
-      "Tomorrow",
-      "Wednesday",
-      "Sunday",
-      "Later",
-    ]);
-  });
-
-  /**
-   * The date beside each heading (Charcoal §8.2): weekday and date beside *Today* and
-   * *Tomorrow*, the date alone beside a weekday that already names itself, and nothing
-   * beside *Later*, which holds many days. Read off the air date in UTC, like the weekday.
-   */
-  it("dates each single-day heading, and leaves Later undated", () => {
-    expect(groups.map((group) => group.date)).toEqual([
-      "Mon 24 Aug",
-      "Tue 25 Aug",
-      "26 Aug",
-      "30 Aug",
-      null,
-    ]);
-  });
-
-  it("writes a Later row's date as a day and a month", () => {
+describe("a row's date", () => {
+  it("is a day and a month, no year", () => {
     expect(dayMonthInWords("2026-12-01")).toBe("1 Dec");
     expect(dayMonthInWords("2026-09-05")).toBe("5 Sept");
-  });
-
-  /** The horizon: the sixth day ahead still gets its own name, the seventh is Later. A
-   *  weekday name a week out would read as three days out. */
-  it("collapses everything past the sixth day into one Later", () => {
-    const later = groups.find((group) => group.label === "Later");
-    expect(later?.episodes.map((episode) => episode.name)).toEqual([
-      "later — the seventh day",
-      "later — months out",
-    ]);
-  });
-
-  it("keeps several episodes of one day together in the order they were read", () => {
-    const sameDay = groupUpcoming(
-      [on("2026-08-24", "first"), on("2026-08-24", "second"), on("2026-08-25", "next")],
-      today,
-    );
-    expect(sameDay).toHaveLength(2);
-    expect(sameDay[0].episodes.map((episode) => episode.name)).toEqual(["first", "second"]);
-  });
-
-  /** Discovered from the rows, never laid out in advance — a day with nothing on it has
-   *  no heading, which is the rule for a rail applied to a group. */
-  it("emits no group for a day with nothing on it", () => {
-    expect(groupUpcoming([on("2026-12-01")], today).map((group) => group.label)).toEqual([
-      "Later",
-    ]);
-  });
-
-  it("returns nothing at all for no episodes", () => {
-    expect(groupUpcoming([], today)).toEqual([]);
-  });
-});
-
-describe("the weekday is read off the air date and not off a zone", () => {
-  /**
-   * An air date is a `date` column with no instant in it — the same day for every reader
-   * on earth (`episode-facts.ts`). So the weekday it prints must not move with anybody's
-   * zone, and the failure this guards is the classic one: build the instant in UTC, format
-   * it in the server's, and every date west of UTC comes back a day early.
-   */
-  it("names the same weekday whoever is reading", () => {
-    const wednesday = groupUpcoming([on("2026-08-26")], "2026-08-24");
-    expect(wednesday[0].label).toBe("Wednesday");
-  });
-
-  /** A date on the first of a month, which is where an off-by-one shows up as a different
-   *  month rather than a different day. */
-  it("does not slip a day at a month boundary", () => {
-    const groups = groupUpcoming([on("2026-09-01")], "2026-08-30");
-    expect(groups[0].label).toBe("Tuesday");
-  });
-});
-
-describe("what is already past is dropped", () => {
-  /**
-   * The read is deliberately a day wider than the server's own day, because no zone is
-   * more than a day from UTC. Narrowing it to the reader's actual today is this module's
-   * job, and a row that fell out of the window must not become a heading of its own — an
-   * episode that has aired belongs to the next-episodes rail, not to *upcoming*.
-   */
-  it("drops yesterday's rows rather than bucketing them", () => {
-    const groups = groupUpcoming(
-      [on("2026-08-23", "yesterday"), on("2026-08-24", "today")],
-      "2026-08-24",
-    );
-    expect(groups.map((group) => group.label)).toEqual(["Today"]);
-    expect(groups[0].episodes.map((episode) => episode.name)).toEqual(["today"]);
-  });
-
-  it("returns nothing when everything read has already aired", () => {
-    expect(groupUpcoming([on("2026-08-23")], "2026-08-24")).toEqual([]);
-  });
-});
-
-describe("the keys", () => {
-  it("are stable names rather than the visible words", () => {
-    const groups = groupUpcoming(
-      [on("2026-08-24"), on("2026-08-25"), on("2026-08-26"), on("2026-12-01")],
-      "2026-08-24",
-    );
-    expect(groups.map((group) => group.key)).toEqual([
-      "today",
-      "tomorrow",
-      "weekday-2026-08-26",
-      "later",
-    ]);
   });
 });
 
@@ -591,5 +440,73 @@ describe("the reader's day, either side of UTC", () => {
 
   it("is tomorrow for a reader behind it", () => {
     expect(rows("America/Toronto")).toEqual(["Anora today", "Show tomorrow"]);
+  });
+});
+
+/** Tonight's *Coming up* (spec #722, section 10): the same rows, asked for once, cut short. */
+const tonight = (episodes: ReturnType<typeof ep>[], films: ReturnType<typeof film>[] = []) =>
+  tonightDates(episodes, films, NOW).map(line);
+
+describe("what Tonight takes of the rows", () => {
+  const films = (...days: number[]) => days.map((day) => film(`Film ${day}`, day));
+  const names = (days: number[]) => tonightDates([], films(...days), NOW).map((row) => row.titleName);
+
+  it("takes all of 5, and the first 5 of 6", () => {
+    expect(names([1, 2, 3, 4, 5])).toEqual(["Film 1", "Film 2", "Film 3", "Film 4", "Film 5"]);
+    expect(names([6, 5, 4, 3, 2, 1])).toEqual(["Film 1", "Film 2", "Film 3", "Film 4", "Film 5"]);
+  });
+
+  it("takes today and day 21, and not day 22", () => {
+    expect(names([0, 21, 22])).toEqual(["Film 0", "Film 21"]);
+    expect(tonight([ep("In", 21, [1, 2]), ep("Out", 22, [1, 2])])).toEqual([
+      "21 In: S1 E2 · in 3 weeks",
+    ]);
+  });
+
+  it("has nothing over no dates, or none within 21 days", () => {
+    expect(tonight([])).toEqual([]);
+    expect(tonight([ep("Past", -1, [1, 2])], [film("Far", 22)])).toEqual([]);
+  });
+
+  it("puts films and episodes together, by date, then by name", () => {
+    expect(
+      tonight([ep("Cabinet", 2, [1, 2]), ep("Abbott", 5, [1, 2])], [film("Beekeeper", 2)]),
+    ).toEqual([
+      "2 Beekeeper: Film · in 2 days",
+      "2 Cabinet: S1 E2 · in 2 days",
+      "5 Abbott: S1 E2 · in 5 days",
+    ]);
+  });
+
+  /** A show on every day would otherwise fill the list. */
+  it.each([
+    [1, [3], "3 Daily: S1 E2 · in 3 days"],
+    [2, [1, 4], "1 Daily: S1 E2 · tomorrow | Then 1 more this season"],
+    [7, [0, 1, 2, 3, 4, 5, 6], "0 Daily: S1 E2 · today | Then 6 more this season"],
+  ])("draws a show on %i of the next 7 days once, counting what follows", (_count, days, row) => {
+    expect(tonight(days.map((day, at) => ep("Daily", day, [1, at + 2])))).toEqual([row]);
+  });
+
+  it("counts what follows past the 21 days too", () => {
+    expect(tonight([ep("Weekly", 20, [1, 2]), ep("Weekly", 27, [1, 3])])).toEqual([
+      "20 Weekly: S1 E2 · in 3 weeks | Then 1 more this season",
+    ]);
+  });
+
+  it("gives the 5 places to 5 titles, however often one of them airs", () => {
+    const daily = [0, 1, 2, 3, 4, 5, 6].map((day) => ep("Daily", day, [1, day + 2]));
+
+    expect(
+      tonightDates(daily, films(2, 3, 4, 5, 6), NOW).map((row) => row.titleName),
+    ).toEqual(["Daily", "Film 2", "Film 3", "Film 4", "Film 5"]);
+  });
+
+  it("counts the 21 days from the reader's own today", () => {
+    const instant = new Date("2026-12-30T13:30:00Z");
+    const rows = (zone: string) =>
+      tonightDates([], [film("Edge", 22)], readerDay(zone, instant)).map((row) => row.titleName);
+
+    expect(rows("Pacific/Auckland")).toEqual(["Edge"]);
+    expect(rows("America/Toronto")).toEqual([]);
   });
 });

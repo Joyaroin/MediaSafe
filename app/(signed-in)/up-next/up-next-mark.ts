@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
+import type { ActionOffer } from "@/app/(signed-in)/library/action-toast";
+import { actionToasts } from "@/app/(signed-in)/library/action-toast-store";
 import { episodeFullName } from "@/app/(signed-in)/library/season-grouping";
 import {
   watchMarks,
@@ -61,22 +63,10 @@ import { holdOverWhile } from "./hold-over";
  */
 
 /**
- * How long *Undo* stands in the mark slot after a press — issue #220.
- *
- * **Six seconds, and it is a window on a fumble rather than a deadline on a decision.**
- * The scene it serves is #215's: a thumb landing on the wrong card while a track is still
- * moving under it, noticed immediately or not at all. A reader who changes their mind
- * about a show tomorrow has the episode row's own *Unwatch*, one tap away on the title's
- * own page.
- *
- * **This is not the toast's timer, and the rule it would break does not apply here.**
- * `AGENTS.md`: *do not add a timer* is about the write-failure toast, because a notice of
- * a lost write that expires makes the write silent again. Nothing expires here — the watch
- * is recorded either way, and what the window ends is an *offer*, not a report. What it
- * buys is the slot going back to being a mark control, so the next episode is one tap away
- * rather than trapped behind a reversal nobody wanted.
+ * How long a card remembers the episode it pressed, so that a save lost in that time is
+ * drawn as lost (`UpNextMark.lost`).
  */
-export const UNDO_WINDOW_MS = 6_000;
+export const PRESS_MEMORY_MS = 6_000;
 
 /** What one next-episodes card renders and presses. */
 export interface UpNextMark {
@@ -101,10 +91,6 @@ export interface UpNextMark {
   /** A write against the episode above is on the wire — the control must not be pressed
    *  again while it is. */
   readonly pending: boolean;
-  /** The episode this card has just recorded, while the reversal is still offered.
-   *  `null` the moment the window closes, the reader marks again, or the write is rolled
-   *  back — a failed mark has nothing to undo. */
-  readonly undoable: QueuedEpisode | null;
   /** The just-marked episode's animation phase; `marking` is the hold. */
   readonly phase: WatchMarkPhase;
   /**
@@ -115,11 +101,11 @@ export interface UpNextMark {
   readonly held: QueuedEpisode | null;
   /**
    * This card's own press was rolled back — its write was lost, and the store put the
-   * episode back to unwatched and raised the toast. Derived, like `undoable`, from the
-   * press this card made and where the store now stands: the episode it pressed is the one
-   * on offer again. The card draws the tick emptying slowly (issue #407's *Write lost*);
-   * nothing about the write reads it. Over when the reader presses again, takes it back,
-   * or the Undo window closes.
+   * episode back to unwatched and raised the toast. Derived from the press this card made and
+   * where the store now stands: the episode it pressed is the one on offer again, with
+   * nothing of its own on the way. The card draws the tick emptying slowly (issue #407's
+   * *Write lost*); nothing about the write reads it. Over when the reader presses again,
+   * takes it back, or `PRESS_MEMORY_MS` passes.
    */
   readonly lost: boolean;
   /** What goes in the card's frame — `cardPicture`'s answer. The card renders it and does
@@ -127,7 +113,6 @@ export interface UpNextMark {
    *  row since #320, `16/9` on the retired next-episodes card. */
   readonly picture: CardPicture;
   mark(): void;
-  undo(): void;
   /** The hold ended. */
   settle(): void;
 }
@@ -238,7 +223,7 @@ function decode(snapshot: string): Position {
 /**
  * What a card shows, with no React in it — issue #220.
  *
- * The hook below is this plus a subscription and the *Undo* window; every rule about
+ * The hook below is this plus a subscription and the memory of its press; every rule about
  * *which episode is this card on* and *is it still on the rail* is here, where
  * `tests/up-next-card-mark.test.ts` drives it against a fake writer and a real store. That
  * split is the same one `watch-marks.ts` and `use-watch-mark.ts` already draw, and for the
@@ -374,7 +359,7 @@ export function seasonProgress(
  * ── It leaves after the hold, not at the press ───────────────────────────────────────
  *
  * Marking a show's last aired episode spends its run at once, but the card holds on that
- * episode, washed, with *Undo* beside it (`HOLD_MS`). So a spent card stays while its
+ * episode, washed, with its tick filled (`HOLD_MS`). So a spent card stays while its
  * last mark is still `marking`, and leaves the moment `settle()` ends the hold.
  */
 export function stillOnRail(
@@ -387,19 +372,41 @@ export function stillOnRail(
   return !reading.finished || reading.phase === "marking";
 }
 
-/** Record a watch of `episode` from a card. The key, the rollback and the toast are all
- *  `watch-marks.ts`'s — this only chooses the subject and the naming. */
+/**
+ * What a mark on Tonight hands the store as `onAttempt`: each attempt claims the app's shared
+ * message, and shows it, with *Undo*, if the watch lands (`action-toast-store.ts`).
+ */
+export function offerUndo(offer: ActionOffer): () => () => void {
+  return () => {
+    const message = actionToasts.begin();
+    return () => message.show(offer);
+  };
+}
+
+/** Record a watch of `episode` from a card. The key, the rollback and the alert are all
+ *  `watch-marks.ts`'s — this chooses the subject, the naming and what *Undo* presses. */
 export function markFromCard(
   marks: WatchMarks,
   entry: Pick<UpNextEntry, "libraryEntryId" | "titleName">,
   episode: QueuedEpisode,
 ): Promise<void> {
+  const naming = namingFor(entry.titleName, episode);
   return holdOverWhile(
-    marks.mark(subjectOf(entry.libraryEntryId, episode), namingFor(entry.titleName, episode)),
+    marks.mark(
+      subjectOf(entry.libraryEntryId, episode),
+      naming,
+      offerUndo({
+        ...naming,
+        title: entry.titleName,
+        undoLabel: `Undo marking ${queuedEpisodeFullName(episode)} watched`,
+        undo: () => void undoFromCard(marks, entry, episode),
+        canRun: () => !marks.painting(),
+      }),
+    ),
   );
 }
 
-/** Undo the card's visible watch through the shared store, which keeps its target for retry. */
+/** Undo the card's watch through the shared store, which keeps its target for retry. */
 export function undoFromCard(
   marks: WatchMarks,
   entry: Pick<UpNextEntry, "libraryEntryId" | "titleName">,
@@ -469,34 +476,29 @@ export function useUpNextMark(
 
   /**
    * The episode this card last pressed, and the only piece of state that is *this card's*
-   * rather than the store's. It is not *whether an undo is offered* — that is derived
-   * below — because a mark that failed rolls the position back and there is then nothing
-   * to reverse, and a flag would have to be told about that separately.
+   * rather than the store's.
    */
   const [pressed, setPressed] = useState<string | null>(null);
 
   useEffect(() => {
     if (pressed === null) return;
-    const timer = setTimeout(() => setPressed(null), UNDO_WINDOW_MS);
+    const timer = setTimeout(() => setPressed(null), PRESS_MEMORY_MS);
     return () => clearTimeout(timer);
   }, [pressed]);
 
   const episode = queue.episodes[position] ?? null;
   const marked = position > 0 ? queue.episodes[position - 1] : null;
-  /**
-   * Offered only while the episode behind the card's position is the one this card
-   * pressed. A rollback moves the position back and takes the offer with it; so does the
-   * reader marking the next episode, which is what keeps one slot from offering to undo a
-   * press two episodes ago.
-   */
-  const undoable = marked !== null && marked.episodeId === pressed ? marked : null;
-  const lost = !pending && episode !== null && episode.episodeId === pressed;
+  /* *Undo* is pressed outside the card, in the shared message. It puts the pressed episode
+     back on offer with a write of its own on the way, which is not a lost save: a lost one is
+     back with nothing on the way. */
+  const onOfferAgain = episode !== null && episode.episodeId === pressed;
+  if (onOfferAgain && pending) setPressed(null);
+  const lost = !pending && onOfferAgain;
 
   return {
     episode,
     finished: position >= queue.episodes.length && !queue.more,
     pending,
-    undoable,
     phase,
     held: phase === "marking" ? marked : null,
     lost,
@@ -507,11 +509,6 @@ export function useUpNextMark(
       if (episode === null) return;
       setPressed(episode.episodeId);
       void markFromCard(marks, entry, episode);
-    },
-    undo() {
-      if (undoable === null) return;
-      setPressed(null);
-      void undoFromCard(marks, entry, undoable);
     },
     settle() {
       if (marked === null) return;

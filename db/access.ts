@@ -3514,9 +3514,7 @@ export async function writeWithTitleState(
  *
  * #250 added a `remaining` count to this entry for the phone's next-episodes card. No
  * surface reads one from an entry any more: Tonight's rows print the season count
- * (`seasonWatched` over `seasonReleased`), and Coming up's rows print how many further
- * episodes of the show are already announced (`more`, `upcoming-grouping.ts`, counted from
- * `listUpcomingEpisodes`, which keeps `air_date >= current_date - 1`).
+ * (`seasonWatched` over `seasonReleased`).
  * The field was removed rather than left computed for nobody (#602). `remaining` is still
  * `library_entry_remaining`'s, and still orders Library and Up next (`upNextOrder`).
  *
@@ -4705,23 +4703,18 @@ export async function listNotStartedShows(
 }
 
 /**
- * One card of the landing screen's films rail (#250) — a poster, a name, a year and a
- * runtime.
+ * One title standing at a state: what You's tiles and Tonight's films both draw.
  *
  * ── Why this joins no `library_entry_up_next`, and never could ───────────────────────
  *
  * A film has no episode after it to point at, so it has no row in that view — and, for a
  * watchlist title, no watches to have produced one anyway (`UpNextRow`'s own note).
- * Joining it here would silently empty this rail rather than narrow it, which is the
+ * Joining it here would silently empty the films read rather than narrow it, which is the
  * failure mode this comment exists to keep out.
  *
  * `library_entry_remaining` is not joined either, and for the same kind of reason: that
  * view is `where t.kind = 'show'`, so it has no row for any film. **A film carries no
- * remainder**, and it is why a film card prints a year and a runtime where an
- * episode card prints a count.
- *
- * Extends `LibraryStateGroupEntry` (#138's shape) with the runtime the handoff's film card
- * draws.
+ * remainder.**
  */
 export interface LibraryStateGroupEntry {
   readonly libraryEntryId: string;
@@ -4736,7 +4729,7 @@ export interface LibraryStateGroupEntry {
 }
 
 /**
- * **The films rail's membership: standing at Watchlist, a film, and released** — issue
+ * **The films to watch: standing at Watchlist, a film, and released** — issue
  * #250, narrowed by the UI overhaul.
  *
  * *Released* is the film's half of `CONTINUE_WATCHING`'s rule: these are the films you
@@ -4750,10 +4743,10 @@ export interface LibraryStateGroupEntry {
  * are each out by a rule rather than by a `LIMIT` that happened not to reach them.
  *
  * `satisfies`, not bare strings: `state` and `kind` are both `text` columns, so a typo in
- * either would be an empty rail rather than an error — silent, on the two predicates that
- * decide what this rail contains.
+ * either would be no films rather than an error — silent, on the two predicates that
+ * decide what this read returns.
  *
- * Ordered Title A–Z with the entry id underneath it. This rail has no §7 order to inherit
+ * Ordered Title A–Z with the entry id underneath it. These films have no §7 order to inherit
  * — there is no watch to be recent and no next episode to be dated — and a stable order is
  * what makes *two identical loads give an identical order* true of two films that share a
  * name. The expression is repeated rather than imported for the reason #138 gave:
@@ -4801,8 +4794,7 @@ export async function listWatchlistFilms(
 /**
  * One row of Upcoming — issue #251.
  *
- * Everything the handoff's compact row prints and nothing else: the still, the series, the
- * season and episode, the episode's name, and the date. `libraryEntryId` is not printed —
+ * `libraryEntryId` is not printed —
  * it is what the row navigates through, since an episode's own route lives beneath its
  * owning library entry (#254).
  *
@@ -4906,8 +4898,7 @@ export interface UpcomingEpisode {
  *
  * ── Ordered, and not capped ──────────────────────────────────────────────────────────
  *
- * By date first, because the page is a calendar and the groups come out of the read's own
- * order; then by title and by `(season_no, episode_no)`, so two episodes airing on one day
+ * By date first; then by title and by `(season_no, episode_no)`, so two episodes airing on one day
  * have a stable order and two loads give the same page. `lower(name)` for the tie-break is
  * `listWatchlistFilms`' expression, repeated rather than imported for the reason #138 gave.
  *
@@ -5081,8 +5072,31 @@ export async function listUpcomingFilms(
  *
  * A calendar app fetches `/api/calendar/<token>.ics` with no session, so the token is the
  * whole credential. It lives on `user.calendar_feed_token` (`lib/auth.ts`), null until the
- * reader first asks Settings for a link.
+ * reader first asks for a link, in Settings or on Coming up.
  */
+
+/**
+ * The token that stands, making one only if there is none (spec #722, section 12). It never
+ * replaces one: a calendar already subscribed goes on answering.
+ *
+ * One statement, so two calls at once cannot each mint a token and leave one of them holding
+ * the loser's. The new token is made as `renewCalendarFeedToken` makes one.
+ */
+export async function ensureCalendarFeedToken(
+  userId: UserId,
+  executor: Executor = getDb(),
+): Promise<string> {
+  const minted = randomBytes(32).toString("base64url");
+
+  const [row] = await executor
+    .update(user)
+    .set({ calendarFeedToken: sql`coalesce(${user.calendarFeedToken}, ${minted})` })
+    .where(eq(user.id, userId))
+    .returning({ token: user.calendarFeedToken });
+
+  if (!row?.token) throw new Error("Making a calendar link updated no account.");
+  return row.token;
+}
 
 /**
  * Mints a new feed token for this account and returns it, replacing whatever was there —

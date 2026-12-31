@@ -4,7 +4,6 @@ import { seasonProgress } from "@/app/(signed-in)/up-next/up-next-mark";
 import type { QueuedEpisode } from "@/db/access";
 import {
   episodeCode,
-  remainingInWords,
   rowLine,
   seasonCountInWords,
 } from "@/app/(signed-in)/up-next/episode-card-line";
@@ -30,22 +29,6 @@ describe("episodeCode", () => {
   });
 });
 
-describe("remainingInWords", () => {
-  it("reads as an addition to the episode being offered", () => {
-    expect(remainingInWords(8)).toBe("+8 remaining");
-  });
-
-  /** Withheld at zero: with aired-only counting, zero is *this is the last one out*. */
-  it("goes absent at zero", () => {
-    expect(remainingInWords(0)).toBeNull();
-  });
-});
-
-/**
- * A Tonight row's line, spec #722 §6 (issue #769). The length is apart from the rest so that
- * the row can cut the one and never the other. Every part may be missing, and no dot may
- * stand with nothing on one side of it: the sweep is all eight.
- */
 describe("rowLine", () => {
   const CODE = "S2 E2";
   const NAME = "Pasta";

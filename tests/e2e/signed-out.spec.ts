@@ -13,7 +13,11 @@ import {
   watchPage,
   withDb,
 } from "./support/ended-session";
-import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
+import {
+  seedShowWithSeason,
+  seedWatchlistFilms,
+  type SeededTitle,
+} from "./support/fixture-library";
 
 /**
  * Issue #697: the server has ended the session and the cookie is still there, so a press is
@@ -437,6 +441,17 @@ test("making a calendar link", async ({ page }) => {
     page.getByRole("button", { name: "Make a calendar link" }).click(),
   );
 });
+
+for (const name of ["Add to my calendar", "Copy link"]) {
+  test(`${name}, on Coming up`, async ({ page }) => {
+    const userId = await signIn(page);
+    await seedWatchlistFilms(userId, 1);
+    await page.goto("/coming-up");
+    const button = page.getByRole("button", { name });
+    await expect(button).toBeVisible();
+    await pressSignedOut(page, userId, () => button.click());
+  });
+}
 
 test("switching last watched on", async ({ page }) => {
   const userId = await onSettings(page);

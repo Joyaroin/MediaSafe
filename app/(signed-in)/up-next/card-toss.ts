@@ -113,9 +113,9 @@ export function fadeStarted(): void {
 function leavingCopy(card: HTMLElement): HTMLElement {
   const copy = card.cloneNode(true) as HTMLElement;
 
-  /* Over by the end of the hold, and a copy would play them again: a line rolling out, the
-     drained Undo ring and the season's light. */
-  for (const spent of copy.querySelectorAll(".roll-out, .undo-ring, [data-season-light]")) {
+  /* Over by the end of the hold, and a copy would play them again: a line rolling out and
+     the season's light. */
+  for (const spent of copy.querySelectorAll(".roll-out, [data-season-light]")) {
     spent.remove();
   }
   /* The screen keeps one `h1`, the next card's. */
@@ -146,4 +146,5 @@ const CARD_HOOKS = [
   "data-held-tick",
   "data-joined",
   "data-card-action",
+  "data-pick-actions",
 ];

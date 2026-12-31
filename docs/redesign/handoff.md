@@ -14,15 +14,22 @@ of it is there.
 - **The pick's card:** the title's wide picture, never an episode's still or the poster; dark in both
   themes; its own shade, name sizes and height (spec sections 3 and 9).
 - **The lists:** *Keep watching* shows every one of its titles, and *Been a while* has a heading of
-  its own. *Also ready* and its *See all N* are gone.
+  its own, which opens and closes it. *Also ready* and its *See all N* are gone.
 - **Desktop:** from `xl:` the right column holds *Coming up* alone, and the lists are under the card.
 - **Coming up:** one list of episodes and films by date.
 - **Start something new:** films and shows on one shelf of posters without ticks, in place of the
   films' rows and the *Not started* group and its *See all*.
 - **A row:** at least 92px, a 48px poster, the episode's length on its line, and one bar with
   "1 of 10" for the season in place of the count.
-- **Still to come from the spec:** the time choice, *Not tonight*, Undo's place, where to watch, the
-  next dates, and on Coming up the calendar buttons.
+- **Undo:** a mark on the card or a row offers it in the app's shared message, up once the save
+  lands, for the *Undo* window (6 seconds, now timed in `library/action-toast-store.ts`), and never
+  over the pick's buttons (spec section 8). The ring that drains round the tick, `HeldControl` and
+  the *Undo* in the card and the row, which sections 11 to 11.3 describe, are gone, and
+  `UNDO_WINDOW_MS` and `undoable` with them. The ring that closes round a tick held on a title page
+  (§11.3) stays.
+- **The next dates:** *Coming up* is the first 5 within 21 days, each show once, films included,
+  with *All dates*; after the lists on every size, and from `xl:` a column beside them.
+- **Still to come from the spec:** the time choice, *Not tonight*, where to watch.
 
 ## Replaced by #706
 
@@ -105,8 +112,9 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
 ## Shared Undo from #706
 
 [Section 6 of #706](https://github.com/Joyaroin/MediaSafe/issues/706) governs shared Undo on
-title pages and lists (§§8.5–8.7) and after painting (§11.3). The latest press owns one bar
-above failed saves. It clears the phone tabs and the desktop Library selection bar.
+title pages and lists (§§8.5–8.7), after painting (§11.3) and on Tonight (§8.1). The latest press
+owns one bar above failed saves. It clears the phone tabs and the desktop Library selection bar. On
+Tonight it stands at the top of the screen when it would cover the pick's buttons (#770).
 
 ## Also changed
 
@@ -119,8 +127,6 @@ No note above covers these. Where they and the sections below differ, the app is
   (`errors/recovery-buttons.ts`).
 - **Accent names:** `RECORDS_A_WATCH` and `LIVE_EDGE_OF_THE_RECORD` are gone.
   `app/accent-meaning.ts` has `THE_BUTTON_REGISTER`, `HOW_FAR_YOU_ARE` and `WHERE_YOU_ARE`.
-- **Undo on Tonight** shows only during the 1200ms mark hold, not for the Undo window
-  (`up-next/tonight-featured.tsx`, `up-next/up-next-episode-row.tsx`).
 - **Settings:** the *Data* group also has the *Last watched* link (`settings/page.tsx`).
 - **You** also has *Shows* and *Films* rails (`you/you-surface.tsx`), and shows the account's picture
   in place of the initials when there is one (`you/you-hero.tsx`).

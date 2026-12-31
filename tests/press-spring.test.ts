@@ -933,7 +933,7 @@ const PRESS_CALL_SITES: Readonly<Record<string, readonly Register[]>> = {
      episode row is `RECORDING_HIT_BOX`'s, declared in `watch-mark-motion.tsx` below and
      not spelled here. */
   "app/(signed-in)/up-next/up-next-episode-row.tsx": ["surface", "surface"],
-  "app/(signed-in)/up-next/upcoming-row.tsx": ["surface", "surface"],
+  "app/(signed-in)/up-next/upcoming-row.tsx": ["surface"],
   "app/(signed-in)/you/you-title-tile.tsx": ["surface"],
 
   // Bare controls — a 44px hit box with no surface of its own. Scale and the pop and
@@ -945,8 +945,6 @@ const PRESS_CALL_SITES: Readonly<Record<string, readonly Register[]>> = {
   "app/(signed-in)/search/where-up-to.tsx": ["control"],
   // The search field's ✕ — clears the query and keeps the focus in the field.
   "app/(signed-in)/search/search-surface.tsx": ["control"],
-  // *Undo* while an Up next card holds after a mark — a bare pill inside the card.
-  "app/(signed-in)/up-next/up-next-card.tsx": ["control"],
 
   // The phone tab bar — issue #295. Four 44px hit boxes rendered from one `<Link>`, so
   // one class string is four call sites, and they are controls rather than surfaces.
@@ -954,7 +952,7 @@ const PRESS_CALL_SITES: Readonly<Record<string, readonly Register[]>> = {
 };
 
 /** How a call site spells a register, as Tailwind spells an arbitrary property —
- *  `upcoming-row.tsx`'s own `[--poster-radius:10px]` is the same form. The surface one
+ *  `upcoming-row.tsx`'s own `[--poster-radius:var(--radius-1)]` is the same form. The surface one
  *  has no spelling at all, which is what *the default is spelled by saying nothing* means. */
 const REGISTER_CLASS: Readonly<Record<Register, string | null>> = {
   surface: null,
@@ -1060,7 +1058,6 @@ describe("every pressable call site declares a register or is deliberately left 
       "app/(signed-in)/search/search-surface.tsx",
       "app/(signed-in)/search/where-up-to.tsx",
       "app/(signed-in)/up-next/tonight-shelf.tsx",
-      "app/(signed-in)/up-next/up-next-card.tsx",
       "app/(signed-in)/up-next/up-next-episode-row.tsx",
       "app/tab-bar.tsx",
     ]);

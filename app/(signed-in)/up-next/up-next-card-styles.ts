@@ -9,9 +9,6 @@
  * title, the episode's line and the season's bar. It grows with the browser's font. A
  * hairline between rows.
  *
- * It is a container: under `16rem` wide, which a phone's row is with a large font, *Undo*
- * lies over the title for the hold (`HeldControl` in `up-next-card.tsx`).
- *
  * `relative overflow-hidden` is the hold's: `watch-hold` washes the row itself and its
  * `::before` wash must not escape it. The hairline is a `border-b` in `hair`, the rule
  * between rows, not a frame — the last row has none.

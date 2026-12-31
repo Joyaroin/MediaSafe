@@ -4,6 +4,7 @@ import { LoadingChoice } from "./loading-choice";
 import { LoadingDates } from "./loading-dates";
 import { LoadingRows } from "./loading-rows";
 import { LoadingShelf } from "./loading-shelf";
+import { BESIDE_DATES } from "./tonight-coming-up";
 import { UpNextHeading } from "./up-next-heading";
 import { NavTransition } from "../nav-transition";
 
@@ -25,7 +26,7 @@ export default function UpNextLoading() {
             </div>
           </div>
           <SkeletonRegion className="gap-0">
-            <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start xl:gap-x-10">
+            <div className={BESIDE_DATES}>
               <div className="min-w-0">
                 <LoadingChoice />
                 <LoadingCard />

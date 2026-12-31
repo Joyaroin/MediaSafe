@@ -36,9 +36,9 @@ The services a title can be streamed on in Canada, never the shops that rent or 
 **Tonight**:
 The destination for what the reader can watch right now, under the reader's own date. At the top,
 one **pick**: the first of Keep watching, else of Been a while, else of Start something new.
-Under it: Keep watching, Been a while and Start something new, none of them holding the pick. In a
-wide computer window Coming up's next dates stand beside them. Nothing changes place while a mark
-is still held. A Not started show
+Under it: Keep watching, Been a while and Start something new, none of them holding the pick. Then
+Coming up's next dates, the first 5 within 21 days, each show once; in a wide computer window they
+stand beside the rest. Nothing changes place while a mark is still held. A Not started show
 starts from its earliest aired episode: of the aired episodes in seasons above 0, the one with the
 lowest season number, then the lowest episode number. For most shows that is S1 E1. The first tab,
 and the screen the app opens on.
@@ -49,6 +49,13 @@ Titles whose Up next episode has aired — something the reader can watch right 
 them as **Keep watching**: the 12 most recently watched, after any title whose episodes are still
 arriving, and without the pick. The rest are under *Been a while*.
 _Avoid_: Watching list, in progress
+
+**Been a while**:
+The shows being watched that Keep watching doesn't hold, under a heading on Tonight with their
+count, without the pick. The heading opens and closes the list. It is closed on a fresh load and
+after Tonight's own tab is pressed again, and is as it was left after opening a title and coming
+back.
+_Avoid_: Old friends, paused, stalled
 
 **Start something new**:
 Tonight's one shelf of things to begin: Not started shows with an aired episode, and released

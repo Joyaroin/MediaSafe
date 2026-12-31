@@ -187,14 +187,6 @@ describe("Try again", () => {
     expect(onRecorded).toHaveBeenCalled();
     expect(writeFailures.get()).toHaveLength(0);
   });
-
-  it("raises no bar where the surface that pressed draws its own Undo", async () => {
-    await loseHeat({ inlineUndo: true });
-    tryAgain();
-    record[1](SAVED);
-    await settle();
-    expect(bar()).toBeNull();
-  });
 });
 
 describe("Try again after a stroke or bulk mark", () => {

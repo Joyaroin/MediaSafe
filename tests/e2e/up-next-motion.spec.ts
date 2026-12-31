@@ -53,10 +53,13 @@ const typeOf = (line: Locator) =>
   });
 /** `next/font` names the loaded family after it, quoted when the browser gives it back. */
 const SANS_UPRIGHT = { family: expect.stringContaining("Instrument Sans"), style: "normal" };
+/** The shared message's *Undo*. */
+const undo = (page: Page) =>
+  page.locator("[data-undo-bar]").getByRole("button", { name: /^Undo marking/ });
 const markEpisode = (show: SeededTitle, episode: number) =>
   `Mark ${show.titleName}, Season 1, Episode ${episode} — Fixture Episode ${episode}, watched`;
 
-test("the featured button narrows into the tick, rings while Undo is offered, then the line rolls", async ({
+test("the featured button narrows into the tick, Undo comes up below, then the line rolls", async ({
   page,
 }) => {
   await page.goto("/up-next");
@@ -75,17 +78,12 @@ test("the featured button narrows into the tick, rings while Undo is offered, th
   expect(midway.width).toBeGreaterThan(48);
 
   await expect(featured(page).getByText("Watched", { exact: true })).toBeVisible();
-  await expect(featured(page).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
+  await expect(undo(page)).toBeVisible();
 
   // Landed: a 48px circle, still.
   await expect
     .poll(() => tick.evaluate((element) => Math.round(element.getBoundingClientRect().width)))
     .toBe(48);
-
-  // The ring drains for the hold itself — exactly as long as Undo is on screen.
-  const ring = featured(page).locator(".undo-ring circle");
-  await expect(ring).toHaveCount(1);
-  expect(await ring.evaluate((circle) => getComputedStyle(circle).animationDuration)).toBe("1.2s");
 
   // The hold ends: the button is back, for the next episode, and the line rolled in.
   await expect(
@@ -123,12 +121,12 @@ test("finishing the season sets the line sans and upright and joins the segments
   expect(await segmentsAt()).toBe(before);
 
   // Take it back, so the show stays featured for the tests after this one.
-  await featured(page).getByRole("button", { name: /^Undo marking/ }).click();
+  await undo(page).click();
   await expect(featured(page).locator("[data-joined]")).toHaveCount(0);
   await page.waitForLoadState("networkidle");
 });
 
-test("a row's tick draws and rings, and a finished row leaves for Coming up while the rows above stay still", async ({
+test("a row's tick draws, and a finished row leaves for Coming up while the rows above stay still", async ({
   page,
 }) => {
   await page.goto("/up-next");
@@ -172,8 +170,7 @@ test("a row's tick draws and rings, and a finished row leaves for Coming up whil
   await row(page, leaving).getByRole("button", { name: markEpisode(leaving, 2) }).click();
 
   await expect(row(page, leaving).locator(".tick-draw")).toHaveCount(1);
-  await expect(row(page, leaving).locator(".undo-ring")).toHaveCount(1);
-  await expect(row(page, leaving).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
+  await expect(row(page, leaving).locator('[role="img"][data-row-action]')).toBeVisible();
   const finish = row(page, leaving).locator(".finish-line", { hasText: "Season 1 done" });
   await expect(finish).toBeVisible();
   expect(await typeOf(finish)).toEqual(SANS_UPRIGHT);
@@ -211,7 +208,7 @@ test("a lost write empties the row's tick slowly while the toast arrives", async
 });
 
 test.describe("under reduced motion", () => {
-  test("the featured tick swaps in without moving, and there is no ring", async ({ page }) => {
+  test("the featured tick swaps in without moving", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/up-next");
     await featured(page).getByRole("button", { name: markEpisode(featuredShow, 3) }).click();
@@ -219,10 +216,6 @@ test.describe("under reduced motion", () => {
     const tick = featured(page).locator("[data-held-tick]");
     await expect(tick).toBeVisible();
     expect(await tick.evaluate((element) => getComputedStyle(element).transform)).toBe("none");
-    await expect(featured(page).locator(".undo-ring")).toBeHidden();
-    // Undo stays, for the same time.
-    await expect(featured(page).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
-
-    await featured(page).getByRole("button", { name: /^Undo marking/ }).click();
+    await undo(page).click();
   });
 });

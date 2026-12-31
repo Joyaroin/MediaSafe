@@ -8,6 +8,7 @@ import {
   rememberUpNext,
   searchPlace,
   upNextPlace,
+  withBeenAWhile,
   withRailOffset,
   type Remembered,
   type SearchPlace,
@@ -57,6 +58,16 @@ export function rememberedRailOffset(rail: string): number {
 /** Keep one rail's offset, leaving every other rail's where it was. */
 export function keepRailOffset(rail: string, offset: number): void {
   memory = rememberUpNext(memory, withRailOffset(upNextPlace(memory), rail, offset));
+}
+
+/** Whether *Been a while* was open — `false` for a reader who has not opened it. */
+export function rememberedBeenAWhile(): boolean {
+  return upNextPlace(memory).beenAWhileOpen;
+}
+
+/** Keep *Been a while* open or closed. */
+export function keepBeenAWhile(open: boolean): void {
+  memory = rememberUpNext(memory, withBeenAWhile(upNextPlace(memory), open));
 }
 
 /** Where search was, or its resting state for a reader who has not been there. */

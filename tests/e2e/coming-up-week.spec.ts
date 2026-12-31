@@ -421,13 +421,20 @@ test.describe("a long list", () => {
   });
 
   for (const viewport of [
-    { width: 390, height: 844 },
-    { width: 1280, height: 900 },
+    // At 320 with the browser's font larger, the calendar buttons above the days wrap (#777).
+    { width: 320, height: 640, font: 24 },
+    { width: 390, height: 844, font: 16 },
+    { width: 1280, height: 900, font: 16 },
   ]) {
-    test(`the loading screen holds the days' place, so the list does not move, at ${viewport.width}`, async ({
+    test(`the loading screen holds the buttons' and the days' place, so the list does not move, at ${viewport.width}`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport);
+      const devtools = await page.context().newCDPSession(page);
+      await devtools.send("Page.enable");
+      await devtools.send("Page.setFontSizes", {
+        fontSizes: { standard: viewport.font, fixed: viewport.font },
+      });
       let answer!: () => void;
       const answered = new Promise<void>((resolve) => (answer = resolve));
       let held = 0;
@@ -447,14 +454,24 @@ test.describe("a long list", () => {
       expect(held).toBeGreaterThan(0);
       await expect(page.locator("[data-week-day]")).toHaveCount(7);
       await atRest(page);
-      // Where the list starts: what stands above it is the heading and the days.
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(
+        `${viewport.font}px`,
+      );
+      // Where the list starts: what stands above it is the heading, the buttons and the days.
       const before = await top(waiting);
+      const daysBefore = await top(page.locator("[data-week-day]").first());
 
       answer();
       await expect(rows(page).first()).toBeVisible(PATIENCE);
       await expect(waiting).toHaveCount(0);
       await atRest(page);
       expect(await top(page.locator("main section").first().locator(".."))).toBe(before);
+      expect(await top(days(page).first())).toBe(daysBefore);
+      const add = page.getByRole("button", { name: "Add to my calendar" });
+      await expect(add).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
     });
   }
 
@@ -462,9 +479,8 @@ test.describe("a long list", () => {
    * A title opened from near the foot of the list, and Back: once from a few rows up, and once
    * from the last row with the page at its very end.
    *
-   * Reduced motion is on for the press alone, so no poster flies: the flight's
-   * `document.getAnimations()` crashes WebKit's page. It is off again for Back, so the rows
-   * rise as they return.
+   * Reduced motion is on for the press alone, so no poster flies. It is off again for Back, so
+   * the rows rise as they return.
    */
   async function backFromTheFoot(page: Page): Promise<void> {
     await open(page);

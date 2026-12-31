@@ -10,7 +10,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
  * response carries this page re-rendered. When the press finished something — the last
  * aired episode of a season, a film off the watchlist — that render no longer has the card
  * in it, and on a fast server it lands well inside `HOLD_MS`: the card vanished with its
- * finish line and its *Undo* still on screen, and an *Undo* then flickered the card out and
+ * finish line still on screen, and an *Undo* then flickered the card out and
  * back while its own write was on the wire.
  *
  * So while anything is holding, the subtree is drawn from the last render taken before the

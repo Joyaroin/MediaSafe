@@ -20,6 +20,9 @@ import { toStorageState } from "./support/storage-state";
  *   import.
  *
  * Neither test reads TMDB: the rail they pin the absence of was the screen's only call.
+ *
+ * Neither account has a date to come, so neither Tonight shows *Coming up* (#776). The empty
+ * Tonight with dates is `tonight-coming-up.spec.ts`'s.
  */
 
 const AUTH = path.join(__dirname, ".auth");
@@ -86,6 +89,7 @@ test.describe("with an empty library", () => {
       ).toBeVisible();
       await expect(search(page)).toBeVisible();
       await expect(search(page)).toHaveAttribute("href", "/search");
+      await expect(page.getByRole("main").getByRole("heading", { name: "Coming up" })).toHaveCount(0);
       await expect(importLink(page)).toBeVisible();
       await expect(importLink(page)).toHaveAttribute("href", "/import");
 
@@ -134,6 +138,7 @@ test.describe("with a library of finished shows", () => {
       await expect(search(page)).toBeVisible();
       await expect(search(page)).toHaveAttribute("href", "/search");
       await expect(importLink(page)).toHaveCount(0);
+      await expect(page.getByRole("main").getByRole("heading", { name: "Coming up" })).toHaveCount(0);
 
       await page.waitForLoadState("networkidle");
       await expectNoRail(page);
