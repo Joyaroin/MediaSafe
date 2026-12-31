@@ -61,8 +61,8 @@ export type RailOffsets = Readonly<Record<string, number>>;
 
 /**
  * Where the reader was on Up next: how far along each of its rails, whether they had
- * *Been a while* open (#778), and their answer to *How long have you got?* (#771). It also held the landing pager's page until Charcoal slice 5
- * (issue #399) retired the pager — Coming up is a route of its own now, and the address says
+ * *Been a while* open (#778), and their answer to *How long have you got?* (#771). It also
+ * held the landing pager's page until Charcoal slice 5 (issue #399) retired the pager — Coming up is a route of its own now, and the address says
  * which one the reader was on.
  */
 export interface UpNextPlace {

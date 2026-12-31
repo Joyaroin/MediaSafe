@@ -187,7 +187,7 @@ describe("a show on the shelf that is started somewhere else", () => {
   });
 });
 
-/** Spec §7. Nothing on screen changes the choice until #771. */
+/** Spec §7. */
 describe("the shelf's place and the time choice", () => {
   const any = { choice: "any", contents: "a,b,c" };
 

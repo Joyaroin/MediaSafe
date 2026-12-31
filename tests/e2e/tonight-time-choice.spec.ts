@@ -271,7 +271,12 @@ for (const [ending, lands] of [["lands", true], ["is lost", false]] as const) {
   });
 }
 
-test("a tossed card's focus goes to the next pick's button", async ({ page, context }) => {
+for (const motion of ["no-preference", "reduce"] as const) {
+  test(`a card moved past the choice hands its focus to the next pick, motion ${motion}`, async ({
+    page,
+    context,
+  }) => {
+    await page.emulateMedia({ reducedMotion: motion });
   const titles = await signIn(context);
   await pictures(page);
   await page.clock.install();
@@ -286,8 +291,9 @@ test("a tossed card's focus goes to the next pick's button", async ({ page, cont
 
   await expect(card(page)).toContainText(titles.short.titleName);
   await expect(cardMark(page)).toBeFocused();
-  expect(await movement()).toEqual({ flights: 0, tosses: 1 });
+  expect(await movement()).toEqual({ flights: 0, tosses: motion === "reduce" ? 0 : 1 });
 });
+}
 
 test("a row whose next episode is too long closes, with no flight and no finish line", async ({
   page,

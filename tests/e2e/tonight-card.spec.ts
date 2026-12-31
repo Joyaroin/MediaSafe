@@ -141,27 +141,22 @@ async function open(page: Page, who: Account) {
 
 /* ── *Mark watched* above the tabs ───────────────────────────────────────────────────── */
 
-/** Where the card's top will be once the time choices are above it (#771, then #772 runs
- *  this again on the screen itself). */
-const CARD_TOP = 192;
-
 const WIDTHS = [360, 390, 430];
 const HEIGHTS = [664, 740, 844];
 
 async function buttonAboveTabs(page: Page, width: number, height: number, who: Account) {
   await page.setViewportSize({ width, height });
-  const at = await card(page).evaluate((section, top) => {
+  const at = await card(page).evaluate((element) => {
     window.scrollTo(0, 0);
-    const element = section as HTMLElement;
-    element.style.marginTop = "";
-    const now = element.getBoundingClientRect().top;
-    element.style.marginTop = `${top - now}px`;
+    const choices = document.querySelector("[data-time-choice]")!.getBoundingClientRect();
     const box = element.getBoundingClientRect();
     const name = element.querySelector("h2")!;
     const button = element.querySelector<HTMLElement>("[data-card-action]")!;
     const tabs = document.querySelector("nav.phone-tab-bar")!.getBoundingClientRect();
     return {
       scrolled: window.scrollY,
+      choicesShown: choices.height > 0,
+      underChoices: box.top >= choices.bottom,
       top: box.top,
       height: box.height,
       /* The name's box holds its padding, so lines are counted from its link's boxes. */
@@ -172,13 +167,13 @@ async function buttonAboveTabs(page: Page, width: number, height: number, who: A
       tabsTop: tabs.top,
       tabsShown: tabs.height > 0,
     };
-  }, CARD_TOP);
+  });
 
   const where = `${who.kind}, ${who.lines} line(s), ${width} × ${height}`;
-  /* The setup: the screen at the top, the card where it will be, the tabs there, and the
-     name taking the lines it is swept for. */
+  /* The setup: the screen at the top, the card under the time choices (#771), the tabs
+     there, and the name taking the lines it is swept for. */
   expect(at.scrolled, where).toBe(0);
-  expect(at.top, where).toBeCloseTo(CARD_TOP, 0);
+  expect([at.choicesShown, at.underChoices], where).toEqual([true, true]);
   expect(at.tabsShown, where).toBe(true);
   expect(at.lines, where).toBe(who.lines);
   expect(at.button.height, where).toBe(48);
