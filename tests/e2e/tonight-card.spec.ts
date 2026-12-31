@@ -346,6 +346,7 @@ async function drawnLine(page: Page) {
     const line = section.querySelector<HTMLElement>("[data-pick-line]")!;
     const facts = line.querySelector<HTMLElement>(".col-start-1:not(.roll-out) p")!;
     const season = facts.querySelector("span")!;
+    const place = section.querySelector<HTMLElement>("[data-pick-service]")!;
     return {
       room: words.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
       lineHeight: line.getBoundingClientRect().height,
@@ -354,6 +355,9 @@ async function drawnLine(page: Page) {
         facts.scrollWidth - facts.clientWidth > 0 ||
         facts.getBoundingClientRect().right > line.getBoundingClientRect().right + 0.5,
       words: facts.innerText,
+      /* The service's place: cut itself, and inside the line. */
+      placeCut: place.scrollWidth > place.clientWidth,
+      placeInside: place.getBoundingClientRect().right <= line.getBoundingClientRect().right + 0.5,
       thisSeason: getComputedStyle(season).display !== "none",
     };
   });
@@ -380,6 +384,9 @@ test("the length and the count are whole, and this season follows from 350px", a
       expect(at.thisSeason, where).toBe(at.room >= 350);
       expect(at.words, where).toBe(at.thisSeason ? `${facts} this season` : facts);
       expect(at.cut, where).toBe(false);
+      expect(at.placeInside, `${where}: the service's words run off the line`).toBe(true);
+      /* The setup: what was put there is more than fits. */
+      expect(at.placeCut, where).toBe(true);
       expect(at.factsHeight, `${where}: more than one line`).toBeLessThan(24);
       expect(at.lineHeight, where).toBe(32);
       seen.add(at.thisSeason);
