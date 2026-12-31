@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
 
 import { CheckmarkIcon } from "@/app/(signed-in)/library/checkmark-icon";
-import { HeroBackdrop } from "@/app/(signed-in)/library/hero-backdrop";
 import { nameSize, PICK_NAME_SIZES } from "@/app/(signed-in)/library/name-size";
 import { lengthInWords } from "@/app/(signed-in)/library/title-meta-line";
 import { DrawnTick, useDrawsMark } from "@/app/(signed-in)/library/watch-mark-motion";
@@ -22,6 +21,7 @@ import { useFilmMark } from "./film-mark";
 import { finishFactsFor, finishLine, WATCHED } from "./finish-line";
 import { useKeptFocus } from "./kept-focus";
 import { PICK_CARD_SHAPE } from "./loading-card";
+import { PickPicture } from "./pick-picture";
 import { SeasonBar } from "./season-bar";
 import { SkipIcon } from "./skip-icon";
 import type { TonightPick } from "./tonight-pick";
@@ -37,7 +37,7 @@ import {
 
 /**
  * **The pick's card** — spec #722 §3 (#768), for a show, a show not started and a film: the
- * title's wide picture, and at its foot the label, the name, the episode or *Film* and its
+ * title's wide picture, or its poster (`pick-picture.tsx`), and at its foot the label, the name, the episode or *Film* and its
  * year, one line with the length and the season's count and the service's place
  * (`tonight-service.tsx`), the season's segments for a show (`season-bar.tsx`), and a `48px`
  * row for *Mark watched* and *Not tonight*. Its size is `loading-card.tsx`'s.
@@ -58,7 +58,8 @@ import {
  * shade is `TONIGHT_SCRIM`'s (`app/poster-tint.ts`), the words' own background below `lg:`
  * and two sides of the card from there, where the words keep to its left 60%.
  *
- * With no picture, or one that doesn't load, the card is the title's colour, or `sunk`.
+ * With no picture, neither wide nor poster, or none that loads, the card is the title's
+ * colour, or `sunk`.
  *
  * ── A name's size ────────────────────────────────────────────────────────────────────
  *
@@ -291,9 +292,7 @@ function PickCard({
       {/* Behind everything: the band, which also shows while the picture loads or when there
           is none, the picture, and from `lg:` the shade over it. Decoration, all of it. */}
       <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[var(--band,var(--color-sunk))]">
-        {backdropPath === null ? null : (
-          <HeroBackdrop key={backdropPath} path={backdropPath} first />
-        )}
+        <PickPicture backdropPath={backdropPath} posterPath={posterPath} />
         <div
           data-pick-shade=""
           className="absolute inset-0 hidden lg:block"
