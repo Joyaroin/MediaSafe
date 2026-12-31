@@ -24,7 +24,8 @@ import { libraryProgressFraction } from "@/app/(signed-in)/library/library-progr
  * artwork it does not know; and no track, because the boards draw none.
  *
  * White over artwork only: a title with no artwork is the `sunk` initials tile, pale
- * in light, so `Poster` sets `--poster-ink` to `text` there and the bar reads it.
+ * in light, so `Poster` sets `--poster-ink` to `text` there and the bar reads it. A poster
+ * whose picture didn't load gets the same from `globals.css`.
  *
  * What the track used to say — *started, none watched* — is still in the markup as a bar
  * at `0%`; the cell's state line says it in words.

@@ -266,6 +266,47 @@ test("WebKit: a picture that failed before the page was listening leaves its col
   await browser.close();
 });
 
+test("WebKit: a picture that fails once the page is listening leaves its colour", async ({
+  baseURL,
+}) => {
+  skipWithoutWebKit();
+  test.setTimeout(90_000);
+  const one = await reader();
+  const browser = await webkit.launch();
+  const { page } = await open(browser, one, baseURL);
+  const held: Route[] = [];
+  let failNow = false;
+  await page.route("https://image.tmdb.org/**", (route) =>
+    failNow ? fail(route, "404") : void held.push(route),
+  );
+
+  for (const screen of ["title", "library", "you"] as const) {
+    failNow = false;
+    await page.goto(one.screens[screen], { waitUntil: "domcontentloaded" });
+    /* React has every picture, and none has ended. */
+    await expect
+      .poll(() =>
+        drawn(page, one).evaluateAll(
+          (all: HTMLImageElement[]) =>
+            all.length > 0 &&
+            all.every(
+              (image) =>
+                !image.complete && Object.keys(image).some((key) => key.startsWith("__reactProps")),
+            ),
+        ),
+      )
+      .toBe(true);
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    failNow = true;
+    await Promise.all(held.splice(0).map((route) => fail(route, "404")));
+    await expectColourAlone(page, one, screen);
+  }
+
+  await browser.close();
+});
+
 test("a new address in a failed picture's place is asked for and drawn", async ({ page, context }) => {
   const one = await reader();
   await context.clearCookies();

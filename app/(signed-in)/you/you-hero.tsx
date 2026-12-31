@@ -71,6 +71,8 @@ export function YouHero({
           height={64}
           decoding="async"
           referrerPolicy="no-referrer"
+          /* The circle stays, so the name beside it doesn't move. */
+          fallback={<div aria-hidden="true" className="h-16 w-16 shrink-0 rounded-[var(--radius-full)] bg-sunk" />}
         />
       )}
 

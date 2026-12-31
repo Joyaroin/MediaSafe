@@ -146,11 +146,21 @@ test("a picture that loads, fails or is lazy is drawn as before, and asked for o
       };
     }),
   );
-  const broken = drawn.find((picture) => picture.src === failed)!;
-  expect(broken.loaded).toBe(false);
-  /* Its box keeps its size and its colour. */
-  expect(broken.width).toBeGreaterThan(0);
-  expect(broken.height).toBeGreaterThan(0);
+  /* The one that failed isn't drawn (#849): its box keeps its size and its colour. */
+  expect(failed).not.toBe("");
+  await expect(page.locator(`main img[src="${failed}"]`)).toHaveCount(0);
+  const empty = page.locator("main .poster:not(:has(img))").filter({ visible: true });
+  await expect(empty).toHaveCount(1);
+  const broken = await empty.evaluate((poster) => {
+    const box = poster.getBoundingClientRect();
+    return {
+      colour: getComputedStyle(poster).backgroundColor,
+      width: box.width,
+      height: box.height,
+    };
+  });
+  expect([broken.width, broken.height]).toEqual([drawn[0]!.width, drawn[0]!.height]);
+  expect(broken.colour).toBe(drawn[0]!.colour);
   expect(broken.colour).not.toBe("rgba(0, 0, 0, 0)");
   expect(drawn.some((picture) => picture.eager && picture.loaded)).toBe(true);
   /* The one that failed is left out: its preload and its `<img>` can each get that answer. */

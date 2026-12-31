@@ -132,6 +132,8 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
     image.loading = "eager";
     /* A clone decoding on its own time would be a frame with no picture. */
     image.decoding = "sync";
+    /* React isn't on the copy: one that doesn't load is taken away here. */
+    image.addEventListener("error", () => image.remove());
   }
   Object.assign(copy.style, {
     position: "fixed",
@@ -304,14 +306,15 @@ function sharpen(copy: HTMLElement, target: HTMLElement): void {
   const larger = target.querySelector("img");
   if (larger === null || !larger.complete || larger.naturalWidth === 0) return;
   const own = copy.querySelector("img");
-  if (own === null) return;
 
   const sharp = larger.cloneNode(true) as HTMLImageElement;
   sharp.dataset.sharp = "";
   sharp.decoding = "sync";
   sharp.style.position = "absolute";
   sharp.style.inset = "0";
-  own.after(sharp);
+  /* The pressed poster may have had no picture that loaded. */
+  if (own === null) copy.prepend(sharp);
+  else own.after(sharp);
 }
 
 /** How far along its way a flight is, from 0 to 1, with its easing. */

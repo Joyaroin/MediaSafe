@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { HeroPoster } from "@/app/(signed-in)/library/hero-poster";
-import { EagerImage } from "@/app/eager-image";
+import { EagerImage, FallibleImage } from "@/app/eager-image";
 import { Poster } from "@/app/poster";
 
 /**
@@ -151,7 +151,7 @@ describe("the poster morph's transition-name family", () => {
  * out of the loading screen that wait draws (`tests/e2e/poster-morph.spec.ts`).
  */
 describe("whether a screen change waits for a poster", () => {
-  /** The element `Poster` draws its picture with: `"img"`, or `EagerImage`. */
+  /** The element `Poster` draws its picture with: `FallibleImage`, or `EagerImage`. */
   const drawnWith = (props: Parameters<typeof Poster>[0]) =>
     Children.toArray((Poster(props) as ReactElement<{ children: React.ReactNode }>).props.children)
       .filter(isValidElement)
@@ -164,12 +164,12 @@ describe("whether a screen change waits for a poster", () => {
   });
 
   it("does where the caller says so", () => {
-    expect(drawnWith({ ...poster, holdsScreenChange: true })).toBe("img");
+    expect(drawnWith({ ...poster, holdsScreenChange: true })).toBe(FallibleImage);
   });
 
   it("does for the title page's poster", () => {
     const box = HeroPoster({ posterPath: "/x.jpg" }) as ReactElement<{ children: ReactElement }>;
     expect(box.props.children.type).toBe(Poster);
-    expect(drawnWith(box.props.children.props as Parameters<typeof Poster>[0])).toBe("img");
+    expect(drawnWith(box.props.children.props as Parameters<typeof Poster>[0])).toBe(FallibleImage);
   });
 });
