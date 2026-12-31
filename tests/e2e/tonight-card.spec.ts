@@ -586,6 +586,10 @@ test("from lg: the words keep to the left 60% and stand where the shade was comp
 
 /* ── The picture ─────────────────────────────────────────────────────────────────────── */
 
+/** Each file asked for, once. A failed one can be asked for again: Chromium does that where
+ *  the server's stream moves the card into its place after the failure. */
+const files = (asked: readonly string[]) => [...new Set(asked)];
+
 /** A 1×1 PNG. */
 const PIXEL = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
@@ -650,9 +654,9 @@ test("one picture file is asked for, never two, and a failed one leaves the titl
   asked.length = 0;
   await page.reload();
   /* The poster is asked for in its place (#852), and fails too. */
-  await expect.poll(() => asked.length).toBe(2);
+  await expect.poll(() => files(asked).length).toBe(2);
   await page.waitForLoadState("networkidle");
-  expect(asked).toEqual([`/t/p/w1280${WIDE}`, `/t/p/w342${who.posterPath}`]);
+  expect(files(asked)).toEqual([`/t/p/w1280${WIDE}`, `/t/p/w342${who.posterPath}`]);
   await expect(picture).toHaveCSS("opacity", "0");
   const band = await picture.evaluate((image) => {
     const behind = image.closest("div")!;
@@ -789,7 +793,8 @@ for (const kind of ["show", "film"] as const) {
         await visit(who, width);
         const at = await posterStands(page, who.posterPath);
         const first = who === broken ? [`/t/p/w${wideSize}${WIDE}`] : [];
-        expect(pictures.asked).toEqual([...first, `/t/p/w${size}${who.posterPath}`]);
+        expect(files(pictures.asked)).toEqual([...first, `/t/p/w${size}${who.posterPath}`]);
+        expect(pictures.asked.filter((path) => path.endsWith(who.posterPath))).toHaveLength(1);
         /* Sharp on this screen, of one pixel to a CSS pixel: the file is no narrower than
            the poster is drawn. */
         expect(size).toBeGreaterThanOrEqual(Math.max(at.width, (at.height * 2) / 3));
@@ -797,7 +802,7 @@ for (const kind of ["show", "film"] as const) {
         /* And the poster fails too: the colour, and no mark. */
         pictures.failing.add(who.posterPath);
         await visit(who, width);
-        expect(pictures.asked).toEqual([...first, `/t/p/w${size}${who.posterPath}`]);
+        expect(files(pictures.asked)).toEqual([...first, `/t/p/w${size}${who.posterPath}`]);
         await expect(pickImage(page)).toHaveCount(1);
         expect(await pickImage(page).evaluate((image: HTMLImageElement) => [image.complete, image.naturalWidth])).toEqual([true, 0]);
         await expect(pickImage(page)).toHaveCSS("opacity", "0");
@@ -814,11 +819,15 @@ for (const kind of ["show", "film"] as const) {
     pictures.failing.add(WIDE);
     await visit(broken, 390);
     await posterStands(page, broken.posterPath);
+    const wideAsked = () => pictures.asked.filter((path) => path.endsWith(WIDE));
+    const before = wideAsked();
+    expect(files(before)).toEqual([`/t/p/w780${WIDE}`]);
     for (const width of [1024, 1280, 1360, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await posterStands(page, broken.posterPath);
     }
-    expect(pictures.asked.filter((path) => path.endsWith(WIDE))).toEqual([`/t/p/w780${WIDE}`]);
+    await page.waitForLoadState("networkidle");
+    expect(wideAsked()).toEqual(before);
   });
 }
 
@@ -890,7 +899,7 @@ test("in WebKit at three pixels to one, the poster asked for is the largest size
     const page = await context.newPage();
     await page.route("**/api/where-to-watch/**", (route) => route.abort());
     const pictures = await failsBeforeReact(page, who);
-    expect(pictures.asked).toEqual([`/t/p/w780${WIDE}`, `/t/p/w780${who.posterPath}`]);
+    expect(files(pictures.asked)).toEqual([`/t/p/w780${WIDE}`, `/t/p/w780${who.posterPath}`]);
   } finally {
     await browser.close();
   }
@@ -916,7 +925,7 @@ test("nothing on the card moves as a wide picture fails and the poster arrives",
     const before = await boxes(page);
 
     fail();
-    await expect.poll(() => pictures.asked.length).toBe(2);
+    await expect.poll(() => files(pictures.asked).length).toBe(2);
     await expect(pickImage(page)).toHaveCSS("opacity", "0");
     expect(await boxes(page), `${width}, failed`).toEqual(before);
     arrive();
