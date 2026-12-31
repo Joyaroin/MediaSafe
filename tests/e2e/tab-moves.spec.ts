@@ -192,6 +192,7 @@ for (const seed of [835, 4202, 59813]) {
 declare global {
   interface Window {
     tabPress?: { target: string; start: number; arrival: number | null; loading: boolean };
+    sentLoading?: boolean;
   }
 }
 
@@ -362,6 +363,59 @@ test("a server-side wait draws the tab's blocks, then the page", async ({
   await atRest(page, "/library");
   await expect(page.getByRole("main").getByText("River House", { exact: true }).first()).toBeVisible();
   await capture(page, "slow-3-library");
+});
+
+test("a page that answers inside the wait is drawn without it, and with no loading screen", async ({
+  page, context, slowRead,
+}) => {
+  const session = await seedFixtureSession();
+  await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name: "River House" });
+  await context.addCookies(toStorageState(session).cookies as never);
+  await page.setViewportSize(PHONE);
+  await standInForPictures(page);
+  await standInForWhereToWatch(page, () => NOWHERE);
+  // Says when the server's loading screen for Library has reached the browser.
+  await page.addInitScript(() => {
+    const own = window.fetch;
+    window.fetch = async (input, init) => {
+      const response = await own(input, init);
+      const asked = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (asked.pathname === "/library" && response.body) {
+        const reader = response.clone().body!.getReader();
+        void (async () => {
+          const decoder = new TextDecoder();
+          let text = "";
+          for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+            text += decoder.decode(chunk.value, { stream: true });
+            if (text.includes('"tab":"/library"')) window.sentLoading = true;
+          }
+        })();
+      }
+      return response;
+    };
+  });
+
+  const read = slowRead(session.userId, "/library");
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await atRest(page, "/up-next");
+  await read.reached();
+  await expect.poll(() => page.evaluate(() => window.sentLoading)).toBe(true);
+  await watchPresses(page);
+  // The page's clock stands still from here, so the wait never ends.
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1_000);
+
+  await tab(page, "/library").click();
+  await selected(page, "/library");
+  await expect(heading(page, "/up-next")).toBeVisible();
+  await expect(reading(page)).toHaveCount(0);
+
+  await read.release();
+  await expect(page.getByRole("main").getByText("River House", { exact: true }).first()).toBeVisible();
+  await expect(heading(page, "/library")).toBeVisible();
+  expect(await page.evaluate(() => window.tabPress?.loading)).toBe(false);
+  await page.clock.resume();
+  await atRest(page, "/library");
 });
 
 test("pressing an arriving Tonight again keeps Library's scroll until Tonight is drawn", async ({

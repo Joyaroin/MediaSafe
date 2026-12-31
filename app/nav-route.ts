@@ -42,9 +42,8 @@ const OWNED: Readonly<Record<string, readonly string[]>> = {
  * docblock names as the reason it exists in the first place.
  *
  * Generic over every destination, even though today exactly one caller ever does anything
- * with a `true` answer: `tab-bar.tsx` and `sidebar-nav.tsx` decide which tab's press this
- * changes anything for (`use-up-next-repress.ts`), and that decision is theirs, not this
- * function's. It holds no element, no event and no React — the shape `restoration.ts` and
+ * with a `true` answer: `tab-moves.tsx` decides which tab's press this changes anything
+ * for, and that decision is its own, not this function's. It holds no element, no event and no React — the shape `restoration.ts` and
  * `gesture-rules.ts` already have — so `tests/nav-transitions.test.ts` drives it directly.
  */
 export function isTabRepress(pathname: string, href: string): boolean {
