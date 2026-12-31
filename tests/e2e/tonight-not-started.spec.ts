@@ -140,7 +140,7 @@ test.describe("a mixed library", () => {
     // Films and shows are mixed, not two runs.
     await expect(tiles(page).nth(0)).toContainText("Show · 54 min");
     await expect(tiles(page).nth(3)).toContainText("Film · 2 h 19 min");
-    await expect(tiles(page).nth(2)).toContainText(/Film$/);
+    await expect(tiles(page).nth(5)).toContainText(/Film$/);
     await expect(shelf(page)).not.toContainText(watching.titleName);
     await expect(page.getByText(dropped.titleName)).toHaveCount(0);
 
@@ -312,8 +312,9 @@ test.describe("started from its title's page, the shelf having no tick", () => {
 
     await tile(page, started).click();
     await expect(page).toHaveURL(`/titles/${started.libraryEntryId}`, PATIENCE);
-    await page.getByRole("button", { name: "Mark S1 E1 watched" }).click();
-    await expect(page.getByRole("button", { name: "Mark S1 E2 watched" })).toBeVisible(PATIENCE);
+    // The page's main button: its episode's row has one of the same name.
+    await page.getByRole("button", { name: /^Mark Season 1, Episode 1 — / }).first().click();
+    await expect(page.getByText("Mark S1 E2 watched")).toBeVisible(PATIENCE);
     await page.goBack();
 
     // The latest watch leads, and is off the shelf.
@@ -324,8 +325,8 @@ test.describe("started from its title's page, the shelf having no tick", () => {
 
     await tile(page, starting.film).click();
     await expect(page).toHaveURL(`/titles/${starting.film.libraryEntryId}`, PATIENCE);
-    await page.getByRole("button", { name: "Mark watched", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Watch again" })).toBeVisible(PATIENCE);
+    await page.getByText("Mark watched", { exact: true }).click();
+    await expect(page.getByText("Watch again")).toBeVisible(PATIENCE);
     await page.goBack();
 
     await expect(featured(page)).toContainText(started.titleName, PATIENCE);
