@@ -18,9 +18,9 @@ const REFUSALS = {
 };
 
 /**
- * Sign-in, the Google callback, sign-out and the two Settings writes, under `/api/auth`.
- * The table of what is taken is `lib/auth-requests.ts`. A request in it is handed to Better
- * Auth as it arrived; any other is answered here, before Better Auth sees it.
+ * Better Auth's endpoints under `/api/auth`, those in the table in `lib/auth-requests.ts`
+ * alone. A request in it is handed to Better Auth as it arrived; any other is answered here,
+ * before Better Auth sees it.
  *
  * ── Why the handler is wrapped rather than passed ────────────────────────────────────
  *
