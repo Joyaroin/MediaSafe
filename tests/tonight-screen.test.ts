@@ -213,7 +213,8 @@ function harness(server: ReturnType<typeof library>) {
   return { marks, sent, failures };
 }
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+/* A turn of the event loop, after every promise that can settle has: no clock in it. */
+const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** The cookie holds ids of the database's shape, and the titles here are named. */
 const entryIds = new Map<string, string>();
@@ -296,15 +297,14 @@ function page(
     held = now;
   };
   const effect = () => {
-    endUndrawnHolds(data, marks, screen, open, away.titles);
+    endUndrawnHolds(data, marks, screen, open);
     screen = tonightScreen(data, marks, screen, open, time, away.titles);
     held = heldMarks(data, marks, screen, open);
   };
   const draw = () => {
     look();
     screen = tonightScreen(data, marks, screen, open, time, away.titles);
-    /* The hook's effect. Under *Any length* it is a closed *Been a while*'s alone, which the
-       tests of that do by hand. */
+    /* The hook's effect. Under *Any length* a test calls `effect` itself where it needs it. */
     if (screen.time !== "any") effect();
     held = heldMarks(data, marks, screen, open);
     return screen;
@@ -403,7 +403,7 @@ function page(
       time = rememberedTimeChoice();
       away.open();
       screen = tonightScreen(data, marks, null, open, time, away.titles);
-      endUndrawnHolds(data, marks, screen, open, away.titles);
+      endUndrawnHolds(data, marks, screen, open);
     },
     /** The hold's 1200 ms are up. */
     endHold(id: string) {
@@ -440,6 +440,27 @@ function markingOn(marks: WatchMarks, data: TonightData): string[] {
     });
   return [...shows, ...films];
 }
+
+/** The card and the rows, which have ticks. A closed *Been a while* draws none. */
+const ticked = (app: Page) =>
+  [
+    app.screen.pick?.libraryEntryId,
+    ...app.screen.keepWatching,
+    ...(app.open ? app.screen.beenAWhile : []),
+  ].filter((id): id is string => id !== undefined);
+
+/** A title whose tick is there to press: drawn, not held, not spent, not saving. */
+const pressable = (app: Page) =>
+  ticked(app).filter((id) => {
+    const show = showsOf(app.data).get(id);
+    if (show === undefined) {
+      if (!app.data.films.some((film) => film.libraryEntryId === id)) return false;
+      const view = app.marks.read(filmSubject(id));
+      return view === null || (!view.watched && !view.pending);
+    }
+    const reading = readUpNextMark(app.marks, id, show.queue);
+    return reading.phase !== "marking" && reading.episode !== null && !reading.pending;
+  });
 
 /** Everything that says where something is. */
 const places = (screen: TonightAnswer) => ({
@@ -525,6 +546,19 @@ describe("what is where", () => {
     await app.mark("done");
     app.endHold("done");
     expect(app.screen.pick?.libraryEntryId).toBe("film");
+  });
+
+  it("ends the hold of a mark on a film on the shelf, under Any length too", () => {
+    const app = page(library([["done", 2, 1, 40], ["film", 0, 0, 0]]));
+    void app.marks.mark(filmSubject("film"), { title: "film" });
+    app.draw();
+    expect(markingOn(app.marks, app.data)).toEqual(["film"]);
+
+    app.effect();
+
+    expect(markingOn(app.marks, app.data)).toEqual([]);
+    expect(app.marks.read(filmSubject("film"))?.watched).toBe(true);
+    expect(app.sent).toHaveLength(1);
   });
 
   it("draws the show it mounts in the middle of a hold on, so the hold can end", async () => {
@@ -1278,9 +1312,149 @@ describe("where to watch, as the pick changes", () => {
   });
 });
 
+// ── Pressed in every order ───────────────────────────────────────────────────────────
+
+/** `lead` is the pick and `mid` a row, whose fourth episode is too long for half an hour. */
+const ORDER_SHAPE: [string, number, number, number][] = [["lead", 4, 1, 20], ["mid", 4, 1, 10]];
+const orderLength = (id: string, episode: number) => (id === "mid" && episode === 4 ? 90 : 20);
+/** Under *A film* there is nothing here, so no card and no row is drawn. */
+const ORDER_CHOICES: TimeChoice[] = ["any", "half-hour", "film"];
+/** Nine were the fewest that left a title not drawn with a mark in its hold. */
+const ORDER_STEPS = 11;
+
+/**
+ * One order of presses on a page of its own, checked after every step. `next` is what can be
+ * pressed or answered after it, and `state` is what two orders are told apart by.
+ */
+async function playOrder(order: readonly string[], seen: Set<string> = new Set()) {
+  const server = library(ORDER_SHAPE, orderLength);
+  const app = page(server);
+  const ids = ORDER_SHAPE.map(([id]) => id);
+  const episodesOf = (id: string) => showsOf(app.data).get(id)!.queue.episodes;
+  const viewsOf = (id: string) =>
+    episodesOf(id).map(({ episodeId }) => app.marks.read({ libraryEntryId: id, episodeId }));
+  /** A mark in its hold under a later episode's, which no card or row shows. */
+  const hidden = (id: string) => {
+    const views = viewsOf(id);
+    return views.some((view, at) => view?.phase === "marking" && views[at + 1]?.watched);
+  };
+  /* Each title's saves with no answer yet, oldest first: only the oldest has been sent. */
+  const unanswered = new Map(ids.map((id) => [id, [] as string[]]));
+  let wrong: string | null = null;
+
+  for (const step of order) {
+    const [kind, what] = step.split(" ") as [string, string];
+    const held = markingOn(app.marks, app.data);
+    const before = app.screen;
+    if (kind === "mark") {
+      const { queue } = showsOf(app.data).get(what)!;
+      unanswered.get(what)!.push(readUpNextMark(app.marks, what, queue).episode!.episodeId);
+      await app.mark(what);
+    } else if (kind === "end") {
+      app.endHold(what);
+    } else if (kind === "choose") {
+      app.choose(what as TimeChoice);
+    } else {
+      if (kind === "lose" && hidden(what) && !ticked(app).includes(what)) {
+        seen.add("lost over a hidden hold of a title not drawn");
+      }
+      unanswered.get(what)!.shift();
+      await app.answer(app.sent.findIndex((one) => one.id === what), kind === "save");
+    }
+    app.effect();
+
+    const holding = markingOn(app.marks, app.data);
+    if (ids.some(hidden)) seen.add("a hidden hold");
+    if (holding.length !== heldMarks(app.data, app.marks, app.screen, app.open)) {
+      wrong ??= `after ${step}, a title that isn't drawn has a mark in its hold`;
+    }
+    if (kind === "end" && held.length === 1) {
+      seen.add("the last hold ended");
+      const changed = app.screen;
+      app.draw();
+      if (holding.length > 0 || app.screen !== changed) {
+        wrong ??= `after ${step}, the last hold's end, something is held or the screen moves again`;
+      }
+    }
+    if (holding.length > 0 && (held.length > 0 || kind === "mark")) {
+      const same = JSON.stringify([places(app.screen), app.screen.time])
+        === JSON.stringify([places(before), before.time]);
+      if (!same) wrong ??= `after ${step}, the screen moved under a hold`;
+    }
+  }
+
+  const next = [
+    ...pressable(app).map((id) => `mark ${id}`),
+    ...markingOn(app.marks, app.data).map((id) => `end ${id}`),
+    ...app.sent.flatMap(({ id }) => [`save ${id}`, `lose ${id}`]),
+    ...ORDER_CHOICES.filter((choice) => choice !== app.time).map((choice) => `choose ${choice}`),
+  ];
+  const state = JSON.stringify([
+    app.time,
+    app.screen,
+    ids.map((id) => [
+      viewsOf(id),
+      unanswered.get(id),
+      episodesOf(id).map(({ episodeId }) => server.watches(id, episodeId).length),
+    ]),
+    app.failures.get().map(({ title, episode }) => `${title} ${episode}`).sort(),
+  ]);
+  return { app, next, state, wrong };
+}
+
+describe("Tonight pressed in every order", () => {
+  /* `mid`'s second episode is left in its hold under its third's, until the third's save is
+     lost while `lead`'s card holds the screen. */
+  it("ends the hold a lost save uncovers on a row that has closed", async () => {
+    const seen = new Set<string>();
+    const { app, wrong } = await playOrder(
+      ["choose half-hour", "mark mid", "end mid", "mark mid", "lose mid", "mark mid", "end mid",
+        "mark lead", "lose mid", "end lead"],
+      seen,
+    );
+
+    expect(seen).toContain("lost over a hidden hold of a title not drawn");
+    expect(wrong).toBeNull();
+    expect(app.screen.keepWatching).toEqual(["mid"]);
+    expect(markingOn(app.marks, app.data)).toEqual([]);
+  });
+
+  /* Every order is played, but that one which reaches a state already played goes no further. */
+  it("never holds a title that isn't drawn", async () => {
+    const seen = new Set<string>();
+    const played = new Set<string>();
+    const failed: string[] = [];
+    let orders = [{ order: [] as string[], next: (await playOrder([])).next }];
+    for (let steps = 1; steps <= ORDER_STEPS; steps += 1) {
+      const longer: typeof orders = [];
+      for (const { order, next } of orders) {
+        for (const step of next) {
+          const game = await playOrder([...order, step], seen);
+          if (game.wrong !== null) failed.push(`${[...order, step].join(", ")}: ${game.wrong}`);
+          else if (!played.has(game.state)) {
+            played.add(game.state);
+            longer.push({ order: [...order, step], next: game.next });
+          }
+        }
+      }
+      orders = longer;
+    }
+
+    expect(failed.slice(0, 3), `${failed.length} orders end wrong`).toEqual([]);
+    expect([...seen].sort()).toEqual([
+      "a hidden hold",
+      "lost over a hidden hold of a title not drawn",
+      "the last hold ended",
+    ]);
+    console.log(`Tonight orders of up to ${ORDER_STEPS} steps: ${played.size} states`);
+  }, 120_000); // A limit that only stops a hang.
+});
+
 // ── Pressed at random ────────────────────────────────────────────────────────────────
 
 const SEEDS = 300;
+/** Later seeds that once ended wrong: at 7588 a lost save uncovered a hold nothing drew. */
+const ALSO_SEEDS = [7588];
 const STEPS = 60;
 
 const CHOICES = Object.keys(TIME_CHOICE_NAMES) as TimeChoice[];
@@ -1321,11 +1495,6 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
   const note = (step: string) => log.push(step);
   const why = () => `seed ${seed}: ${log.join(", ")}`;
 
-  /** The card and the rows, which have ticks. A closed *Been a while* draws none. */
-  const ticked = (screen: TonightAnswer) =>
-    [screen.pick?.libraryEntryId, ...screen.keepWatching, ...(app.open ? screen.beenAWhile : [])].filter(
-      (id): id is string => id !== undefined,
-    );
   const drawn = (screen: TonightAnswer) => [
     screen.pick?.libraryEntryId,
     ...screen.keepWatching,
@@ -1333,19 +1502,6 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
     ...screen.startSomethingNew,
   ].filter((id) => id !== undefined);
   const holding = () => markingOn(app.marks, app.data);
-  /** A title whose tick is there to press: drawn, not held, not spent, not saving. */
-  const pressable = (current: Page) =>
-    ticked(current.screen).filter((id) => {
-      const show = showsOf(current.data).get(id);
-      if (show === undefined) {
-        if (!current.data.films.some((film) => film.libraryEntryId === id)) return false;
-        const view = current.marks.read(filmSubject(id));
-        return view === null || (!view.watched && !view.pending);
-      }
-      const reading = readUpNextMark(current.marks, id, show.queue);
-      return reading.phase !== "marking" && reading.episode !== null && !reading.pending;
-    });
-
   const step = async (kind: number) => {
     const before = app.screen;
     const held = holding();
@@ -1452,9 +1608,8 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
 
     /* While a hold is on, everything stays where it was: through every step taken under one,
        and through the press that starts one. It leaves out the other steps that begin with
-       nothing held and end with a hold on. One does in seeds 1 to 3000 (335): a lost save puts
-       back an older mark still in its hold. The screen was free to move until then, and the
-       show comes back to its row. */
+       nothing held and end with a hold on: a lost save can put back an older mark still in its
+       hold. The screen was free to move until then, and the show comes back to its row. */
     if (holding().length > 0 && (held.length > 0 || kind === 0)) {
       expect(places(app.screen), why()).toEqual(places(before));
       expect(app.screen.time, why()).toBe(before.time);
@@ -1472,7 +1627,7 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
     /* Everything listed with a tick fits the choice the screen shows, unless a hold keeps it. */
     if (holding().length === 0) {
       for (const id of drawn(app.screen)) expect(app.putAway.has(id), why()).toBe(false);
-      for (const id of ticked(app.screen)) {
+      for (const id of ticked(app)) {
         const show = showsOf(app.data).get(id);
         if (show === undefined) continue;
         const { episode, finished } = readUpNextMark(app.marks, id, show.queue);
@@ -1505,7 +1660,7 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
   /* And each card and row offers the episode a reload offers, a closed list's rows too. */
   if (!app.open) app.unfold();
   const onOffer = (current: Page) =>
-    ticked(reloaded.screen).map(
+    ticked(reloaded).map(
       (id) =>
         showsOf(current.data).has(id) &&
         readUpNextMark(current.marks, id, showsOf(current.data).get(id)!.queue).episode?.episodeId,
@@ -1516,7 +1671,9 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
 describe("Tonight pressed at random", () => {
   const only = process.env.TONIGHT_SEED;
   const seeds =
-    only === undefined ? Array.from({ length: SEEDS }, (_, i) => i + 1) : [Number(only)];
+    only === undefined
+      ? [...Array.from({ length: SEEDS }, (_, i) => i + 1), ...ALSO_SEEDS]
+      : [Number(only)];
 
   it("moves nothing under a hold, offers the newest press's Undo, and ends as a reload shows", async () => {
     const seen = new Set<string>();

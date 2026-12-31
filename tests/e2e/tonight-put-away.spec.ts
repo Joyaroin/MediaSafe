@@ -202,7 +202,8 @@ test.describe("on a device in Toronto, with the reader's account in UTC", () => 
     await notTonight(page).press("Enter");
     await expect(featured(page)).toContainText(first.titleName);
     await expect(countLine(page, 1)).toBeVisible();
-    await expect.poll(() => saved(context, morning)).toEqual([next.libraryEntryId]);
+    /* As at a minute before 05:00: yesterday's entry, were it written again, would be read. */
+    await expect.poll(() => saved(context, before)).toEqual([next.libraryEntryId]);
     await page.reload();
     await expect(featured(page)).toContainText(first.titleName);
   });
