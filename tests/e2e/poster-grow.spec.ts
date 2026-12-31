@@ -259,6 +259,9 @@ async function countPosters(page: Page, title: SeededTitle): Promise<void> {
       window.__shown!.push(
         [...document.querySelectorAll(".poster")].filter(
           (poster) =>
+            /* Coming up draws a title's poster again in its day of the 7: that one never
+               travels, and goes with the screen (#775). */
+            poster.closest('ol[aria-label="The next 7 days"]') === null &&
             poster.querySelector(`img[src$="${file}"]`) !== null &&
             getComputedStyle(poster).visibility === "visible" &&
             poster.getClientRects().length > 0,
