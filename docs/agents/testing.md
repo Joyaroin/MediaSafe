@@ -54,10 +54,11 @@
   page, under its stylesheet.
 - **TMDB's live facts in a browser.** The server asks TMDB for a title page's synopsis, cast and
   watch providers, so a browser route never sees the request. `playwright.config.ts` preloads
-  `tests/e2e/support/fake-tmdb.mjs` into the server it starts. It answers for a film or a show
-  whose id is 1,900,000,000 or more, and passes every other request on. A server started by hand,
-  which Playwright then reuses, needs the same `NODE_OPTIONS`, or tests that depend on the
-  stand-in's answers fail.
+  `tests/e2e/support/fake-tmdb.mjs` into the server it starts. It answers where to watch for
+  every film and show, and everything about one whose id is 1,900,000,000 or more, and passes
+  every other request on. So a real title in a test keeps its name, synopsis and cast from TMDB,
+  and is streamed nowhere. A server started by hand, which Playwright then reuses, needs the same
+  `NODE_OPTIONS`, or tests that depend on the stand-in's answers fail.
   - **It answers** the details (name, year, synopsis, genres, poster and wide picture), the
     credits, and where to watch with services, rent and buy. It has no episodes.
   - **A test asks** with `test` from `tests/e2e/support/fake-title.ts` and its `tmdb` fixture.
@@ -100,8 +101,9 @@
   - **fails:** `route.fulfill({ status: 500 })` for an error answer, or `route.abort()` for a
     request that gets none.
 
-  A request no route catches reaches the app, which reads TMDB, so for a made-up title in the
-  reader's library the stand-in above answers it and its `providers` fates apply.
+  A request no route catches reaches the app, whose read of TMDB the stand-in above answers: a
+  title made with `tmdb(…)` as the test chose, its `providers` fates included, and any other
+  title with nowhere.
   The order of the requests and the 10 s are `tests/where-to-watch-asking.test.ts`'s, with a
   fetch and a clock handed in. With `WHERE_SHEET` set to an external directory,
   `tests/e2e/tonight-where-to-watch.spec.ts` saves pictures of every state of the pick's line

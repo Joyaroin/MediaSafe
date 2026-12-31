@@ -1,12 +1,15 @@
 /**
- * TMDB's answers for the titles browser tests make up, preloaded into the server
- * `playwright.config.ts` starts (`node --import`). The server makes those requests itself,
- * so a browser route never sees them. Every other request goes where it was going.
+ * TMDB's answers for browser tests, preloaded into the server `playwright.config.ts` starts
+ * (`node --import`). The server makes those requests itself, so a browser route never sees
+ * them.
  *
- * A film or a show whose id is `FAKE_IDS` or more is made up. A test says what its own
- * answers hold, and what happens to each read, with `fake-title.ts`: it writes
- * `.tmdb/<id>.json`, which is read here on every request. With no such file the answers
- * are full ones. Each read of an id with a file is noted in `.tmdb/<id>.asked`.
+ * It answers where to watch for every film and show, and everything about a title whose id
+ * is `FAKE_IDS` or more, which is made up. Every other request goes where it was going.
+ *
+ * A test says what its own title's answers hold, and what happens to each read, with
+ * `fake-title.ts`: it writes `.tmdb/<id>.json`, which is read here on every request. With
+ * no such file, where to watch is nowhere, and a made-up title's other answers are full
+ * ones. Each read of an id with a file is noted in `.tmdb/<id>.asked`.
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -157,7 +160,10 @@ async function answer(kind, id, rest, signal) {
       crew: choices.crew === false ? [] : crew,
     });
   }
-  if (read === "providers") return Response.json(providers(choices));
+  if (read === "providers") {
+    // Nowhere for a title no test made: it may be a real one, or nobody's.
+    return Response.json(chosen === null ? { results: {} } : providers(choices));
+  }
   return Response.json(details(kind, id, choices));
 }
 
@@ -167,7 +173,8 @@ globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   const title =
     url.host === "api.themoviedb.org" && url.pathname.match(/^\/3\/(movie|tv)\/(\d+)(\/.*)?$/);
-  if (!title || Number(title[2]) < FAKE_IDS) return real(input, init);
+  const passOn = !title || (Number(title[2]) < FAKE_IDS && title[3] !== "/watch/providers");
+  if (passOn) return real(input, init);
   const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
   return answer(title[1] === "movie" ? "film" : "show", Number(title[2]), title[3] ?? "", signal);
 };
