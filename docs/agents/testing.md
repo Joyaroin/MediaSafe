@@ -104,7 +104,7 @@
   ones after a lost mark that was pressed again and undone.
 - **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store over
   `tonight-screen.ts`, using individual watches from the same fake server, with no database
-  or browser.
+  or browser. It opens and closes *Been a while* too.
   `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the
   page's clock stopped. `TONIGHT_SEED=<n>` runs one seed of either, and a failure prints its presses.
 - **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
@@ -122,6 +122,10 @@
 - **Tonight's rows.** `tests/e2e/up-next-rows.spec.ts` checks them at several widths and browser
   fonts. With `ROW_SHEET` set to an external directory, it saves pictures of the rows, a held one,
   a finish line and the loading screen there, at 390 and 1280 wide, light and dark.
+- **Been a while.** `tests/e2e/tonight-been-a-while.spec.ts` opens and closes it, leaves for a
+  title and comes back, and closes it during holds with saves held and lost. With `BEEN_SHEET`
+  set to an external directory, it saves pictures of it closed, open and with one row there, at
+  390 and 1280 wide, light and dark.
 - **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
   and runs five seeded write sequences, comparing each answered press with a fresh tab.
   With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open

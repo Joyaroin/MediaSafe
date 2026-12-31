@@ -50,6 +50,13 @@ them as **Keep watching**: the 12 most recently watched, after any title whose e
 arriving, and without the pick. The rest are under *Been a while*.
 _Avoid_: Watching list, in progress
 
+**Been a while**:
+The shows being watched that Keep watching doesn't hold, under a heading on Tonight with their
+count, without the pick. The heading opens and closes the list. It is closed on a fresh load and
+after Tonight's own tab is pressed again, and is as it was left after opening a title and coming
+back.
+_Avoid_: Old friends, paused, stalled
+
 **Start something new**:
 Tonight's one shelf of things to begin: Not started shows with an aired episode, and released
 films with no watch that aren't Dropped. Newest added first, then by name, up to 12, and never the
