@@ -53,7 +53,11 @@ const row = (page: Page) =>
 const fill = (page: Page) => featured(page).locator("[data-season-fill]");
 const button = (page: Page, name: RegExp) => featured(page).getByRole("button", { name });
 const mark = (page: Page) => button(page, /^Mark .* watched$/);
-const undo = (page: Page) => button(page, /^Undo marking/);
+/** The shared message's *Undo*, once a save lands. */
+const undo = (page: Page) =>
+  page.locator("[data-undo-bar]").getByRole("button", { name: /^Undo marking/ });
+/** The tick the card holds on. */
+const heldTick = (page: Page) => featured(page).locator("[data-held-tick]");
 const light = (page: Page) => featured(page).locator(".season-light");
 const lostToast = (page: Page) => page.getByRole("alert").getByText("That did not save");
 
@@ -514,7 +518,7 @@ test("a write lost after the hold puts the bar back, and a reload agrees", async
   const writes = await holdWrites(page);
 
   await mark(page).click();
-  await expect(undo(page)).toBeVisible();
+  await expect(heldTick(page)).toBeVisible();
   await page.clock.runFor(HOLD_MS);
   await expect(mark(page)).toBeVisible();
   await expectBarAt(page, 31, 90);
@@ -536,7 +540,7 @@ test("a write still on its way keeps the bar where the mark put it, and after it
   const writes = await holdWrites(page);
 
   await mark(page).click();
-  await expect(undo(page)).toBeVisible();
+  await expect(heldTick(page)).toBeVisible();
   await page.clock.runFor(HOLD_MS * 3);
   await expectBarAt(page, 31, 90);
   await writes.land();

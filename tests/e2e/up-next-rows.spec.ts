@@ -190,7 +190,7 @@ for (const font of [16, 24]) {
 
       await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
       await rowOf(page, LONG).getByRole("button", { name: /^Mark / }).click();
-      await expect(rowOf(page, LONG).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
+      await expect(rowOf(page, LONG).locator('[role="img"][data-row-action]')).toBeVisible();
       await expectLengthWhole(page, `${width} wide, held`);
     }
   });

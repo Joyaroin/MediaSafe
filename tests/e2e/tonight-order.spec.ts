@@ -204,7 +204,7 @@ test("Keep watching stays while its last row closes and its poster flies", async
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
 
   await keepWatching(page).getByRole("button", { name: /^Mark / }).click();
-  await expect(keepWatching(page).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
+  await expect(keepWatching(page).locator('[role="img"][data-row-action]')).toBeVisible();
   await page.clock.runFor(HOLD_MS);
   await expect(page.locator(".poster-flight")).toHaveCount(1);
   await expect(keepWatching(page).locator("li")).toContainText(last.titleName);
@@ -337,13 +337,14 @@ for (const seed of SEEDS) {
 
     const main = page.getByRole("main");
     const ticks = main.locator('button[aria-label^="Mark "]:enabled');
-    const undos = main.locator('button[aria-label^="Undo marking"]');
-    /* A row's hold washes it; the card's shows its Undo. */
+    /* The shared message's, outside `main`. */
+    const undos = page.locator('[data-undo-bar] button[aria-label^="Undo marking"]');
+    /* A row's hold washes it; the card's shows its tick. */
     const holds = () =>
       page.evaluate(
         () =>
           document.querySelectorAll("main li.watch-hold").length +
-          document.querySelectorAll('main [data-featured] button[aria-label^="Undo marking"]').length,
+          document.querySelectorAll("main [data-featured] [data-held-tick]").length,
       );
     /* A turn of the event loop behind whatever React queued. */
     const turn = () =>
@@ -367,6 +368,7 @@ for (const seed of SEEDS) {
     const log: string[] = [];
     let overlaps = 0;
     let lost = 0;
+    let undone = 0;
     for (let step = 0; step < STEPS; step += 1) {
       const before = await places(page);
       const kind = draw(10);
@@ -378,10 +380,10 @@ for (const seed of SEEDS) {
         if ((await holds()) > 0) overlaps += 1;
         await tick.press("Enter");
       } else if (kind === 4) {
-        const count = await undos.count();
-        if (count === 0) continue;
+        if ((await undos.count()) === 0) continue;
         log.push("undo");
-        await undos.nth(draw(count)).press("Enter");
+        undone += 1;
+        await undos.press("Enter");
       } else if (kind < 8) {
         const ms = 200 + draw(8) * 100;
         log.push(`wait ${ms}`);
@@ -395,6 +397,7 @@ for (const seed of SEEDS) {
       }
       await turn();
 
+      expect(await page.locator("[data-undo-bar]").count(), "two messages").toBeLessThan(2);
       /* While a hold is on, everything is where it was. */
       if ((await holds()) > 0) {
         expect(await places(page), `seed ${seed}: ${log.join(", ")}`).toEqual(before);
@@ -403,6 +406,7 @@ for (const seed of SEEDS) {
     if (process.env.TONIGHT_SEED === undefined) {
       expect(overlaps, "no two holds overlapped").toBeGreaterThan(0);
       expect(lost, "no save was lost").toBeGreaterThan(0);
+      expect(undone, "no Undo was pressed").toBeGreaterThan(0);
     }
 
     /* Every save answered, every hold over, the last render taken up. */

@@ -55,7 +55,7 @@ test("marking a season's last episode says so, and Undo takes back the line and 
   await markButton.click();
   await expect(card(page).getByText("Season 1 done")).toBeVisible();
 
-  await card(page).getByRole("button", { name: /^Undo marking/ }).click();
+  await page.locator("[data-undo-bar]").getByRole("button", { name: /^Undo marking/ }).click();
   await expect(card(page).getByText("Season 1 done")).toHaveCount(0);
   await expect(markButton).toBeVisible();
 
@@ -78,6 +78,6 @@ test("under reduced motion the line still appears", async ({ page }) => {
   // No travel: the entrance is opacity alone.
   expect(await line.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
 
-  await card(page).getByRole("button", { name: /^Undo marking/ }).click();
+  await page.locator("[data-undo-bar]").getByRole("button", { name: /^Undo marking/ }).click();
   await expect(line).toHaveCount(0);
 });
