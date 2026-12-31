@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * An `<img>` asked for at once, which doesn't hold a screen back. During a screen change React
+ * An `<img>` that doesn't hold a screen back, however soon it is asked for. During a screen change React
  * waits for one that hasn't loaded, and draws the loading screen meanwhile with the page's
  * words all there. One with an `onLoad` is left out of that wait, so this has an empty one.
  *
