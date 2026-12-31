@@ -607,6 +607,9 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       }
       const end = await lineAt(page);
       expect(end.at > 0, `${where}: the line was scrolled`).toBe(overflows);
+      /* Back from the line's far end, where a swipe leaves it: the first is then partly off. */
+      await page.locator("[data-time-choice]").evaluate((line) => (line.scrollLeft = line.scrollWidth));
+      expect((await lineAt(page)).at, where).toBe(end.most);
 
       for (const name of NAMES.slice(0, -1).reverse()) {
         await page.keyboard.press(back);
