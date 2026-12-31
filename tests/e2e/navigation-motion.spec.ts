@@ -1,7 +1,15 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Cookie, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  webkit,
+  type Browser,
+  type Cookie,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
@@ -729,6 +737,237 @@ test("a back press whose walk never happens moves nothing and leaves the screen 
   // And the next screen change is an ordinary one.
   await barLink(page, "/library").click();
   await expect(heading(page, "Library")).toBeVisible();
+});
+
+/* ── The browser's back while a screen is still arriving (#824) ── */
+
+/** A new account with two shows on a list, so that one can be moved by hand. */
+async function seedHandList() {
+  const session = await seedFixtureSession();
+  const shows: SeededTitle[] = [];
+  for (const name of ["Heat", "Ronin"]) {
+    shows.push(await seedShowWithSeason(session.userId, { name, episodes: 1, watched: [] }));
+  }
+  let id = "";
+  await onDatabase(async (db) => {
+    const [list] = await db
+      .insert(schema.list)
+      .values({ userId: session.userId, name: "By hand" })
+      .returning({ id: schema.list.id });
+    id = list.id;
+    for (const [index, seeded] of shows.entries()) {
+      const [entry] = await db
+        .select()
+        .from(schema.libraryEntry)
+        .where(eq(schema.libraryEntry.id, seeded.libraryEntryId));
+      await db.insert(schema.listMembership).values({
+        userId: session.userId,
+        listId: id,
+        titleId: entry.titleId,
+        position: index + 1,
+      });
+    }
+  });
+  return { session, path: `/lists/${id}` };
+}
+
+const handles = (page: Page) => page.getByRole("button", { name: /^Reorder / });
+const movedFirst = (page: Page) => page.getByRole("button", { name: /^Reorder Ronin, position 1 / });
+const navLink = (page: Page, name: string) =>
+  page.getByRole("link", { name, exact: true }).filter({ visible: true });
+
+/** Its own list, open in its rows, in a window `size` of `browser`. */
+async function openHandList(browser: Browser, size: { width: number; height: number }) {
+  const { session, path: at } = await seedHandList();
+  const context = await browser.newContext({
+    baseURL: test.info().project.use.baseURL,
+    storageState: toStorageState(session) as { cookies: Cookie[]; origins: [] },
+    viewport: size,
+  });
+  const page = await context.newPage();
+  await open(page, at);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await expect(handles(page)).toHaveCount(2);
+  return { context, page, list: new RegExp(`${at}$`) };
+}
+
+/** Every view transition stays where it is while the returned style is there. By the stylesheet: `freezeTransition` asks `document.getAnimations()`, which crashes
+ *  WebKit (#813). */
+const holdTransitions = (page: Page) =>
+  page.addStyleTag({
+    content: `::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+      animation-play-state: paused !important;
+    }`,
+  });
+
+/**
+ * Marks `<html>` when the running change is over (`data-over`), and when React asks to be told
+ * that (`data-held`), which is it holding a commit back until then.
+ */
+const watchChange = (page: Page) =>
+  page.evaluate(async () => {
+    const change = (document as unknown as { __reactViewTransition: ViewTransition })
+      .__reactViewTransition;
+    await change.ready;
+    const { finished } = change;
+    const then = finished.then.bind(finished);
+    void then(() => (document.documentElement.dataset.over = ""));
+    finished.then = ((...args: Parameters<typeof then>) => {
+      document.documentElement.dataset.held = "";
+      return then(...args);
+    }) as typeof finished.then;
+  });
+
+/**
+ * Waits for the change `watchChange` saw to be over, which paused animations never are on their
+ * own, and then lets later changes run: the screen gone back to may still arrive with a fade.
+ */
+async function overThenLetGo(page: Page, style: Awaited<ReturnType<typeof holdTransitions>>) {
+  await expect(page.locator("html")).toHaveAttribute("data-over", "");
+  await style.evaluate((element) => (element as Element).remove());
+}
+
+/** Whether a change of screen is running: React's own note of it, until it is over. */
+const changing = (page: Page) =>
+  page.evaluate(
+    () => (document as { __reactViewTransition?: unknown }).__reactViewTransition != null,
+  );
+
+for (const engine of ["Chromium", "WebKit"] as const) {
+  for (const size of [PHONE, { width: 1280, height: 800 }]) {
+    test(`${engine} at ${size.width}: the browser's back, after a save is answered mid-change, shows the list at its own address`, async ({
+      browser,
+    }) => {
+      test.skip(engine === "WebKit" && !existsSync(webkit.executablePath()), "no WebKit here");
+      const own = engine === "WebKit" ? await webkit.launch() : browser;
+      const { context, page, list } = await openHandList(own, size);
+
+      let save!: () => void;
+      const saved = new Promise<void>((resolve) => (save = resolve));
+      let arrive!: () => void;
+      const arrived = new Promise<void>((resolve) => (arrive = resolve));
+      let libraryReads = 0;
+      let saves = 0;
+      await page.route("**/*", async (route) => {
+        const request = route.request();
+        const headers = request.headers();
+        if (request.method() === "POST" && headers["next-action"]) {
+          saves += 1;
+          await saved;
+        } else if (
+          new URL(request.url()).pathname === "/library" &&
+          headers["rsc"] === "1" &&
+          !headers["next-router-prefetch"] &&
+          ++libraryReads === 1
+        ) {
+          // Library is still arriving, so the save's answer is all that can be held back.
+          await arrived;
+        }
+        await route.fallback();
+      });
+
+      await page.getByRole("button", { name: /^Reorder Heat,/ }).press("ArrowDown");
+      await expect.poll(() => saves).toBe(1);
+      const style = await holdTransitions(page);
+      await navLink(page, "Library").click();
+      await expect(page).toHaveURL(/\/library$/);
+      await expect.poll(() => changing(page)).toBe(true);
+
+      await watchChange(page);
+      await expect(page.locator("html")).not.toHaveAttribute("data-held", /.*/);
+      save();
+      await expect(page.locator("html")).toHaveAttribute("data-held", /.*/);
+      expect(await changing(page)).toBe(true);
+
+      await page.goBack();
+      await overThenLetGo(page, style);
+      await expect(page).toHaveURL(list);
+      await expect(movedFirst(page)).toBeVisible();
+      arrive();
+      await expect.poll(() => changing(page)).toBe(false);
+      await expect(page).toHaveURL(list);
+      await expect(movedFirst(page)).toBeVisible();
+      await expect(heading(page, "Library")).toBeHidden();
+
+      // The list's entry is as it was: Forward is Library, and Back the list again.
+      await page.goForward();
+      await expect(page).toHaveURL(/\/library$/);
+      await expect(heading(page, "Library")).toBeVisible();
+      await page.goBack();
+      await expect(page).toHaveURL(list);
+      await expect(movedFirst(page)).toBeVisible();
+
+      await context.close();
+      if (own !== browser) await own.close();
+    });
+  }
+}
+
+test("a back pressed before the change is ready ends on the list", async ({ browser }) => {
+  const { context, page, list } = await openHandList(browser, PHONE);
+
+  // The next transition's screen is drawn, and Back is pressed before it can be ready.
+  await page.evaluate(() => {
+    const start = document.startViewTransition;
+    const own = document as unknown as { startViewTransition: unknown };
+    own.startViewTransition = (change: { update: () => unknown; types?: string[] }) => {
+      own.startViewTransition = start;
+      let ready = false;
+      const transition = start.call(document, {
+        ...change,
+        update: async () => {
+          await change.update();
+          const heard = new Promise((resolve) =>
+            window.addEventListener("popstate", resolve, { once: true }),
+          );
+          history.back();
+          await heard;
+          document.documentElement.dataset.backBeforeReady = String(!ready);
+        },
+      });
+      transition.ready.then(
+        () => (ready = true),
+        () => {},
+      );
+      return transition;
+    };
+  });
+  await navLink(page, "Library").click();
+
+  await expect(page.locator("html")).toHaveAttribute("data-back-before-ready", "true");
+  await expect(page).toHaveURL(list);
+  await expect.poll(() => changing(page)).toBe(false);
+  await expect(page).toHaveURL(list);
+  await expect(handles(page)).toHaveCount(2);
+  await page.goForward();
+  await expect(heading(page, "Library")).toBeVisible();
+  await context.close();
+});
+
+test("two quick backs, the first mid-change, end on the first screen", async ({ browser }) => {
+  const { context, page, list } = await openHandList(browser, PHONE);
+  await navLink(page, "Library").click();
+  await expect(heading(page, "Library")).toBeVisible();
+  await expect.poll(() => changing(page)).toBe(false);
+
+  const style = await holdTransitions(page);
+  await navLink(page, "You").click();
+  await expect(page).toHaveURL(/\/you$/);
+  await expect.poll(() => changing(page)).toBe(true);
+  await watchChange(page);
+  await page.goBack();
+  await page.goBack();
+
+  await overThenLetGo(page, style);
+  await expect(page).toHaveURL(list);
+  await expect.poll(() => changing(page)).toBe(false);
+  await expect(page).toHaveURL(list);
+  await expect(handles(page)).toHaveCount(2);
+  await page.goForward();
+  await expect(heading(page, "Library")).toBeVisible();
+  await page.goForward();
+  await expect(heading(page, YOU)).toBeVisible();
+  await context.close();
 });
 
 test("with reduced motion nothing slides, and every screen still arrives", async ({ page }) => {
