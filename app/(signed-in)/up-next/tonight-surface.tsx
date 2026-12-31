@@ -129,7 +129,6 @@ export function TonightSurface({
             <TonightFeaturedFilm key={pickedFilm.libraryEntryId} film={pickedFilm} />
           ) : nothingFits !== null ? (
             <TonightNothingFits
-              key={nothingFits}
               message={nothingFits}
               onShowAny={() => chooseTime("any")}
             />
