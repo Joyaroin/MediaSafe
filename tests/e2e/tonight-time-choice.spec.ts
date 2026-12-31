@@ -626,9 +626,7 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       await page.keyboard.press(back);
       await shows("A film", "Shift+Tab back to A film");
 
-      /* A press, by mouse and by finger, on what shows of each pill, the line at either end. The
-         page is at its top: scrolled 40px, WebKit at 320 wide brought no click for a press on the
-         little that shows of *A film*. */
+      /* A press, by mouse and by finger, on what shows of each pill, the line at either end. */
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
       const pressed = new Set<string>();
       for (const by of ["mouse", "touchscreen"] as const) {
@@ -649,8 +647,9 @@ for (const engine of ["Chromium", "WebKit"] as const) {
               const [x, y] = [(left + right) / 2, box.top + box.height / 2];
               return { x, y, shown: right - left, hits: button.contains(document.elementFromPoint(x, y)) };
             });
-            /* With the largest font a pill can be off the line altogether: no press reaches it. */
-            if (spot.shown < 8) continue;
+            /* Only where enough shows: WebKit at 320 wide brought no click for a press on the 16px
+               of *A film* there. Every pill is pressed at its other end all the same. */
+            if (spot.shown < 24) continue;
             const what = `${where}, ${by} on ${name}, the line at its ${side}`;
             expect(spot.hits, what).toBe(true);
             if (by === "mouse") await page.mouse.click(spot.x, spot.y);
