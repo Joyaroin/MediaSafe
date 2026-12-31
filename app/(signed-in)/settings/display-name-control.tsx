@@ -71,7 +71,7 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
   const [value, setValue] = useState(name);
   const [inFlight, setInFlight] = useState(false);
   const held = useRef(name);
-  // What is typed since the last press, where it differs from the saved name.
+  // The field's text as typed since the last press, whatever it says. `null`: nothing typed.
   const draft = useRef<string | null>(null);
   const visit = useRef<Visit<string> | null>(null);
 
@@ -86,7 +86,6 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
       },
       draw: () => {
         setCommitted(held.current);
-        if (draft.current === held.current) draft.current = null;
         if (draft.current === null) setValue(held.current);
       },
     });
@@ -98,7 +97,7 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
   const disabled = inFlight || trimmed.length === 0 || trimmed === committed;
 
   function edit(text: string): void {
-    draft.current = text.trim() === committed ? null : text.trim();
+    draft.current = text;
     setValue(text);
   }
 

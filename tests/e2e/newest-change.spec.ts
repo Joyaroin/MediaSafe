@@ -303,6 +303,78 @@ for (const fate of ["landed", "lost"] as const) {
   });
 }
 
+/** What the reader has typed by the time the answer comes, and types on from. */
+const TYPED: Record<string, (field: Locator, saved: string) => Promise<string>> = {
+  "the saved name and a space": async (field, saved) => {
+    await field.fill(`${saved} `);
+    return `${saved} `;
+  },
+  "text taken back to the saved name": async (field, saved) => {
+    await field.fill(`${saved}b`);
+    await field.press("Backspace");
+    return saved;
+  },
+  "an emptied field": async (field) => {
+    await field.fill("");
+    return "";
+  },
+};
+
+for (const fate of ["landed", "lost"] as const) {
+  for (const [what, type] of Object.entries(TYPED)) {
+    test(`Display name: an earlier visit's save, ${fate}, leaves ${what}, to be typed on from`, async ({
+      page,
+    }) => {
+      const userId = await onSettings(page);
+      const saves = await holdSaves(page);
+      const start = (await row(userId)).name;
+
+      await NAME.set(page, "older");
+      const first = await saves.next();
+      await leaveAndBack(page);
+      const typed = await type(nameField(page), start);
+      await expect(nameField(page)).toHaveValue(typed);
+      if (fate === "landed") {
+        await land(first);
+        await expect(shellName(page, "Older")).toBeVisible();
+      } else {
+        await lose(first);
+        await expect(messages(page)).toHaveCount(1);
+      }
+      await expect(nameField(page)).toHaveValue(typed);
+
+      await page.keyboard.type("Lee");
+      await expect(nameField(page)).toHaveValue(`${typed}Lee`);
+      await expect(save(page)).toBeEnabled();
+    });
+  }
+}
+
+test("Display name: two earlier visits' saves, lost then landed, leave the saved name typed again", async ({
+  page,
+}) => {
+  const userId = await onSettings(page);
+  const saves = await holdSaves(page);
+  const start = (await row(userId)).name;
+
+  await NAME.set(page, "older");
+  const first = await saves.next();
+  await leaveAndBack(page);
+  await NAME.set(page, "newer");
+  const second = await saves.next();
+  await leaveAndBack(page);
+  await nameField(page).fill(`${start}b`);
+  await nameField(page).press("Backspace");
+  await lose(second);
+  await expect(messages(page)).toHaveCount(1);
+  await land(first);
+  await expect(shellName(page, "Older")).toBeVisible();
+
+  await page.keyboard.type("Lee");
+  await expect(nameField(page)).toHaveValue(`${start}Lee`);
+  await expect(save(page)).toBeEnabled();
+});
+
 test("Try again sends nothing while a newer save is on its way", async ({ page }) => {
   const userId = await onSettings(page);
   const saves = await holdSaves(page);
