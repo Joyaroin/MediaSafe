@@ -111,8 +111,7 @@ function world<S, V, C>(setting: Setting<S, V, C>) {
   const answers: (() => void)[] = [];
   /** By message: the newest change asked of it, or `null` where the saved value was. */
   const newest = new Map<string, Request<C, V> | null>();
-  let count = 0;
-  let landings: V[] = [];
+  const landings: V[] = [];
 
   interface Screen {
     held: S;

@@ -1,12 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { PLAIN_BUTTON, SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
 import { IN_FLIGHT_FOCUSABLE } from "@/app/button-states";
+import { newestChanges, type Answer, type Visit } from "@/errors/newest-change";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
-import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import {
   renewLastWatchedAction,
   switchOffLastWatchedAction,
@@ -26,6 +26,13 @@ const TOAST_TITLE: Record<Slot, string> = {
   renew: "New last watched link",
 };
 
+/** What each change's answer tells: whether sharing is on, and which link. */
+const TELLS: Record<Change, readonly ("switch" | "link")[]> = {
+  on: ["switch", "link"],
+  off: ["switch"],
+  renew: ["link"],
+};
+
 /**
  * *Share my last watched title* — issue #530, in Settings' Data section beside the calendar
  * feed, and drawn the way it is: a Label, a line of help, then the link with *Copy link*
@@ -41,14 +48,17 @@ const TOAST_TITLE: Record<Slot, string> = {
  * - A lost write raises the persistent toast once per lost write, and leaves the row as it
  *   was: a switch that failed to flip is still shown as it was, never as done. The toast's
  *   retry repeats the change that was lost.
- * - **Three writes, two handles.** On and off are inverses, so they share one toast
+ * - **Three writes, two messages.** On and off are inverses, so they share one toast
  *   (*Last watched link*): either one landing makes the other's failure moot, as it does for
  *   *Stop watching* and *Pick it up again* in `watch-marks.ts`. A new link is not their inverse — an off does
  *   not replace a link — so it has its own (*New last watched link*), which only a new link
  *   landing clears and which an off neither clears nor suppresses. The same reasoning as
- *   `add-to-list-control.tsx`: writes that are not each other's undo do not share a handle.
- *   Which change is running is tracked too, so *Making a new link* is only ever said while
- *   a new link is being made.
+ *   `add-to-list-control.tsx`: writes that are not each other's undo do not share a message.
+ *   Which message's change is running is tracked too, so *Making a new link* is only ever
+ *   said while a new link is being made.
+ * - The messages outlast this control, and `errors/newest-change.ts` says which change each
+ *   holds and which answer counts. A new link's answer tells nothing about on or off, and an
+ *   off's nothing about the link, so each is taken from whoever told it last.
  *
  * **Focus stays on the pressed control.** While a write runs the buttons carry
  * `aria-disabled` and ignore presses, rather than `disabled`: Chromium blurs a focused
@@ -61,68 +71,53 @@ const TOAST_TITLE: Record<Slot, string> = {
  */
 export function LastWatchedControl({ url: initialUrl }: { readonly url: string | null }) {
   const [url, setUrl] = useState(initialUrl);
-  // Which change is running, so a label can name the one that is rather than any.
-  const [pending, setPending] = useState<Change | null>(null);
+  // Which messages' changes are running, so a label can name the one that is.
+  const [saving, setSaving] = useState<readonly string[]>([]);
   const [copy, setCopy] = useState<"idle" | "copied" | "refused">("idle");
   const [renewed, setRenewed] = useState(false);
-  const raised = useRef<Record<Slot, { change: Change; handle: WriteFailureHandle } | null>>({
-    switch: null,
-    renew: null,
-  });
+  // What the server is known to hold, and whether a new link is still to be said.
+  const server = useRef({ on: initialUrl !== null, link: initialUrl });
+  const fresh = useRef(false);
+  const visit = useRef<Visit<string | null> | null>(null);
+
+  useEffect(() => {
+    const arrived = newestChanges.arrive<string | null>("last-watched", {
+      saving: (messages) => {
+        setSaving(messages);
+        if (messages.length === 0) return;
+        setCopy("idle");
+        setRenewed(false);
+      },
+      holds: (link, news) => {
+        if (news.includes("switch")) server.current.on = link !== null;
+        if (!news.includes("link")) return;
+        server.current.link = link;
+        // A link told without the switch is a new one.
+        fresh.current = !news.includes("switch");
+      },
+      draw: () => {
+        // No link is kept while sharing is off.
+        if (!server.current.on) server.current.link = null;
+        setUrl(server.current.link);
+        setRenewed(fresh.current);
+        fresh.current = false;
+      },
+    });
+    visit.current = arrived;
+    return arrived.leave;
+  }, []);
 
   const on = url !== null;
-  const busy = pending !== null;
+  const busy = saving.length > 0;
 
-  async function change(what: Change): Promise<void> {
-    setPending(what);
-    setCopy("idle");
-    setRenewed(false);
-
-    const outcome: { ok: true; url: string | null } | { ok: false; reference: string | null } =
-      await (
-        what === "on"
-          ? switchOnLastWatchedAction()
-          : what === "off"
-            ? switchOffLastWatchedAction().then((done) =>
-                done.ok ? ({ ok: true, url: null } as const) : done,
-              )
-            : renewLastWatchedAction()
-      ).catch((error: unknown) => {
-        rethrowFromWrite(error);
-        return { ok: false, reference: referenceFor(error) } as const;
-      });
-
-    setPending(null);
-
+  function change(what: Change): void {
     const slot = slotOf(what);
-    const held = raised.current[slot];
-
-    if (!outcome.ok) {
-      if (held?.handle.standing()) {
-        // The same change failing again has nothing new to say. A different one (only
-        // possible for on and off, after the other landed) means the standing toast's
-        // retry is no longer what was last asked, so it is replaced.
-        if (held.change === what) return;
-        held.handle.resolve();
-      }
-      raised.current[slot] = {
-        change: what,
-        handle: writeFailures.raise({
-          title: TOAST_TITLE[slot],
-          reference: outcome.reference,
-          retry: () => void change(what),
-        }),
-      };
-      return;
-    }
-
-    held?.handle.resolve();
-    raised.current[slot] = null;
-
-    setRenewed(what === "renew");
-    // A new link landing after the row was switched off (its retry, from a toast that stood
-    // through the off) replaces the token and nothing else: the row stays off.
-    setUrl((shown) => (what === "renew" && shown === null ? null : outcome.url));
+    void visit.current?.ask({
+      message: slot,
+      title: TOAST_TITLE[slot],
+      tells: TELLS[what],
+      send: () => write(what),
+    });
   }
 
   async function copyLink(link: string): Promise<void> {
@@ -150,7 +145,7 @@ export function LastWatchedControl({ url: initialUrl }: { readonly url: string |
         role="switch"
         aria-checked={on}
         onClick={() => {
-          if (!busy) void change(on ? "off" : "on");
+          if (!busy) change(on ? "off" : "on");
         }}
         aria-disabled={busy}
         className={`${SECONDARY_BUTTON_COMPACT} ${IN_FLIGHT_FOCUSABLE} w-full`}
@@ -182,12 +177,12 @@ export function LastWatchedControl({ url: initialUrl }: { readonly url: string |
             <button
               type="button"
               onClick={() => {
-                if (!busy) void change("renew");
+                if (!busy) change("renew");
               }}
               aria-disabled={busy}
               className={`${PLAIN_BUTTON} ${IN_FLIGHT_FOCUSABLE} flex-1`}
             >
-              {pending === "renew" ? "Making a new link" : "Make a new link"}
+              {saving.includes("renew") ? "Making a new link" : "Make a new link"}
             </button>
           </div>
 
@@ -207,4 +202,21 @@ export function LastWatchedControl({ url: initialUrl }: { readonly url: string |
       )}
     </div>
   );
+}
+
+async function write(what: Change): Promise<Answer<string | null>> {
+  const asked =
+    what === "on"
+      ? switchOnLastWatchedAction()
+      : what === "off"
+        ? switchOffLastWatchedAction().then((done) =>
+            done.ok ? ({ ok: true, url: null } as const) : done,
+          )
+        : renewLastWatchedAction();
+  const outcome = await asked.catch((error: unknown) => {
+    rethrowFromWrite(error);
+    return { ok: false, reference: referenceFor(error) } as const;
+  });
+
+  return outcome.ok ? { ok: true, value: outcome.url } : outcome;
 }

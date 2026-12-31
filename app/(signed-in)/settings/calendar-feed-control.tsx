@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { PLAIN_BUTTON, SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
 import { IN_FLIGHT_FOCUSABLE } from "@/app/button-states";
+import { newestChanges, type Answer, type Visit } from "@/errors/newest-change";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
-import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { calendarFeedLinkAction, renewCalendarFeedAction } from "./calendar-feed-actions";
 import { SETTING, SETTING_HELP, SETTING_LABEL } from "./settings-group";
 
@@ -19,7 +19,9 @@ import { SETTING, SETTING_HELP, SETTING_LABEL } from "./settings-group";
  *
  * A failed make raises the persistent toast with this control's name in the title slot,
  * the shape every Settings write uses (`sign-out-other-devices-button.tsx` argues it). The
- * old link is untouched when that happens, so the printed URL stays as it was.
+ * old link is untouched when that happens, so the printed URL stays as it was. Making the
+ * first link and making a new one share one message, which outlasts this control:
+ * `errors/newest-change.ts` says which of the two it holds and which answer counts.
  *
  * Charcoal (issue #405): *Copy link* is quiet and *Make a new link* plain — not the
  * hairline-outlined button the board drew, which is not one of the five treatments
@@ -39,10 +41,38 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
   const [inFlight, setInFlight] = useState(false);
   const [copy, setCopy] = useState<"idle" | "copied" | "refused">("idle");
   const [renewed, setRenewed] = useState(false);
-  const raised = useRef<WriteFailureHandle | null>(null);
   const makeRef = useRef<HTMLButtonElement | null>(null);
   const copyRef = useRef<HTMLButtonElement | null>(null);
   const focusCopy = useRef(false);
+  // The link the server is known to hold, and the one drawn.
+  const held = useRef(initialUrl);
+  const shown = useRef(initialUrl);
+  const visit = useRef<Visit<string> | null>(null);
+
+  useEffect(() => {
+    const arrived = newestChanges.arrive<string>("calendar-feed", {
+      saving: (messages) => {
+        setInFlight(messages.length > 0);
+        if (messages.length === 0) return;
+        setCopy("idle");
+        setRenewed(false);
+      },
+      holds: (link) => {
+        held.current = link;
+      },
+      draw: () => {
+        const link = held.current;
+        if (link === null || link === shown.current) return;
+        focusCopy.current =
+          makeRef.current !== null && document.activeElement === makeRef.current;
+        setRenewed(shown.current !== null);
+        shown.current = link;
+        setUrl(link);
+      },
+    });
+    visit.current = arrived;
+    return arrived.leave;
+  }, []);
 
   // Runs after the first link is drawn, when *Copy link* exists to take the focus.
   useEffect(() => {
@@ -53,34 +83,13 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
   }, [url]);
 
   /** `ask` is *Make a calendar link*'s action, which keeps a link that stands, or *Make a new
-   *  link*'s, which replaces it. A retry asks the same one. */
-  async function write(ask: typeof renewCalendarFeedAction): Promise<void> {
-    setInFlight(true);
-    setCopy("idle");
-    setRenewed(false);
-
-    const outcome = await ask().catch((error: unknown) => {
-      rethrowFromWrite(error);
-      return { ok: false, reference: referenceFor(error) } as const;
+   *  link*'s, which replaces it. A retry asks the newest one asked. */
+  function change(ask: typeof renewCalendarFeedAction): void {
+    void visit.current?.ask({
+      message: "calendar-feed",
+      title: "Calendar link",
+      send: () => write(ask),
     });
-
-    setInFlight(false);
-
-    if (!outcome.ok) {
-      if (raised.current?.standing()) return;
-      raised.current = writeFailures.raise({
-        title: "Calendar link",
-        reference: outcome.reference,
-        retry: () => void write(ask),
-      });
-      return;
-    }
-
-    raised.current?.resolve();
-    raised.current = null;
-    focusCopy.current = url === null && document.activeElement === makeRef.current;
-    setRenewed(url !== null);
-    setUrl(outcome.url);
   }
 
   async function copyLink(link: string): Promise<void> {
@@ -108,7 +117,7 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
           type="button"
           ref={makeRef}
           onClick={() => {
-            if (!inFlight) void write(calendarFeedLinkAction);
+            if (!inFlight) change(calendarFeedLinkAction);
           }}
           aria-disabled={inFlight}
           className={`${SECONDARY_BUTTON_COMPACT} ${IN_FLIGHT_FOCUSABLE} mt-1 w-full`}
@@ -140,7 +149,7 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
             <button
               type="button"
               onClick={() => {
-                if (!inFlight) void write(renewCalendarFeedAction);
+                if (!inFlight) change(renewCalendarFeedAction);
               }}
               aria-disabled={inFlight}
               className={`${PLAIN_BUTTON} ${IN_FLIGHT_FOCUSABLE} flex-1`}
@@ -169,4 +178,13 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
       )}
     </div>
   );
+}
+
+async function write(ask: typeof renewCalendarFeedAction): Promise<Answer<string>> {
+  const outcome = await ask().catch((error: unknown) => {
+    rethrowFromWrite(error);
+    return { ok: false, reference: referenceFor(error) } as const;
+  });
+
+  return outcome.ok ? { ok: true, value: outcome.url } : outcome;
 }
