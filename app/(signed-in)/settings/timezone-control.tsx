@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { PLAIN_BUTTON, SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
@@ -52,24 +53,10 @@ import { SETTING, SETTING_HELP, SETTING_LABEL } from "./settings-group";
  * zone returns to the stored one on failure; the screen never shows a zone that is not
  * saved.*
  *
- * ── There is no refresh after a landed write — issue #179 ────────────────────────────
+ * ── A landed write is followed by a refresh — issue #838 ─────────────────────────────
  *
- * This used to end a successful save with `router.refresh()`, on the stated grounds that
- * it carried the new zone *to any server-rendered surface that reads it*. There is no such
- * surface. `requireTimezone()` has exactly one caller — `settings/page.tsx` — and all it
- * does with the answer is hand it to this component as the `timezone` prop, which is the
- * seed for a `displayed` that has already moved. The refresh re-rendered the whole route
- * tree, session read included, to hand this component back the string it had just chosen.
- *
- * It reaches no other read either, which was checked rather than assumed: `user.timezone`
- * appears in `lib/` and in the generated `auth-schema.ts`, and nowhere in `db/`. The
- * derived-state views deliberately do **not** join it — `db/views.ts` says so at length,
- * keeping `air_date <= current_date` on the server's own date and naming the
- * cost — so changing a zone today changes what this one control displays and nothing
- * else. Should that view ever grow the join it describes, the surfaces reading it are
- * other routes, every one of them `force-dynamic`, and Next.js has not reused a dynamic
- * page segment from the client Router Cache on navigation since 15: walking to one would
- * read the new zone because the read is fresh, not because anything here invalidated it.
+ * This save is no Server Action, so it clears none of the pages kept in the browser, and
+ * Tonight's date is written for the reader's zone. `router.refresh()` throws them away.
  *
  * ── Reusing Better Auth's own update path ─────────────────────────────────────────────
  *
@@ -82,6 +69,7 @@ import { SETTING, SETTING_HELP, SETTING_LABEL } from "./settings-group";
  * produce a bad value.
  */
 export function TimezoneControl({ timezone }: { readonly timezone: string }) {
+  const router = useRouter();
   const [committed, setCommitted] = useState(timezone);
   const [displayed, setDisplayed] = useState(timezone);
   const [inFlight, setInFlight] = useState(false);
@@ -119,6 +107,7 @@ export function TimezoneControl({ timezone }: { readonly timezone: string }) {
       setCommitted(nextZone);
       setDisplayed(nextZone);
       setInFlight(false);
+      router.refresh();
       return;
     }
 

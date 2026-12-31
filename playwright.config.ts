@@ -91,9 +91,10 @@ export default defineConfig({
    * from a previous run can never be what the suite measures.
    */
   webServer: {
-    // The server is given `fake-tmdb.mjs`'s answers; its own head says which.
-    // `npm run start` alone gets it: the build is not given it.
-    command: `npm run build && NODE_OPTIONS="--import ./tests/e2e/support/fake-tmdb.mjs" npm run start -- -p ${PORT}`,
+    // The server is given `fake-tmdb.mjs`'s answers and `slow-read.mjs`'s holds; each file's
+    // own head says which.
+    // `npm run start` alone gets them: the build is not given them.
+    command: `npm run build && NODE_OPTIONS="--import ./tests/e2e/support/fake-tmdb.mjs --import ./tests/e2e/support/slow-read.mjs" npm run start -- -p ${PORT}`,
     url: ORIGIN,
     timeout: 180_000,
     reuseExistingServer: !process.env.CI,

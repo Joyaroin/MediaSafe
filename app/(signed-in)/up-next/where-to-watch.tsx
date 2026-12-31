@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 
+import { EagerImage } from "@/app/eager-image";
 import { onUpNextRestart } from "@/app/restoration-memory";
 import type { TitleKind } from "@/tmdb/mirror";
 import { createAsking, type Answer, type Place } from "./where-to-watch-asking";
@@ -73,8 +74,7 @@ export function ServiceLogo({
   if (logoPath === null || logoPath === failed) return null;
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
+    <EagerImage
       src={`https://image.tmdb.org/t/p/w92${logoPath}`}
       alt=""
       aria-hidden="true"

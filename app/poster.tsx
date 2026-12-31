@@ -25,6 +25,9 @@
  * picks the smallest TMDB size that covers it without upscaling past the source.
  */
 import type { CSSProperties, ReactNode } from "react";
+import { preload } from "react-dom";
+
+import { EagerImage } from "./eager-image";
 
 const POSTER_BUCKETS = [92, 154, 185, 342, 500, 780] as const;
 
@@ -116,6 +119,11 @@ export function Poster({
    */
   placeholderSrc?: string | null;
 }) {
+  const src = posterPath === null ? null : posterSrc(posterPath, width);
+  /* Asked for as the server's render reaches it, which an eager `<img>` drawn here would do
+     by itself and one inside `EagerImage` doesn't. */
+  if (src !== null && aboveFold) preload(src, { as: "image", fetchPriority: "high" });
+
   return (
     <div
       className={`poster ${className}`}
@@ -130,20 +138,18 @@ export function Poster({
             : undefined
       }
     >
-      {posterPath === null ? null : (
+      {src === null ? null : (
         /**
          * `alt=""` and `aria-hidden`, because the poster is never the only place the
          * title is named — every surface that renders one renders the name beside it as
          * real text. An `alt` here would make a screen reader read every title twice.
          *
-         * eslint-disable-next-line @next/next/no-img-element -- See the note above: the
-         * artwork is served from TMDB's CDN, and `next/image` would route it
-         * through Vercel's metered optimiser.
+         * Lazy ones are drawn with `EagerImage` too, where its `onLoad` changes nothing, so
+         * that a poster moved into or out of the first row keeps its element.
          */
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
+        <EagerImage
           className="block h-full w-full object-cover"
-          src={`https://image.tmdb.org/t/p/${bucketFor(width)}${posterPath}`}
+          src={src}
           alt=""
           aria-hidden="true"
           loading={aboveFold ? "eager" : "lazy"}

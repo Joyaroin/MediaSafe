@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { displayName } from "@/app/display-name";
@@ -51,29 +52,23 @@ import { SETTING, SETTING_LABEL } from "./settings-group";
  * exactly. A failure reverts the field to `committed` — the last name the server actually
  * confirmed — not to the `name` prop, which goes stale the moment one save succeeds.
  *
- * ── The shell hears the name, not the whole page — issue #179 ────────────────────────
+ * ── The shell hears the name at once — issue #179 ────────────────────────────────────
  *
- * This used to call `router.refresh()` on success, and the reason given was true: the
- * masthead and the sidebar read `user.name` server-side, they sit in
- * `(signed-in)/layout.tsx`, and the client Router Cache keeps layouts across navigations,
- * so nothing else would ever tell them. What was wrong was the price. A refresh re-renders
- * the entire route tree and re-runs every read on the page — the session read included —
- * and every one of those answers is already on screen. The only thing that changed is one
- * string, and this component is holding it.
- *
- * So it publishes: `displayName.set(nextName)`, which the two cells in the shell subscribe
- * to and nothing else re-renders. Issue #176's rule, applied to a write whose "updated
- * row" is a single field — *return the updated data directly where the caller can apply
- * it* rather than invalidate anything.
- *
+ * `displayName.set(nextName)` publishes it to the cell in the shell that subscribes to it.
  * **After the server confirmed it, never before.** The field itself is optimistic and
  * rolls back; the masthead is not, and must not be. A name that appears up there and then
  * quietly reverts is a lost write reported by a flicker, which is the opposite of the
  * non-dismissing toast below.
+ *
+ * ── Then the pages kept in the browser are thrown away — issue #838 ──────────────────
+ *
+ * This save is no Server Action, so it clears none of them. `router.refresh()` does, and
+ * the next press of a tab asks the server, which has the new name.
  */
 const DISPLAY_NAME_MAX_LENGTH = 24;
 
 export function DisplayNameControl({ name }: { readonly name: string }) {
+  const router = useRouter();
   const [committed, setCommitted] = useState(name);
   const [value, setValue] = useState(name);
   const [inFlight, setInFlight] = useState(false);
@@ -103,6 +98,7 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
       setValue(nextName);
       setInFlight(false);
       displayName.set(nextName);
+      router.refresh();
       return;
     }
 
