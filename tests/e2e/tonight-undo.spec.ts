@@ -286,16 +286,22 @@ async function sweep(page: Page, context: BrowserContext, sizes: readonly Size[]
       for (const place of await expectClear(page, sizes, count, when)) seen.add(place);
     }
   }
+  const [longPick, shortPick, , ...putAwayLost] = await signIn(context, [
+    { episodes: 4, name: "Severance and a longer name than most shows have" },
+    { episodes: 4, name: "The Bear" },
+    { episodes: 4, name: "Slow Horses" },
+    ...Array.from({ length: 5 }, () => ({ episodes: 4 })),
+  ]);
   await page.setViewportSize({ width: 390, height: 844 });
   await openStopped(page);
-  await loseSaves(page, lost);
-  for (const show of [pick, rest[0]]) {
+  await loseSaves(page, putAwayLost);
+  for (const show of [longPick, shortPick]) {
     const skip = featured(page).getByRole("button", { name: "Not tonight", exact: true });
     await expect(featured(page)).toContainText(show.titleName);
     await skip.press("Enter");
     await expect(bar(page)).toContainText(show.titleName);
     await expect(bar(page)).toContainText("Put away until tomorrow.");
-    for (const count of show === pick ? [5, 1, 0] : [0]) {
+    for (const count of show === longPick ? [5, 1, 0] : [0]) {
       await dismissTo(page, count);
       await expect(featured(page).locator("[data-pick-actions] button")).toHaveCount(2);
       for (const place of await expectClear(page, sizes, count, "after Not tonight")) seen.add(place);
@@ -493,9 +499,9 @@ test("at 360 × 664 offline, both buttons scroll clear and Not tonight Undo cove
 });
 
 test("a quarter pixel of overlap with both buttons moves Undo to the top", async ({ page, context }) => {
-  await signIn(context, [{ episodes: 4 }, { episodes: 4 }]);
+  await signIn(context, [{ episodes: 4, name: "Lighthouse" }, { episodes: 4, name: "The Cove" }]);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.setViewportSize(UNDER);
+  await page.setViewportSize({ width: 390, height: 1_000 });
   await openStopped(page);
   await featured(page).getByRole("button", { name: "Not tonight", exact: true }).press("Enter");
   await expect(bar(page)).toContainText("Put away until tomorrow.");
