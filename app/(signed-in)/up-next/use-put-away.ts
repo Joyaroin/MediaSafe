@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { readDeviceTimezone } from "@/lib/timezone";
 import {
@@ -25,7 +25,7 @@ export function usePutAway(initial: readonly PutAwayEntry[]) {
   const current = useRef(entries);
 
   /* Back can restore a cached server render. The first HTML already used the request's cookie. */
-  useEffect(() => {
+  useLayoutEffect(() => {
     const cookie = browserCookie();
     if (cookie === null) return;
     current.current = readPutAway(cookie, new Date());

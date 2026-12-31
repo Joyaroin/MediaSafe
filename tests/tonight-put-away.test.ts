@@ -46,7 +46,7 @@ describe("what is read and written", () => {
   it("takes the newest 60 valid distinct ids, even if the input holds more", () => {
     const expiry = (Number(five) / 1000).toString(36);
     const ids = Array.from({ length: 61 }, (_, index) => id(index + 1));
-    const header = `other=one; mediasafe.put_away=${expiry}.${ids.join(".")}.****.${id(2)}.${id(61)}%0A`;
+    const header = `other=one; mediasafe.put_away=~${expiry}.${ids.join(".")}.****.${id(2)}.${id(61)}%0A`;
     const read = readPutAway(header, beforeFive);
     expect(read.map((entry) => entry.id)).toEqual([...ids.slice(2), id(2)]);
     const kept = changePutAway(read, add(62), beforeFive, toronto);
@@ -70,6 +70,15 @@ describe("what is read and written", () => {
     const cleared = writePutAway(afterBringBack, beforeFive, false);
     expect(cleared).toContain("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
     expect(readPutAway(cleared, beforeFive)).toEqual([]);
+  });
+
+  it("keeps the title away across midnight until its own 05:00", () => {
+    const late = at("2026-12-31T04:59:00Z");
+    const midnight = at("2026-12-31T05:00:00Z");
+    const cookie = writePutAway(changePutAway([], add(1), late, toronto), late, false);
+    expect(readPutAway(cookie, late).map((entry) => entry.id)).toEqual([id(1)]);
+    expect(readPutAway(cookie, midnight).map((entry) => entry.id)).toEqual([id(1)]);
+    expect(readPutAway(cookie, five)).toEqual([]);
   });
 
   it("never writes a title from yesterday again when writing to an open page after 05:00", () => {

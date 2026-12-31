@@ -43,9 +43,9 @@ import { useTonightScreen } from "./use-tonight-screen";
  * 8. the put-away line (`tonight-put-away.tsx`, #772);
  * 9. the JustWatch credit (`tonight-credit.tsx`, #773).
  *
- * What each part holds is `tonight-screen.ts`'s answer to the time choice, which stands still
- * while any mark is held. A change of pick is announced, once and politely. The lists keep one place in the tree whatever the pick is, so a new pick never
- * remounts them: a row mid-hold keeps its hold.
+ * The time choice and what's put away go into `tonight-screen.ts`, whose answer stands still
+ * while any mark is held. The lists keep their place in the tree when the pick changes,
+ * so a row mid-hold keeps its hold.
  */
 export function TonightSurface({
   date,
@@ -108,13 +108,7 @@ export function TonightSurface({
     });
   }
 
-  function bringBack() {
-    const ids = current.current.map(({ id }) => id);
-    if (ids.length === 0) return;
-    focusAfter.current = { screen, target: "heading" };
-    dismissPutAwayUndo();
-    edit({ remove: ids });
-  }
+
 
   function toggleBeenAWhile() {
     /* Before the rows go: a hold that ends here ends as any other does. */
@@ -135,6 +129,14 @@ export function TonightSurface({
     () => new Map(data.films.map((film) => [film.libraryEntryId, film])),
     [data.films],
   );
+  function bringBack() {
+    const ids = current.current.flatMap(({ id }) => rows.has(id) || filmsById.has(id) ? [id] : []);
+    if (ids.length === 0) return;
+    focusAfter.current = { screen, target: "heading" };
+    dismissPutAwayUndo();
+    edit({ remove: ids });
+  }
+
   const shelf = useMemo(() => shelfTitles(data.notStarted, data.films), [data.notStarted, data.films]);
 
   const keepWatching = screen.keepWatching.flatMap((id) => rows.get(id) ?? []);

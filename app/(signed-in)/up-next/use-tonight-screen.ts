@@ -35,14 +35,14 @@ const UNSEEN = { read: () => null };
  * `tonight-screen.ts` over the app's own marks store, and the tossed card (#648): the pick
  * is copied and thrown aside when the **last** hold ends and it has nothing left to watch,
  * whichever card or row that hold was on, or a mark on the card has moved it to an episode
- * the time choice doesn't take (`tossesPick`, #771). It is done as the store changes, while
+ * the time choice doesn't take, or the reader put it away. It is done as the store changes, while
  * the DOM still shows the old card and before the next one asks whether it rises from behind
  * it.
  *
  * `time` is the newest choice pressed; the screen's own `time` is the one it was worked out
  * under, which waits for the last hold.
  *
- * A closed *Been a while* draws no rows, and a timed choice leaves titles out, so a mark on
+ * A closed *Been a while* draws no rows and a choice or *Not tonight* can leave titles out, so a mark on
  * one of those that is in its hold, or starts one (the alert's *Try again*), has its hold
  * ended here (`endUndrawnHolds`).
  */

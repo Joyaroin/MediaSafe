@@ -128,7 +128,7 @@ function pickShow(marks: WatchMarks, entry: TonightShow | UpNextPendingEntry): P
 
 /**
  * Ends the holds of marks nothing draws, so that none is left to hold the screen later: the
- * rows of a closed *Been a while*, and the titles the screen's time choice leaves out. Only a
+ * rows of a closed *Been a while*, and titles put away or left out by the time choice. Only a
  * mark made again from its alert, or a screen mounted in the middle of a hold, puts one there.
  */
 export function endUndrawnHolds(
@@ -197,7 +197,7 @@ export function tonightFacts(data: TonightData, marks: Reader): string {
 
 /**
  * The screen as it stands. `last` is what this returned the time before, or `null` the first
- * time; the same object comes back while a mark is held, whatever the time choice by then,
+ * time; the same object comes back while a mark is held, through choices and put-away presses,
  * and when nothing has changed.
  */
 export function tonightScreen(

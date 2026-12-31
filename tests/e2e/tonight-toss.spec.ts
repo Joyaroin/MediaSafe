@@ -907,3 +907,31 @@ test("a pending save can be lost after the title on the next episode is put away
   await expect(message).toContainText("Put away until tomorrow.");
   await expect(page.getByRole("main").getByRole("link", { name: new RegExp(first.titleName) })).toHaveCount(0);
 });
+
+test("Not tonight and a time choice wait for a row, even after that row's save lands", async ({
+  page,
+  context,
+}) => {
+  const [pick, other] = await tonight(page, context, [MORE, MORE], { film: true });
+  const writes = await holdWrites(page);
+  await mark(row(page, other), other).press("Enter");
+  await expect(row(page, other)).toHaveClass(/watch-hold/);
+  const skip = featured(page).getByRole("button", { name: "Not tonight", exact: true });
+  await skip.press("Enter");
+  await expect(skip).toBeDisabled();
+  const message = page.locator("[data-undo-bar]");
+  await expect(message).toContainText(pick.titleName);
+  await page.getByRole("button", { name: "A film", exact: true }).press("Enter");
+  await expect(featured(page)).toContainText(pick.titleName);
+  await expect(page.getByText("1 put away until tomorrow")).toHaveCount(0);
+
+  await writes.land();
+  await expect(row(page, other)).toHaveClass(/watch-hold/);
+  await expect(featured(page)).toContainText(pick.titleName);
+  await expect(message).toContainText("Put away until tomorrow.");
+
+  await endHold(page);
+  await expect(tossed(page)).toContainText(pick.titleName);
+  await expect(featured(page)).toContainText("Ready to watch");
+  await expect(page.getByText("1 put away until tomorrow")).toBeVisible();
+});
