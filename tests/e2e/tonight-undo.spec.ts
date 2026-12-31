@@ -190,6 +190,13 @@ async function expectClear(page: Page, sizes: readonly Size[], count: number, wh
   return places;
 }
 
+/** Takes the watch back and waits for the answer, so that leaving the page cannot drop it. */
+async function undoAndSave(page: Page) {
+  const saved = page.waitForResponse((response) => response.request().method() === "POST");
+  await undo(page).press("Enter");
+  await saved;
+}
+
 async function picture(page: Page, name: string) {
   const folder = process.env.UNDO_SHEET;
   if (folder === undefined) return;
@@ -606,9 +613,7 @@ test("pictures of the message in each of its places", async ({ page, context }) 
       await expect(bar(page)).toHaveCount(1);
       await page.clock.runFor(100);
       await picture(page, `${name}-bottom`);
-      await undo(page).press("Enter");
-      await expect(bar(page)).toHaveCount(0);
-      await page.waitForLoadState("networkidle");
+      await undoAndSave(page);
 
       /* At the top: a short window has the buttons where the message would be. */
       await page.setViewportSize({ width, height: width === 390 ? 664 : 600 });
@@ -624,8 +629,7 @@ test("pictures of the message in each of its places", async ({ page, context }) 
       await expect.poll(async () => (await drawn(page)).coversBanner).toBe(false);
       await picture(page, `${name}-top-offline`);
       await context.setOffline(false);
-      await undo(page).press("Enter");
-      await page.waitForLoadState("networkidle");
+      await undoAndSave(page);
 
       await openStopped(page);
       await loseSaves(page, lost.slice(0, 2));
@@ -634,8 +638,7 @@ test("pictures of the message in each of its places", async ({ page, context }) 
       await page.clock.runFor(100);
       await expect.poll(async () => (await drawn(page)).coversSaves).toBe(false);
       await picture(page, `${name}-two-failed-saves`);
-      await undo(page).press("Enter");
-      await page.waitForLoadState("networkidle");
+      await undoAndSave(page);
     }
   }
 });

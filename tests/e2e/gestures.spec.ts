@@ -134,7 +134,8 @@ test.describe("swipe a row to mark", () => {
       page.locator("[data-undo-bar]").getByRole("button", { name: /^Undo marking/ }),
     ).toBeVisible();
     await expect(page).toHaveURL(/\/up-next$/);
-    await expect(target.getByRole("button", { name: markRow(swiped, 3) })).toBeVisible();
+    /* In its row, or on the card: once the save lands the show just watched is the pick. */
+    await expect(page.getByRole("button", { name: markRow(swiped, 3) })).toBeVisible();
 
     await marked;
     await page.reload();
