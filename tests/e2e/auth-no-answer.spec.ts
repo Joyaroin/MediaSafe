@@ -115,6 +115,7 @@ const NAME: Control = {
     await expect(button(page, "Save")).toBeDisabled();
     await nameField(page).fill("Not Sent");
     await expect(button(page, "Save")).toBeEnabled();
+    await nameField(page).fill(account.name);
   },
   again: (page) => tryAgain(page).click(),
   async saved(page, account) {
