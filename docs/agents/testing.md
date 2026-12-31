@@ -185,8 +185,9 @@
   directory, it saves the message in each of its places there, at 390 and 1280 wide, light and
   dark.
 - **The message's look.** `tests/e2e/undo-message.spec.ts` raises every kind of message and
-  measures it: its words and poster, both buttons at four widths, a press while it slides, and
-  its motion. With `MESSAGE_SHEET` set to an external directory, it saves every kind there, in
+  measures it: its words and poster, both buttons at four widths, and its motion. In WebKit and
+  Chromium it stops the slide at a chosen millisecond and presses the message, its words and the
+  tabs, and by real touch it lifts a finger off something else than it came down on. With `MESSAGE_SHEET` set to an external directory, it saves every kind there, in
   WebKit at 390 by 844 and by 664 and in Chromium at 1360, light and dark.
 - **Not tonight.** `tests/tonight-put-away.test.ts` passes an explicit clock and zone through
   midnight, 05:00 and both clock changes. `tests/e2e/tonight-put-away.spec.ts` covers the first

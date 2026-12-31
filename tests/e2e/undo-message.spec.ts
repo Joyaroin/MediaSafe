@@ -1,7 +1,8 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
 import {
+  chromium,
   devices,
   expect,
   test,
@@ -414,79 +415,361 @@ for (const width of [320, 390, 720, 1360]) {
   });
 }
 
-/** Stops the card's slide `at` milliseconds in, so a press is made while it is on its way. */
-const stopSlide = (page: Page, at: number) =>
-  page.addStyleTag({
-    content: `.undo-bar:not([data-leaving]) .undo-card {
-      animation-delay: -${at}ms !important; animation-play-state: paused !important; }`,
+/**
+ * Stops the slide `at` milliseconds in, so a press is made while it is on its way. The answer
+ * takes it on to a later moment; from 280 it has landed.
+ */
+async function stopSlide(page: Page, at: number) {
+  const css = (ms: number) => `.undo-bar { animation-play-state: paused !important; }
+    .undo-bar:not([data-leaving]) .undo-card {
+      animation-delay: -${ms}ms !important; animation-play-state: paused !important; }`;
+  const style = await page.addStyleTag({ content: css(at) });
+  return (later: number) =>
+    style.evaluate((element, text) => void (element.textContent = text), css(later));
+}
+
+/** Counts what the presses from here on do: saves sent, and clicks that reach the page. */
+async function count(page: Page) {
+  let sent = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.headers()["next-action"]) sent += 1;
+  });
+  await page.evaluate(() => {
+    const all = window as unknown as { behind: number };
+    all.behind = 0;
+    document.addEventListener("click", (event) => {
+      if (!(event.target as Element).closest("[data-undo-bar]")) all.behind += 1;
+    });
+  });
+  return {
+    sent: () => sent,
+    behind: () => page.evaluate(() => (window as unknown as { behind: number }).behind),
+  };
+}
+
+/** Where the message's box and its parts are drawn now. The box never moves. */
+const drawn = (page: Page) =>
+  bar(page).evaluate((box) => {
+    const rect = (element: Element) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      return { left, right, top, bottom, x: (left + right) / 2, y: (top + bottom) / 2 };
+    };
+    return {
+      box: rect(box),
+      undo: rect(box.querySelector("button")!),
+      words: rect(box.querySelector("p")!),
+      also: box.querySelectorAll("button")[1] ? rect(box.querySelectorAll("button")[1]!) : null,
+    };
   });
 
-for (const [edge, height] of [["foot", 844], ["top", 664]] as const) {
-  for (const at of [0, 60]) {
-    test(`a press on Undo ${at}ms into its slide from the ${edge} is Undo's, and nothing behind it is pressed`, async ({
-      page,
-      context,
-    }) => {
-      const userId = await account(context);
-      const pick = await show(userId, "The Bear", 1);
-      await show(userId, "Severance", 2);
-      await page.setViewportSize({ width: 390, height });
-      await openStopped(page, "/up-next");
-      await stopSlide(page, at);
-      await markCard(page).press("Enter");
-      await expect(bar(page)).toHaveCount(1);
-      if (edge === "top") await expect(bar(page)).toHaveAttribute("data-at", "top");
+/** Whether *Undo* is what a press at a point would land on. */
+const isUndoAt = (page: Page, x: number, y: number) =>
+  undo(page).evaluate((button, [left, top]) => button.contains(document.elementFromPoint(left!, top!)), [x, y]);
 
-      const spots = await bar(page).evaluate((box) => {
-        const card = box.firstElementChild!;
-        const button = card.querySelector("button")!;
-        const slid = card.getBoundingClientRect().top - box.getBoundingClientRect().top;
-        const now = button.getBoundingClientRect();
-        const x = now.x + now.width / 2;
-        const landed = { x, y: now.y + now.height / 2 - slid };
-        const there = document.elementFromPoint(landed.x, landed.y);
-        return {
-          slid,
-          landed,
-          now: { x, y: now.y + now.height / 2 },
-          buttonThere: button.contains(there),
-          messageThere: box.contains(there),
-        };
-      });
-      /* The setup: the card is still on its way, from the edge it stands at. */
-      expect(Math.sign(spots.slid)).toBe(edge === "foot" ? 1 : -1);
-      expect(spots.messageThere).toBe(true);
-      /* At its first frame the button is not yet where it lands. */
-      if (at === 0) expect(spots.buttonThere).toBe(false);
+const EDGES = [
+  { edge: "foot", width: 390, height: 844 },
+  { edge: "top", width: 390, height: 664 },
+  { edge: "foot", width: 1280, height: 800 },
+] as const;
 
-      /* Counts every press that lands anywhere but on the message. */
-      await page.evaluate(() => {
-        const all = window as unknown as { behind: number };
-        all.behind = 0;
-        document.addEventListener(
-          "click",
-          (event) => {
-            if (!(event.target as Element).closest("[data-undo-bar]")) all.behind += 1;
-          },
-          true,
-        );
-      });
+const ENGINES = { WebKit: webkit, Chromium: chromium };
 
-      const sent = page.waitForRequest(
-        (request) => request.method() === "POST" && request.headers()["next-action"] !== undefined,
-      );
-      /* Before it has moved, where it will be; on its way, where it is seen. */
-      const spot = at === 0 ? spots.landed : spots.now;
-      await page.mouse.click(spot.x, spot.y);
-      await expect(page.locator("[data-undo-bar]")).toHaveCount(0);
-      await sent;
-      await expect(page.getByRole("main")).toBeFocused();
-      expect(await page.evaluate(() => (window as unknown as { behind: number }).behind)).toBe(0);
-      await expect(featured(page)).toContainText(pick.titleName);
-      await expect(featured(page)).toContainText("S1 E2");
+/** A browser that takes touches, signed in, with four shows on Tonight. */
+async function inEngine(name: string, baseURL: string, run: (page: Page) => Promise<void>) {
+  const engine = ENGINES[name as keyof typeof ENGINES];
+  test.skip(!existsSync(engine.executablePath()), `${name} is not installed.`);
+  test.setTimeout(300_000); // A limit that only stops a hang.
+  const browser = await engine.launch();
+  try {
+    const context = await browser.newContext({
+      ...devices["iPhone 13"],
+      deviceScaleFactor: 1,
+      baseURL,
+      storageState: { cookies: [], origins: [] },
     });
+    const userId = await account(context);
+    for (const [at, name] of ["The Bear", "Severance", "Silo", "Shrinking"].entries()) {
+      await show(userId, name, at + 1, 40);
+    }
+    await run(await context.newPage());
+  } finally {
+    await browser.close();
   }
 }
+
+for (const engine of Object.keys(ENGINES)) {
+  test(`while it slides, nothing of it is drawn or pressed past the edge it comes from, in ${engine}`, async ({
+    baseURL,
+  }) => {
+    await inEngine(engine, baseURL!, async (page) => {
+      for (const { edge, width, height } of EDGES) {
+        for (const at of [0, 20, 40]) {
+          const name = `${width} by ${height}, ${at}ms`;
+          await page.setViewportSize({ width, height });
+          await openStopped(page, "/up-next");
+          await stopSlide(page, at);
+          await markCard(page).press("Enter");
+          await expect(bar(page)).toHaveCount(1);
+          const { box, undo: button } = await drawn(page);
+          /* The setup: the card is still on its way, from that edge. */
+          if (edge === "foot") expect(button.bottom, name).toBeGreaterThan(box.bottom);
+          else expect(button.top, name).toBeLessThan(box.top);
+
+          const strip =
+            edge === "foot"
+              ? { x: box.left, y: box.bottom, width: box.right - box.left, height: Math.min(100, height - box.bottom) }
+              : { x: box.left, y: 0, width: box.right - box.left, height: box.top };
+          const pressed = await bar(page).evaluate((message, { x, y, width: wide, height: high }) => {
+            let points = 0;
+            for (let left = x + 2; left < x + wide; left += 6) {
+              for (let top = y + 1; top < y + high; top += 3) {
+                if (message.contains(document.elementFromPoint(left, top))) points += 1;
+              }
+            }
+            return points;
+          }, strip);
+          expect.soft(pressed, `${name}: points past the edge that press the message`).toBe(0);
+
+          const picture = () => page.screenshot({ clip: strip });
+          await expect
+            .soft.poll(
+              async () => {
+                const up = await picture();
+                const hidden = await page.addStyleTag({ content: ".undo-bar { visibility: hidden; }" });
+                const away = await picture();
+                await hidden.evaluate((style) => (style as HTMLStyleElement).remove());
+                return up.equals(away);
+              },
+              { message: `${name}: nothing is drawn past the edge`, timeout: 4_000 },
+            )
+            .toBe(true);
+        }
+      }
+
+      /* The presses themselves: each tab opens, and *Undo* doesn't run. */
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const at of [0, 20, 40]) {
+        for (const tab of [0, 1, 2, 3, 4]) {
+          await open(page, "/up-next");
+          const link = page.locator("nav.phone-tab-bar a").nth(tab);
+          const href = (await link.getAttribute("href"))!;
+          if (href === "/up-next") continue;
+          await stopSlide(page, at);
+          await markCard(page).press("Enter");
+          await expect(bar(page)).toHaveCount(1);
+          await page.waitForLoadState("networkidle");
+          const counted = await count(page);
+          const spot = (await link.boundingBox())!;
+          await page.touchscreen.tap(spot.x + spot.width / 2, spot.y + 12);
+          await expect.soft(page, `${href} at ${at}ms`).toHaveURL(new RegExp(`${href}$`), { timeout: 4_000 });
+          expect.soft(counted.sent(), `${href} at ${at}ms: Undo`).toBe(0);
+        }
+      }
+    });
+  });
+
+  test(`a press that begins on Undo while it slides runs it once, wherever the card is when it ends, in ${engine}`, async ({
+    baseURL,
+  }) => {
+    await inEngine(engine, baseURL!, async (page) => {
+      for (const { edge, width, height } of EDGES) {
+        for (const [from, to] of [[40, 40], [40, 100], [40, 140], [40, 280], [60, 280]] as const) {
+          const name = `${width} by ${height}, ${from} to ${to}ms`;
+          await page.setViewportSize({ width, height });
+          await openStopped(page, "/up-next");
+          const slide = await stopSlide(page, from);
+          await markCard(page).press("Enter");
+          await expect(bar(page)).toHaveCount(1);
+          await page.waitForLoadState("networkidle");
+          const counted = await count(page);
+          const { box, undo: button } = await drawn(page);
+          /* The part of it that shows, by the edge: where the card leaves it soonest. */
+          const spot = {
+            x: button.x,
+            y: edge === "foot" ? Math.min(box.bottom, button.bottom) - 2 : Math.max(box.top, button.top) + 2,
+          };
+          expect(await isUndoAt(page, spot.x, spot.y), `${name}: the setup`).toBe(true);
+
+          await page.mouse.move(spot.x, spot.y);
+          await page.mouse.down();
+          await slide(to);
+          if (from === 40 && to === 280) {
+            expect(await isUndoAt(page, spot.x, spot.y), `${name}: it has moved on`).toBe(false);
+          }
+          await page.mouse.up();
+
+          await expect.soft(bar(page), name).toHaveCount(0, { timeout: 3_000 });
+          await expect.soft.poll(counted.sent, { message: name, timeout: 3_000 }).toBe(1);
+          await page.waitForLoadState("networkidle");
+          expect.soft(counted.sent(), `${name}: once`).toBeLessThanOrEqual(1);
+          expect.soft(await counted.behind(), name).toBe(0);
+          await expect.soft(page, name).toHaveURL(/\/up-next$/);
+          await expect.soft(page.getByRole("main"), name).toBeFocused();
+        }
+      }
+    });
+  });
+
+  test(`a press on its words, or let go off Undo, runs nothing, in ${engine}`, async ({ baseURL }) => {
+    await inEngine(engine, baseURL!, async (page) => {
+      for (const { edge, width, height } of EDGES) {
+        const name = `${width} by ${height}`;
+        await page.setViewportSize({ width, height });
+        await openStopped(page, "/up-next");
+        const slide = await stopSlide(page, 0);
+        await markCard(page).press("Enter");
+        await expect(bar(page)).toHaveCount(1);
+        await page.waitForLoadState("networkidle");
+        const counted = await count(page);
+
+        /* Not there yet: where *Undo* will land, which presses nothing behind it either. */
+        const first = await drawn(page);
+        await page.touchscreen.tap(first.undo.x, first.box.y);
+
+        /* On its way: the words, by the edge, and *Undo* pressed there and let go on the words. */
+        await slide(40);
+        const { box, undo: button, words } = await drawn(page);
+        const y = edge === "foot" ? box.bottom - 2 : box.top + 2;
+        await page.touchscreen.tap(words.left + 4, y);
+        await page.touchscreen.tap(words.right - 2, y);
+        expect(await isUndoAt(page, button.x, y), `${name}: the setup`).toBe(true);
+        await page.mouse.move(button.x, y);
+        await page.mouse.down();
+        await slide(280);
+        await page.mouse.move(words.x, y);
+        await page.mouse.up();
+
+        /* Landed: the same, and pressed on the words and let go on *Undo*. */
+        const there = await drawn(page);
+        await page.touchscreen.tap(there.words.left + 4, there.words.y);
+        await page.touchscreen.tap(there.words.right - 2, there.words.y);
+        for (const [down, up] of [[there.undo, there.words], [there.words, there.undo]] as const) {
+          await page.mouse.move(down.x, down.y);
+          await page.mouse.down();
+          await page.mouse.move(up.x, up.y);
+          await page.mouse.up();
+        }
+        await expect(bar(page), name).toHaveCount(1);
+        expect(counted.sent(), name).toBe(0);
+        expect(await counted.behind(), name).toBe(0);
+
+        /* And *Undo* is still there to be pressed, once. */
+        await page.touchscreen.tap(there.undo.x, there.undo.y);
+        await expect(bar(page), name).toHaveCount(0);
+        await expect.poll(counted.sent, { message: name }).toBe(1);
+      }
+    });
+  });
+}
+
+/**
+ * By real touch, sent through Chromium's DevTools protocol: the browser makes a lifted finger's
+ * click on whatever is under it by then, which may not be what it came down on.
+ */
+test.describe("a finger lifted off something else than it came down on", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  async function finger(page: Page) {
+    const client = await page.context().newCDPSession(page);
+    return {
+      down: (x: number, y: number) =>
+        client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }),
+      up: () => client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }),
+    };
+  }
+
+  /** Counts the clicks the browser makes, those the app refuses too. */
+  const watchClicks = (page: Page) =>
+    page.evaluate(() => {
+      const all = window as unknown as { made: number };
+      all.made = 0;
+      window.addEventListener("click", () => (all.made += 1), true);
+    });
+  const aClick = (page: Page) =>
+    expect.poll(() => page.evaluate(() => (window as unknown as { made: number }).made)).toBeGreaterThan(0);
+
+  test("Undo, the page behind it and Also mark each keep to their own press", async ({
+    page,
+    context,
+  }) => {
+    const userId = await account(context);
+    await show(userId, "The Bear", 1);
+    await show(userId, "Severance", 2);
+    const gaps = await show(userId, "Shrinking", 3);
+    const touch = await finger(page);
+
+    await test.step("down on the page, and the message comes under the finger", async () => {
+      await openStopped(page, "/up-next");
+      const held: (() => void)[] = [];
+      await page.route("**/up-next", async (route) => {
+        if (route.request().headers()["next-action"]) await new Promise<void>((go) => held.push(go));
+        await route.fallback();
+      });
+      await stopSlide(page, 280);
+      await markCard(page).press("Enter");
+      await expect.poll(() => held.length).toBe(1);
+      await expect(bar(page)).toHaveCount(0);
+      await watchClicks(page);
+      const counted = await count(page);
+      await touch.down(330, 725);
+      held.forEach((go) => go());
+      await expect(bar(page)).toHaveCount(1);
+      expect(await isUndoAt(page, 330, 725), "the setup").toBe(true);
+      await touch.up();
+      await aClick(page);
+      await expect.soft(bar(page)).toHaveCount(1);
+      expect.soft(counted.sent()).toBe(0);
+      await page.unroute("**/up-next");
+    });
+
+    await test.step("down on Undo, and its time is up", async () => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await openStopped(page, "/up-next");
+      await markCard(page).press("Enter");
+      await expect(bar(page)).toHaveCount(1);
+      await page.waitForLoadState("networkidle");
+      await watchClicks(page);
+      const counted = await count(page);
+      const { undo: button } = await drawn(page);
+      await touch.down(button.x, button.y);
+      await page.clock.runFor(6_000);
+      await expect(page.locator("[data-undo-bar]")).toHaveCount(0);
+      await touch.up();
+      await aClick(page);
+      expect.soft(await counted.behind(), "the page behind is pressed").toBe(0);
+      expect.soft(counted.sent()).toBe(0);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+    });
+
+    await test.step("down on Undo, and Also mark slides under the finger", async () => {
+      await openStopped(page, `/titles/${gaps.libraryEntryId}`);
+      const slide = await stopSlide(page, 40);
+      await episode(page, 6).press("Enter");
+      await expect(bar(page).getByRole("button", { name: "Also mark 4 earlier" })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await watchClicks(page);
+      const { undo: button } = await drawn(page);
+      const spot = { x: button.x, y: button.bottom - 4 };
+      expect(await isUndoAt(page, spot.x, spot.y), "the setup").toBe(true);
+      await touch.down(spot.x, spot.y);
+      await slide(280);
+      const { also } = await drawn(page);
+      expect(spot.y, "the setup").toBeGreaterThan(also!.top);
+      /* Answered before the reload, which would cut it short. */
+      const saved = page.waitForResponse(
+        (response) => response.request().headers()["next-action"] !== undefined,
+      );
+      await touch.up();
+      await aClick(page);
+      await expect(bar(page)).toHaveCount(0);
+      expect((await saved).ok()).toBe(true);
+      /* Only the sixth was marked, and it is taken back. */
+      await page.reload();
+      await expect.soft(episode(page, 2)).toHaveCount(1);
+      await expect.soft(episode(page, 6)).toHaveCount(1);
+    });
+  });
+});
 
 test("the keyboard's ring shows round the coral, and focus goes to the page when it leaves", async ({
   page,
@@ -596,11 +879,19 @@ test("it slides in from the edge it stands at, once, and fades out", async ({ pa
     curve: "cubic-bezier(0.16, 1, 0.3, 1)",
   });
   await expect.poll(async () => (await moving(page, "[data-undo-bar]")).running).toBe(0);
+  /* Landed, it is no longer cut off at that edge, so its shadow is whole. */
+  const box = () =>
+    bar(page).evaluate((element) => ({
+      cut: getComputedStyle(element).clipPath,
+      running: element.getAnimations().length,
+    }));
+  await expect.poll(box).toEqual({ cut: "none", running: 0 });
 
   /* A shorter window moves it to the top, and it doesn't slide in again. */
   await page.setViewportSize({ width: 390, height: 664 });
   await expect(bar(page)).toHaveAttribute("data-at", "top");
   expect((await moving(page, "[data-undo-bar]")).running).toBe(0);
+  expect(await box()).toEqual({ cut: "none", running: 0 });
 
   /* Held on its way out, to be looked at. */
   const held = await page.addStyleTag({

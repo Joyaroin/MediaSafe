@@ -2,11 +2,11 @@
 
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
-  type MouseEvent,
 } from "react";
 
 import { THE_BUTTON_REGISTER } from "@/app/accent-meaning";
@@ -16,6 +16,7 @@ import { posterSrc } from "@/app/poster";
 import { actionWords, type RaisedAction } from "./action-toast";
 import { ACTION_TOAST_DURATION_MS, actionToasts } from "./action-toast-store";
 import { keepOffThePick } from "./keep-off-the-pick";
+import { keepPressesToTheirButton } from "./undo-presses";
 
 /** The bar, while it is up: kept off the pick's buttons, and its focus kept when it goes. */
 function whileShown(bar: HTMLDivElement | null) {
@@ -74,24 +75,12 @@ function UndoBar({
     };
   }, []);
 
-  /* While the card slides in, *Undo* is not yet where it lands. A press there is *Undo*'s all the
-     same: the box round the card doesn't slide, so nothing behind it can be pressed. */
-  function pressOnTheWay(event: MouseEvent<HTMLDivElement>) {
-    const button = undo.current;
-    if (!button || !card.current || (event.target as Element).closest("button")) return;
-    const slid = event.currentTarget.getBoundingClientRect().top - card.current.getBoundingClientRect().top;
-    const { left, right, top, bottom } = button.getBoundingClientRect();
-    const { clientX: x, clientY: y } = event;
-    if (x >= left && x <= right && y >= top + slid && y <= bottom + slid) run(offer.undo);
-  }
-
   return (
     <div
       ref={whileShown}
       data-undo-bar=""
       data-leaving={leaving || undefined}
       aria-hidden={leaving || undefined}
-      onClick={pressOnTheWay}
       onAnimationEnd={(event) => {
         if (event.animationName === "undo-leave") onLeft();
       }}
@@ -179,6 +168,7 @@ export function ActionToasts() {
   const [drawn, setDrawn] = useState(offer);
   if (offer ? drawn !== offer : drawn !== null && !fades()) setDrawn(offer);
   const shown = offer ?? drawn;
+  useEffect(keepPressesToTheirButton, []);
 
   return (
     <>
