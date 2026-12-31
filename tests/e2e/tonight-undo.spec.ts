@@ -378,7 +378,8 @@ for (const where of ["the card was tossed", "the row closed", "the reader left"]
     if (where === "the row closed") await markRow(page, finished).click();
     else await markCard(page).click();
     await expect(bar(page)).toContainText(finished.titleName);
-    await page.clock.runFor(HOLD_MS);
+    /* The hold, and the row's close after it, which this clock also drives. */
+    await page.clock.runFor(HOLD_MS * 2);
     await expect(page.getByRole("link", { name: new RegExp(finished.titleName) })).toHaveCount(0);
 
     if (where === "the reader left") {
@@ -394,8 +395,7 @@ for (const where of ["the card was tossed", "the row closed", "the reader left"]
       if (request.method() === "POST" && request.headers()["next-action"]) sent.push(request.url());
     });
     const saved = page.waitForResponse((response) => response.request().method() === "POST");
-    /* Twice: the message is gone at the first press. */
-    await undo(page).dblclick();
+    await undo(page).press("Enter");
     await saved;
     await expect(bar(page)).toHaveCount(0);
     await expect(page.getByRole("main")).toBeFocused();
@@ -426,7 +426,12 @@ for (const ending of ["lands", "is lost"] as const) {
     await expect(rowTick(page, show)).toHaveCount(1);
 
     const writes = await holdWrites(page);
-    await undo(page).press("Enter");
+    /* Pressed twice before the page can redraw: one write. */
+    await undo(page).evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+    await expect.poll(() => writes.held.length).toBe(1);
     const tick = markRow(page, show).locator(":scope > span");
     await expect(tick).toHaveCount(1);
     await expect(tick).not.toHaveClass(/tick-rewind/);
@@ -470,7 +475,7 @@ test("the keyboard stays on a row's tick through its hold, and goes on when the 
   page,
   context,
 }) => {
-  const [, first, second] = await signIn(context, [{ episodes: 4 }, { episodes: 4 }, { episodes: 4 }]);
+  const [pick, first] = await signIn(context, [{ episodes: 4 }, { episodes: 4 }, { episodes: 4 }]);
   await openStopped(page);
   const writes = await holdWrites(page);
 
@@ -481,10 +486,11 @@ test("the keyboard stays on a row's tick through its hold, and goes on when the 
   await page.clock.runFor(HOLD_MS);
   await expect(markRow(page, first)).toBeFocused();
 
-  /* The save lands, and the show just watched is the pick: its row closes. */
+  /* The save lands, and the show just watched is the pick: its row closes. The pick that
+     was is now the row under it. */
   await writes.land();
   await expect(featured(page)).toContainText(first.titleName);
-  await expect(markRow(page, second)).toBeFocused();
+  await expect(markRow(page, pick)).toBeFocused();
   expect(await focusIsNowhere(page)).toBe(false);
 });
 
@@ -492,12 +498,12 @@ test("a row that closes with none under it hands the keyboard to the list's head
   page,
   context,
 }) => {
-  const [pick, row] = await signIn(context, [{ episodes: 4 }, { episodes: 4 }]);
+  const [pick, , last] = await signIn(context, [{ episodes: 4 }, { episodes: 4 }, { episodes: 4 }]);
   await openStopped(page);
 
-  await markRow(page, row).press("Enter");
-  await expect(rowTick(page, row)).toBeFocused();
-  await expect(bar(page)).toContainText(row.titleName);
+  await markRow(page, last).press("Enter");
+  await expect(rowTick(page, last)).toBeFocused();
+  await expect(bar(page)).toContainText(last.titleName);
   await page.clock.runFor(HOLD_MS);
 
   await expect(rowOf(page, pick)).toHaveCount(1);
@@ -516,6 +522,9 @@ test("the last row to close takes its list with it, and the keyboard goes to the
   await expect(rowTick(page, row)).toBeFocused();
   await page.clock.runFor(HOLD_MS);
 
+  await expect(page.getByRole("heading", { level: 1, name: "Tonight" })).toBeFocused();
+  /* The row's close, and with it the list's, which this clock also drives. */
+  await page.clock.runFor(HOLD_MS);
   await expect(rowOf(page, row)).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1, name: "Tonight" })).toBeFocused();
   await writes.lose();

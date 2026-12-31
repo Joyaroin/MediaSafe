@@ -45,10 +45,16 @@ export function keepOffThePick(bar: HTMLElement): () => void {
         margin: "0",
       });
       /* The failed saves stay at the foot, in the room the message leaves them. */
-      const room = stack.getBoundingClientRect().bottom - answer.savesFrom;
-      stack.style.maxHeight = `${Math.max(0, room)}px`;
+      roomTo(answer.savesFrom);
+    } else if (answer.from !== undefined) {
+      roomTo(answer.from);
     }
     if (list) list.scrollTop = scrolled;
+  }
+
+  /** The stack is anchored at its foot, so this is how high its top may be. */
+  function roomTo(top: number): void {
+    stack.style.maxHeight = `${Math.max(0, stack.getBoundingClientRect().bottom - top)}px`;
   }
 
   /* What says the screen changed: the row, or where it is in the page, the offline message
@@ -67,32 +73,33 @@ export function keepOffThePick(bar: HTMLElement): () => void {
     ];
   }
 
+  const savesHigh = () => savesList()?.offsetHeight ?? 0;
+  place();
   let screen = screenNow();
-  let savesHigh = savesList()?.offsetHeight ?? 0;
+  let saves = savesHigh();
 
   function look(): void {
     const next = screenNow();
-    const nextSaves = savesList()?.offsetHeight ?? 0;
     const changed = next.some((value, at) => value !== screen[at]);
     /* Failed saves push the shared place up and let it down. At the top they don't move it. */
-    const pushed = nextSaves !== savesHigh && bar.dataset.at === undefined;
+    const pushed = savesHigh() !== saves && bar.dataset.at === undefined;
     screen = next;
-    savesHigh = nextSaves;
     if (changed || pushed) place();
+    saves = savesHigh();
   }
 
-  place();
   const changes = new MutationObserver(look);
-  changes.observe(document.body, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["data-open"],
-  });
+  changes.observe(document.body, { childList: true, subtree: true });
+  /* The offline message stays in the page while it fades out, and leaves with no change to
+     the document: its size is what says so. */
+  const sizes = new ResizeObserver(look);
+  const banner = document.querySelector("[data-offline-banner]");
+  if (banner) sizes.observe(banner);
   window.addEventListener("resize", look);
 
   return () => {
     changes.disconnect();
+    sizes.disconnect();
     window.removeEventListener("resize", look);
     stack.style.removeProperty("max-height");
   };

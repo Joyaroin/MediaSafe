@@ -80,10 +80,25 @@ function faults(
     !overlaps(box, buttons) && (offline === null || !overlaps(box, offline));
   const below = (offline === null ? 0 : offline.height) + EDGE;
 
+  /* Under the row, with the failed saves at the foot given less room, if that leaves them
+     enough. */
+  const lowered = { ...message, top: buttons.top + buttons.height };
+  const gives =
+    saves !== null &&
+    lowered.top > message.top &&
+    lowered.top + lowered.height + EDGE + 96 <= saves.top + saves.height &&
+    clear(lowered);
+
   if (place.at === "shared") {
-    /* It may stay only if it is clear there, or nothing at the top would be. */
-    const room = buttons.top + buttons.height <= below ? screen.height : buttons.top - below;
-    if (!clear(message) && room >= LEAST) wrong.push("stayed over what it covers");
+    if (place.from === undefined) {
+      /* It may stay only if it is clear there, or neither other place would be. */
+      const room = buttons.top + buttons.height <= below ? screen.height : buttons.top - below;
+      if (!clear(message) && (room >= LEAST || gives)) wrong.push("stayed over what it covers");
+    } else {
+      if (clear(message)) wrong.push("moved off a clear shared place");
+      if (place.from !== lowered.top || !gives) wrong.push(`lowered to ${place.from}`);
+      if (!onScreen(lowered, screen)) wrong.push("lowered off the screen");
+    }
     return wrong;
   }
 
@@ -94,6 +109,7 @@ function faults(
   if (box.top !== below) wrong.push(`not 12px down: ${box.top}`);
   if (box.left !== message.left || box.width !== message.width) wrong.push("moved sideways");
   if (box.height < LEAST || box.height > message.height) wrong.push(`height ${box.height}`);
+  if (box.height < message.height && gives) wrong.push("cut, with room under the row");
   if (savesFrom !== box.top + box.height + EDGE) wrong.push("failed saves reach under it");
   if (saves !== null && saves.top + saves.height - savesFrom < 96) {
     wrong.push("no room left for a failed save");
@@ -161,6 +177,15 @@ describe("where Undo stands on Tonight", () => {
         });
       }
     }
+  });
+
+  it("sits under a row at the top of the screen, the failed saves giving way", () => {
+    const screen = { width: 360, height: 664 };
+    const { message, saves } = shared(screen, 147, 5);
+
+    const place = undoPlace({ message, buttons: row(screen, 1), offline: null, saves, screen });
+
+    expect(place).toEqual({ at: "shared", from: 49 });
   });
 
   it("goes under the offline message when failed saves push it up behind that", () => {

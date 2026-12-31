@@ -4,7 +4,8 @@
  *
  * Its place is the shared one, above the tabs. **On Tonight it never covers the pick's row of
  * buttons**: when it would there, it is at the top of the screen instead, `12px` down, or
- * `12px` under the offline message.
+ * `12px` under the offline message. Failed saves can push the shared place so high that a
+ * scrolled row has no room over it: then they give way, and the message stands under the row.
  */
 
 export interface Box {
@@ -15,7 +16,12 @@ export interface Box {
 }
 
 export type UndoPlace =
-  | { readonly at: "shared" }
+  | {
+      readonly at: "shared";
+      /** How high up the stack may reach, where the failed saves give way to stand the
+       *  message under the row. Without it, the stack is as it is. */
+      readonly from?: number;
+    }
   | {
       readonly at: "top";
       readonly box: Box;
@@ -62,16 +68,26 @@ export function undoPlace({
     overlaps(box, buttons) || (offline !== null && overlaps(box, offline));
   if (!covers(message)) return SHARED;
 
-  const top = (offline === null ? 0 : offline.top + offline.height) + EDGE;
+  const under = offline === null ? 0 : offline.top + offline.height;
+  const top = under + EDGE;
   /* Side by side as in the shared place, named one by one: a `DOMRect` spreads to nothing. */
-  const atTop = (height: number) => ({ top, left: message.left, width: message.width, height });
-  let height = Math.min(message.height, screen.height - EDGE - top);
-  /* Too tall for the room over the row: it ends where the row begins, and its words scroll. */
-  if (overlaps(atTop(height), buttons)) height = buttons.top - top;
-  if (saves !== null) {
-    height = Math.min(height, saves.top + saves.height - SAVES_LEAST - EDGE - top);
-  }
-  if (height < Math.min(LEAST, message.height)) return SHARED;
+  const boxAt = (at: number, height: number) =>
+    ({ top: at, left: message.left, width: message.width, height });
+  /* The lowest the message may reach and still leave some of the failed saves. */
+  const foot = saves === null ? Infinity : saves.top + saves.height - SAVES_LEAST - EDGE;
+  const atTop = (height: number): UndoPlace =>
+    ({ at: "top", box: boxAt(top, height), savesFrom: top + height + EDGE });
 
-  return { at: "top", box: atTop(height), savesFrom: top + height + EDGE };
+  const whole = Math.min(message.height, screen.height - EDGE - top, foot - top);
+  if (whole === message.height && !covers(boxAt(top, whole))) return atTop(whole);
+
+  /* Too tall for the room over the row. Under it, where the failed saves can give way. */
+  const row = buttons.top + buttons.height;
+  if (saves !== null && row > message.top && row >= under && row + message.height <= foot) {
+    return { at: "shared", from: row };
+  }
+
+  /* Or cut to end where the row begins, its words scrolling. */
+  const cut = overlaps(boxAt(top, whole), buttons) ? buttons.top - top : whole;
+  return cut < Math.min(LEAST, message.height) ? SHARED : atTop(cut);
 }
