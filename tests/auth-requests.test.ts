@@ -205,6 +205,16 @@ describe.each(POSTS)("400: POST %s %j", (path, body) => {
 });
 
 describe("400: not what the app sends", () => {
+  it("a body cut off on its way", async () => {
+    const request = new Request(`${APP}/api/auth/sign-out`, {
+      method: "POST",
+      headers: { origin: APP, "content-type": "application/json" },
+      body: new ReadableStream({ start: (stream) => stream.error(new Error("cut off")) }),
+      duplex: "half",
+    } as RequestInit);
+    expect(await ask(request)).toBe(400);
+  });
+
   it.each([
     ["another provider", { ...SIGN_IN, provider: "github" }],
     ["another address to return to", { ...SIGN_IN, callbackURL: "https://elsewhere.example.test" }],
