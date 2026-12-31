@@ -78,8 +78,7 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   `lg:` nothing else moves while it grows, and the title page's poster sits where the loading screen
   draws it (#699).
 - **Type:** Instrument Sans everywhere, in place of Instrument Serif titles and the italic serif
-  finish line. Headings, screen titles and numerals are weight 650 at 0.8 of the sizes below, and
-  the word *Tonight* over the artwork is never under 24px (#644).
+  finish line. Headings, screen titles and numerals are weight 650 at 0.8 of the sizes below (#644).
 - **App icon:** the safe dial, coral on near-black, in the same fixed colours in dark and light, in
   place of the framed bar that read `--color-accent`. `app/icon.svg` and the mark in
   `app/press-mark.tsx` each draw it, the touch icon is that mark with square corners, and
@@ -95,7 +94,7 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   brings a slide between screens back below `lg:`, on trial, in place of no directional slides.
 - **Tilt:** gone. Under a mouse a poster in a grid, rail or shelf lifts 7px instead, with a soft
   shadow, in place of the tilt and the hover glow. The shadow is in the title's own colour in Library
-  and on You, and plain in Search, lists and Coming up: black in light and very faint in dark, as for
+  and on You, and plain in Search and lists: black in light and very faint in dark, as for
   a title without a colour. Nothing lifts on touch or with reduced motion (#646).
 
 ## Shared Undo from #706
@@ -126,10 +125,10 @@ Written 11 October 2026 against `main` at `efb4b59`. Design name: **Charcoal**.
 
 > **Status: built.** The redesign shipped in PRs #419 to #424 and later work. Some files this
 > document names have changed since: the featured entry is now computed in
-> `app/(signed-in)/up-next/tonight-surface.tsx`, not `up-next-episode-rail.tsx`; `BAND`
-> shipped, and the old wash (`WASH` and the `--tint*` tokens) was removed (#398, #400);
-> `LandingPager`, `rememberedPage` and `keepPage` were retired with the navigation slice.
-> Read the code, not this document, for how things are now.
+> `app/(signed-in)/up-next/tonight-pick.ts`, not `tonight-surface.tsx` or
+> `up-next-episode-rail.tsx`; `BAND` shipped, and the old wash (`WASH` and the `--tint*` tokens) was
+> removed (#398, #400); `LandingPager`, `rememberedPage` and `keepPage` were retired with the
+> navigation slice. Read the code, not this document, for how things are now.
 
 This is the whole redesign in one place: the visual system, every screen, the states, the motion, and a build order. It is written to be handed to Claude Code working in this repository.
 

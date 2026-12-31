@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
 import { createPool, requireDatabaseUrl } from "@/db/driver";
@@ -147,6 +148,32 @@ export async function seedWatchlistFilms(
 }
 
 /**
+ * A made-up TMDB id nobody holds yet: the database keeps the titles of earlier runs. Draws
+ * until no `kind` title has the id and no episode has one of the ids `episodeIds` derives
+ * from it. Without a `kind` the title's id is the caller's own, so only the episodes' count.
+ */
+export async function drawFreeId(
+  db: ReturnType<typeof drizzle<typeof schema>>,
+  draw: () => number,
+  { kind, episodeIds }: { kind?: "show" | "film"; episodeIds: (tmdbId: number) => number[] },
+): Promise<number> {
+  for (;;) {
+    const tmdbId = draw();
+    const titles = kind
+      ? await db
+          .select({ id: schema.title.id })
+          .from(schema.title)
+          .where(and(eq(schema.title.kind, kind), eq(schema.title.tmdbId, tmdbId)))
+      : [];
+    const episodes = await db
+      .select({ id: schema.episode.id })
+      .from(schema.episode)
+      .where(inArray(schema.episode.tmdbEpisodeId, episodeIds(tmdbId)));
+    if (titles.length === 0 && episodes.length === 0) return tmdbId;
+  }
+}
+
+/**
  * A show with one season of `episodes` aired episodes, the first `watched` of them
  * watched — issue #357's title page needs a season with gaps to mark, where
  * `seedWatchingShow`'s two episodes are one watched and one not.
@@ -190,7 +217,12 @@ export async function seedShowWithSeason(
     // Capped so `tmdbId * 100 + episode` still fits `integer` (2^31 - 1); at 200M it
     // overflowed about nine runs in ten. From 10M, far above TMDB's own ids: a real show's
     // details load, and the tests that press their *Try again* need them to fail.
-    const tmdbId = 10_000_000 + Math.floor(Math.random() * 10_000_000);
+    const tmdbId = await drawFreeId(db, () => 10_000_000 + Math.floor(Math.random() * 10_000_000), {
+      // A stand-in's id is the title's, so what is drawn here numbers the episodes alone.
+      kind: standInId === undefined ? "show" : undefined,
+      episodeIds: (id) =>
+        Array.from({ length: episodes + nextSeason }, (_, index) => id * 100 + index + 1),
+    });
 
     const [titleRow] = await db
       .insert(schema.title)
@@ -274,7 +306,10 @@ export async function seedUnwatchedTitle(
     const unique = randomUUID();
     const titleName = `E2E Fixture Unwatched ${kind} ${unique}`;
     const posterPath = `/e2e-fixture-${unique}.jpg`;
-    const tmdbId = Math.floor(Math.random() * 20_000_000);
+    const tmdbId = await drawFreeId(db, () => Math.floor(Math.random() * 20_000_000), {
+      kind,
+      episodeIds: (id) => (kind === "show" ? [id * 100 + 1] : []),
+    });
 
     const [titleRow] = await db
       .insert(schema.title)

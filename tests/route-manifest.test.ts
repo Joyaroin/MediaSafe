@@ -102,6 +102,12 @@ describe("every route is behind the proxy matcher", () => {
     expect(audit.stale).toEqual([]);
   });
 
+  /** Issue #780's read is a session's: in the build, and behind the gate. */
+  it("lists where to watch, behind the matcher", () => {
+    expect(built.routes).toContain("/api/where-to-watch/[kind]/[tmdbId]");
+    expect(matcherRunsOn(built.matcher, "/api/where-to-watch/film/1")).toBe(true);
+  });
+
   /**
    * The `_next/` clause in the matcher is an exclusion, not a fourth exemption, and this
    * is the assertion that keeps it one.

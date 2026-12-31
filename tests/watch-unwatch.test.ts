@@ -9,6 +9,7 @@ import {
   undoWatch,
   unwatch,
   type UserId,
+  type WatchTarget,
 } from "@/db/access";
 import type { Transaction } from "@/db/client";
 import { episode, libraryEntry, title, user, watch } from "@/db/schema";
@@ -345,6 +346,48 @@ describe("unwatch", () => {
       ).rejects.toThrow(/not found in this account/);
 
       expect(await watchesOnEpisode(tx, owner, episodeId)).toHaveLength(1);
+    }));
+
+  it.each(["", " ", "****", "<>", "id:wrong", "app: ", "app:<>", "app:" + "x".repeat(1000), null])(
+    "refuses a malformed Undo target and leaves the watch in place (%j)",
+    (target) => inTransaction(async (tx) => {
+      const userId = await seedUser(tx, "undo");
+      const { entryId: libraryEntryId, titleId } = await seedFilm(tx, userId);
+      const subject = { libraryEntryId, episodeId: null };
+      const id = await importedWatch(tx, userId, libraryEntryId, titleId, null);
+      await expect(undoWatch(userId, { ...subject, target: target as WatchTarget }, tx))
+        .rejects.toThrow("Invalid watch target.");
+      expect(await watchExists(tx, id)).toBe(true);
+    }),
+  );
+
+  it("scopes a named Undo to the reader, the entry and the episode", () =>
+    inTransaction(async (tx) => {
+      const reader = await seedUser(tx, "undo");
+      const other = await seedUser(tx, "other");
+      const { entryId: libraryEntryId, titleId, episodeIds } = await seedShow(tx, reader, [
+        { seasonNo: 1, episodeNo: 1 }, { seasonNo: 1, episodeNo: 2 },
+      ]);
+      const otherEntry = await addToLibrary(tx, other, titleId);
+      const otherTitle = await seedFilm(tx, reader);
+      const episodeId = episodeIds["1-1"];
+      const subject = { libraryEntryId, episodeId };
+      const ids = [
+        await importedWatch(tx, other, otherEntry, titleId, episodeId),
+        await importedWatch(tx, reader, libraryEntryId, titleId, episodeIds["1-2"]),
+        await importedWatch(tx, reader, otherTitle.entryId, otherTitle.titleId, null),
+      ];
+      const own = await importedWatch(tx, reader, libraryEntryId, titleId, episodeId);
+      for (const id of ids) {
+        expect(await undoWatch(reader, { ...subject, target: `id:${id}` }, tx))
+          .toEqual({ removed: false });
+        expect(await watchExists(tx, id)).toBe(true);
+        expect(await watchExists(tx, own)).toBe(true);
+      }
+      const film = await seedFilm(tx, reader);
+      expect(await undoWatch(reader, { libraryEntryId: film.entryId, episodeId: null, target: `id:${ids[2]}` }, tx))
+        .toEqual({ removed: false });
+      expect(await watchExists(tx, ids[2])).toBe(true);
     }));
 
   it("touches no other episode of the same title", () =>

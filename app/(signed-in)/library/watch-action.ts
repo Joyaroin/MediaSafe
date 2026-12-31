@@ -16,6 +16,7 @@ import {
   type RecordWatchParams,
   type TitleStateReading,
   type UndoMarkWatchedUpToParams,
+  type UndoWatchParams,
   type UnwatchParams,
   type UserId,
 } from "@/db/access";
@@ -68,8 +69,8 @@ export async function unwatchAction(params: UnwatchParams): Promise<TitleWriteOu
   });
 }
 
-export async function undoWatchAction(params: UnwatchParams): Promise<TitleWriteOutcome> {
-  return save(params.libraryEntryId, "unwatch", "undo", async (userId, tx) => {
+export async function undoWatchAction(params: UndoWatchParams): Promise<TitleWriteOutcome> {
+  return save(params.libraryEntryId, "undoWatch", "undo", async (userId, tx) => {
     await undoWatch(userId, params, tx);
     return [params.episodeId];
   });

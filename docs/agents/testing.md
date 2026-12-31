@@ -17,6 +17,14 @@
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
   ports, or one tests the other's build. For a browser run against shared local Valkey, set
   `VALKEY_CACHE_PREFIX` to a run-specific prefix for the Next server.
+- **WebKit, Safari's engine.** `playwright.config.ts` has one project, Chromium, and no second
+  one: that would run every test twice. `npx playwright install webkit` installs WebKit, and a
+  test that needs it picks it itself, with `webkit.launch()`, then `browser.newContext` with
+  `...devices["Desktop Safari"]` (or a phone's) and `baseURL`. Playwright gives that context the
+  project's `use` wherever it isn't told otherwise, Chrome's user agent included, and the
+  signed-in session with it. Skip the test, saying why, where `webkit.executablePath()` isn't
+  there. The last test of `tests/e2e/dark-colours.spec.ts` is one to copy:
+  `npx playwright test tests/e2e/dark-colours.spec.ts -g WebKit`.
 - **Screen changes in a browser.** `tests/e2e/support/view-transition.ts` stops a view
   transition's own clock at a chosen millisecond, so a slide or a fade is looked at without
   racing it. Screens slide below `lg:` alone, so a test of a slide sets a phone's viewport;
@@ -69,6 +77,18 @@
     the page streams, React can hold a hidden second copy of a section, with a `<main>` of its
     own. So find a part by its role, inside `getByRole("main")` or not, which leaves the hidden
     copy out, or add `.filter({ visible: true })`. `locator("main …")` and `getByText` find both.
+- **Where to watch, at the browser.** The browser itself asks
+  `GET /api/where-to-watch/<film|show>/<tmdbId>`, so a browser route does see that request and
+  can stand in for the app's answer, with no TMDB behind it. On
+  `page.route("**/api/where-to-watch/**", …)`:
+  - **answers:** `route.fulfill({ json: { services: [{ name, logoPath }], rentOrBuy } })`;
+  - **holds back:** keep the `Route` the handler is given, and `fulfill` it later. The page's
+    `fetch` stays pending until then;
+  - **fails:** `route.fulfill({ status: 500 })` for an error answer, or `route.abort()` for a
+    request that gets none.
+
+  A request no route catches reaches the app, which reads TMDB, so for a made-up title in the
+  reader's library the stand-in above answers it and its `providers` fates apply.
 - **A hold by real touch.** `tests/e2e/gestures.spec.ts`, *a hold takes no press from the
   finger that opened it*, sends touches with CDP's `Input.dispatchTouchEvent`, so Chromium makes
   the lifted finger's `mousedown` and `click` itself. It sends no `contextmenu` for a long press:
@@ -78,11 +98,13 @@
   compares it with a fake server that keeps rows (`tests/support/fake-watch-server.ts`). It needs no
   database or browser. `WATCH_STORE_SEED=<n>` runs one seed. The test draws bulk marks, a second
   one lost among them, requests that never reach the server, and saves that commit before their
-  answers are lost. It compares the alerts as well as the counts. The same file plays every short
+  answers are lost. It checks the watch named by *Undo* and its retry, and compares the alerts
+  and counts after each step. The same file plays every short
   order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode. It plays longer
   ones after a lost mark that was pressed again and undone.
-- **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store against a small
-  server of its own, over `tonight-screen.ts`, with no database or browser.
+- **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store over
+  `tonight-screen.ts`, using individual watches from the same fake server, with no database
+  or browser.
   `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the
   page's clock stopped. `TONIGHT_SEED=<n>` runs one seed of either, and a failure prints its presses.
 - **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
@@ -93,6 +115,10 @@
   even during that gap. The Postgres races in `tests/watch-idempotency.test.ts` hold one write
   open while the other runs on another connection. In `tests/e2e/gestures.spec.ts`,
   `WATCH_742_SCREENSHOTS` saves the focused cases at phone and desktop widths.
+- **Undo retried after a dropped reply.** The browser holds and commits a menu *Undo*, drops its
+  reply, and activates *Try again* with the keyboard. It checks which watch was sent both times,
+  where focus lands, and the count on reload. `WATCH_797_SCREENSHOTS` saves the five states at
+  phone and desktop widths to an external directory.
 - **Title state.** `tests/e2e/title-state-menu.spec.ts` opens the state menu at five widths
   and runs five seeded write sequences, comparing each answered press with a fresh tab.
   With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open

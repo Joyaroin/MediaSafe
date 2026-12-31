@@ -1580,12 +1580,7 @@ export async function recordWatch(
   });
 }
 
-/**
- * Which watch to take back. The same two fields `recordWatch` identifies one by, and
- * deliberately no third: there is no `watchId` here, because a surface that held one
- * would be a surface that could be made to delete a specific row of somebody's history
- * by editing a value in a request.
- */
+/** The owned library entry and episode whose watches a removal can affect. */
 export interface UnwatchParams {
   readonly libraryEntryId: string;
   /** `null` for a film; a real `episode.id` for a show. */
@@ -1610,67 +1605,48 @@ export interface UnwatchOutcome {
   readonly removed: boolean;
 }
 
+/** An app press has a key before its row exists. Other watches are named by row id. */
+export type WatchTarget = `app:${string}` | `id:${string}`;
+
+export interface UndoWatchParams extends UnwatchParams {
+  /** Omitted by pages opened before targeted Undo was deployed. */
+  readonly target?: WatchTarget;
+}
+
+const APP_TARGET_KEY = /^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?$/;
+const WATCH_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function watchTargetPredicate(target: unknown): SQL {
+  if (typeof target === "string" && target.length <= STORED_SOURCE_KEY_MAX + 4) {
+    const key = target.slice(target.indexOf(":") + 1);
+    if (target.startsWith("id:") && WATCH_UUID.test(key)) return eq(watch.id, key);
+    if (target.startsWith("app:") && APP_TARGET_KEY.test(key)) {
+      return and(eq(watch.source, APP_WATCH_SOURCE), eq(watch.sourceKey, key))!;
+    }
+  }
+  throw new Error("Invalid watch target.");
+}
+
 /**
- * **Undo — the newest watch of an episode, and only that one.**
- *
- * ── Why this is a second function and not a flag on `unwatch` ────────────────────────
- *
- * They are two different acts and #145 settled the harder of them. *Unwatch* answers
- * **"I have not seen this"**: it removes every watch, because `tests/watch-unwatch.test.ts`
- * put the alternative on the record — *"#89 took one row and left the other, so the
- * episode stayed struck and the reader pressed again. One press, one meaning."* That
- * argument holds and `unwatch` below is unchanged by this.
- *
- * *Undo* answers **"I did not mean to press that"**, and the two came apart the moment the
- * product grew a control that says so. It offers to take back the mark just recorded, and
- * it was calling `unwatch` — so on an episode carrying imported rewatches it took back
- * every earlier watch as well, silently, while claiming to reverse one press. For the
- * 1,156 episodes that carry two or three rows, *Undo* was the
- * most destructive control in the application and the only one that looked harmless.
- *
- * One undo removes one row, and an episode watched three times is an episode watched
- * twice. A tick that found the episode watched wrote no row, and its *Undo* takes the
- * earlier watch. The episode stays struck afterwards, which is correct here and is precisely what made it wrong for
- * *Unwatch* — a reader undoing a misfire has not said they never saw the episode.
- *
- * ── `nulls last`, which is the whole reason this is `sql` and not `desc(...)` ─────────
- *
- * Postgres sorts nulls **first** under `desc`, and `watched_at` is null for an undated
- * watch — *it happened, you do not know when* (`db/tables.ts`). Left to the default, the
- * first row this would remove is the one whose date nobody knows, ahead of the one
- * recorded seconds ago — so an undo would reach past the press it exists to reverse and
- * delete an imported watch instead. Every app watch carries `now()`, so under `nulls last`
- * it is reliably the newest and reliably what this takes.
- *
- * `watch.id` breaks the tie, so two watches stamped inside one transaction resolve to a
- * stable answer rather than to whichever the planner happens to return first.
- *
- * ── Authorization and isolation are `unwatch`'s, unchanged ───────────────────────────
- *
- * The same entry check, the same `ownedBy` on the delete, the same throw on a miss, for
- * the reasons the docblock below gives at length. `episode` is global, so owner
- * plus library entry plus episode is the whole of the isolation here too.
+ * Undo takes back the watch named at the press. A missing row is a successful no-op.
+ * An old page omits the target and still takes the newest row. That lookup keeps
+ * undated watches behind dated ones and uses the row id to break ties.
  */
 export async function undoWatch(
   userId: UserId,
-  params: UnwatchParams,
+  params: UndoWatchParams,
   executor: Executor = getDb(),
 ): Promise<UnwatchOutcome> {
   return executor.transaction(async (tx) => {
     await lockWatchEntry(userId, params.libraryEntryId, tx);
+    const subject = watchSubject(userId, params);
+    const target = Object.hasOwn(params, "target")
+      ? watchTargetPredicate(params.target)
+      : inArray(watch.id, tx.select({ id: watch.id }).from(watch).where(subject)
+          .orderBy(sql`${watch.watchedAt} desc nulls last`, desc(watch.id)).limit(1));
 
-    const [newest] = await tx
-      .select({ id: watch.id })
-      .from(watch)
-      .where(watchSubject(userId, params))
-      .orderBy(sql`${watch.watchedAt} desc nulls last`, desc(watch.id))
-      .limit(1);
-
-    if (newest === undefined) return { removed: false };
-
-    const removed = await tx
-      .delete(watch)
-      .where(and(ownedBy(userId, watch), eq(watch.id, newest.id)))
+    const removed = await tx.delete(watch)
+      .where(and(subject, target))
       .returning({ id: watch.id });
 
     return { removed: removed.length > 0 };
@@ -1679,7 +1655,7 @@ export async function undoWatch(
 
 /**
  * Unwatch an episode — or a film, which is the same write with a null `episodeId`. Issue
- * #89, rewritten by #145, and the only function in this module that removes a watch.
+ * #89, rewritten by #145.
  *
  * ── Every watch of that episode, and nothing else ─────────────────────────────────────
  *
@@ -2031,6 +2007,7 @@ export interface EpisodeWatchReading {
   /** Oldest first. `null` for an import's row, and for a key longer than any the app stores:
    *  neither takes part in a retry or a stroke's Undo. */
   readonly appKeys: readonly (string | null)[];
+  readonly watchTargets?: readonly WatchTarget[];
 }
 
 /** Read the counts, including zeroes, before the write releases the title's lock. */
@@ -2042,29 +2019,37 @@ export async function readEpisodeWatches(
 ): Promise<EpisodeWatchReading[]> {
   if (episodeIds.length === 0) return [];
   const ids = episodeIds.filter((id) => id !== null);
-  const rows = await tx
-    .select({
-      episodeId: watch.episodeId,
-      appKey: sql<string | null>`case when ${watch.source} = ${APP_WATCH_SOURCE}
-        and length(${watch.sourceKey}) <= ${STORED_SOURCE_KEY_MAX} then ${watch.sourceKey} end`,
-    })
-    .from(watch)
-    .where(and(
-      ownedBy(userId, watch),
-      eq(watch.libraryEntryId, libraryEntryId),
-      or(
-        ids.length > 0 ? inArray(watch.episodeId, ids) : undefined,
-        episodeIds.includes(null) ? isNull(watch.episodeId) : undefined,
-      ),
-    ))
-    .orderBy(sql`${watch.watchedAt} asc nulls first`, watch.id);
-  const keys = new Map<string | null, (string | null)[]>(
-    episodeIds.map((episodeId) => [episodeId, []]),
-  );
+  const rows = await watchIdentities(tx, and(
+    ownedBy(userId, watch),
+    eq(watch.libraryEntryId, libraryEntryId),
+    or(
+      ids.length > 0 ? inArray(watch.episodeId, ids) : undefined,
+      episodeIds.includes(null) ? isNull(watch.episodeId) : undefined,
+    ),
+  ));
+  const byEpisode = new Map(episodeIds.map((id) => [id, { appKeys: [] as (string | null)[], watchTargets: [] as WatchTarget[] }]));
   for (const row of rows) {
-    keys.get(row.episodeId)?.push(row.appKey);
+    const entry = byEpisode.get(row.episodeId);
+    entry?.appKeys.push(row.appKey);
+    entry?.watchTargets.push(row.target);
   }
-  return Array.from(keys, ([episodeId, appKeys]) => ({ episodeId, appKeys, watches: appKeys.length }));
+  return Array.from(byEpisode, ([episodeId, entry]) => ({
+    episodeId, ...entry, watches: entry.watchTargets.length,
+  }));
+}
+
+/** Oldest first, with the same tie-break as the old page's newest-row lookup. */
+async function watchIdentities(executor: Executor, scope: SQL | undefined) {
+  const rows = await executor.select({
+    id: watch.id,
+    episodeId: watch.episodeId,
+    appKey: sql<string | null>`case when ${watch.source} = ${APP_WATCH_SOURCE}
+      and length(${watch.sourceKey}) <= ${STORED_SOURCE_KEY_MAX} then ${watch.sourceKey} end`,
+  }).from(watch).where(scope).orderBy(sql`${watch.watchedAt} asc nulls first`, watch.id);
+  return rows.map((row) => ({
+    ...row,
+    target: (row.appKey && APP_TARGET_KEY.test(row.appKey) ? `app:${row.appKey}` : `id:${row.id}`) as WatchTarget,
+  }));
 }
 
 /**
@@ -3601,10 +3586,10 @@ export interface UpNextEntry {
    * The run of released episodes this card can mark without another read — issue #220,
    * widened from the Ongoing group to every next-episodes card by #250.
    *
-   * **Empty is a fact and not a gap.** A card whose next episode has not aired gets an
-   * empty run by construction, which is what makes it the *unreleased episode, no toggle*
-   * state rather than a card missing a control. `listUpNextRails` is where that is
-   * arranged, and `up-next-episode-card.tsx` is where it is read.
+   * **Empty is a fact and not a gap**: a card with nothing to mark, which stays and offers
+   * no control. `UpNextQueue` says when one arrives. `stillOnRail` (`up-next-mark.ts`) keeps
+   * it, and `up-next-episode-row.tsx`, `tonight-not-started-row.tsx` and
+   * `tonight-featured.tsx` draw it without the control.
    */
   readonly queue: UpNextQueue;
 }
@@ -4189,24 +4174,26 @@ export interface QueuedEpisode {
  * | empty | `false` | see below — the answer depends on when it went empty |
  * | empty | `true` | stays, with no control, until the next load refills the run |
  *
- * The last row is the cap showing through, and it is reachable only by marking
- * `UP_NEXT_QUEUE_DEPTH` episodes of one show from one card without this page being loaded
- * again in between. It renders as a card that is momentarily not markable rather than as a
- * card that claims a show is finished, which is the direction this has to fail in.
+ * The last row is the cap showing through, reached by marking `UP_NEXT_QUEUE_DEPTH`
+ * episodes of one show from one card without this page being loaded again in between. It is
+ * also the fallback for a queue that was not found (`listUpNextRails` and
+ * `listNotStartedShows`), which sets `more: true`. Either renders as a card that is
+ * momentarily not markable rather than as a card that claims a show is finished, which is
+ * the direction this has to fail in.
  *
  * ── The middle row got a second reading in #250, and the two must not be conflated ───
  *
  * *Empty, and nothing more released* means one thing when the run **ran out under the
  * reader's thumb** — they marked the last released episode, and the card has done its job
  * and leaves the rail — and quite another when it **arrived empty from the server**, which
- * only the fallback for a queue that was not found makes (`listUpNextRails` and
- * `listNotStartedShows`). That card must stay and offer no control: nobody pressed anything.
+ * takes a title that changed between the read of the entries and the read of their queues.
+ * That card must stay and offer no control: nobody pressed anything.
  *
  * The two are told apart by *when*, not by the pair, and the distinguishing fact is the
  * server render: an empty run in the props is the second reading, an empty run reached by
- * marking is the first. `up-next-episode-card.tsx` is where that split is made, and it is
- * made there rather than by a fourth field here because it is a fact about the render and
- * not about the show.
+ * marking is the first. `stillOnRail` (`up-next-mark.ts`) is where that split is made, and
+ * it is made there rather than by another field here because it is a fact about the render
+ * and not about the show.
  */
 export interface UpNextQueue {
   readonly episodes: readonly QueuedEpisode[];
@@ -4734,10 +4721,7 @@ export async function listNotStartedShows(
  * episode card prints a count.
  *
  * Extends `LibraryStateGroupEntry` (#138's shape) with the runtime the handoff's film card
- * draws. The provider line that card also draws is **not** here: a watch provider is a
- * borrowed live fact fetched per title (`live-title-facts.tsx`), and a rail of them would
- * be one catalogue request per card — the exact cost #246 moved the episode still into the
- * mirror to avoid.
+ * draws.
  */
 export interface LibraryStateGroupEntry {
   readonly libraryEntryId: string;
@@ -5422,6 +5406,7 @@ export interface EpisodeDetail {
    * `1` is never drawn. A single watch is what the mark itself says.
    */
   readonly watches: number;
+  readonly watchTargets?: readonly WatchTarget[];
   /** This is `library_entry_up_next`'s episode, if it has one. */
   readonly upNext: boolean;
 }
@@ -5459,6 +5444,7 @@ export interface TitleDetailRow {
   /** Empty for a film, and for a show TMDB has no episode data for — the two read
    *  identically here; `programme-note-episodes.tsx` is what tells them apart, from
    *  `kind`. */
+  readonly filmWatchTargets?: readonly WatchTarget[];
   readonly episodes: readonly EpisodeDetail[];
   /**
    * **This show's episodes have not mirrored** — issue #272, and the fact that makes
@@ -5556,32 +5542,14 @@ export async function getTitleDetail(
     .where(eq(libraryEntryUpNext.libraryEntryId, libraryEntryId));
   const upNextEpisodeId = upNextRow?.episodeId ?? null;
 
-  const watchedRows = await executor
-    .select({ episodeId: watch.episodeId })
-    .from(watch)
-    .where(eq(watch.libraryEntryId, libraryEntryId));
-  /**
-   * A film's watch carries no episode; only a show reaches this far with rows at all.
-   *
-   * `source` is no longer selected. #89 built a second `Set` from it — the episodes with
-   * a watch this application recorded, which were the only ones allowed to offer an
-   * unwatch — and #145 removes that rule, so the column has nothing left to answer here.
-   */
-  /**
-   * **How many times each episode has been watched**, not merely whether it has.
-   *
-   * The rows this counts were already being read — the query above selects one row per
-   * watch and #89's version threw the multiplicity away by building a `Set`. So the count
-   * costs nothing: no second query, no view change, no column. It was there the whole time.
-   *
-   * `watched` below is derived from this in the same expression, which is what keeps the
-   * pair from becoming the disagreement `EpisodeDetail`'s own docblock warns about: they
-   * are one number read two ways at one site, not two fields kept in step by hand.
-   */
-  const watchesPerEpisode = new Map<string, number>();
-  for (const one of watchedRows) {
-    if (one.episodeId === null) continue;
-    watchesPerEpisode.set(one.episodeId, (watchesPerEpisode.get(one.episodeId) ?? 0) + 1);
+  const watchedRows = await watchIdentities(executor, and(
+    ownedBy(userId, watch), eq(watch.libraryEntryId, libraryEntryId),
+  ));
+  const watchesPerEpisode = new Map<string | null, WatchTarget[]>();
+  for (const row of watchedRows) {
+    const targets = watchesPerEpisode.get(row.episodeId) ?? [];
+    targets.push(row.target);
+    watchesPerEpisode.set(row.episodeId, targets);
   }
 
   const episodeRows = await executor
@@ -5618,6 +5586,7 @@ export async function getTitleDetail(
     stateReadAt: row.stateReadAt,
     rating: row.rating,
     episodesPending: kind === "show" && row.episodesMirroredAt === null,
+    filmWatchTargets: watchesPerEpisode.get(null) ?? [],
     episodes: episodeRows.map((one) => ({
       id: one.id,
       seasonNo: one.seasonNo,
@@ -5626,8 +5595,9 @@ export async function getTitleDetail(
       stillPath: one.stillPath,
       airDate: one.airDate,
       runtimeMins: one.runtimeMins,
-      watches: watchesPerEpisode.get(one.id) ?? 0,
-      watched: (watchesPerEpisode.get(one.id) ?? 0) > 0,
+      watchTargets: watchesPerEpisode.get(one.id) ?? [],
+      watches: watchesPerEpisode.get(one.id)?.length ?? 0,
+      watched: (watchesPerEpisode.get(one.id)?.length ?? 0) > 0,
       upNext: one.id === upNextEpisodeId,
     })),
   };
