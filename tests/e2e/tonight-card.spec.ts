@@ -191,6 +191,7 @@ test("measures both buttons at 360 × 664 with and without the offline banner", 
   page,
   context,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 360, height: 664 });
   const measure = () => card(page).evaluate((node) => {
     const tabs = document.querySelector("nav.phone-tab-bar")!.getBoundingClientRect().top;
@@ -204,6 +205,7 @@ test("measures both buttons at 360 × 664 with and without the offline banner", 
   });
   for (const who of accounts) {
     await open(page, who);
+    await page.evaluate(() => window.scrollTo(0, 0));
     const online = await measure();
     expect(online.gaps, who.kind).toHaveLength(2);
     expect(online.gaps.every((gap) => gap >= 0), who.kind).toBe(true);
@@ -212,7 +214,10 @@ test("measures both buttons at 360 × 664 with and without the offline banner", 
     const offline = await measure();
     expect(offline.scroll).toBe(0);
     expect(offline.gaps).toHaveLength(2);
-    console.log(JSON.stringify({ kind: who.kind, lines: who.lines, online, offline }));
+    await page.mouse.wheel(0, 70);
+    await expect.poll(async () => (await measure()).scroll).toBeGreaterThan(0);
+    await expect.poll(async () => Math.min(...(await measure()).gaps)).toBeGreaterThanOrEqual(0);
+    console.log(JSON.stringify({ kind: who.kind, lines: who.lines, online, offline, scrolled: await measure() }));
     await context.setOffline(false);
     await expect.poll(async () => (await measure()).banner).toBe(0);
   }
