@@ -116,6 +116,14 @@ async function signInWithBothLinks() {
   return { ...reader, feed, lastWatched };
 }
 
+/** What `read` threw. An answer is reported without its value, which may hold a token. */
+function thrownBy(read: () => Promise<unknown>): Promise<unknown> {
+  return read().then(
+    () => "an answer",
+    (error: unknown) => error,
+  );
+}
+
 /** What `redirect("/sign-in")` throws. */
 const TO_SIGN_IN = { digest: expect.stringContaining(";/sign-in;") };
 
@@ -154,8 +162,10 @@ describe("what Settings reads for the signed-in reader", () => {
   it("answers no link before one is made, and sharing off", async () => {
     stand.cookie = (await signIn()).cookie;
 
-    expect(await requireCalendarFeedToken()).toBeNull();
-    expect(await requireLastWatchedSharing()).toEqual({ on: false, token: null });
+    expect((await requireCalendarFeedToken()) === null).toBe(true);
+    const sharing = await requireLastWatchedSharing();
+    expect(sharing.on).toBe(false);
+    expect(sharing.token === null).toBe(true);
   });
 
   it("answers this reader's own links and never another's", async () => {
@@ -209,8 +219,8 @@ describe("what Settings reads for the signed-in reader", () => {
 
     await db.delete(sessionTable).where(eq(sessionTable.userId, reader.id));
 
-    await expect(requireCalendarFeedToken()).rejects.toMatchObject(TO_SIGN_IN);
-    await expect(requireLastWatchedSharing()).rejects.toMatchObject(TO_SIGN_IN);
+    expect(await thrownBy(requireCalendarFeedToken)).toMatchObject(TO_SIGN_IN);
+    expect(await thrownBy(requireLastWatchedSharing)).toMatchObject(TO_SIGN_IN);
   });
 
   it.each([
@@ -225,7 +235,7 @@ describe("what Settings reads for the signed-in reader", () => {
     const spy = vi.spyOn(auth.api, "getSession").mockResolvedValue(answered);
     await db.delete(user).where(eq(user.id, reader.id));
 
-    await expect(read()).rejects.toMatchObject(TO_SIGN_IN);
+    expect(await thrownBy(read)).toMatchObject(TO_SIGN_IN);
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
   });
@@ -243,7 +253,7 @@ describe("what Settings reads for the signed-in reader", () => {
         throw failure;
       },
     };
-    await expect(read()).rejects.toBe(failure);
+    expect(await thrownBy(read)).toBe(failure);
 
     stand.db = db;
     const answer = await read();
