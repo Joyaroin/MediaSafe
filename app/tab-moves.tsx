@@ -19,25 +19,31 @@ export function TabMovesProvider({ children }: { readonly children: React.ReactN
   const [shown, setShown] = useOptimistic(pathname);
   const startTonightOver = useUpNextRepress();
 
+  function isShown(href: DestinationHref): boolean {
+    return isCurrentRoute(shown, href);
+  }
+
   function navigate(href: DestinationHref, event: { preventDefault: () => void }): void {
-    if (shown === href) {
+    if (isShown(href)) {
       const loading = document.querySelector(`[data-tab-loading="${href}"]:not([hidden] *)`);
-      if (pathname !== href || loading !== null) {
+      if (shown !== pathname || loading !== null) {
         event.preventDefault();
         return;
       }
       if (href === "/up-next" && isTabRepress(pathname, href)) {
         event.preventDefault();
         startTonightOver();
+        return;
       }
-      return;
     }
+    if (shown === href) return;
+
     // Link calls onNavigate before starting its own transition in the same event.
     startTransition(() => setShown(href));
   }
 
   return (
-    <TabMovesContext value={{ isShown: (href) => isCurrentRoute(shown, href), navigate }}>
+    <TabMovesContext value={{ isShown, navigate }}>
       {children}
     </TabMovesContext>
   );

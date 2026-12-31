@@ -35,6 +35,7 @@ const heading = (page: Page, href: Tab) =>
 const reading = (page: Page) => page.getByRole("status").filter({ hasText: /^Reading/ });
 const address = (href: Tab) => new RegExp(`${href}$`);
 const TABS = Object.keys(HEADINGS) as Tab[];
+const READY_ORDER: readonly Tab[] = ["/up-next", "/library", "/coming-up", "/search", "/you"];
 
 const pageRequest = (request: Request) =>
   request.method() === "GET" && (request.headers().rsc === "1" || request.isNavigationRequest());
@@ -261,14 +262,14 @@ for (const { engine, size } of [
 
       const elapsed: number[] = [];
       for (let pass = 0; pass < 5; pass++) {
-        for (const href of TABS) {
+        for (const href of READY_ORDER) {
           const before = fetched.length;
-          const screenshot = pass === 0 && href === "/library" &&
-            engine === "Chromium" && size.width === PHONE.width;
-          if (screenshot) await capture(page, "ready-1-before");
+          const screenshot = pass === 0 && href === "/library" && engine === "Chromium";
+          const frame = size.width === PHONE.width ? "ready" : "ready-desktop";
+          if (screenshot) await capture(page, `${frame}-1-before`);
           await tab(page, href).click();
           await atRest(page, href);
-          if (screenshot) await capture(page, "ready-2-library");
+          if (screenshot) await capture(page, `${frame}-2-library`);
           const measurement = await page.evaluate(() => window.tabPress);
           expect(measurement).toMatchObject({ target: href, arrival: expect.any(Number), loading: false });
           expect(fetched.slice(before).filter((path) => path === href)).toEqual([]);
@@ -558,4 +559,66 @@ test("Undo, Stop watching, adding a title and making a list are on the next tab"
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(pick).toBeVisible();
   });
+});
+
+test("Tonight can take back a press on Library while that read is held", async ({
+  page, context, slowRead,
+}) => {
+  const session = await seedFixtureSession();
+  await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name: "River House" });
+  await context.addCookies(toStorageState(session).cookies as never);
+  await page.setViewportSize(PHONE);
+  await standInForPictures(page);
+  await standInForWhereToWatch(page, () => NOWHERE);
+  const library = slowRead(session.userId, "/library");
+
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await atRest(page, "/up-next");
+  await library.reached();
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1_000);
+
+  await tab(page, "/library").click();
+  await selected(page, "/library");
+  await expect(heading(page, "/up-next")).toBeVisible();
+  await tab(page, "/up-next").click();
+  await selected(page, "/up-next");
+  await page.clock.resume();
+  await library.release();
+  await atRest(page, "/up-next");
+});
+
+test("a failed fetch ahead is shown on the tab until Try again", async ({
+  page, context, slowRead,
+}) => {
+  const session = await seedFixtureSession();
+  await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name: "River House" });
+  await context.addCookies(toStorageState(session).cookies as never);
+  await page.setViewportSize(PHONE);
+  await standInForPictures(page);
+  await standInForWhereToWatch(page, () => NOWHERE);
+
+  const library = slowRead(session.userId, "/library");
+  const warming = page.waitForRequest((request) =>
+    new URL(request.url()).pathname === "/library" &&
+    request.headers().rsc === "1" && !request.headers()["next-router-prefetch"],
+  );
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await atRest(page, "/up-next");
+  await library.reached();
+  const prefetched = await warming;
+  await library.fail();
+  await page.waitForFunction((url) =>
+    performance.getEntriesByName(url, "resource").length > 0,
+    prefetched.url(),
+  );
+
+  await tab(page, "/library").click();
+  await expect(heading(page, "/library")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This did not load" })).toBeVisible();
+  await selected(page, "/library");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await atRest(page, "/library");
+  await expect(page.getByRole("heading", { name: "This did not load" })).toHaveCount(0);
+  await expect(page.getByRole("main").getByText("River House", { exact: true }).first()).toBeVisible();
 });
