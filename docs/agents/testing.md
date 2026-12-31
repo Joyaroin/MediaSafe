@@ -77,9 +77,9 @@
     the page streams, React can hold a hidden second copy of a section, with a `<main>` of its
     own. So find a part by its role, inside `getByRole("main")` or not, which leaves the hidden
     copy out, or add `.filter({ visible: true })`. `locator("main …")` and `getByText` find both.
-- **Where to watch, at the browser.** The browser itself asks
-  `GET /api/where-to-watch/<film|show>/<tmdbId>`, so a browser route does see that request and
-  can stand in for the app's answer, with no TMDB behind it. On
+- **Where to watch, at the browser.** `GET /api/where-to-watch/<film|show>/<tmdbId>` is there, but
+  no screen asks it yet: #773 is its first caller. From then the browser itself asks, so a browser
+  route sees that request and can stand in for the app's answer, with no TMDB behind it. On
   `page.route("**/api/where-to-watch/**", …)`:
   - **answers:** `route.fulfill({ json: { services: [{ name, logoPath }], rentOrBuy } })`;
   - **holds back:** keep the `Route` the handler is given, and `fulfill` it later. The page's
