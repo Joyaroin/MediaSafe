@@ -139,7 +139,8 @@ const layout = (page: Page) =>
     .evaluateAll((all) =>
       all.map((element) => {
         const box = element.getBoundingClientRect();
-        return [element.tagName, box.x, box.y, box.width, box.height].join(" ");
+        /* Whole pixels: WebKit differs by thousandths between two loads of one page. */
+        return [element.tagName, ...[box.x, box.y, box.width, box.height].map(Math.round)].join(" ");
       }),
     );
 
@@ -243,6 +244,10 @@ for (const engine of ["Chromium", "WebKit"] as const) {
     const { context, page } = await open(browser, one, baseURL);
     const asked = await pictures(page, () => "404");
 
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const counted: string[] = [];
+
     let listen!: () => void;
     let listening!: Promise<void>;
     await page.route("**/_next/static/**/*.js", async (route) => {
@@ -263,14 +268,19 @@ for (const engine of ["Chromium", "WebKit"] as const) {
         )
         .toBe(true);
       const before = asked.length;
+      errors.length = 0;
       listen();
       await expectColourAlone(page, one, screen);
       await page.waitForLoadState("networkidle");
-      /* WebKit spells September otherwise than the server does, so React builds You's page
-         again there (error 418), pictures and all. */
-      if (engine === "WebKit" && screen === "you") continue;
-      expect(asked.slice(before), screen).toEqual([]);
+      /* Where React finds the server's words aren't its own (error 418), it builds the page
+         again, new pictures and all, and those ask. WebKit's You is one: it spells September
+         otherwise than the server does. */
+      if (errors.some((error) => error.includes("#418"))) continue;
+      expect(asked.slice(before), `${screen} ${errors.join()}`).toEqual([]);
+      counted.push(screen);
     }
+    /* The rule was looked at, not skipped everywhere. */
+    expect(counted).toEqual(expect.arrayContaining(["title", "library"]));
 
     await context.close();
     if (engine === "WebKit") await browser.close();
