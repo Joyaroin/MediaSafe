@@ -8,8 +8,8 @@ import {
   showsOf,
   tonightScreen,
   type TonightData,
-  type TonightScreen,
 } from "@/app/(signed-in)/up-next/tonight-screen";
+import type { TonightAnswer } from "@/app/(signed-in)/up-next/tonight-pick";
 import { markFromCard, readUpNextMark, undoFromCard } from "@/app/(signed-in)/up-next/up-next-mark";
 import type { TonightFilm, TonightNotStartedShow } from "@/db/access";
 import { createWriteFailureStore } from "@/errors/write-failure";
@@ -250,12 +250,11 @@ function markingOn(marks: WatchMarks, data: TonightData): string[] {
 }
 
 /** Everything that says where something is. */
-const places = (screen: TonightScreen) => ({
+const places = (screen: TonightAnswer) => ({
   pick: screen.pick?.libraryEntryId,
   keepWatching: screen.keepWatching,
   beenAWhile: screen.beenAWhile,
-  notStarted: screen.notStartedRows,
-  films: screen.filmRows,
+  shelf: screen.startSomethingNew,
 });
 
 // ── The rules ────────────────────────────────────────────────────────────────────────
@@ -276,16 +275,15 @@ describe("what is where", () => {
       pick: "done",
       keepWatching: ["mid", "last"],
       beenAWhile: ["old"],
-      notStarted: ["new"],
-      films: ["film"],
+      shelf: ["new", "film"],
     });
   });
 
-  it("features a film when nothing else stands, and leaves it out of the films' rows", () => {
+  it("features a film when nothing else stands, and leaves it off the shelf", () => {
     const films = page(library([["film", 0, 0, 0], ["other", 0, 0, 0]]));
 
     expect(films.screen.pick).toEqual({ libraryEntryId: "film", kind: "film" });
-    expect(films.screen.filmRows).toEqual(["other"]);
+    expect(films.screen.startSomethingNew).toEqual(["other"]);
   });
 
   it("raises the first show not started as soon as the last show is finished", async () => {
@@ -296,7 +294,7 @@ describe("what is where", () => {
     app.endHold("done");
 
     expect(app.screen.pick).toEqual({ libraryEntryId: "new", kind: "show-not-started" });
-    expect(app.screen.notStartedRows).toEqual([]);
+    expect(app.screen.startSomethingNew).toEqual([]);
   });
 
   it("leads with a show marked in a row once the render is taken up", async () => {
@@ -322,27 +320,19 @@ describe("what is where", () => {
     expect(heldMarks(app.data, app.marks, app.screen)).toBe(1);
   });
 
-  it("is not frozen by a mark on a title nothing draws, which nothing could end", async () => {
-    const app = page(
-      library([
-        ["done", 2, 1, 40],
-        ["a", 3, 0, 4],
-        ["b", 3, 0, 3],
-        ["c", 3, 0, 2],
-        ["d", 3, 0, 1],
-      ]),
-    );
-    // The fourth show not started has no row.
-    expect(app.screen.notStartedRows).toHaveLength(3);
-    const undrawn = ["a", "b", "c", "d"].find((id) => !app.screen.notStartedRows.includes(id))!;
+  it("is not frozen by a mark on a film on the shelf, which has no tick to end it", async () => {
+    const app = page(library([["done", 2, 1, 40], ["film", 0, 0, 0]]));
+    expect(app.screen.startSomethingNew).toEqual(["film"]);
 
-    void app.marks.mark({ libraryEntryId: undrawn, episodeId: `${undrawn}-e1` }, { title: undrawn });
+    /* Marked somewhere else, its title's page say, and never settled. */
+    void app.marks.mark(filmSubject("film"), { title: "film" });
     app.draw();
+    expect(markingOn(app.marks, app.data)).toEqual(["film"]);
 
-    /* The screen took the mark in, and now draws a row that can end the hold. */
-    expect(markingOn(app.marks, app.data)).toEqual([undrawn]);
-    expect(app.screen.pick?.libraryEntryId).toBe(undrawn);
-    expect(heldMarks(app.data, app.marks, app.screen)).toBe(1);
+    expect(heldMarks(app.data, app.marks, app.screen)).toBe(0);
+    await app.mark("done");
+    app.endHold("done");
+    expect(app.screen.pick?.libraryEntryId).toBe("film");
   });
 
   it("draws the show it mounts in the middle of a hold on, so the hold can end", async () => {
@@ -424,7 +414,7 @@ describe("a film marked from the card", () => {
       await app.answer(0, false);
 
       expect(app.screen.pick?.libraryEntryId).toBe("film");
-      expect(app.screen.filmRows).toEqual(["other"]);
+      expect(app.screen.startSomethingNew).toEqual(["other"]);
       expect(heldMarks(app.data, app.marks, app.screen)).toBe(0);
     });
   }
@@ -447,8 +437,7 @@ describe("two holds that overlap", () => {
     pick: "mid",
     keepWatching: [],
     beenAWhile: ["old"],
-    notStarted: ["new"],
-    films: ["film"],
+    shelf: ["new", "film"],
   };
 
   for (const [first, second] of [
@@ -515,14 +504,16 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
   const note = (step: string) => log.push(step);
   const why = () => `seed ${seed}: ${log.join(", ")}`;
 
-  const drawn = (screen: TonightScreen) =>
-    [screen.pick?.libraryEntryId, ...screen.keepWatching, ...screen.beenAWhile, ...screen.notStartedRows, ...screen.filmRows].filter(
+  /** The card and the rows, which have ticks. */
+  const ticked = (screen: TonightAnswer) =>
+    [screen.pick?.libraryEntryId, ...screen.keepWatching, ...screen.beenAWhile].filter(
       (id): id is string => id !== undefined,
     );
+  const drawn = (screen: TonightAnswer) => [...ticked(screen), ...screen.startSomethingNew];
   const holding = () => markingOn(app.marks, app.data);
   /** A title whose tick is there to press: drawn, not held, not spent, not saving. */
   const pressable = (current: Page) =>
-    drawn(current.screen).filter((id) => {
+    ticked(current.screen).filter((id) => {
       const show = showsOf(current.data).get(id);
       if (show === undefined) {
         if (!current.data.films.some((film) => film.libraryEntryId === id)) return false;

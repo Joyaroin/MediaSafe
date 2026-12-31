@@ -11,10 +11,11 @@
  * a title opened from a rail used to raise a sheet over the tab and now navigates away
  * from it. The objection was answered rather than dismissed —
  * *a title opened from a rail was "a one-way door", and the reader's scroll position in
- * five horizontal tracks was gone on the way back*. This is where that cost is paid.
+ * five horizontal tracks was gone on the way back*. This is where that cost is paid. Tonight's
+ * one sideways track now is *Start something new* (#767).
  *
  * The state is small and the arithmetic over it is trivial; what is not trivial is that it
- * is threaded through a pager, five rails across two devices and a search field, each of
+ * is threaded through a rail and a search field, each of
  * which writes a different corner of it. Held as three `useEffect`s over three refs, the
  * rule *a rail nobody scrolled is at its start* would exist only inside a scroll handler
  * in a browser — and `vitest.config.mts` runs in `node` with no DOM, so it would be a rule
@@ -50,11 +51,9 @@
  * How far each rail on a surface has been scrolled sideways, in CSS pixels, keyed by the
  * rail's own label.
  *
- * The label rather than an index or a minted id, because the label is what already
- * distinguishes the five rails from each other — *Ongoing*, *Coming back*, *Old friends*
- * on the desktop, *Next episodes* and *Films to watch* on the phone. An index would move
- * a reader's place from one rail to another the first time a rail was empty and absent,
- * which is a state every one of them has.
+ * The label rather than an index: an index would move a reader's place from one rail to
+ * another the first time a rail was empty and absent. Tonight's shelf keeps one label
+ * whatever its heading says.
  */
 export type RailOffsets = Readonly<Record<string, number>>;
 

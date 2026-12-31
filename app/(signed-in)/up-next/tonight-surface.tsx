@@ -3,15 +3,14 @@
 import { useMemo, type ReactNode } from "react";
 
 import type { TonightFilm, TonightNotStartedShow, TonightShow, UpNextPendingEntry } from "@/db/access";
-import { TonightFilmRows } from "./film-row";
 import { TonightHeading, TonightNoPick } from "./tonight-arrivals";
 import { TonightBeenAWhile } from "./tonight-been-a-while";
 import { TonightCredit } from "./tonight-credit";
 import { TonightFeatured, TonightFeaturedFilm } from "./tonight-featured";
 import { TonightList } from "./tonight-list";
-import { TonightNotStarted } from "./tonight-not-started";
 import { TonightPutAway } from "./tonight-put-away";
 import { showsOf } from "./tonight-screen";
+import { shelfTitles, TonightShelf } from "./tonight-shelf";
 import { TonightTimeChoice } from "./tonight-time-choice";
 import { useTonightScreen } from "./use-tonight-screen";
 
@@ -24,8 +23,7 @@ import { useTonightScreen } from "./use-tonight-screen";
  * 3. the pick's card (`tonight-featured.tsx`);
  * 4. *Keep watching* (`tonight-list.tsx`);
  * 5. *Been a while* (`tonight-been-a-while.tsx`);
- * 6. films to watch (`film-row.tsx`) and shows not started (`tonight-not-started.tsx`), until
- *    #767's shelf;
+ * 6. *Start something new*, films and shows on one shelf (`tonight-shelf.tsx`);
  * 7. *Coming up* (`comingUp`, from `xl:` only until #776): its own column beside 2 to 6;
  * 8. the put-away line (`tonight-put-away.tsx`, #772);
  * 9. the JustWatch credit (`tonight-credit.tsx`, #773).
@@ -73,6 +71,7 @@ export function TonightSurface({
     () => new Map(data.films.map((film) => [film.libraryEntryId, film])),
     [data.films],
   );
+  const shelf = useMemo(() => shelfTitles(data.notStarted, data.films), [data.notStarted, data.films]);
 
   const keepWatching = screen.keepWatching.flatMap((id) => rows.get(id) ?? []);
   const beenAWhile = screen.beenAWhile.flatMap((id) => shows.get(id) ?? []);
@@ -99,8 +98,11 @@ export function TonightSurface({
           )}
           <TonightList entries={keepWatching} />
           <TonightBeenAWhile entries={beenAWhile} above={keepWatching.length} />
-          <TonightFilmRows films={screen.filmRows.flatMap((id) => filmsById.get(id) ?? [])} />
-          <TonightNotStarted entries={screen.notStartedRows.flatMap((id) => shows.get(id) ?? [])} />
+          <TonightShelf
+            heading="Start something new"
+            time="any"
+            titles={screen.startSomethingNew.flatMap((id) => shelf.get(id) ?? [])}
+          />
         </div>
 
         <div className="hidden xl:block">{comingUp}</div>

@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { expect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
-import { seedShowWithSeason, seedUnwatchedTitle, type SeededTitle } from "./support/fixture-library";
+import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
 
@@ -21,7 +21,6 @@ let bulk: SeededTitle;
 let featuredShow: SeededTitle;
 let rowShow: SeededTitle;
 let lostShow: SeededTitle;
-let film: SeededTitle;
 
 test.describe.configure({ mode: "serial" });
 
@@ -54,7 +53,6 @@ test.beforeAll(async () => {
     watched: [1],
     watchedAt: daysAgo(31),
   });
-  film = await seedUnwatchedTitle(session.userId, "film");
 
   const authDir = path.join(__dirname, ".auth");
   mkdirSync(authDir, { recursive: true });
@@ -180,10 +178,6 @@ const changeName = (episode: number) =>
 const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
 const row = (page: Page, title: SeededTitle) =>
   page.locator("li", { has: page.getByRole("link", { name: new RegExp(title.titleName) }) });
-const filmRow = (page: Page) =>
-  page.locator("li", {
-    has: page.getByRole("link", { name: new RegExp(film.titleName) }),
-  });
 
 /** Tonight, with the page's clock stopped, so a hold lasts as long as the test looks at it. */
 async function openTonight(page: Page) {
@@ -202,11 +196,6 @@ const tonight = {
   row: {
     scope: (page: Page) => row(page, rowShow),
     mark: (page: Page) => row(page, rowShow).getByRole("button", { name: markName(rowShow, 2) }),
-  },
-  film: {
-    scope: (page: Page) => filmRow(page),
-    mark: (page: Page) =>
-      filmRow(page).getByRole("button", { name: `Mark ${film.titleName} watched` }),
   },
 };
 
@@ -241,33 +230,29 @@ for (const [name, { scope, mark }] of Object.entries(tonight)) {
   });
 }
 
-for (const [name, show, scope, label] of [
-  ["row", () => lostShow, () => lostShow, (show: SeededTitle) => markName(show, 2)],
-  ["film", () => film, () => film, (show: SeededTitle) => `Mark ${show.titleName} watched`],
-] as const) {
-  test(`a ${name}'s write lost mid-drawing empties the tick from where the stroke had got`, async ({
-    page,
-  }) => {
-    await openTonight(page);
-    await holdDrawings(page);
-    const writes = await holdWrites(page);
-    const lostRow = row(page, scope());
+test("a row's write lost mid-drawing empties the tick from where the stroke had got", async ({
+  page,
+}) => {
+  await openTonight(page);
+  await holdDrawings(page);
+  const writes = await holdWrites(page);
+  const lostRow = row(page, lostShow);
+  const label = markName(lostShow, 2);
 
-    await lostRow.getByRole("button", { name: label(show()) }).click();
-    const stroke = lostRow.locator(".tick-draw path");
-    await expectPartDrawn(stroke);
-    const reached = await offset(stroke);
+  await lostRow.getByRole("button", { name: label }).click();
+  const stroke = lostRow.locator(".tick-draw path");
+  await expectPartDrawn(stroke);
+  const reached = await offset(stroke);
 
-    await writes.lose();
+  await writes.lose();
 
-    await expect(page.getByRole("alert").getByText("That did not save")).toBeVisible();
-    const tick = lostRow.getByRole("button", { name: label(show()) }).locator(".tick-rewind");
-    await expect(tick).toHaveCount(1);
-    // The new tick takes the stroke up where the held one left it, not whole and not from
-    // nothing. It is held still, so this is its first frame.
-    expect(await offset(tick.locator("path"))).toBeCloseTo(reached, 3);
-  });
-}
+  await expect(page.getByRole("alert").getByText("That did not save")).toBeVisible();
+  const tick = lostRow.getByRole("button", { name: label }).locator(".tick-rewind");
+  await expect(tick).toHaveCount(1);
+  // The new tick takes the stroke up where the held one left it, not whole and not from
+  // nothing. It is held still, so this is its first frame.
+  expect(await offset(tick.locator("path"))).toBeCloseTo(reached, 3);
+});
 
 test("the featured title's write lost mid-drawing puts its button back", async ({ page }) => {
   await openTonight(page);

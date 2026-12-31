@@ -363,8 +363,6 @@ test("a film rises as the next pick, is marked from its card, and is tossed", as
   const filmMark = featured(page).getByRole("button", { name: FILM_MARK });
   await expectKeyboardFocus(filmMark);
   await finish(featured(page));
-  /* The clock is stopped, so the film's row is still closing when its card is marked: that
-     row must send no poster to Library, which would end the toss. */
 
   await written(page, () => pressByKeyboard(filmMark));
   await page.clock.runFor(HOLD_MS - 100);

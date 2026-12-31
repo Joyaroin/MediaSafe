@@ -61,9 +61,7 @@ const GLOBALS = "app/globals.css";
  *
  * The cause is left written up above rather than struck out, because it is the reason the
  * *other* two blocks in this file exist and the shape it describes is the one a future
- * scroll handler would reintroduce. `RailSection`'s surviving callers — Upcoming, and the
- * library's lists rail — never had a reach measurement; they scroll freely and draw no
- * arrows.
+ * scroll handler would reintroduce.
  */
 
 describe("nothing animates a backdrop filter", () => {

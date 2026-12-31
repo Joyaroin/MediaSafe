@@ -21,9 +21,8 @@ const at = (file: string) => readFileSync(file, "utf8");
 
 const FEATURED = at("app/(signed-in)/up-next/tonight-featured.tsx");
 const ROW = at("app/(signed-in)/up-next/up-next-episode-row.tsx");
-const FILM = at("app/(signed-in)/up-next/film-row.tsx");
-/** Each list of episode rows on Tonight, and the films' rows. */
-const LISTS = ["tonight-list", "tonight-been-a-while", "tonight-not-started", "film-row"].map(
+/** Each list of episode rows on Tonight. */
+const LISTS = ["tonight-list", "tonight-been-a-while"].map(
   (name) => at(`app/(signed-in)/up-next/${name}.tsx`),
 );
 const FILM_MARK = at("app/(signed-in)/up-next/film-mark.ts");
@@ -145,7 +144,6 @@ describe("the moments (handoff §11.2)", () => {
     expect(CARD).toMatch(/<DrawnTick\b/);
     expect(CARD).toMatch(/onUndo === null \? null : <UndoRing/);
     expect(ROW).toMatch(/lost\s*\?\s*`\$\{RECORDING_GLYPH\} tick-rewind`/);
-    expect(FILM).toMatch(/lost\s*\?\s*`\$\{RECORDING_GLYPH\} tick-rewind`/);
   });
 
   it("closes a leaving row by layout, the rows below taking its place", () => {
@@ -154,14 +152,11 @@ describe("the moments (handoff §11.2)", () => {
         /<AnimatePresence initial=\{false\} mode="popLayout" onExitComplete=\{section\.closed\}>/,
       );
     }
-    for (const source of [ROW, FILM]) {
-      expect(source).toMatch(/layout="position"\s+transition=\{smooth\}/);
-    }
+    expect(ROW).toMatch(/layout="position"\s+transition=\{smooth\}/);
   });
 
-  it("sends a finished row's poster to its tab, and a film's to Library", () => {
+  it("sends a finished row's poster to its tab", () => {
     expect(ROW).toMatch(/leavesFor=\{leaving \? leavesFor\(entry, showing\) : null\}/);
-    expect(FILM).toMatch(/useFlightOnLeave\(link, leaving \? "\/library" : null\)/);
     for (const nav of ["app/tab-bar.tsx", "app/sidebar-nav.tsx"]) {
       expect(at(nav)).toContain("data-nav-icon={href}");
     }

@@ -15,8 +15,10 @@ of it is there.
   its own. *Also ready* and its *See all N* are gone.
 - **Desktop:** from `xl:` the right column holds *Coming up* alone, and the lists are under the card.
 - **Coming up:** one list of episodes and films by date.
-- **Still to come from the spec:** the time choice, the card's new look, the rows' new look, the
-  shelf, *Not tonight*, Undo's place, where to watch, the next dates, and on Coming up the next 7
+- **Start something new:** films and shows on one shelf of posters without ticks, in place of the
+  films' rows and the *Not started* group and its *See all*.
+- **Still to come from the spec:** the time choice, the card's new look, the rows' new look,
+  *Not tonight*, Undo's place, where to watch, the next dates, and on Coming up the next 7
   days and the calendar buttons.
 
 ## Replaced by #706

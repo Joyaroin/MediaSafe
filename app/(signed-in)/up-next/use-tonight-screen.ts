@@ -20,8 +20,8 @@ import {
   tonightFacts,
   tonightScreen,
   type TonightData,
-  type TonightScreen,
 } from "./tonight-screen";
+import type { TonightAnswer } from "./tonight-pick";
 
 const UNWATCHED: WatchMarkView = { watched: false, watches: 0, phase: "unwatched", pending: false };
 
@@ -34,7 +34,7 @@ const UNSEEN = { read: () => null };
  * whichever card or row that hold was on. It is done as the store changes, while the DOM
  * still shows the old card and before the next one asks whether it rises from behind it.
  */
-export function useTonightScreen(data: TonightData): TonightScreen {
+export function useTonightScreen(data: TonightData): TonightAnswer {
   const subscribe = useCallback((onChange: () => void) => subscribeAll(data, onChange), [data]);
   const facts = useSyncExternalStore(
     subscribe,
@@ -42,7 +42,7 @@ export function useTonightScreen(data: TonightData): TonightScreen {
     () => tonightFacts(data, UNSEEN),
   );
 
-  const [last, setLast] = useState<TonightScreen | null>(null);
+  const [last, setLast] = useState<TonightAnswer | null>(null);
   const screen = useMemo(() => {
     void facts;
     return tonightScreen(data, watchMarks, last);
