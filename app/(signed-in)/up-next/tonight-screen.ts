@@ -6,7 +6,14 @@ import {
   type TonightShow,
   type UpNextPendingEntry,
 } from "@/db/access";
-import { offerOf, pickTonight, type PickShow, type TonightAnswer } from "./tonight-pick";
+import {
+  offerOf,
+  pickTonight,
+  showFits,
+  type PickShow,
+  type TimeChoice,
+  type TonightAnswer,
+} from "./tonight-pick";
 import { readUpNextMark, stillOnRail } from "./up-next-mark";
 
 /**
@@ -18,12 +25,14 @@ import { readUpNextMark, stillOnRail } from "./up-next-mark";
  *
  * That is one number, `heldMarks`: how many of the titles on screen have a mark still in
  * its hold. It is read from the store, in the same pass as everything else, so it is already
- * up on the render a press causes. While it is above zero the last screen stands whole.
+ * up on the render a press causes. While it is above zero the last screen stands whole, a
+ * choice of *How long have you got?* (#771) waiting with everything else.
  *
  * Only the pick and the rows are counted: a hold is ended by the card or row that draws it
  * (`useHold`), so a mark nothing draws would hold the screen for good. *Start something new*
  * has no ticks (`tonight-shelf.tsx`), so what is on it is never counted. Nor is a row of a
- * closed *Been a while* (#778): it isn't drawn, and `endHolds` ends its hold.
+ * closed *Been a while* (#778): it isn't drawn, and `endUndrawnHolds` ends its hold, as it
+ * does a title's that the time choice has taken off the screen (#771).
  */
 export interface TonightData {
   /** `UpNextRails.ongoing`: titles still arriving, then at most twelve. */
@@ -32,6 +41,10 @@ export interface TonightData {
   readonly notStarted: readonly TonightNotStartedShow[];
   readonly films: readonly TonightFilm[];
 }
+
+/** The answer, and the time choice it was worked out under: the one the screen shows, which
+ *  is not the newest one pressed while a mark is held. */
+export type TonightScreen = TonightAnswer & { readonly time: TimeChoice };
 
 type Reader = Pick<WatchMarks, "read">;
 
@@ -102,6 +115,70 @@ export function endHolds(data: TonightData, marks: WatchMarks, ids: readonly str
   }
 }
 
+/** The length a show has on offer now, as the pick's rule is asked about it. */
+function pickShow(marks: WatchMarks, entry: TonightShow | UpNextPendingEntry): PickShow {
+  const { libraryEntryId } = entry;
+  if (isPendingEntry(entry)) return { libraryEntryId, offer: "arriving" };
+  if (!stillOnRail(marks, libraryEntryId, entry.queue)) return { libraryEntryId, offer: "finished" };
+  const { episode } = readUpNextMark(marks, libraryEntryId, entry.queue);
+  return { libraryEntryId, offer: offerOf(entry, { episode, finished: false }) };
+}
+
+/**
+ * Ends the holds of marks nothing draws, so that none is left to hold the screen later: the
+ * rows of a closed *Been a while*, and the titles the screen's time choice leaves out. Only a
+ * mark made again from its alert, or a screen mounted in the middle of a hold, puts one there.
+ */
+export function endUndrawnHolds(
+  data: TonightData,
+  marks: WatchMarks,
+  screen: TonightScreen,
+  beenAWhileOpen: boolean,
+): void {
+  if (!beenAWhileOpen) endHolds(data, marks, screen.beenAWhile);
+  const { time } = screen;
+  if (time === "any") return;
+
+  const drawn = new Set([screen.pick?.libraryEntryId, ...screen.keepWatching, ...screen.beenAWhile]);
+  const leftOut = [...showsOf(data)].filter(
+    ([id, show]) => !drawn.has(id) && !showFits(pickShow(marks, show), time),
+  );
+  endHolds(data, marks, leftOut.map(([id]) => id));
+
+  /* Under a timed choice no film is drawn at all. */
+  if (time === "film") return;
+  for (const { libraryEntryId } of data.films) {
+    const view = marks.read(filmSubject(libraryEntryId));
+    if (drawn.has(libraryEntryId) || !view?.watched || view.phase !== "marking") continue;
+    marks.settle(filmSubject(libraryEntryId));
+  }
+}
+
+/**
+ * Whether the pick's card is tossed as the last hold ends: its title has nothing left to
+ * watch, or a mark on this card (`cardHeld`) has moved it to an episode the time choice
+ * doesn't take. A card that goes for any other reason just changes.
+ */
+export function tossesPick(
+  data: TonightData,
+  marks: WatchMarks,
+  pick: string,
+  cardHeld: boolean,
+  time: TimeChoice,
+): boolean {
+  if (finishedOnTonight(data, marks, pick)) return true;
+  const show = showsOf(data).get(pick);
+  if (!cardHeld || show === undefined) return false;
+  if (readUpNextMark(marks, pick, show.queue).marked === null) return false;
+  return !showFits(pickShow(marks, show), time);
+}
+
+/** Whether the card of `pick` is showing the tick of a mark in its hold. */
+export function cardHolds(data: TonightData, marks: WatchMarks, pick: string): boolean {
+  const show = showsOf(data).get(pick);
+  return show !== undefined && readUpNextMark(marks, pick, show.queue).phase === "marking";
+}
+
 /** Every fact `tonightScreen` reads from the store, as one string, for React to compare. */
 export function tonightFacts(data: TonightData, marks: Reader): string {
   const facts: string[] = [];
@@ -120,29 +197,21 @@ const NOTHING_PUT_AWAY: ReadonlySet<string> = new Set();
 
 /**
  * The screen as it stands. `last` is what this returned the time before, or `null` the first
- * time; the same object comes back while a mark is held and when nothing has changed.
+ * time; the same object comes back while a mark is held, whatever the time choice by then,
+ * and when nothing has changed.
  */
 export function tonightScreen(
   data: TonightData,
   marks: WatchMarks,
-  last: TonightAnswer | null,
+  last: TonightScreen | null,
   beenAWhileOpen: boolean,
-): TonightAnswer {
+  time: TimeChoice = "any",
+): TonightScreen {
   const held = last !== null && heldMarks(data, marks, last, beenAWhileOpen) > 0;
 
   /* A mount in the middle of a hold keeps the finished show (`stillOnRail`), so that the
      card or row is there to end the hold. */
-  const show = (entry: TonightShow | UpNextPendingEntry): PickShow => ({
-    libraryEntryId: entry.libraryEntryId,
-    offer: isPendingEntry(entry)
-      ? "arriving"
-      : !stillOnRail(marks, entry.libraryEntryId, entry.queue)
-        ? "finished"
-        : offerOf(entry, {
-            episode: readUpNextMark(marks, entry.libraryEntryId, entry.queue).episode,
-            finished: false,
-          }),
-  });
+  const show = (entry: TonightShow | UpNextPendingEntry) => pickShow(marks, entry);
 
   const notStarted = data.notStarted.map((entry) => ({
     ...show(entry),
@@ -163,7 +232,7 @@ export function tonightScreen(
       beenAWhile: data.oldFriends.map(show),
       notStarted,
       films,
-      time: "any",
+      time,
       putAway: NOTHING_PUT_AWAY,
       held,
     },
@@ -171,5 +240,6 @@ export function tonightScreen(
   );
   if (held) return last;
 
-  return last !== null && JSON.stringify(last) === JSON.stringify(answer) ? last : answer;
+  const screen: TonightScreen = { ...answer, time };
+  return last !== null && JSON.stringify(last) === JSON.stringify(screen) ? last : screen;
 }
