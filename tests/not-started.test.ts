@@ -13,7 +13,7 @@ import { NOT_STARTED_POOL_SIZE } from "@/app/(signed-in)/up-next/not-started";
 import { inTransaction, setUpTestDatabase } from "./support/database";
 
 /**
- * Tonight's Not started group — the read behind it (issue #540). No UI is involved: the
+ * Tonight's shows not started — the read behind them (issue #540). No UI is involved: the
  * rows are inserted through the harness's transaction and the read is called directly.
  *
  * `library_entry_up_next` has no row for an entry with no watches, so this read has its own

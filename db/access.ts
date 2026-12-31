@@ -3588,8 +3588,8 @@ export interface UpNextEntry {
    *
    * **Empty is a fact and not a gap**: a card with nothing to mark, which stays and offers
    * no control. `UpNextQueue` says when one arrives. `stillOnRail` (`up-next-mark.ts`) keeps
-   * it, and `up-next-episode-row.tsx`, `tonight-not-started-row.tsx` and
-   * `tonight-featured.tsx` draw it without the control.
+   * it, and `up-next-episode-row.tsx` and `tonight-featured.tsx` draw it without the
+   * control.
    */
   readonly queue: UpNextQueue;
 }

@@ -407,14 +407,14 @@ type SwipeBinding = ReturnType<typeof useSwipeToMark>;
  * scrolls the list natively, and a pinch still zooms. `isolate`, so the wash can sit under
  * everything the row draws without leaving it.
  */
-export const SWIPEABLE = "isolate [touch-action:pan-y_pinch-zoom]";
+const SWIPEABLE = "isolate [touch-action:pan-y_pinch-zoom]";
 
 /**
  * Swipe to mark's wash — `text` at 12%, growing from the row's left edge under the finger
  * (handoff §11.3). A full-width layer scaled on `x`, so the row never moves and no size is
  * animated.
  */
-export function SwipeWash({ wash }: { readonly wash: SwipeBinding["wash"] }) {
+function SwipeWash({ wash }: { readonly wash: SwipeBinding["wash"] }) {
   return (
     <m.span
       aria-hidden="true"
@@ -431,7 +431,7 @@ export function SwipeWash({ wash }: { readonly wash: SwipeBinding["wash"] }) {
  * a row that leaves for no tab (`null`) — it became the pick — sends nothing later either,
  * though its mark store can change while it is still closing, when the card is pressed.
  */
-export function useFlightOnLeave(
+function useFlightOnLeave(
   within: React.RefObject<HTMLElement | null>,
   leavesFor: DestinationHref | null,
 ): void {
@@ -457,7 +457,7 @@ export function useFlightOnLeave(
  */
 const CHECK_HIT_BOX = `${RECORDING_HIT_BOX} ${IN_FLIGHT}`;
 
-export function MarkControl({
+function MarkControl({
   titleName,
   mark,
   armed = false,

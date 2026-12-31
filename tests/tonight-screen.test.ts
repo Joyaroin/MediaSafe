@@ -55,7 +55,8 @@ function library(shape: readonly [string, number, number, number][]) {
       ...title,
       watched: Math.max(0, ...watches.map((row) =>
         row.episodeId === null ? 1 : Number(row.episodeId.split("-e")[1]))),
-      at: Math.max(0, ...watches.map((row) => row.watchedAt ?? 0)),
+      /* With no watch it is the shape's own, which is when a show not started was added. */
+      at: watches.length === 0 ? title.at : Math.max(...watches.map((row) => row.watchedAt ?? 0)),
     };
   }
 
@@ -379,12 +380,12 @@ describe("Tonight after a title page showed a watch since taken back elsewhere",
     const app = page(library(SHAPE));
     titlePage(app.marks, "film", null);
     app.draw();
-    expect(app.screen.filmRows).toEqual([]);
+    expect(app.screen.startSomethingNew).toEqual(["new"]);
 
     tonight(app.marks, "film", null);
     app.draw();
 
-    expect(app.screen.filmRows).toEqual(["film"]);
+    expect(app.screen.startSomethingNew).toEqual(["new", "film"]);
   });
 });
 
