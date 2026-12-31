@@ -82,8 +82,8 @@ import {
  *
  * Once a finished season's segments have joined, a light runs once along the bar; along a
  * very long season's one bar it runs at the same moment. When the last hold ends and the
- * pick has nothing left to watch, the card is tossed aside and the next
- * rises from behind it (`use-tonight-screen.ts`, `card-toss.ts`). A card that changes title
+ * pick has nothing left to watch, or its next episode is too long for the time choice, the
+ * card is tossed aside and the next rises from behind it (`use-tonight-screen.ts`, `card-toss.ts`). A card that changes title
  * for any other reason just changes. Keyboard focus follows the control it was on
  * (`kept-focus.ts`).
  */

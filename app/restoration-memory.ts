@@ -10,9 +10,11 @@ import {
   upNextPlace,
   withBeenAWhile,
   withRailOffset,
+  withTimeChoice,
   type Remembered,
   type SearchPlace,
 } from "@/app/restoration";
+import type { TimeChoice } from "@/app/(signed-in)/up-next/tonight-pick";
 import type { MarkedResult } from "@/app/(signed-in)/search/actions";
 
 /**
@@ -68,6 +70,15 @@ export function rememberedBeenAWhile(): boolean {
 /** Keep *Been a while* open or closed. */
 export function keepBeenAWhile(open: boolean): void {
   memory = rememberUpNext(memory, withBeenAWhile(upNextPlace(memory), open));
+}
+
+/** The last answer to *How long have you got?* — *Any length* for a reader who gave none. */
+export function rememberedTimeChoice(): TimeChoice {
+  return upNextPlace(memory).time;
+}
+
+export function keepTimeChoice(time: TimeChoice): void {
+  memory = rememberUpNext(memory, withTimeChoice(upNextPlace(memory), time));
 }
 
 /** Where search was, or its resting state for a reader who has not been there. */

@@ -25,6 +25,10 @@ import { OVER_MARKER, SELECTED, SELECTED_MARKER, UNSELECTED } from "./selection"
  *
  * **On a card** (Settings' Appearance) the track is `ground` rather than `raised` — the same
  * swap `field-well` makes for a field.
+ *
+ * **`scrolls`** (Tonight's time choice) is for a caller that scrolls the track sideways: a
+ * label never wraps, a segment is as wide as its words and its share of what is left, and its
+ * sides are narrower.
  */
 export function SegmentedControl<Value extends string>({
   label,
@@ -34,6 +38,7 @@ export function SegmentedControl<Value extends string>({
   layoutId,
   compact = false,
   onCard = false,
+  scrolls = false,
   className = "",
 }: {
   /** The group's accessible name — *What to show*, *View*, *Appearance*. */
@@ -45,6 +50,7 @@ export function SegmentedControl<Value extends string>({
   readonly compact?: boolean;
   /** The track sits on a raised card or dialog. */
   readonly onCard?: boolean;
+  readonly scrolls?: boolean;
   /** Width and placement only — `w-full`, a margin. The shape is this file's. */
   readonly className?: string;
 }) {
@@ -63,10 +69,10 @@ export function SegmentedControl<Value extends string>({
             type="button"
             aria-pressed={selected}
             onClick={() => onChange(option.value)}
-            className={`relative flex flex-1 items-center justify-center rounded-[var(--radius-4)] focus-visible:z-[3] ${
+            className={`relative flex ${scrolls ? "flex-auto whitespace-nowrap" : "flex-1"} items-center justify-center rounded-[var(--radius-4)] focus-visible:z-[3] ${
               compact
                 ? "h-9 px-3.5 text-item before:absolute before:inset-x-0 before:-inset-y-1 before:content-['']"
-                : "h-11 px-4 text-note"
+                : `h-11 ${scrolls ? "px-2" : "px-4"} text-note`
             } ${selected ? SELECTED : UNSELECTED}`}
           >
             {selected ? (

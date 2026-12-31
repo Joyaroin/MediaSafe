@@ -35,7 +35,8 @@ The services a title can be streamed on in Canada, never the shops that rent or 
 
 **Tonight**:
 The destination for what the reader can watch right now, under the reader's own date. At the top,
-one **pick**: the first of Keep watching, else of Been a while, else of Start something new.
+*How long have you got?*, then one **pick**: the first of Keep watching, else of Been a while, else
+of Start something new, of what the time choice takes.
 Under it: Keep watching, Been a while and Start something new, none of them holding the pick. Then
 Coming up's next dates, the first 5 within 21 days, each show once; in a wide computer window they
 stand beside the rest. Nothing changes place while a mark is still held. A Not started show
@@ -43,6 +44,14 @@ starts from its earliest aired episode: of the aired episodes in seasons above 0
 lowest season number, then the lowest episode number. For most shows that is S1 E1. The first tab,
 and the screen the app opens on.
 _Avoid_: Up next (the episode, not the screen), home
+
+**Time choice**:
+The answer to *How long have you got?*: Any length, Half an hour (episodes of up to 35 minutes), An
+hour (up to 65) or A film (films only). An episode of unknown length is under Any length only. It
+is Any length on a fresh load and after Tonight's own tab is pressed again, and is as it was left
+after opening a title and coming back. One made while a mark is held waits for the last hold. When
+nothing fits, Tonight says so where the pick would be.
+_Avoid_: Filter, duration
 
 **Continue watching**:
 Titles whose Up next episode has aired — something the reader can watch right now. Tonight shows

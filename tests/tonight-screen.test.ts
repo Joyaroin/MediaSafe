@@ -13,7 +13,6 @@ import {
   tonightScreen,
   tossesPick,
   type TonightData,
-  type TonightScreen,
 } from "@/app/(signed-in)/up-next/tonight-screen";
 import { markFilmFromCard } from "@/app/(signed-in)/up-next/film-mark";
 import {

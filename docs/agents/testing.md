@@ -110,7 +110,8 @@
   ones after a lost mark that was pressed again and undone.
 - **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store over
   `tonight-screen.ts`, using individual watches from the same fake server, with no database
-  or browser. It opens and closes *Been a while* too.
+  or browser. It opens and closes *Been a while* too, and makes time choices over episodes of
+  several lengths.
   `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the
   page's clock stopped. Both press *Undo* in the shared message. `TONIGHT_SEED=<n>` runs one seed of either, and a failure prints its presses.
 - **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
