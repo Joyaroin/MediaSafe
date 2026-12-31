@@ -339,8 +339,8 @@ for (const [first, second] of [
     expect(webcal).toHaveLength(first === "add" ? 1 : 0);
     if (first === "add") expect(await clipboard(page)).toBe("before");
 
-    // Pressed again, after the answer. A press queued behind the first would have been sent
-    // first, and this would count three.
+    // Pressed again, after the answer. A press made while waiting and not ignored would be
+    // queued, and sent ahead of this one: this one's button would then not get its link.
     await page.keyboard.press("Enter");
     await (await asks.next()).continue();
     await answered(page);
