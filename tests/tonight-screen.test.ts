@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { actionToasts } from "@/app/(signed-in)/library/action-toast-store";
 import type { TitleWriteOutcome } from "@/app/(signed-in)/library/watch-action";
 import { createWatchMarks, inTurn, type WatchMarks, type WatchWriter } from "@/app/(signed-in)/library/watch-marks";
 import {
@@ -9,8 +10,13 @@ import {
   tonightScreen,
   type TonightData,
 } from "@/app/(signed-in)/up-next/tonight-screen";
+import { markFilmFromCard } from "@/app/(signed-in)/up-next/film-mark";
 import type { TonightAnswer } from "@/app/(signed-in)/up-next/tonight-pick";
-import { markFromCard, readUpNextMark, undoFromCard } from "@/app/(signed-in)/up-next/up-next-mark";
+import {
+  markFromCard,
+  queuedEpisodeFullName,
+  readUpNextMark,
+} from "@/app/(signed-in)/up-next/up-next-mark";
 import type { TonightFilm, TonightNotStartedShow } from "@/db/access";
 import { createWriteFailureStore } from "@/errors/write-failure";
 import * as fake from "./support/fake-watch-server";
@@ -143,14 +149,17 @@ function library(shape: readonly [string, number, number, number][]) {
 
 /** A marks store over that server, whose writes wait until the test answers them. */
 function harness(server: ReturnType<typeof library>) {
-  const sent: { id: string; answer(landed: boolean): void }[] = [];
-  const request = <Params extends { libraryEntryId: string }>(
+  const sent: { id: string; saves: string | null; answer(landed: boolean): void }[] = [];
+  const request = <Params extends { libraryEntryId: string; episodeId: string | null }>(
+    op: "record" | "undo",
     params: Params,
     apply: (params: Params) => ReturnType<typeof fake.episodeReading>,
   ) =>
     new Promise<TitleWriteOutcome>((resolve) => {
       sent.push({
         id: params.libraryEntryId,
+        /* The watch this would save: at most one request for it is out at a time. */
+        saves: op === "record" ? `${params.libraryEntryId} ${params.episodeId}` : null,
         answer(landed) {
           if (!landed) return resolve({ ok: false, reference: "lost" });
           resolve({ ok: true, state: "watching", stateReadAt: 1, episodeWatches: [apply(params)] });
@@ -162,8 +171,8 @@ function harness(server: ReturnType<typeof library>) {
   };
   const marks = createWatchMarks({
     writer: inTurn({
-      record: (params) => request(params, server.record),
-      undo: (params) => request(params, server.undo),
+      record: (params) => request("record", params, server.record),
+      undo: (params) => request("undo", params, server.undo),
       remove: never,
       recordUpTo: never,
       undoUpTo: never,
@@ -198,7 +207,7 @@ function page(server: ReturnType<typeof library>) {
     async mark(id: string) {
       const show = entry(id);
       if (show === undefined) {
-        void marks.mark(filmSubject(id), { title: id });
+        void markFilmFromCard(marks, data.films.find((film) => film.libraryEntryId === id)!);
       } else {
         void markFromCard(marks, show, readUpNextMark(marks, id, show.queue).episode!);
       }
@@ -206,13 +215,20 @@ function page(server: ReturnType<typeof library>) {
       await tick();
       draw();
     },
-    async undo(id: string) {
-      const show = entry(id);
-      if (show === undefined) void marks.undo(filmSubject(id), { title: id });
-      else void undoFromCard(marks, show, readUpNextMark(marks, id, show.queue).marked!);
+    /** The message's *Undo*, as `action-toast-toasts.tsx` presses it. */
+    async pressUndo() {
+      const { offer } = actionToasts.get();
+      expect(offer?.canRun?.()).toBe(true);
+      expect(actionToasts.dismiss(offer!.id)).toBe(true);
+      offer!.undo();
       draw();
       await tick();
       draw();
+    },
+    /** Away to another screen and back: a new render, and a screen with nothing before it. */
+    comeBack() {
+      data = server.read();
+      screen = tonightScreen(data, marks, null);
     },
     /** The hold's 1200 ms are up. */
     endHold(id: string) {
@@ -501,6 +517,11 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
   const draw = drawFrom(seed);
   const server = library(RANDOM);
   const app = page(server);
+  /* The app has one message, so each seed starts with none. */
+  const earlier = actionToasts.get().offer;
+  if (earlier !== null) actionToasts.dismiss(earlier.id);
+  /** The newest mark pressed: the only one the message may speak of. */
+  let newest: { id: string; episode: string | undefined; saves: string } | null = null;
   const log: string[] = [];
   const note = (step: string) => log.push(step);
   const why = () => `seed ${seed}: ${log.join(", ")}`;
@@ -526,7 +547,7 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
     });
 
   const step = async (kind: number) => {
-    const before = app.screen;
+    let before = app.screen;
     const held = holding();
     if (kind === 0) {
       const ids = pressable(app);
@@ -534,12 +555,25 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
       const id = ids[draw(ids.length)];
       note(`mark ${id}`);
       if (held.length > 0) seen.add("overlap");
+      const show = showsOf(app.data).get(id);
+      const next = show && readUpNextMark(app.marks, id, show.queue).episode!;
       await app.mark(id);
+      newest = {
+        id,
+        episode: next && queuedEpisodeFullName(next),
+        saves: `${id} ${next?.episodeId ?? null}`,
+      };
+      expect(actionToasts.get().offer, `a press takes the message down, ${why()}`).toBeNull();
     } else if (kind === 1) {
-      if (held.length === 0) return;
-      const id = held[draw(held.length)];
+      const { offer } = actionToasts.get();
+      if (offer === null) return;
+      const { id } = newest!;
       note(`undo ${id}`);
-      await app.undo(id);
+      if (!held.includes(id)) seen.add("undo after the hold");
+      if (!drawn(app.screen).includes(id)) seen.add("undo of a title gone");
+      /* Pressed again, as by a double click: the message is no longer there to press. */
+      await app.pressUndo();
+      expect(actionToasts.dismiss(offer.id), why()).toBe(false);
     } else if (kind === 2) {
       if (held.length === 0) return;
       const id = held[draw(held.length)];
@@ -549,12 +583,32 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
       if (app.sent.length === 0) return;
       const at = draw(app.sent.length);
       const landed = draw(4) > 0;
-      note(`${landed ? "answer" : "lose"} ${app.sent[at].id}`);
+      const request = app.sent[at];
+      note(`${landed ? "answer" : "lose"} ${request.id}`);
       if (!landed && held.length > 1) seen.add("lost under two holds");
+      const offered = actionToasts.get().offer;
       await app.answer(at, landed);
-    } else if (holding().length === 0 && app.sent.length === 0) {
+      if (request.saves === newest?.saves) {
+        seen.add(landed ? "newest saved" : "newest lost");
+        /* A lost save shows no *Undo*; a saved one offers it. */
+        expect(actionToasts.get().offer === null, why()).toBe(!landed);
+      } else {
+        /* An older press's answer says nothing: the newest press wins. */
+        expect(actionToasts.get().offer?.id, why()).toBe(offered?.id);
+      }
+    } else if (kind === 4) {
+      if (holding().length > 0 || app.sent.length > 0) return;
       note("land");
       app.land();
+    } else {
+      /* Away and back once everything is answered and no hold is on, with *Undo* perhaps still
+         up. A lost save after leaving sooner can hide a later episode's hold for good, which
+         is the store's and not this test's to say. */
+      if (holding().length > 0 || app.sent.length > 0) return;
+      note("come back");
+      app.comeBack();
+      /* A screen mounting anew has nothing to hold still. */
+      before = app.screen;
     }
 
     /* While a hold is on, everything stays where it was. */
@@ -562,16 +616,30 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
     /* Nothing is held that nothing draws, or the screen would never move again. */
     expect(heldMarks(app.data, app.marks, app.screen), why()).toBe(holding().length);
     expect(new Set(drawn(app.screen)).size, why()).toBe(drawn(app.screen).length);
+    /* There is one message, and it names the newest press. */
+    const { offer } = actionToasts.get();
+    if (offer !== null) {
+      expect([offer.title, offer.episode], why()).toEqual([newest!.id, newest!.episode]);
+    }
   };
 
-  for (let at = 0; at < STEPS; at += 1) await step(draw(5));
+  for (let at = 0; at < STEPS; at += 1) await step(draw(6));
 
   while (holding().length > 0 || app.sent.length > 0) {
     await step(app.sent.length > 0 ? 3 : 2);
   }
   app.land();
 
-  expect(places(app.screen), why()).toEqual(places(page(server).screen));
+  const reloaded = page(server);
+  expect(places(app.screen), why()).toEqual(places(reloaded.screen));
+  /* And each card and row offers the episode a reload offers. */
+  const onOffer = (current: Page) =>
+    ticked(reloaded.screen).map(
+      (id) =>
+        showsOf(current.data).has(id) &&
+        readUpNextMark(current.marks, id, showsOf(current.data).get(id)!.queue).episode?.episodeId,
+    );
+  expect(onOffer(app), why()).toEqual(onOffer(reloaded));
 }
 
 describe("Tonight pressed at random", () => {
@@ -579,12 +647,19 @@ describe("Tonight pressed at random", () => {
   const seeds =
     only === undefined ? Array.from({ length: SEEDS }, (_, i) => i + 1) : [Number(only)];
 
-  it("moves nothing under a hold, and ends as a reload shows", async () => {
+  it("moves nothing under a hold, offers the newest press's Undo, and ends as a reload shows", async () => {
     const seen = new Set<string>();
     for (const seed of seeds) await run(seed, seen);
 
     if (only === undefined) {
-      expect([...seen].sort()).toEqual(["lost under two holds", "overlap"]);
+      expect([...seen].sort()).toEqual([
+        "lost under two holds",
+        "newest lost",
+        "newest saved",
+        "overlap",
+        "undo after the hold",
+        "undo of a title gone",
+      ]);
     }
   }, 120_000); // A limit that only stops a hang.
 });

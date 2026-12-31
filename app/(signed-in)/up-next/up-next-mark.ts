@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
+import type { ActionOffer } from "@/app/(signed-in)/library/action-toast";
+import { actionToasts } from "@/app/(signed-in)/library/action-toast-store";
 import { episodeFullName } from "@/app/(signed-in)/library/season-grouping";
 import {
   watchMarks,
@@ -387,19 +389,41 @@ export function stillOnRail(
   return !reading.finished || reading.phase === "marking";
 }
 
-/** Record a watch of `episode` from a card. The key, the rollback and the toast are all
- *  `watch-marks.ts`'s — this only chooses the subject and the naming. */
+/**
+ * What a mark on Tonight hands the store as `onAttempt`: each attempt claims the app's shared
+ * message, and shows it, with *Undo*, if the watch lands (`action-toast-store.ts`).
+ */
+export function offerUndo(offer: ActionOffer): () => () => void {
+  return () => {
+    const message = actionToasts.begin();
+    return () => message.show(offer);
+  };
+}
+
+/** Record a watch of `episode` from a card. The key, the rollback and the alert are all
+ *  `watch-marks.ts`'s — this chooses the subject, the naming and what *Undo* presses. */
 export function markFromCard(
   marks: WatchMarks,
   entry: Pick<UpNextEntry, "libraryEntryId" | "titleName">,
   episode: QueuedEpisode,
 ): Promise<void> {
+  const naming = namingFor(entry.titleName, episode);
   return holdOverWhile(
-    marks.mark(subjectOf(entry.libraryEntryId, episode), namingFor(entry.titleName, episode)),
+    marks.mark(
+      subjectOf(entry.libraryEntryId, episode),
+      naming,
+      offerUndo({
+        ...naming,
+        title: entry.titleName,
+        undoLabel: `Undo marking ${queuedEpisodeFullName(episode)} watched`,
+        undo: () => void undoFromCard(marks, entry, episode),
+        canRun: () => !marks.painting(),
+      }),
+    ),
   );
 }
 
-/** Undo the card's visible watch through the shared store, which keeps its target for retry. */
+/** Undo the card's watch through the shared store, which keeps its target for retry. */
 export function undoFromCard(
   marks: WatchMarks,
   entry: Pick<UpNextEntry, "libraryEntryId" | "titleName">,
