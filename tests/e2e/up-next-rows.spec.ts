@@ -126,6 +126,13 @@ async function seedArriving(userId: string): Promise<string> {
   return name;
 }
 
+/** *Been a while* is closed until its heading is pressed (#778). */
+async function openBeenAWhile(page: Page) {
+  const heading = page.getByRole("button", { name: /^Been a while/ });
+  await heading.click();
+  await expect(heading).toHaveAttribute("aria-expanded", "true");
+}
+
 const rowOf = (page: Page, name: string) =>
   page
     .locator("li", { has: page.getByRole("link", { name: new RegExp(name) }) })
@@ -338,6 +345,7 @@ for (const font of [16, 24]) {
     await setFont(page, font);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/up-next");
+    await openBeenAWhile(page);
     await expect(rowOf(page, old.titleName)).toBeVisible();
     // *Keep watching* rows keep the place; *Been a while* rows have none.
     await expect(rowOf(page, named.titleName).locator("[data-row-service]")).toHaveCount(1);

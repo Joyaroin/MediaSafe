@@ -153,6 +153,16 @@ for (const [name, size, library, headings] of [
     const card = featured(page);
     await expect(card).toHaveCount(1);
 
+    /* *Been a while* lists nothing until its heading opens it (#778). */
+    const beenAWhile = page.getByRole("button", { name: /^Been a while/ });
+    if (headings.some((heading) => heading.startsWith("Been a while"))) {
+      expect((await places(page)).lists.map((list) => list.heading)).not.toContainEqual(
+        expect.stringMatching(/^Been a while/),
+      );
+      await beenAWhile.click();
+      await expect(beenAWhile).toHaveAttribute("aria-expanded", "true");
+    }
+
     const at = await places(page);
     expect(at.lists.map((list) => list.heading.replace(/(\D)(\d)/, "$1 $2").replace("  ", " "))).toEqual(
       headings,

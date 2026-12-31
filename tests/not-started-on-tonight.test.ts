@@ -102,14 +102,14 @@ describe("where the shows not started go", () => {
   const watching = show("w", [SECOND]);
 
   it("puts them all on the shelf while a show is being watched", () => {
-    const screen = tonightScreen(data({ ongoing: [watching], notStarted: five }), harness().marks, null);
+    const screen = tonightScreen(data({ ongoing: [watching], notStarted: five }), harness().marks, null, true);
 
     expect(screen.pick).toEqual({ libraryEntryId: "w", kind: "show" });
     expect(screen.startSomethingNew).toEqual(["a", "b", "c", "d", "e"]);
   });
 
   it("picks the newest, and leaves it off the shelf, when nothing is being watched", () => {
-    const screen = tonightScreen(data({ notStarted: five }), harness().marks, null);
+    const screen = tonightScreen(data({ notStarted: five }), harness().marks, null, true);
 
     expect(screen.pick).toEqual({ libraryEntryId: "a", kind: "show-not-started" });
     expect(screen.startSomethingNew).toEqual(["b", "c", "d", "e"]);
@@ -119,17 +119,17 @@ describe("where the shows not started go", () => {
     const { marks, answerRecord } = harness();
     const last = show("w", [SECOND]);
     const held = data({ ongoing: [last], notStarted: five });
-    let screen = tonightScreen(held, marks, null);
+    let screen = tonightScreen(held, marks, null, true);
 
     void markFromCard(marks, last, SECOND);
     await settle();
     answerRecord[0]({ ok: true, state: "caught_up", stateReadAt: 1 });
     await settle();
-    screen = tonightScreen(held, marks, screen);
+    screen = tonightScreen(held, marks, screen, true);
     expect(screen.pick?.libraryEntryId).toBe("w");
 
     marks.settle({ libraryEntryId: "w", episodeId: SECOND.episodeId });
-    screen = tonightScreen(held, marks, screen);
+    screen = tonightScreen(held, marks, screen, true);
     expect(screen.pick?.libraryEntryId).toBe("a");
   });
 });
@@ -144,7 +144,7 @@ describe("a show on the shelf that is started somewhere else", () => {
   it("leaves the shelf for the front of Keep watching", async () => {
     const { marks, answerRecord } = harness();
     const { entry, held } = busy();
-    let screen = tonightScreen(held, marks, null);
+    let screen = tonightScreen(held, marks, null, true);
     expect(screen.startSomethingNew).toEqual(["a"]);
 
     void markFromCard(marks, entry, PILOT);
@@ -152,7 +152,7 @@ describe("a show on the shelf that is started somewhere else", () => {
     answerRecord[0]({ ok: true, state: "watching", stateReadAt: 1 });
     await settle();
     marks.settle({ libraryEntryId: "a", episodeId: PILOT.episodeId });
-    screen = tonightScreen(held, marks, screen);
+    screen = tonightScreen(held, marks, screen, true);
 
     expect(screen.startSomethingNew).toEqual([]);
     expect(screen.pick).toEqual({ libraryEntryId: "a", kind: "show" });
@@ -162,7 +162,7 @@ describe("a show on the shelf that is started somewhere else", () => {
   it("is back on it when the mark is taken back", async () => {
     const { marks, answerRecord } = harness();
     const { entry, held } = busy();
-    let screen = tonightScreen(held, marks, null);
+    let screen = tonightScreen(held, marks, null, true);
 
     void markFromCard(marks, entry, PILOT);
     await settle();
@@ -170,7 +170,7 @@ describe("a show on the shelf that is started somewhere else", () => {
     await settle();
     void undoFromCard(marks, entry, PILOT);
     await settle();
-    screen = tonightScreen(held, marks, screen);
+    screen = tonightScreen(held, marks, screen, true);
 
     expect(screen.startSomethingNew).toEqual(["a"]);
   });
@@ -180,6 +180,7 @@ describe("a show on the shelf that is started somewhere else", () => {
       data({ ongoing: [show("w", [SECOND])], notStarted: [show("a", [])] }),
       harness().marks,
       null,
+      true,
     );
 
     expect(screen.startSomethingNew).toEqual(["a"]);

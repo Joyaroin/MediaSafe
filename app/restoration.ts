@@ -58,12 +58,14 @@
 export type RailOffsets = Readonly<Record<string, number>>;
 
 /**
- * Where the reader was on Up next: how far along each of its rails. It also held the
- * landing pager's page until Charcoal slice 5 (issue #399) retired the pager — Coming up
- * is a route of its own now, and the address says which one the reader was on.
+ * Where the reader was on Up next: how far along each of its rails, and whether they had
+ * *Been a while* open (#778). It also held the landing pager's page until Charcoal slice 5
+ * (issue #399) retired the pager — Coming up is a route of its own now, and the address says
+ * which one the reader was on.
  */
 export interface UpNextPlace {
   readonly rails: RailOffsets;
+  readonly beenAWhileOpen: boolean;
 }
 
 /**
@@ -96,8 +98,8 @@ export interface Remembered<Result> {
  *  default. */
 export const NOTHING_REMEMBERED: Remembered<never> = {};
 
-/** Up next, unvisited: every rail at its start. */
-export const UP_NEXT_START: UpNextPlace = { rails: {} };
+/** Up next, unvisited: every rail at its start, and *Been a while* closed. */
+export const UP_NEXT_START: UpNextPlace = { rails: {}, beenAWhileOpen: false };
 
 /**
  * Search, unvisited: nothing typed, nothing found.
@@ -161,11 +163,16 @@ export function withRailOffset(
   return { ...place, rails: { ...place.rails, [rail]: offset } };
 }
 
+/** The same place with *Been a while* open or closed. */
+export function withBeenAWhile(place: UpNextPlace, open: boolean): UpNextPlace {
+  return { ...place, beenAWhileOpen: open };
+}
+
 /**
  * Clear Up next's place — issue #323's *pressing Up next while already on Up next starts
  * the screen over*. The next read of it answers `UP_NEXT_START` exactly as it would for a
  * reader who has not been there this session: every rail at its
- * start. Search's place, if any, is untouched.
+ * start and *Been a while* closed. Search's place, if any, is untouched.
  *
  * Spelled as a write of `UP_NEXT_START` rather than an omitted key, unlike `NOTHING_REMEMBERED`'s
  * own *never seen* — a re-press is not that. The reader has very much been here; what

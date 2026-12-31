@@ -33,7 +33,12 @@ export function TonightList({ entries }: { entries: readonly (TonightShow | UpNe
 
   return (
     <section aria-labelledby="tonight-list-title" className="px-gutter pt-5 lg:px-0">
-      <h2 id="tonight-list-title" className="bill-title flex min-h-11 items-center text-bill-lg text-text">
+      {/* `tabIndex`, so focus can be put on it when *Been a while* goes; in no tab order. */}
+      <h2
+        id="tonight-list-title"
+        tabIndex={-1}
+        className="bill-title flex min-h-11 items-center text-bill-lg text-text"
+      >
         Keep watching
       </h2>
       <ul className={`relative ${ROW_LIST}`}>
