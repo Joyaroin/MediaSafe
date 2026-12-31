@@ -57,6 +57,9 @@ http.Server.prototype.emit = function (event, ...args) {
     return emit.call(this, event, ...args);
   }
   const start = () => {
+    // The browser gave up while it waited. No `close` is to come, so this one would never
+    // leave `running`, and every request after it would wait for it.
+    if (response.destroyed) return;
     running.add(request);
     response.once("close", () => {
       running.delete(request);

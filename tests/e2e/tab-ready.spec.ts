@@ -77,18 +77,34 @@ for (const engine of ["Chromium", "WebKit"] as const) {
     await page.route("https://image.tmdb.org/**", (route) => {
       asked.push(route.request().url());
     });
+    /* The press has to ask for the page itself, so that the loading screen is its own answer's:
+       WebKit can hand the page less of a held fetch ahead than the server has sent. */
+    let refuse = "";
+    await page.route(
+      (url) => url.pathname === refuse,
+      (route) => {
+        const headers = route.request().headers();
+        return headers.rsc === "1" && !headers["next-router-prefetch"] ? route.abort() : route.fallback();
+      },
+    );
     await page.clock.install();
     for (const [href, picture] of [
       ["/library", page.locator('main img[src*="e2e-fixture"]').first()],
       ["/you", page.locator(`main img[src="${one.avatar}"]`)],
     ] as const) {
-      const read = slowRead(one.userId, href);
+      refuse = href;
       await page.clock.resume();
       const before = asked.length;
+      const refused = page.waitForEvent("requestfailed", (r) => new URL(r.url()).pathname === href);
+      /* Not `networkidle`: the tabs fetched ahead preload pictures, which are never answered. */
       await page.goto("/settings", { waitUntil: "domcontentloaded" });
-      await read.reached();
+      await refused;
       await page.clock.pauseAt(Date.now() + 1_000);
+      refuse = "";
+      const read = slowRead(one.userId, href);
       await tab(page, href).click();
+      /* The setup: the press's own read is the one held. */
+      await read.reached();
       await page.clock.runFor(301);
       await expect(loading(page)).toBeVisible();
 

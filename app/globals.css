@@ -2578,7 +2578,7 @@ html[data-poster-growing] [data-title-poster] .poster {
   }
 }
 
-[data-tab-loading-waited] .route-pending-hold {
+[data-tab-loading-waited] + main .route-pending-hold {
   opacity: 1;
   animation-delay: 0s;
 }

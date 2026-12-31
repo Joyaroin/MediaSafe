@@ -16,8 +16,8 @@ import { NavTransition } from "../nav-transition";
  */
 export default function UpNextLoading() {
   return (
-    <HeldLoading tab="/up-next">
-      <NavTransition>
+    <NavTransition>
+      <HeldLoading tab="/up-next">
         <main className="flex w-full flex-1 flex-col">
           <div className="w-full pb-8 lg:max-w-6xl lg:px-10 lg:pt-8">
             <div className={TONIGHT_HEAD}>
@@ -42,7 +42,7 @@ export default function UpNextLoading() {
             </SkeletonRegion>
           </div>
         </main>
-      </NavTransition>
-    </HeldLoading>
+      </HeldLoading>
+    </NavTransition>
   );
 }

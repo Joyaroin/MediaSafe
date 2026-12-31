@@ -13,8 +13,8 @@ import { NavTransition } from "../nav-transition";
  */
 export default function ComingUpLoading() {
   return (
-    <HeldLoading tab="/coming-up">
-      <NavTransition>
+    <NavTransition>
+      <HeldLoading tab="/coming-up">
         <main className="flex w-full flex-1 flex-col">
           <ComingUpHeading />
           <CalendarButtonsLoading />
@@ -28,8 +28,8 @@ export default function ComingUpLoading() {
             </SkeletonRegion>
           </div>
         </main>
-      </NavTransition>
-    </HeldLoading>
+      </HeldLoading>
+    </NavTransition>
   );
 }
 

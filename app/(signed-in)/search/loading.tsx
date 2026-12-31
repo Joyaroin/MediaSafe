@@ -10,8 +10,8 @@ import { NavTransition } from "../nav-transition";
  */
 export default function SearchLoading() {
   return (
-    <HeldLoading tab="/search">
-      <NavTransition>
+    <NavTransition>
+      <HeldLoading tab="/search">
         <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-gutter pt-5 pb-12 lg:pb-16">
           <SearchHeading />
           <SkeletonRegion className="mt-5 gap-0">
@@ -30,7 +30,7 @@ export default function SearchLoading() {
             </div>
           </SkeletonRegion>
         </main>
-      </NavTransition>
-    </HeldLoading>
+      </HeldLoading>
+    </NavTransition>
   );
 }

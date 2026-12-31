@@ -10,8 +10,8 @@ import { NavTransition } from "../nav-transition";
  */
 export default function LibraryLoading() {
   return (
-    <HeldLoading tab="/library">
-      <NavTransition>
+    <NavTransition>
+      <HeldLoading tab="/library">
         <main className="flex w-full flex-1 flex-col">
           <LibraryHeading
             control={
@@ -43,8 +43,8 @@ export default function LibraryLoading() {
             ))}
           </SkeletonRegion>
         </main>
-      </NavTransition>
-    </HeldLoading>
+      </HeldLoading>
+    </NavTransition>
   );
 }
 

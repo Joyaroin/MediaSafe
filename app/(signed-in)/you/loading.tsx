@@ -15,8 +15,8 @@ import { NavTransition } from "../nav-transition";
  */
 export default function YouLoading() {
   return (
-    <HeldLoading tab="/you">
-      <NavTransition>
+    <NavTransition>
+      <HeldLoading tab="/you">
         <main className="flex w-full flex-1 flex-col">
           <YouHeading>
             <Block className="h-16 w-16 shrink-0 [--poster-radius:var(--radius-full)]" />
@@ -58,7 +58,7 @@ export default function YouLoading() {
             </div>
           </SkeletonRegion>
         </main>
-      </NavTransition>
-    </HeldLoading>
+      </HeldLoading>
+    </NavTransition>
   );
 }

@@ -18,7 +18,7 @@ import * as schema from "@/db/schema";
 
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
-import { test } from "./support/slow-read";
+import { test, type SlowRead } from "./support/slow-read";
 import { toStorageState } from "./support/storage-state";
 import {
   drawnStrength,
@@ -107,6 +107,26 @@ async function open(page: Page, at: string): Promise<void> {
   // Wait for the bars' initial prefetches.
   await page.waitForLoadState("networkidle");
 }
+
+/** `open`, for a page whose tabs fetched ahead include a held one: the network never goes
+ *  quiet. Waits for the page's own fade in from its loading screen, which a freeze or a press
+ *  made now would otherwise meet. */
+async function openWithHeld(page: Page, at: string, read: SlowRead): Promise<void> {
+  await page.goto(at, { waitUntil: "domcontentloaded" });
+  await read.reached();
+  await settled(page);
+}
+
+/** The animations of the arriving screen in the transition under way. */
+const arriving = (page: Page) =>
+  page.evaluate(() =>
+    document
+      .getAnimations()
+      .filter((one) =>
+        (one.effect as KeyframeEffect).pseudoElement?.startsWith("::view-transition-new"),
+      )
+      .map((one) => (one as CSSAnimation).animationName),
+  );
 
 /** A real press where `target` is drawn, without waiting for it to be pressable. */
 async function pressAt(page: Page, target: Locator): Promise<void> {
@@ -274,14 +294,15 @@ test("from `lg:` a slow read's loading screen fades in already drawn", async ({
   slowRead,
 }) => {
   const read = slowRead(reader, "/coming-up");
-  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
-  await read.reached();
+  await openWithHeld(page, "/up-next", read);
 
   await freezeTransition(page, { atMs: 0 });
   await sidebarLink(page, "/coming-up").click();
   await waitForFrozen(page);
   // The setup: the change under way is the fade, to the loading screen.
   expect((await runningTransition(page)).join()).toContain("nav-fade");
+  // Of the arriving screen too: the leaving one fades whether or not the loading screen does.
+  expect(await arriving(page)).toContain("nav-fade");
   expect(await slideOffsets(page)).toEqual({ arriving: [], leaving: [] });
   const loading = page.locator('main [role="status"]');
   await expect(loading).toHaveCount(1);
@@ -479,8 +500,7 @@ test("a slow read slides its loading screen in, drawn from the first frame, and 
 }) => {
   await page.setViewportSize(PHONE);
   const read = slowRead(reader, "/coming-up");
-  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
-  await read.reached();
+  await openWithHeld(page, "/up-next", read);
 
   await freezeTransition(page, { atMs: 0 });
   await barLink(page, "/coming-up").click();
