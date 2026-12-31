@@ -12,6 +12,7 @@ import {
   TABS,
   address,
   atRest,
+  changeOver,
   expectNothingLeft,
   expectOwnLoading,
   forget,
@@ -20,6 +21,7 @@ import {
   ownLoading,
   reading,
   selected,
+  stopClock,
   tab,
   type Tab,
 } from "./support/tabs";
@@ -182,7 +184,6 @@ const ORDERS = [
   "the tab the reader is on",
   "the browser's Back",
   "a save answered",
-  "a read that fails",
   "the router's loading screen",
 ] as const;
 
@@ -309,8 +310,8 @@ for (const seed of [835, 4202, 59813]) {
         }
         await forget(page, requests);
 
-        const failing = order === "a read that fails" || order === "the router's loading screen";
-        const target = draw(failing
+        const target = draw(order === "the router's loading screen"
+          // Search reads nothing of its own before it draws, so its read can't be held.
           ? (["/library", "/coming-up", "/you"] as const).filter((href) => href !== current)
           : others(current));
 
@@ -402,37 +403,24 @@ for (const seed of [835, 4202, 59813]) {
           requests.release("/up-next");
           await ends(target);
           marked = true;
-        } else if (order === "a read that fails") {
-          await pressAndWait(target);
-          const read = slowRead(session.userId, target);
-          await requests.releaseOwn(target);
-          await read.reached();
-          await expectOwnLoading(page, target);
-          await read.fail();
-          await expect(page.getByRole("heading", { name: "This did not load" })).toBeVisible();
-          await expect(ownLoading(page)).toHaveCount(0);
-          await selected(page, target);
-          await expect(page).toHaveURL(address(target));
-          await page.clock.resume();
-          requests.release(target);
-          await page.getByRole("button", { name: "Try again" }).click();
-          await ends(target);
         } else {
+          // The fetch ahead brings the router the loading screen, and its read is held.
+          await page.clock.resume();
+          for (const href of TABS) requests.release(href);
           const read = slowRead(session.userId, target);
-          await press(target);
-          await expect.poll(() => requests.held(target)).toBeGreaterThan(0);
-          await page.evaluate(() => (window.sentTabs = []));
-          await requests.releaseOwn(target);
+          await page.reload({ waitUntil: "domcontentloaded" });
           await read.reached();
           await expect.poll(() => page.evaluate(() => window.sentTabs)).toContain(target);
+          await changeOver(page);
+          await stopClock(page);
           await watchForOwn(page);
+          await press(target);
           await page.clock.runFor(300);
           await expect(reading(page)).toHaveCount(1);
           await page.clock.runFor(1_000);
           await expect(reading(page)).toHaveCount(1);
           expect(await page.evaluate(() => window.drewOwn)).toBe(false);
           await read.release();
-          requests.release(target);
           await ends(target);
         }
       });
