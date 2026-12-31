@@ -623,8 +623,11 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       await page.keyboard.press(back);
       await shows("A film", "Shift+Tab back to A film");
 
-      /* A press, by mouse and by finger, on what shows of each pill, the line at either end. */
-      let pressed = 0;
+      /* A press, by mouse and by finger, on what shows of each pill, the line at either end. The
+         page is at its top: scrolled 40px, WebKit at 320 wide brought no click for a press on the
+         little that shows of *A film*. */
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      const pressed = new Set<string>();
       for (const by of ["mouse", "touchscreen"] as const) {
         for (const side of ["start", "end"] as const) {
           for (const name of NAMES) {
@@ -651,12 +654,12 @@ for (const engine of ["Chromium", "WebKit"] as const) {
             else await page.touchscreen.tap(spot.x, spot.y);
             await expect(choice(page, name), what).toHaveAttribute("aria-pressed", "true");
             expect(await lineAt(page), what).toEqual(before);
-            pressed += 1;
+            pressed.add(`${by} ${name}`);
           }
         }
       }
-      /* Two presses, two ends and four pills, less any pill that is off the line. */
-      expect(pressed, where).toBeGreaterThanOrEqual(12);
+      /* Every pill was pressed both ways, at one end of the line or both. */
+      expect(pressed.size, where).toBe(2 * NAMES.length);
     }
     await context.close();
     if (own !== browser) await own.close();
