@@ -99,7 +99,10 @@ async function picture(page: Page, state: string) {
     for (const scheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
       await page.emulateMedia({ colorScheme: scheme });
-      await page.screenshot({ path: `${to}/${state}-${width}-${scheme}.png` });
+      await page.screenshot({
+        path: `${to}/${state}-${width}-${scheme}.png`,
+        animations: "disabled",
+      });
     }
   }
   await page.setViewportSize(was);
