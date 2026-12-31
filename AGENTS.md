@@ -108,3 +108,8 @@ a retry that lands after a failure. Two rules that are not negotiable:
   toast that expires on its own makes the write silent again a few seconds later.
 - **Raise one toast per lost write, not one per attempt.** A retry that fails again has
   nothing new to say, and a stack of identical toasts buries the title that was lost.
+
+**A setting's message outlives its control.** Where an older *Try again* could undo a newer
+change, the control asks `errors/newest-change.ts` which change the message holds and which
+answer counts, and keeps no handle of its own. Settings' name, timezone, *Last watched* and
+calendar link do.
