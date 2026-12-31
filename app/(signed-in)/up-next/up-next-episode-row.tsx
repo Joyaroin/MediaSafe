@@ -360,21 +360,24 @@ function RowBody({
           {/* The episode line rolls when it changes — the next episode after the hold, or the
               finish line in its place — so the row keeps its height and nothing else moves. */}
           <Roll rollKey={finish ?? `${line.episode}|${line.length ?? ""}`} className={ROW_LINE}>
-            {/* `h-5` and `leading-5` on both lines: the finish line is a size larger, and the
-                title above must not shift when it rolls in. */}
+            {/* `leading-5` on both lines: the finish line is a size larger, and the title
+                above must not shift when it rolls in. */}
             {finish !== null ? (
               <span className="finish-line block truncate text-row leading-5 text-text">
                 {finish}
               </span>
             ) : (
-              <span className="flex min-w-0 text-meta leading-5 text-dim">
+              /* The name gives way first: it takes only what the length leaves. Where the
+                 length alone is wider than the words, as beside *Undo* at 320 with a large
+                 font, it goes to a line of its own, and wraps there rather than be cut. */
+              <span className="flex min-w-0 flex-wrap text-meta leading-5 text-dim">
                 {/* The code, then the episode's name where TMDB has one: an episode is
                     never referred to by number alone, and the code has said it once. */}
-                <span data-row-episode="" className="min-w-0 truncate">
+                <span data-row-episode="" className="min-w-0 max-w-max grow basis-0 truncate">
                   {line.episode}
                 </span>
                 {line.length === null ? null : (
-                  <span data-row-length="" data-numeric className="shrink-0 whitespace-pre">
+                  <span data-row-length="" data-numeric className="max-w-full shrink-0 whitespace-pre-wrap">
                     {line.length}
                   </span>
                 )}

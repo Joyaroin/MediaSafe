@@ -90,6 +90,22 @@ async function expectSeason(page: Page, show: SeededTitle, watched: number, rele
 }
 
 async function openStopped(page: Page) {
+  /* Counts the writes the page has had answered in full. */
+  await page.addInitScript(() => {
+    const seen = window as unknown as { answered: number };
+    seen.answered = 0;
+    const send = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await send(input, init);
+      if (new Headers(init?.headers).has("next-action")) {
+        void response
+          .clone()
+          .text()
+          .then(() => (seen.answered += 1));
+      }
+      return response;
+    };
+  });
   await page.clock.install();
   await page.goto("/up-next");
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
@@ -106,12 +122,14 @@ async function holdWrites(page: Page) {
     await expect.poll(() => held.length).toBeGreaterThan(0);
     return held.shift()!;
   };
+  const answered = () =>
+    page.evaluate(() => (window as unknown as { answered: number }).answered);
   return {
     async land() {
       const route = await next();
-      const answered = page.waitForResponse((response) => response.request() === route.request());
+      const before = await answered();
       await route.continue();
-      await (await answered).finished();
+      await expect.poll(answered).toBeGreaterThan(before);
     },
     async lose() {
       await (await next()).abort();

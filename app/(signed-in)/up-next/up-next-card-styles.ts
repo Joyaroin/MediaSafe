@@ -26,8 +26,9 @@ export const ROW_POSTER = "w-[48px] shrink-0 [--poster-radius:var(--radius-1)]";
 /** The title, the first of a row's three lines. */
 export const ROW_NAME = "text-row font-semibold leading-tight";
 
-/** The second: a fixed line, so the title above doesn't move when another line rolls in. */
-export const ROW_LINE = "mt-0.5 h-5";
+/** The second: one line's height, so the title above doesn't move when another line rolls in.
+ *  It is taller only where the length alone is wider than the row's words, and wraps. */
+export const ROW_LINE = "mt-0.5 min-h-5";
 
 /** The third: the season's bar, its count and the logo's place (`row-season-bar.tsx`). The
  *  logo's `22px` is kept with nothing in it, so a row is this high either way. */
