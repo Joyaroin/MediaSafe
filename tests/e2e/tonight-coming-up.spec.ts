@@ -276,6 +276,11 @@ for (const size of [PHONE, { width: 1280, height: 900 }]) {
     for (const name of ["Severance", "The Bear", "Dark"]) {
       expect(before.some((stop) => stop.words.includes(name)), all.join("\n")).toBe(true);
     }
+
+    // And a row is pressed by key, to its title.
+    await comingUp(page).getByRole("link", { name: /Anora/ }).press("Enter");
+    await expect(page).toHaveURL(/\/titles\//);
+    await expect(page.getByRole("heading", { level: 1, name: "Anora" })).toBeVisible();
   });
 }
 
