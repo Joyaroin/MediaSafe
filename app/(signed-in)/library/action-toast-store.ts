@@ -8,7 +8,8 @@ import {
   type ActionToastState,
 } from "./action-toast";
 
-const ACTION_TOAST_DURATION_MS = 6000;
+/** How long a message stays. Its line runs out in the same time (`action-toast-toasts.tsx`). */
+export const ACTION_TOAST_DURATION_MS = 6000;
 
 interface ActionPress {
   show(offer: ActionOffer): void;

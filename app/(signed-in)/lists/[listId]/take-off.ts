@@ -76,6 +76,7 @@ export function useTakeOff(
     message(titleId).landed();
     bar.show({
       title: title.name,
+      posterPath: title.posterPath,
       message: `Taken off ${listName}.`,
       undo: () => void putBack(title, had),
     });

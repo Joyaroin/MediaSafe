@@ -265,7 +265,7 @@ export interface WatchMarks {
     through: WatchSubject,
     covered: readonly WatchSubject[],
     naming: WatchNaming,
-    offer: Pick<ActionOffer, "message" | "undoLabel">,
+    offer: Pick<ActionOffer, "message" | "undoLabel" | "posterPath">,
   ): Promise<void>;
   /**
    * Take one landed `markUpTo` press back, whole — a painted stroke's one Undo, issue
@@ -1017,7 +1017,7 @@ export function createWatchMarks({
     through: WatchSubject,
     covered: readonly WatchSubject[],
     naming: WatchNaming,
-    offer: Pick<ActionOffer, "message" | "undoLabel">,
+    offer: Pick<ActionOffer, "message" | "undoLabel" | "posterPath">,
   ): Promise<void> {
     if (painting) return;
     function show(bar: ReturnType<typeof actionToasts.begin>, undo: ActionOffer["undo"]) {
