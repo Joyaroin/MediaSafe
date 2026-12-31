@@ -7,6 +7,7 @@ import { seedShowWithSeason } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { test } from "./support/slow-read";
 import { toStorageState } from "./support/storage-state";
+import { recordTransitions, transitions } from "./support/view-transition";
 import { NOWHERE, standInForPictures, standInForWhereToWatch } from "./support/where-to-watch";
 
 const PHONE = { width: 390, height: 844 };
@@ -37,11 +38,11 @@ const TABS = Object.keys(HEADINGS) as Tab[];
 const pageRequest = (request: Request) =>
   request.method() === "GET" && (request.headers().rsc === "1" || request.isNavigationRequest());
 
-async function selected(page: Page, href: Tab, check = expect) {
-  await check(bar(page).locator('[aria-current="page"]')).toHaveCount(1);
-  await check(tab(page, href)).toHaveAttribute("aria-current", "page");
-  await check(bar(page).locator("a:has(.text-accent)")).toHaveCount(1);
-  await check(tab(page, href).locator(".text-accent")).toBeVisible();
+async function selected(page: Page, href: Tab) {
+  await expect(bar(page).locator('[aria-current="page"]')).toHaveCount(1);
+  await expect(tab(page, href)).toHaveAttribute("aria-current", "page");
+  await expect(bar(page).locator("a:has(.text-accent)")).toHaveCount(1);
+  await expect(tab(page, href).locator(".text-accent")).toBeVisible();
 }
 
 async function atRest(page: Page, href: Tab) {
@@ -79,115 +80,110 @@ for (const seed of [835, 4202, 59813]) {
       viewport: PHONE,
     });
 
-    try {
-      const page = await context.newPage();
-      await standInForPictures(page);
-      await standInForWhereToWatch(page, () => NOWHERE);
+    const page = await context.newPage();
+    await standInForPictures(page);
+    await standInForWhereToWatch(page, () => NOWHERE);
 
-      const readTabs = ["/library", "/coming-up", "/you"] as const;
-      const lateTab = draw(readTabs);
-      const failedTab = draw(readTabs.filter((href) => href !== lateTab));
-      const failedRead = slowRead(session.userId, failedTab);
-      // Withhold the router's answer too, so its loading screen cannot have moved the bar.
-      let letRequestThrough!: () => void;
-      const wait = new Promise<void>((resolve) => { letRequestThrough = resolve; });
-      let asked = 0;
-      await page.route((url) => url.pathname === lateTab, async (route) => {
-        if (route.request().headers().rsc === "1") {
-          asked += 1;
-          await wait;
-        }
-        await route.fallback();
-      });
+    const readTabs = ["/library", "/coming-up", "/you"] as const;
+    const lateTab = draw(readTabs);
+    const failedTab = draw(readTabs.filter((href) => href !== lateTab));
+    const failedRead = slowRead(session.userId, failedTab);
+    // Withhold the router's answer too, so its loading screen cannot have moved the bar.
+    let letRequestThrough!: () => void;
+    const wait = new Promise<void>((resolve) => { letRequestThrough = resolve; });
+    let asked = 0;
+    let answered = 0;
+    await page.route((url) => url.pathname === lateTab, async (route) => {
+      if (route.request().headers().rsc !== "1") return route.fallback();
+      asked += 1;
+      await wait;
+      const response = await route.fetch();
+      await route.fulfill({ response });
+      if (response.ok()) answered += 1;
+    });
 
-      await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+    await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+    await atRest(page, "/up-next");
+
+    await test.step(`${lateTab} twice, then Search before its answer`, async () => {
+      await tab(page, lateTab).click();
+      await expect.poll(() => asked).toBeGreaterThan(0);
+      await expect(heading(page, "/up-next")).toBeVisible();
+      await selected(page, lateTab);
+      await tab(page, lateTab).click();
+      await tab(page, "/search").click();
+      await atRest(page, "/search");
+      letRequestThrough();
+      await expect.poll(() => answered, { timeout: 20_000 }).toBeGreaterThan(0);
+      await atRest(page, "/search");
+    });
+
+    await test.step(`fail ${failedTab}, then retry`, async () => {
+      await tab(page, failedTab).click();
+      await failedRead.reached();
+      await expect(reading(page)).toBeVisible();
+      await selected(page, failedTab);
+      await failedRead.fail();
+      await expect(page.getByRole("heading", { name: "This did not load" })).toBeVisible();
+      await expect(page).toHaveURL(address(failedTab));
+      await selected(page, failedTab);
+      await page.getByRole("button", { name: "Try again" }).click();
+      await atRest(page, failedTab);
+    });
+
+    await test.step("browser Back keeps the last completed tab", async () => {
+      await page.goBack();
+      await atRest(page, "/search");
+    });
+
+    await test.step("press another tab while a watch is unanswered", async () => {
+      await tab(page, "/up-next").click();
       await atRest(page, "/up-next");
-
-      await test.step(`${lateTab} twice, then Search before its answer`, async () => {
-        await tab(page, lateTab).click();
-        await expect.poll(() => asked).toBeGreaterThan(0);
-        await expect(heading(page, "/up-next")).toBeVisible();
-        await selected(page, lateTab, expect.configure({ soft: true, timeout: 1_500 }));
-        await tab(page, lateTab).click();
-        await tab(page, "/search").click();
-        await atRest(page, "/search");
-        const response = page.waitForEvent("requestfinished", {
-          predicate: (request) =>
-            new URL(request.url()).pathname === lateTab && request.headers().rsc === "1",
-        });
-        letRequestThrough();
-        await response;
-        await atRest(page, "/search");
+      let held: Route | undefined;
+      await page.route("**/*", (route) => {
+        if (route.request().method() === "POST" &&
+            route.request().headers()["next-action"] &&
+            route.request().postData()?.includes(show.libraryEntryId)) {
+          held = route;
+          return;
+        }
+        return route.fallback();
       });
-
-      await test.step(`fail ${failedTab}, then retry`, async () => {
-        await tab(page, failedTab).click();
-        await failedRead.reached();
-        await expect(reading(page)).toBeVisible();
-        await selected(page, failedTab);
-        await failedRead.fail();
-        await expect(page.getByRole("heading", { name: "This did not load" })).toBeVisible();
-        await expect(page).toHaveURL(address(failedTab));
-        await selected(page, failedTab);
-        await page.getByRole("button", { name: "Try again" }).click();
-        await atRest(page, failedTab);
+      const mark = page.getByRole("button", {
+        name: `Mark ${show.titleName}, Season 1, Episode 2 — Fixture Episode 2, watched`,
       });
+      await mark.click();
+      await expect.poll(() => held?.request().method()).toBe("POST");
 
-      await test.step("browser Back keeps the last completed tab", async () => {
-        await page.goBack();
-        await atRest(page, "/search");
+      const other = draw(["/coming-up", "/search", "/library", "/you"] as const);
+      await tab(page, other).click();
+      await atRest(page, other);
+      const answer = page.waitForResponse((response) => response.request() === held?.request());
+      await held!.continue();
+      expect((await answer).ok()).toBe(true);
+      await atRest(page, other);
+      await tab(page, "/up-next").click();
+      await atRest(page, "/up-next");
+      await expect(page.getByRole("button", {
+        name: `Mark ${show.titleName}, Season 1, Episode 3 — Fixture Episode 3, watched`,
+      })).toBeVisible();
+    });
+
+    let current: Tab = "/up-next";
+    for (let index = 0; index < 6; index++) {
+      const next = draw(TABS);
+      await test.step(`settled press ${index + 1}: ${next}`, async () => {
+        await tab(page, next).click();
+        await atRest(page, next);
+        current = next;
       });
-
-      await test.step("press another tab while a watch is unanswered", async () => {
-        await tab(page, "/up-next").click();
-        await atRest(page, "/up-next");
-        let held: Route | undefined;
-        await page.route("**/*", (route) => {
-          if (route.request().method() === "POST" &&
-              route.request().headers()["next-action"] &&
-              route.request().postData()?.includes(show.libraryEntryId)) {
-            held = route;
-            return;
-          }
-          return route.fallback();
-        });
-        const mark = page.getByRole("button", {
-          name: `Mark ${show.titleName}, Season 1, Episode 2 — Fixture Episode 2, watched`,
-        });
-        await mark.click();
-        await expect.poll(() => held?.request().method()).toBe("POST");
-
-        const other = draw(["/coming-up", "/search", "/library", "/you"] as const);
-        await tab(page, other).click();
-        await atRest(page, other);
-        const answer = page.waitForResponse((response) => response.request() === held?.request());
-        await held!.continue();
-        expect((await answer).ok()).toBe(true);
-        await atRest(page, other);
-        await tab(page, "/up-next").click();
-        await atRest(page, "/up-next");
-        await expect(page.getByRole("button", {
-          name: `Mark ${show.titleName}, Season 1, Episode 3 — Fixture Episode 3, watched`,
-        })).toBeVisible();
-      });
-
-      let current: Tab = "/up-next";
-      for (let index = 0; index < 6; index++) {
-        const next = draw(TABS);
-        await test.step(`settled press ${index + 1}: ${next}`, async () => {
-          await tab(page, next).click();
-          await atRest(page, next);
-          current = next;
-        });
-      }
-      const main = page.getByRole("main");
-      const before = await main.innerText();
-      await page.reload({ waitUntil: "domcontentloaded" });
-      await atRest(page, current);
-      await expect(main).toHaveText(before, { useInnerText: true });
-    } finally {
-      await context.close();
     }
+    const main = page.getByRole("main");
+    const before = await main.innerText();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await atRest(page, current);
+    await expect(main).toHaveText(before, { useInnerText: true });
+    await context.close();
   });
 }
 
@@ -240,21 +236,26 @@ for (const { engine, size } of [
     try {
       await standInForPictures(page);
       await standInForWhereToWatch(page, () => NOWHERE);
-      const warmed = new Set<string>();
+      const warming = new Map<string, string>();
       const fetched: string[] = [];
-      page.on("request", (request) => {
-        if (pageRequest(request)) fetched.push(new URL(request.url()).pathname);
-      });
-      page.on("requestfinished", (request) => {
-        const headers = request.headers();
-        if (pageRequest(request) && headers.rsc === "1" && !headers["next-router-prefetch"]) {
-          warmed.add(new URL(request.url()).pathname);
+      await page.route("**/*", (route) => {
+        const request = route.request();
+        if (pageRequest(request) && !request.headers()["next-router-prefetch"]) {
+          const href = new URL(request.url()).pathname;
+          fetched.push(href);
+          if (request.headers().rsc === "1" && !warming.has(href)) warming.set(href, request.url());
         }
+        return route.fallback();
       });
 
       await page.goto("/settings", { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-      await expect.poll(() => TABS.filter((href) => !warmed.has(href)), { timeout: 25_000 }).toEqual([]);
+      await expect.poll(async () => {
+        const completed = await page.evaluate(() =>
+          performance.getEntriesByType("resource").map((entry) => entry.name),
+        );
+        return TABS.filter((href) => !completed.includes(warming.get(href) ?? ""));
+      }, { timeout: 25_000 }).toEqual([]);
       await watchPresses(page);
 
       const elapsed: number[] = [];
@@ -319,16 +320,17 @@ test("You shows an answered mark even when an older fetch ahead lands later", as
   );
   await page.getByRole("button", { name: /^Mark River House, Season 1, Episode 2/ }).click();
   expect((await saved).ok()).toBe(true);
-  await expect(page.getByRole("button", { name: /^Undo marking River House/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Mark River House, Season 1, Episode 3/ })).toBeVisible();
   await oldCopy!.route.fulfill({ response: oldCopy!.response });
 
   await tab(page, "/you").click();
   await atRest(page, "/you");
   const episodes = page.locator("dt", { hasText: "Episodes watched" }).locator("+ dd .sr-only");
-  await expect(episodes).toHaveText("2");
+  const onPress = await episodes.innerText();
   await page.reload({ waitUntil: "domcontentloaded" });
   await atRest(page, "/you");
   await expect(episodes).toHaveText("2");
+  expect(onPress).toBe("2");
 });
 
 test("a server-side wait draws the tab's blocks, then the page", async ({
@@ -364,8 +366,10 @@ test("pressing an arriving Tonight again keeps Library's scroll until Tonight is
   page, context, slowRead,
 }) => {
   const session = await seedFixtureSession();
-  for (const name of ["River House", "Second Avenue", "Winter Garden", "Cedar Falls", "Low Tide", "Wren Street", "Cypress Bay", "Spring Market", "Fog Hill", "June Station"]) {
-    await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name });
+  for (let title = 1; title <= 20; title++) {
+    await seedShowWithSeason(session.userId, {
+      episodes: 3, watched: [1], name: `River House ${title}`,
+    });
   }
   await context.addCookies(toStorageState(session).cookies as never);
   await page.setViewportSize(PHONE);
@@ -407,4 +411,75 @@ test("pressing an arriving Tonight again keeps Library's scroll until Tonight is
   await tab(page, "/up-next").press("Enter");
   await expect.poll(scroll).toBe(0);
   await atRest(page, "/up-next");
+});
+
+test("two opposite presses take the last tab and fade in the same change", async ({
+  page, context, slowRead,
+}) => {
+  const session = await seedFixtureSession();
+  await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name: "River House" });
+  await context.addCookies(toStorageState(session).cookies as never);
+  await page.setViewportSize(PHONE);
+  await standInForPictures(page);
+  await standInForWhereToWatch(page, () => NOWHERE);
+  await recordTransitions(page);
+  const library = slowRead(session.userId, "/library");
+  const tonight = slowRead(session.userId, "/up-next");
+
+  await page.goto("/coming-up", { waitUntil: "domcontentloaded" });
+  await atRest(page, "/coming-up");
+  await library.reached();
+  await tonight.reached();
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1_000);
+  const before = (await transitions(page)).length;
+
+  await tab(page, "/library").click();
+  await selected(page, "/library");
+  await expect(heading(page, "/coming-up")).toBeVisible();
+  await capture(page, "quick-1-library-selected");
+  await tab(page, "/up-next").click();
+  await selected(page, "/up-next");
+  await expect(heading(page, "/coming-up")).toBeVisible();
+  await capture(page, "quick-2-tonight-selected");
+
+  await page.clock.resume();
+  await expect(heading(page, "/up-next")).toBeVisible();
+  await expect(reading(page)).toHaveCSS("opacity", "1");
+  await expect.poll(async () => (await transitions(page)).length).toBeGreaterThan(before);
+  const change = (await transitions(page))[before].join();
+  expect(change).toContain("nav-fade");
+  expect(change).not.toContain("slide-");
+
+  await library.release();
+  await expect(heading(page, "/up-next")).toBeVisible();
+  await tonight.release();
+  await atRest(page, "/up-next");
+  await capture(page, "quick-3-tonight");
+});
+
+test("the server's first opening and reload each show Library reading", async ({
+  baseURL, browser, slowRead,
+}) => {
+  const session = await seedFixtureSession();
+  await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name: "River House" });
+  const context = await browser.newContext({
+    baseURL, javaScriptEnabled: false,
+    storageState: toStorageState(session) as BrowserContextOptions["storageState"],
+  });
+  const page = await context.newPage();
+  await standInForPictures(page);
+  for (const reload of [false, true]) {
+    const read = slowRead(session.userId, "/library");
+    if (reload) await page.reload({ waitUntil: "commit" });
+    else await page.goto("/library", { waitUntil: "commit" });
+    await read.reached();
+    await expect(heading(page, "/library")).toBeVisible();
+    await expect(reading(page)).toBeVisible();
+    await expect(reading(page).locator(".pending-bar").first()).toBeVisible();
+    await read.release();
+    // React streams the remainder with a script. The following load has a fresh response.
+    await page.waitForLoadState("domcontentloaded");
+  }
+  await context.close();
 });

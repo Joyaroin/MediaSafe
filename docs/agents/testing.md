@@ -57,8 +57,10 @@
   server's read, with `test` from `tests/e2e/support/slow-read.ts` and its `slowRead` fixture:
 
   ```ts
-  const read = slowRead(userId, "/library");   // that account, that tab, no other
-  await libraryLink.click();                   // or goto(url, { waitUntil: "commit" })
+  const read = slowRead(userId, "/library");
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await read.reached();
+  await libraryLink.click();
   await expect(loading).toBeVisible();
   await read.release();                        // or read.fail(), for *This did not load*
   ```
@@ -74,7 +76,15 @@
   - A held read takes one of the server's 10 database connections.
   - The test's end lets everything go. A test that passed with a hold that never held anything
     is failed.
-  - Make the hold just before the press or `goto` it is for, after any other visit to that tab.
+  - For a press from another screen, make the hold before opening that screen. The bars
+    can start the read as soon as they appear. Wait for `read.reached()` before pressing and
+    for the loading screen before releasing the read.
+  - A first opening or reload can be held by making the hold before `goto` or `reload`,
+    then waiting for the loading screen before releasing it.
+- **Tab moves at random.** `tests/e2e/tab-moves.spec.ts` checks the address, visible screen,
+  coral icon and `aria-current` through overlapping tab presses, a watch, browser Back and
+  reload. Run a single order with `-g 'seed 835'`. The ready-tab sweep waits for each full
+  fetch before pressing the tabs on both bars.
 - **TMDB's live facts in a browser.** The server asks TMDB for a title page's synopsis, cast and
   watch providers, so a browser route never sees the request. `playwright.config.ts` preloads
   `tests/e2e/support/fake-tmdb.mjs` into the server it starts, and `slow-read.mjs` above. It answers where to watch for
