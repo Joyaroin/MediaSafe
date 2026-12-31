@@ -157,7 +157,25 @@ async function buttonAboveTabs(page: Page, width: number, height: number, who: A
     const button = element.querySelector<HTMLElement>("[data-card-action]")!;
     const skip = [...element.querySelectorAll("button")].find((button) => button.textContent === "Not tonight")!;
     const tabs = document.querySelector("nav.phone-tab-bar")!.getBoundingClientRect();
+    /* From each side of a button to what is drawn in it: its icon, then its words. */
+    const room = (one: HTMLElement) => {
+      const outer = one.getBoundingClientRect();
+      const icon = one.querySelector("svg")!.getBoundingClientRect();
+      const words = document.createRange();
+      const texts = document.createTreeWalker(one, NodeFilter.SHOW_TEXT);
+      words.selectNodeContents(texts.nextNode()!);
+      const said = words.getBoundingClientRect();
+      return {
+        left: icon.left - outer.left,
+        right: outer.right - said.right,
+        between: said.left - icon.right,
+        cut: one.scrollWidth - one.clientWidth,
+        lines: Math.round(said.height / parseFloat(getComputedStyle(one).lineHeight)),
+        hidden: one.querySelector("svg")!.getAttribute("aria-hidden"),
+      };
+    };
     return {
+      rooms: [room(button), room(skip)],
       scrolled: window.scrollY,
       choicesShown: choices.height > 0,
       underChoices: box.top >= choices.bottom,
@@ -185,6 +203,11 @@ async function buttonAboveTabs(page: Page, width: number, height: number, who: A
   expect(at.skip.height, where).toBe(at.button.height);
   expect(at.skip.top, where).toBe(at.button.top);
   expect(at.skip.left, where).toBeGreaterThanOrEqual(at.button.right);
+  for (const room of at.rooms) {
+    expect(room, where).toMatchObject({ cut: 0, lines: 1, hidden: "true" });
+    expect(Math.min(room.left, room.right), `${where}: the words touch the edge`).toBeGreaterThan(3);
+    expect(room.between, where).toBeGreaterThan(0);
+  }
   expect(at.button.bottom, `${where}: Mark watched under the tabs`).toBeLessThanOrEqual(at.tabsTop);
   /* The words fit, so the card is as high as the rule makes it. */
   expect(at.height, where).toBeCloseTo(Math.min(500, Math.max(340, height - 262)), 0);

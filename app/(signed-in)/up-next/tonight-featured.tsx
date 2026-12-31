@@ -23,6 +23,7 @@ import { finishFactsFor, finishLine, WATCHED } from "./finish-line";
 import { useKeptFocus } from "./kept-focus";
 import { PICK_CARD_SHAPE } from "./loading-card";
 import { SeasonBar } from "./season-bar";
+import { SkipIcon } from "./skip-icon";
 import type { TonightPick } from "./tonight-pick";
 import { TonightPickService } from "./tonight-service";
 import { useHold } from "./up-next-card";
@@ -383,6 +384,7 @@ function PickCard({
               disabled={waits || puttingAway}
               className={`${SECONDARY_BUTTON} col-start-2 whitespace-nowrap px-1!`}
             >
+              <SkipIcon className="h-5 w-5" />
               Not tonight
             </button>
           )}

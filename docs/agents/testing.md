@@ -118,7 +118,8 @@
 - **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store over
   `tonight-screen.ts`, using individual watches from the same fake server, with no database
   or browser. It opens and closes *Been a while* too, and makes time choices over episodes of
-  several lengths.
+  several lengths. What is put away goes through the app's own store and a cookie of the test's,
+  which every third seed refuses, and the page is left and come back to.
   `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the
   page's clock stopped. Both press *Not tonight*, *Bring back* and the shared message's *Undo*.
   `TONIGHT_SEED=<n>` runs one seed of either, and a failure prints its presses.
