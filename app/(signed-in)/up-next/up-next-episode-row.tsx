@@ -369,8 +369,8 @@ function RowBody({
               </span>
             ) : (
               /* The name gives way first: it takes only what the length leaves. Where the
-                 length alone is wider than the words, as beside *Undo* at 320 with a large
-                 font, it goes to a line of its own, and wraps there rather than be cut. */
+                 length alone is wider than the words, as at 320 with a large font, it goes to a
+                 line of its own, and wraps there rather than be cut. */
               <span className="flex min-w-0 flex-wrap text-meta leading-5 text-dim">
                 {/* The code, then the episode's name where TMDB has one: an episode is
                     never referred to by number alone, and the code has said it once. */}

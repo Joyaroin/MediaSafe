@@ -15,7 +15,8 @@ import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library"
 /**
  * Tonight's rows, issue #769: how long and how far. The episode's name is what is cut and the
  * length never is; a part that isn't known leaves no dot; the logo's place takes what is put
- * in it without moving anything; and the loading screen's rows are the page's height.
+ * in it without moving anything; the loading screen's rows are the page's height; and a hold
+ * moves no row and puts nothing where the finger just was.
  *
  * `ROW_SHEET=<directory>` also saves pictures of the rows and the loading screen.
  */
@@ -32,6 +33,8 @@ let named: SeededTitle;
 let timed: SeededTitle;
 let finale: SeededTitle;
 let old: SeededTitle;
+/** Marked for good, one by each double tap. */
+let tapped: SeededTitle[];
 let arriving: string;
 
 test.beforeAll(async () => {
@@ -47,7 +50,11 @@ test.beforeAll(async () => {
 
   // The thirteenth most recently watched is *Been a while*.
   old = await show(400, { name: "Old Friend" });
-  for (let index = 0; index < 6; index += 1) await show(30 + index, { name: `Filler ${index + 1}` });
+  tapped = [];
+  for (let index = 0; index < 6; index += 1) {
+    tapped.push(await show(30 + index, { name: `Filler ${index + 1}` }));
+    await length(tapped[index]!, 72);
+  }
   finale = await show(6, { name: "Finale Night", episodes: 2, watched: [1] });
   timed = await show(5, { name: "No Episode Name", episodeName: "" });
   named = await show(4, { name: "No Length", episodeName: "A Name Without A Length" });
@@ -180,8 +187,71 @@ async function expectLengthWhole(page: Page, where: string) {
 const isWrite = (route: Route) =>
   route.request().method() === "POST" && route.request().headers()["next-action"] !== undefined;
 
-for (const font of [16, 24]) {
-  test(`a long name is cut and the length is whole, held or not, at a ${font}px font`, async ({
+/** Once *Keep watching* has risen in. The arriving row's shimmer never ends. */
+const risen = (page: Page) =>
+  keepWatching(page)
+    .locator("ul")
+    .evaluate((list) =>
+      Promise.all(
+        list
+          .getAnimations({ subtree: true })
+          .filter((one) => one.effect!.getTiming().iterations !== Infinity)
+          .map((one) => one.finished),
+      ),
+    );
+
+/** Every row of *Keep watching*, and the long row's tick, which a hold must leave where they
+ *  are: measured from the list's own top. */
+const placesOf = (page: Page) =>
+  keepWatching(page).evaluate((list, name) => {
+    const top = list.getBoundingClientRect().y;
+    const box = (one: Element) => {
+      const { x, y, width, height } = one.getBoundingClientRect();
+      return [x, y - top, width, height].map((at) => Math.round(at * 10) / 10);
+    };
+    const rows = [...list.querySelectorAll("li")];
+    const long = rows.find((row) => row.textContent!.includes(name))!;
+    return { rows: rows.map(box), tick: box(long.querySelector("svg:not(.undo-ring)")!) };
+  }, LONG);
+
+/** *Undo* on the held row: a `44px` target inside the row, off the length and off the tick. */
+async function expectUndoClear(page: Page, where: string) {
+  const drawn = await rowOf(page, LONG).evaluate((row) => {
+    const undo = [...row.querySelectorAll("button")].find((one) => one.textContent === "Undo")!;
+    const own = row.getBoundingClientRect();
+    const target = undo.getBoundingClientRect();
+    const face = undo.firstElementChild!.getBoundingClientRect();
+    const tick = row.querySelector(".undo-ring")!.closest("[aria-hidden]:not(svg)")!;
+    const words = document.createRange();
+    words.selectNodeContents(row.querySelector("[data-row-length]")!);
+    const over = (one: DOMRect, other: DOMRect) =>
+      one.left < other.right - 0.5 &&
+      other.left < one.right - 0.5 &&
+      one.top < other.bottom - 0.5 &&
+      other.top < one.bottom - 0.5;
+    return {
+      width: Math.min(target.right, own.right) - Math.max(target.left, own.left),
+      height: Math.min(target.bottom, own.bottom) - Math.max(target.top, own.top),
+      faceInside: face.top >= own.top && face.bottom <= own.bottom && face.left >= own.left,
+      overLength: [...words.getClientRects()].some((line) => over(face, line)),
+      overTick: over(target, tick.getBoundingClientRect()),
+      pressed: undo.contains(
+        document.elementFromPoint(face.x + face.width / 2, face.y + face.height / 2),
+      ),
+    };
+  });
+  expect(drawn.width, `${where}: Undo's target`).toBeGreaterThanOrEqual(44);
+  expect(drawn.height, `${where}: Undo's target`).toBeGreaterThanOrEqual(44);
+  expect(drawn, where).toMatchObject({
+    faceInside: true,
+    overLength: false,
+    overTick: false,
+    pressed: true,
+  });
+}
+
+for (const font of [16, 20, 24, 32]) {
+  test(`a long name is cut, the length is whole and a hold moves nothing, at a ${font}px font`, async ({
     page,
   }) => {
     await setFont(page, font);
@@ -196,10 +266,68 @@ for (const font of [16, 24]) {
       expect(drawn.root, "the browser's font is set").toBe(font);
 
       await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
-      await rowOf(page, LONG).getByRole("button", { name: /^Mark / }).click();
+      const mark = rowOf(page, LONG).getByRole("button", { name: /^Mark / });
+      await risen(page);
+      const before = await placesOf(page);
+      await mark.click();
       await expect(rowOf(page, LONG).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
       await expectLengthWhole(page, `${width} wide, held`);
+      await expectUndoClear(page, `${width} wide, held`);
+      expect(await placesOf(page), `${width} wide, held`).toEqual(before);
     }
+  });
+}
+
+for (const [index, [font, width]] of (
+  [
+    [16, 320],
+    [20, 320],
+    [24, 390],
+    [32, 320],
+  ] as const
+).entries()) {
+  test(`a double tap on a tick marks one episode, at ${width} with a ${font}px font`, async ({
+    page,
+  }) => {
+    const show = tapped[index]!;
+    let asked = 0;
+    let ended = 0;
+    page.on("request", (request) => {
+      if (request.headers()["next-action"] !== undefined) asked += 1;
+    });
+    // The router drops an answer it has read all it needs of, which ends as a failed request.
+    for (const end of ["requestfinished", "requestfailed"] as const) {
+      page.on(end as "requestfinished", (request) => {
+        if (request.headers()["next-action"] !== undefined) ended += 1;
+      });
+    }
+    await setFont(page, font);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/up-next");
+    const row = rowOf(page, show.titleName);
+    const tick = row.getByRole("button", { name: /^Mark / });
+    await expect(tick).toBeEnabled();
+    await risen(page);
+    // Clear of the tabs.
+    await tick.evaluate((button) => button.scrollIntoView({ block: "center", behavior: "instant" }));
+    const at = (await tick.boundingBox())!;
+    const press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+
+    await press();
+    await expect(row.getByRole("button", { name: /^Undo marking/ })).toBeVisible();
+    await page.waitForTimeout(250);
+    await press();
+
+    // The hold is over and everything the presses sent is answered.
+    await expect(row.getByRole("button", { name: /^Undo marking/ })).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await expect.poll(() => asked > 0 && ended === asked).toBe(true);
+    await page.reload();
+    // The show marked last leads, so it is the card if its mark stood.
+    await expect(page.locator("[data-featured]").filter({ visible: true })).toContainText(
+      show.titleName,
+    );
+    await expect(page.locator("[data-featured]").filter({ visible: true })).toContainText("3 of 6");
   });
 }
 
@@ -230,17 +358,7 @@ for (const font of [16, 24]) {
           return [x, y, width, height];
         }),
       );
-    await keepWatching(page)
-      .locator("ul")
-      .evaluate((list) =>
-        // The list's entrance, not the arriving row's shimmer, which never ends.
-        Promise.all(
-          list
-            .getAnimations({ subtree: true })
-            .filter((one) => one.effect!.getTiming().iterations !== Infinity)
-            .map((one) => one.finished),
-        ),
-      );
+    await risen(page);
     const before = await places();
     const filled = await keepWatching(page).evaluate((list) => {
       const slots = [...list.querySelectorAll("[data-row-service]")];

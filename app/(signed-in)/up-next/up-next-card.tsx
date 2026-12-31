@@ -60,6 +60,10 @@ export function finishPulse(): void {
  * appeared, and while *Undo* is on offer the ring drains around it (`UndoRing`) — handoff
  * §11.2's *Mark from a row*, issue #407. With no *Undo* (a row leaving the list) it is the
  * filled tick alone.
+ *
+ * **The tick never moves**, so a second tap in the same place meets it and not *Undo*. In a
+ * row under `16rem` wide there is no room beside it, so there *Undo* takes none: it lies
+ * over the end of the title, clear of the length on the line under it (#769).
  */
 export function HeldControl({
   onUndo,
@@ -82,7 +86,7 @@ export function HeldControl({
           onClick={onUndo}
           aria-label={undoLabel}
           // The quiet pill — `32px` drawn inside a `44px` target (issue #397).
-          className={`pressable [--press-register:1] ${PILL_TARGET}`}
+          className={`pressable [--press-register:1] ${PILL_TARGET} @max-[16rem]:absolute @max-[16rem]:top-0 @max-[16rem]:right-12 @max-[16rem]:items-start @max-[16rem]:pt-0.5`}
         >
           <span className={SECONDARY_PILL}>Undo</span>
         </button>

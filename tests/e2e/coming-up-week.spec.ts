@@ -191,6 +191,10 @@ test.describe("a long list", () => {
               if (drawn.left < cell.left - 0.5 || drawn.right > cell.right + 0.5) {
                 found.push(`day ${index}: ${part.textContent || "a poster"} is wider than it`);
               }
+              // Today's word stands clear of its outline, which is `2px` inside the frame.
+              if (part.textContent === "Today" && drawn.left < cell.left + 2.5) {
+                found.push("Today touches its outline");
+              }
             }
             return found;
           }),
@@ -303,6 +307,7 @@ test.describe("a long list", () => {
     await page.addInitScript(() => {
       // Holds every rise at its first frame, `8px` low, until the press.
       const style = document.createElement("style");
+      style.id = "held-rise";
       style.textContent = ".stagger-rise > * { animation-play-state: paused !important; }";
       document.addEventListener("DOMContentLoaded", () => document.head.append(style));
     });
@@ -315,8 +320,12 @@ test.describe("a long list", () => {
     await button(page, 2).click();
 
     await expect(firstRow(page, 2)).toBeFocused();
+    // The rises go on, so a row brought to the top from below its place ends above it.
+    await page.evaluate(() => document.getElementById("held-rise")!.remove());
     await expect.poll(() => top(firstRow(page, 2)), PATIENCE).toBeLessThan(ROOM + 2);
-    await expect.poll(() => top(firstRow(page, 2)), PATIENCE).toBeGreaterThan(ROOM - 2);
+    await atRest(page);
+    expect(await row.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m42)).toBe(0);
+    expect(Math.abs((await top(firstRow(page, 2))) - ROOM)).toBeLessThanOrEqual(1);
   });
 
   test("of two days pressed one after the other, mid-scroll, the last one wins", async ({ page }) => {

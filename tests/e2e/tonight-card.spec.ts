@@ -187,11 +187,29 @@ async function buttonAboveTabs(page: Page, width: number, height: number, who: A
   expect(at.height, where).toBeCloseTo(Math.min(500, Math.max(340, height - 262)), 0);
 }
 
-test("the whole of Mark watched is above the tabs, from 360 × 664 up", async ({ page }) => {
+/** The card's height where the words are no higher (spec #722 §3): the least and the most it is
+ *  below `lg:`, and from there the least, its share of the window, and the most. */
+const CARD_HEIGHTS = [
+  [390, 560, 340],
+  [390, 844, 500],
+  [1280, 600, 360],
+  [1280, 800, 432],
+  [1280, 1000, 480],
+] as const;
+
+test("the card is as high as the rule says, and the whole of Mark watched is above the tabs, from 360 × 664 up", async ({
+  page,
+}) => {
   for (const who of accounts) {
     await open(page, who);
     for (const width of WIDTHS) {
       for (const height of HEIGHTS) await buttonAboveTabs(page, width, height, who);
+    }
+    if (who.lines === 2) continue;
+    for (const [width, height, expected] of CARD_HEIGHTS) {
+      await page.setViewportSize({ width, height });
+      const drawn = await card(page).evaluate((section) => section.getBoundingClientRect().height);
+      expect(drawn, `${who.kind}, ${width} × ${height}`).toBeCloseTo(expected, 0);
     }
   }
 });

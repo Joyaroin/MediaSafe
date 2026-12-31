@@ -29,17 +29,15 @@ export type { WatchAppearance, WatchMarkPhase } from "./watch-marks";
  * its caller was rendered with.
  *
  * **Still one hook, still one write.** #103 changes where the key is kept, not how many
- * implementations of the write there are: `EpisodeLine` and `FilmRow`
- * (`programme-note-episodes.tsx`) call this exactly as they did since #138 retired the
- * phone deck's own dominant card, and get back exactly what they did. Issue #228 adds a
- * third caller, `UpNextRow` (`up-next-row.tsx`) — the show page's own dedicated mark for
- * the one episode it is always showing, over the same store and the same key.
+ * implementations of the write there are: `EpisodeLine` (`programme-note-episodes.tsx`), the
+ * title page's main button (`title-actions.tsx`) and Tonight's film card (`film-mark.ts`) all
+ * call this, over the same store and the same key.
  *
  * `episodeId` is `null` for a film, exactly as `RecordWatchParams` already allows.
  * `episodeName` is left absent for a film for the same reason: `LostWrite.episode` is
  * optional precisely so the toast can name a title with no episode.
  *
- * `unwatch` is offered to every caller and drawn by one. `FilmRow` does not call it — a
+ * `unwatch` is offered to every caller and drawn by one. No film's mark calls it — a
  * film's unwatch is not #89's scope, which is the watched *episode* — and this makes no
  * decision about that; it offers the write, the row decides whether to draw a control.
  *
@@ -102,9 +100,9 @@ export function useWatchMark({
    */
   const [initial] = useState<WatchMarkSeed>(() => ({
     watched: initialWatched,
-    /* Defaulted from `initialWatched` rather than made required, so the callers that have
-       no count to give — the film row, the show page's own up-next row — keep seeding a
-       coherent view. Where a count matters, it is passed. */
+    /* Defaulted from `initialWatched` rather than made required, so a caller that has
+       no count to give — Tonight's film card (`film-mark.ts`) — keeps seeding a coherent
+       view. Where a count matters, it is passed. */
     watchTargets,
     watches: initialWatches ?? (initialWatched ? 1 : 0),
     phase: initialWatched ? "settled" : "unwatched",
@@ -140,8 +138,8 @@ export function useWatchMark({
      * remember to. Two callers are deliberately not reached the same way: `watch-menu.tsx`'s
      * *Rewatch* calls the store directly rather than through this hook, because it
      * is pressed from inside a menu that already offers *Undo* as one of its three choices;
-     * and `up-next-mark.ts`'s rail cards have carried their own six-second inline *Undo*
-     * since issue #220, which this must not duplicate on top of.
+     * and `up-next-mark.ts`'s card and rows draw their own inline *Undo* while a mark is held,
+     * which this must not duplicate on top of.
      */
     attempt: () =>
       watchMarks.mark(subject, naming, () => {
