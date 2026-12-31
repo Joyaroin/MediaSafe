@@ -4,9 +4,10 @@
  *
  * It holds the **database** read, on its way out. While `.holds/` has a hold for an account
  * and a tab, the first query carrying that account's id, made by a GET of that tab, is not
- * sent to Postgres until the hold ends. The session is read by its token, which no hold
- * names, so the page gets as far as its own reads and its loading screen is sent. A query
- * without the account's id is never held, so another account's read can't be.
+ * sent to Postgres until the hold ends. A query of the `user` table is let through: the
+ * session is read that way, and the layout waits for it, so holding it would hold back the
+ * loading screen too. A query without the account's id is never held, so another account's
+ * read can't be.
  *
  * The **cache** is in front of those reads, so while an account has a hold, its cache
  * lookups answer *nothing there* and the read goes on to the database.
@@ -86,6 +87,9 @@ function messages(state, chunk) {
   return whole;
 }
 
+/** In the text of the session's read of its user, and of Settings' read of the links. */
+const SESSION_READ = 'from "user" where';
+
 const write = net.Socket.prototype.write;
 const decoding = new WeakMap();
 /** The writes a held socket has been given since, in order. */
@@ -147,8 +151,11 @@ net.Socket.prototype.write = function (...args) {
   if (!request || request.method !== "GET" || request.held || sent.length === 0) {
     return write.apply(this, args);
   }
+  /* One frame carries a query's text and its values. */
   const hold = holds().find(
-    ({ userId, tab }) => tab === request.path && sent.some((message) => message.includes(userId)),
+    ({ userId, tab }) =>
+      tab === request.path &&
+      sent.some((message) => message.includes(userId) && !message.includes(SESSION_READ)),
   );
   if (!hold) return write.apply(this, args);
 
