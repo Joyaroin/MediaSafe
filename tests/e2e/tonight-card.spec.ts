@@ -24,6 +24,7 @@ import { seedFilm } from "./support/fixture-film";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
+import { fetchNoOtherTab } from "./support/tabs";
 
 /**
  * The pick's card (#768, spec #722 §3): its height, its names, its line, its colours, its
@@ -606,6 +607,7 @@ test("one picture file is asked for, never two, and a failed one leaves the titl
   await change(bare.libraryEntryId, { posterPath: null });
   const asked: string[] = [];
   let fails = false;
+  await fetchNoOtherTab(page, "/up-next");
   await page.unroute("https://image.tmdb.org/**");
   await page.route("https://image.tmdb.org/**", (route) => {
     asked.push(new URL(route.request().url()).pathname);
@@ -697,8 +699,10 @@ const POSTER = {
   body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="#c33"/></svg>',
 };
 
-/** TMDB's pictures, by file: each is answered, fails or waits, and every path is noted. */
+/** TMDB's pictures, by file: each is answered, fails or waits, and every path is noted. They
+ *  are Tonight's alone: no other tab is fetched ahead, with the posters it would bring. */
 async function standInPictures(page: Page) {
+  await fetchNoOtherTab(page, "/up-next");
   const asked: string[] = [];
   const failing = new Set<string>();
   const holds = new Map<string, Promise<void>>();

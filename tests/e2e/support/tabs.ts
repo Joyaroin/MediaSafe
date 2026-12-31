@@ -149,6 +149,19 @@ export async function holdTabs(page: Page) {
 }
 
 /**
+ * Keeps every tab but this one from being fetched ahead, so that nothing another screen brings
+ * with it is asked for. The requests are refused rather than left waiting, or the page would
+ * never go `networkidle`.
+ */
+export async function fetchNoOtherTab(page: Page, own: Tab) {
+  const requests = await holdTabs(page);
+  for (const href of TABS) {
+    if (href === own) requests.release(href);
+    else requests.drop(href);
+  }
+}
+
+/**
  * Six minutes on, so that no tab has a copy, with the page's clock stopped and every request
  * held from here. Those still waiting get no answer first, so that none of them is taken for the
  * next press's. No screen may be waiting for one of them: it would load the page again.
