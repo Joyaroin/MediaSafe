@@ -143,8 +143,12 @@ async function holdWrites(page: Page) {
 
 const mark = (page: Page, show: SeededTitle) =>
   rowOf(page, show).getByRole("button", { name: /^Mark .* watched$/ });
-const undo = (page: Page, show: SeededTitle) =>
-  rowOf(page, show).getByRole("button", { name: /^Undo marking/ });
+/** The shared message's *Undo*, once a save lands. */
+const undo = (page: Page) =>
+  page.locator("[data-undo-bar]").getByRole("button", { name: /^Undo marking/ });
+/** The tick a row holds on. */
+const heldTick = (page: Page, show: SeededTitle) =>
+  rowOf(page, show).locator('[role="img"][data-row-action]');
 
 test("the bar, the count and the length through a save that is slow and then lands", async ({
   page,
@@ -161,7 +165,7 @@ test("the bar, the count and the length through a save that is slow and then lan
   const writes = await holdWrites(page);
   await mark(page, show).click();
   // Held, and not yet saved: the bar has moved, the line is still the episode just marked.
-  await expect(undo(page, show)).toBeVisible();
+  await expect(heldTick(page, show)).toBeVisible();
   await expectSeason(page, show, 3, 6);
   await expect(row).toContainText("S1 E3 · Fixture Episode 3 · 33 min");
 
@@ -212,7 +216,7 @@ for (const ending of ["land", "lose"] as const) {
     await expectSeason(page, show, 3, 6);
     await writes.land();
 
-    await undo(page, show).click();
+    await undo(page).click();
     await expectSeason(page, show, 2, 6);
     await writes[ending]();
     await expectSeason(page, show, lands ? 2 : 3, 6);

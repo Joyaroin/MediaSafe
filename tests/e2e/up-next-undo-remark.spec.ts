@@ -55,7 +55,7 @@ test("marking again straight after an Undo records the episode the check names",
   const episode2 = card(page).getByRole("button", { name: /^Mark .*, Season 1, Episode 2 — / });
 
   await episode2.click();
-  await card(page).getByRole("button", { name: /^Undo marking/ }).click();
+  await page.locator("[data-undo-bar]").getByRole("button", { name: /^Undo marking/ }).click();
   await expect(episode2).toBeVisible();
   await episode2.click();
 

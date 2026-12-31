@@ -4,7 +4,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { HOLD_MS } from "@/app/(signed-in)/up-next/up-next-card";
-import { UNDO_WINDOW_MS } from "@/app/(signed-in)/up-next/up-next-mark";
 
 /**
  * Charcoal 13, issue #407 — *Nothing teleports* (handoff §11.1, §11.2, §11.4).
@@ -67,24 +66,16 @@ describe("the two new tokens (handoff §11.1)", () => {
 });
 
 describe("motion changes what is drawn, never when a write is sent", () => {
-  it("leaves the mark hold at 1200ms and the Undo window at 6000ms", () => {
+  /* The message's six seconds are played out in `tests/action-toast.test.ts`. */
+  it("leaves the mark hold at 1200ms", () => {
     expect(HOLD_MS).toBe(1_200);
-    expect(UNDO_WINDOW_MS).toBe(6_000);
-  });
-
-  it("drains the Undo ring for the hold itself, not a second copy of it", () => {
-    // Undo is on screen for the hold, so the ring is `HOLD_MS`, handed down — never typed.
-    expect(CARD).toMatch(/shownMs = HOLD_MS/);
-    expect(CARD).toMatch(/"--undo-shown": `\$\{shownMs\}ms`/);
-    expect(block("@utility undo-ring")).toContain("var(--undo-shown)");
-    expect(block("@utility undo-ring")).toContain("linear");
   });
 
   it("adds no write path: the rows and the featured episode still press the store's mark", () => {
     for (const source of [FEATURED, ROW]) {
       expect(source).not.toMatch(/markFromCard|watchMarks\.mark|fetch\(/);
     }
-    expect(FILM_MARK).toMatch(/holdOverWhile\(attempt\(\)\)/);
+    expect(FILM_MARK).toMatch(/markFilmFromCard\(watchMarks, film\)/);
   });
 });
 
@@ -140,9 +131,8 @@ describe("the moments (handoff §11.2)", () => {
     expect(rule).toContain("font-style: normal");
   });
 
-  it("draws the row's tick, rings it while Undo is offered, and rewinds it on a lost write", () => {
+  it("draws the row's tick, and rewinds it on a lost write", () => {
     expect(CARD).toMatch(/<DrawnTick\b/);
-    expect(CARD).toMatch(/onUndo === null \? null : <UndoRing/);
     expect(ROW).toMatch(/lost\s*\?\s*`\$\{RECORDING_GLYPH\} tick-rewind`/);
   });
 
@@ -183,10 +173,6 @@ describe("every new moment has its still version", () => {
 
   it("draws no tick: it is whole at once", () => {
     expect(reduced).toMatch(/\.tick-draw path\s*\{\s*animation:\s*none;/);
-  });
-
-  it("drops the Undo ring entirely, and Undo stays", () => {
-    expect(reduced).toMatch(/\.undo-ring\s*\{\s*display:\s*none;/);
   });
 
   it("sends no poster under reduced motion — the row just disappears", () => {

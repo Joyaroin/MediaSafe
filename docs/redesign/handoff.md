@@ -21,8 +21,11 @@ of it is there.
   films' rows and the *Not started* group and its *See all*.
 - **A row:** at least 92px, a 48px poster, the episode's length on its line, and one bar with
   "1 of 10" for the season in place of the count.
-- **Still to come from the spec:** the time choice, *Not tonight*, Undo's place, where to watch, the
-  next dates, and on Coming up the calendar buttons.
+- **Undo:** a mark on the card or a row offers it in the app's shared message, once the save lands,
+  and never over the pick's buttons (spec section 8). The ring round the tick and `HeldControl`'s
+  *Undo* on the card and in the row, which section 11.2 describes, are gone.
+- **Still to come from the spec:** the time choice, *Not tonight*, where to watch, the next dates, and
+  on Coming up the calendar buttons.
 
 ## Replaced by #706
 
@@ -119,8 +122,6 @@ No note above covers these. Where they and the sections below differ, the app is
   (`errors/recovery-buttons.ts`).
 - **Accent names:** `RECORDS_A_WATCH` and `LIVE_EDGE_OF_THE_RECORD` are gone.
   `app/accent-meaning.ts` has `THE_BUTTON_REGISTER`, `HOW_FAR_YOU_ARE` and `WHERE_YOU_ARE`.
-- **Undo on Tonight** shows only during the 1200ms mark hold, not for the Undo window
-  (`up-next/tonight-featured.tsx`, `up-next/up-next-episode-row.tsx`).
 - **Settings:** the *Data* group also has the *Last watched* link (`settings/page.tsx`).
 - **You** also has *Shows* and *Films* rails (`you/you-surface.tsx`), and shows the account's picture
   in place of the initials when there is one (`you/you-hero.tsx`).

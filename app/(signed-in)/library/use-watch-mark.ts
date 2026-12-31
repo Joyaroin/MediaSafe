@@ -56,7 +56,6 @@ export function useWatchMark({
   episodeName,
   onRecorded,
   also,
-  inlineUndo = false,
 }: {
   readonly initialWatched: boolean;
   /** How many watches the server read found. Absent where the surface does not draw a
@@ -75,12 +74,6 @@ export function useWatchMark({
    * raises the toast with Undo alone.
    */
   readonly also?: () => ActionOffer["also"];
-  /**
-   * The surface draws its own *Undo* beside the mark — Up next's film card, which holds
-   * after a mark the way the episode cards do (`up-next-card.tsx`) — so no toast is
-   * raised: the same offer twice, in two places, is one too many.
-   */
-  readonly inlineUndo?: boolean;
 }) {
   const subject = useMemo<WatchSubject>(
     () => ({ libraryEntryId, episodeId }),
@@ -135,17 +128,16 @@ export function useWatchMark({
      * The checkmark. `watchMarks.mark` asks for a press as each attempt starts, *Try again*
      * included — this is the one hook every checkmark goes through, so raising the action
      * toast here (issue #307) reaches every fresh mark without a fourth caller having to
-     * remember to. Two callers are deliberately not reached the same way: `watch-menu.tsx`'s
-     * *Rewatch* calls the store directly rather than through this hook, because it
-     * is pressed from inside a menu that already offers *Undo* as one of its three choices;
-     * and `up-next-mark.ts`'s card and rows draw their own inline *Undo* while a mark is held,
-     * which this must not duplicate on top of.
+     * remember to. `watch-menu.tsx`'s *Rewatch* calls the store directly rather than through
+     * this hook, because it is pressed from inside a menu that already offers *Undo* as one
+     * of its three choices. Tonight's ticks call the store from `up-next-mark.ts` and
+     * `film-mark.ts`, which raise the same message.
      */
     attempt: () =>
       watchMarks.mark(subject, naming, () => {
-        const press = inlineUndo ? null : actionToasts.begin();
+        const press = actionToasts.begin();
         return () => {
-          press?.show({
+          press.show({
             title: titleName,
             episode: episodeName,
             undo: () => void watchMarks.undo(subject, naming),
@@ -157,8 +149,6 @@ export function useWatchMark({
         };
       }),
     unwatch: () => watchMarks.unwatch(subject, naming),
-    /** Take back the newest watch the store shows at the press. */
-    undo: () => watchMarks.undo(subject, naming),
     settle: () => watchMarks.settle(subject),
   };
 }

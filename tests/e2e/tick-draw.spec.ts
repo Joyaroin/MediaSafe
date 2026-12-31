@@ -144,8 +144,9 @@ async function pressAndSend(page: Page, button: Locator) {
  * only after the mark's, and a page left before then never sends it, so the next test would find
  * the episode still marked.
  */
-async function undoAndSave(page: Page, scope: Locator) {
-  const undo = await pressAndSend(page, scope.getByRole("button", { name: /^Undo marking/ }));
+async function undoAndSave(page: Page) {
+  const bar = page.locator("[data-undo-bar]");
+  const undo = await pressAndSend(page, bar.getByRole("button", { name: /^Undo marking/ }));
   expect((await undo.response())!.ok()).toBe(true);
 }
 
@@ -209,7 +210,7 @@ for (const [name, { scope, mark }] of Object.entries(tonight)) {
     await pressAndSend(page, mark(page));
     await expectPartDrawn(scope(page).locator(".tick-draw path"));
 
-    await undoAndSave(page, scope(page));
+    await undoAndSave(page);
     await expect(mark(page)).toBeVisible();
     await expect(scope(page).locator(".tick-draw")).toHaveCount(0);
   });
@@ -225,7 +226,7 @@ for (const [name, { scope, mark }] of Object.entries(tonight)) {
     expect(await offset(stroke)).toBe(0);
     expect(await stroke.evaluate((element) => element.getAnimations().length)).toBe(0);
 
-    await undoAndSave(page, scope(page));
+    await undoAndSave(page);
     await expect(mark(page)).toBeVisible();
   });
 }

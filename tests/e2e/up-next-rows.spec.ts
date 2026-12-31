@@ -211,44 +211,8 @@ const placesOf = (page: Page) =>
     };
     const rows = [...list.querySelectorAll("li")];
     const long = rows.find((row) => row.textContent!.includes(name))!;
-    return { rows: rows.map(box), tick: box(long.querySelector("svg:not(.undo-ring)")!) };
+    return { rows: rows.map(box), tick: box(long.querySelector("[data-row-action] svg")!) };
   }, LONG);
-
-/** *Undo* on the held row: a `44px` target inside the row, off the length and off the tick. */
-async function expectUndoClear(page: Page, where: string) {
-  const drawn = await rowOf(page, LONG).evaluate((row) => {
-    const undo = [...row.querySelectorAll("button")].find((one) => one.textContent === "Undo")!;
-    const own = row.getBoundingClientRect();
-    const target = undo.getBoundingClientRect();
-    const face = undo.firstElementChild!.getBoundingClientRect();
-    const tick = row.querySelector(".undo-ring")!.closest("[aria-hidden]:not(svg)")!;
-    const words = document.createRange();
-    words.selectNodeContents(row.querySelector("[data-row-length]")!);
-    const over = (one: DOMRect, other: DOMRect) =>
-      one.left < other.right - 0.5 &&
-      other.left < one.right - 0.5 &&
-      one.top < other.bottom - 0.5 &&
-      other.top < one.bottom - 0.5;
-    return {
-      width: Math.min(target.right, own.right) - Math.max(target.left, own.left),
-      height: Math.min(target.bottom, own.bottom) - Math.max(target.top, own.top),
-      faceInside: face.top >= own.top && face.bottom <= own.bottom && face.left >= own.left,
-      overLength: [...words.getClientRects()].some((line) => over(face, line)),
-      overTick: over(target, tick.getBoundingClientRect()),
-      pressed: undo.contains(
-        document.elementFromPoint(face.x + face.width / 2, face.y + face.height / 2),
-      ),
-    };
-  });
-  expect(drawn.width, `${where}: Undo's target`).toBeGreaterThanOrEqual(44);
-  expect(drawn.height, `${where}: Undo's target`).toBeGreaterThanOrEqual(44);
-  expect(drawn, where).toMatchObject({
-    faceInside: true,
-    overLength: false,
-    overTick: false,
-    pressed: true,
-  });
-}
 
 for (const font of [16, 20, 24, 32]) {
   test(`a long name is cut, the length is whole and a hold moves nothing, at a ${font}px font`, async ({
@@ -270,9 +234,8 @@ for (const font of [16, 20, 24, 32]) {
       await risen(page);
       const before = await placesOf(page);
       await mark.click();
-      await expect(rowOf(page, LONG).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
+      await expect(rowOf(page, LONG).locator('[role="img"][data-row-action]')).toBeVisible();
       await expectLengthWhole(page, `${width} wide, held`);
-      await expectUndoClear(page, `${width} wide, held`);
       expect(await placesOf(page), `${width} wide, held`).toEqual(before);
     }
   });
@@ -313,13 +276,14 @@ for (const [index, [font, width]] of (
     const at = (await tick.boundingBox())!;
     const press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
 
+    const held = row.locator('[role="img"][data-row-action]');
     await press();
-    await expect(row.getByRole("button", { name: /^Undo marking/ })).toBeVisible();
+    await expect(held).toBeVisible();
     await page.waitForTimeout(250);
     await press();
 
     // The hold is over and everything the presses sent is answered.
-    await expect(row.getByRole("button", { name: /^Undo marking/ })).toHaveCount(0);
+    await expect(held).toHaveCount(0);
     await page.waitForTimeout(500);
     await expect.poll(() => asked > 0 && ended === asked).toBe(true);
     await page.reload();

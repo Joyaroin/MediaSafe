@@ -1,0 +1,127 @@
+import { undoPlace, type Box } from "./undo-place";
+
+/**
+ * Stands the *Undo* message where `undoPlace` says (issue #770): as it appears, and again
+ * when the screen changes under it. Otherwise it stays, so it never jumps while a reader
+ * aims at it. A scroll is not a change of screen.
+ *
+ * What it measures, by what each is found by: the pick's row of buttons
+ * (`tonight-featured.tsx`), the offline message (`errors/offline-banner.tsx`) and the failed
+ * saves (`errors/write-failure-toast.tsx`), which share the message's stack.
+ */
+export function keepOffThePick(bar: HTMLElement): () => void {
+  const stack = bar.parentElement!;
+  const savesList = () => stack.querySelector<HTMLElement>('[aria-label="Failed saves"]');
+
+  function place(): void {
+    const list = savesList();
+    const scrolled = list?.scrollTop ?? 0;
+    /* Back to its shared place, to be measured there. */
+    delete bar.dataset.at;
+    for (const name of ["position", "top", "left", "width", "max-height", "margin"]) {
+      bar.style.removeProperty(name);
+    }
+    stack.style.removeProperty("max-height");
+
+    const row = pickRow();
+    const offline = offlineHeight();
+    const answer = undoPlace({
+      message: bar.getBoundingClientRect(),
+      buttons: row && laidOut(row),
+      offline: offline === 0 ? null : { top: 0, left: 0, width: window.innerWidth, height: offline },
+      saves: list && list.getBoundingClientRect(),
+      screen: { width: window.innerWidth, height: window.innerHeight },
+    });
+
+    if (answer.at === "top") {
+      const { top, left, width, height } = answer.box;
+      bar.dataset.at = "top";
+      Object.assign(bar.style, {
+        position: "fixed",
+        top: `${top}px`,
+        left: `${left}px`,
+        width: `${width}px`,
+        maxHeight: `${height}px`,
+        margin: "0",
+      });
+      /* The failed saves stay at the foot, in the room the message leaves them. */
+      roomTo(answer.savesFrom);
+    } else if (answer.from !== undefined) {
+      roomTo(answer.from);
+    }
+    if (list) list.scrollTop = scrolled;
+  }
+
+  /** The stack is anchored at its foot, so this is how high its top may be. */
+  function roomTo(top: number): void {
+    stack.style.maxHeight = `${Math.max(0, stack.getBoundingClientRect().bottom - top)}px`;
+  }
+
+  /* What says the screen changed: the row, or where it is in the page, the offline message
+     and the window. */
+  function screenNow(): readonly unknown[] {
+    const row = pickRow();
+    const box = row && laidOut(row);
+    return [
+      row,
+      box && box.top + window.scrollY,
+      box?.left,
+      box?.width,
+      offlineHeight(),
+      window.innerWidth,
+      window.innerHeight,
+    ];
+  }
+
+  const savesHigh = () => savesList()?.offsetHeight ?? 0;
+  place();
+  let screen = screenNow();
+  let saves = savesHigh();
+
+  function look(): void {
+    const next = screenNow();
+    const changed = next.some((value, at) => value !== screen[at]);
+    /* Failed saves push the shared place up and let it down. At the top they don't move it. */
+    const pushed = savesHigh() !== saves && bar.dataset.at === undefined;
+    screen = next;
+    if (changed || pushed) place();
+    saves = savesHigh();
+  }
+
+  const changes = new MutationObserver(look);
+  changes.observe(document.body, { childList: true, subtree: true });
+  /* The offline message stays in the page while it fades out, and leaves with no change to
+     the document: its size is what says so. */
+  const sizes = new ResizeObserver(look);
+  const banner = document.querySelector("[data-offline-banner]");
+  if (banner) sizes.observe(banner);
+  window.addEventListener("resize", look);
+
+  return () => {
+    changes.disconnect();
+    sizes.disconnect();
+    window.removeEventListener("resize", look);
+    stack.style.removeProperty("max-height");
+  };
+}
+
+/** The pick's row on this screen. A tossed card's copy is not one (`card-toss.ts`). */
+function pickRow(): HTMLElement | null {
+  const rows = document.querySelectorAll<HTMLElement>("[data-pick-actions]");
+  return [...rows].find((row) => row.offsetHeight > 0) ?? null;
+}
+
+function offlineHeight(): number {
+  return document.querySelector<HTMLElement>("[data-offline-banner]")?.offsetHeight ?? 0;
+}
+
+/** Where an element is in the window without its transforms: a card rises as it arrives. */
+function laidOut(element: HTMLElement): Box {
+  let top = -window.scrollY;
+  let left = -window.scrollX;
+  for (let at = element as HTMLElement | null; at; at = at.offsetParent as HTMLElement | null) {
+    top += at.offsetTop + (at === element ? 0 : at.clientTop);
+    left += at.offsetLeft + (at === element ? 0 : at.clientLeft);
+  }
+  return { top, left, width: element.offsetWidth, height: element.offsetHeight };
+}

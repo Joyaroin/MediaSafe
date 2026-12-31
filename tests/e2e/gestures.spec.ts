@@ -88,7 +88,7 @@ test.describe("swipe a row to mark", () => {
     await page.mouse.up();
 
     await expect(target.getByRole("button", { name: markRow(swiped, 2) })).toBeVisible();
-    await expect(target.getByRole("button", { name: /^Undo marking/ })).toHaveCount(0);
+    await expect(page.locator("[data-undo-bar]")).toHaveCount(0);
     // The claimed drag's click is swallowed: the row's link did not navigate.
     await expect(page).toHaveURL(/\/up-next$/);
   });
@@ -100,7 +100,7 @@ test.describe("swipe a row to mark", () => {
     await page.mouse.up();
 
     await expect(target.getByRole("button", { name: markRow(swiped, 2) })).toBeVisible();
-    await expect(target.getByRole("button", { name: /^Undo marking/ })).toHaveCount(0);
+    await expect(page.locator("[data-undo-bar]")).toHaveCount(0);
   });
 
   test("a press inside the back-gesture edge is left alone", async ({ page }) => {
@@ -114,7 +114,7 @@ test.describe("swipe a row to mark", () => {
     await page.mouse.move(150, box.y + box.height / 2, { steps: 12 });
     await page.mouse.up();
 
-    await expect(target.getByRole("button", { name: /^Undo marking/ })).toHaveCount(0);
+    await expect(page.locator("[data-undo-bar]")).toHaveCount(0);
   });
 
   test("past 40px the tick fills, and letting go records the episode", async ({ page }) => {
@@ -129,10 +129,13 @@ test.describe("swipe a row to mark", () => {
     const marked = page.waitForResponse((response) => isAction(response.request()));
     await page.mouse.up();
 
-    // From here it is the mark from a row: the hold, the ring and Undo.
-    await expect(target.getByRole("button", { name: /^Undo marking/ })).toBeVisible();
+    // From here it is the mark from a row: the hold, and Undo in the shared message.
+    await expect(
+      page.locator("[data-undo-bar]").getByRole("button", { name: /^Undo marking/ }),
+    ).toBeVisible();
     await expect(page).toHaveURL(/\/up-next$/);
-    await expect(target.getByRole("button", { name: markRow(swiped, 3) })).toBeVisible();
+    /* In its row, or on the card: once the save lands the show just watched is the pick. */
+    await expect(page.getByRole("button", { name: markRow(swiped, 3) })).toBeVisible();
 
     await marked;
     await page.reload();

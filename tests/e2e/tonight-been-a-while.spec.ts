@@ -280,7 +280,7 @@ test("closing it during a hold loses no mark and freezes nothing, a lost save to
 
   /* The screen still moves: a Keep watching row finishes and leaves. */
   await tick(page, recent[1]).click();
-  await expect(keepWatching(page).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
+  await expect(keepWatching(page).locator('[role="img"][data-row-action]')).toBeVisible();
   await leaves(page, recent[1]);
 
   /* Both marks land, and a reload agrees. Writes go one at a time, so each is let through as

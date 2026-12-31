@@ -44,6 +44,7 @@ export function OfflineBanner() {
       // and it must not interrupt whatever a screen reader is in the middle of.
       role="status"
       aria-live="polite"
+      data-offline-banner=""
       data-open={state === "online" ? undefined : "true"}
       className="offline-banner-transition code-line sticky top-0 z-50 w-full bg-text px-4 py-2 text-center text-ground"
     >
