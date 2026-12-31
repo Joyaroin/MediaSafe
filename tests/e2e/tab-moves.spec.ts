@@ -622,3 +622,52 @@ test("a failed fetch ahead is shown on the tab until Try again", async ({
   await expect(page.getByRole("heading", { name: "This did not load" })).toHaveCount(0);
   await expect(page.getByRole("main").getByText("River House", { exact: true }).first()).toBeVisible();
 });
+
+test.describe("on a phone in Toronto", () => {
+  test.use({ timezoneId: "America/Toronto" });
+
+  test("a ready copy of Tonight picks up what was put away until 05:00", async ({
+    page, context,
+  }) => {
+    const session = await seedFixtureSession();
+    await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name: "River House" });
+    await context.addCookies(toStorageState(session).cookies as never);
+    await page.setViewportSize(PHONE);
+    await standInForPictures(page);
+    await standInForWhereToWatch(page, () => NOWHERE);
+    const morning = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 0, 15, 10));
+    await page.clock.setFixedTime(new Date(+morning - 60_000));
+
+    await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+    await atRest(page, "/up-next");
+    const pick = page.locator("[data-featured]").getByRole("link", { name: /River House/ });
+    await expect(pick).toBeVisible();
+    await page.getByRole("button", { name: "Not tonight", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "That's everything for tonight" })).toBeVisible();
+
+    let tonightReads = 0;
+    const copy = page.waitForRequest((request) =>
+      new URL(request.url()).pathname === "/up-next" &&
+      request.headers().rsc === "1" && !request.headers()["next-router-prefetch"],
+    );
+    page.on("request", (request) => {
+      if (pageRequest(request) && !request.headers()["next-router-prefetch"] &&
+          new URL(request.url()).pathname === "/up-next") tonightReads += 1;
+    });
+    // A fresh document fetches Tonight ahead while the title is still put away.
+    await page.goto("/library", { waitUntil: "domcontentloaded" });
+    await atRest(page, "/library");
+    await page.waitForFunction((url) =>
+      performance.getEntriesByName(url, "resource").length > 0,
+      (await copy).url(),
+    );
+    const before = tonightReads;
+    expect(before).toBeGreaterThan(0);
+
+    await page.clock.setFixedTime(morning);
+    await tab(page, "/up-next").click();
+    await atRest(page, "/up-next");
+    await expect(pick).toBeVisible();
+    expect(tonightReads).toBe(before);
+  });
+});

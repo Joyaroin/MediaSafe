@@ -84,7 +84,8 @@
 - **Tab moves at random.** `tests/e2e/tab-moves.spec.ts` checks the address, visible screen,
   coral icon and `aria-current` through overlapping tab presses, a watch, browser Back and
   reload. Run a single order with `-g 'seed 835'`. The ready-tab sweep waits for each full
-  fetch before pressing the tabs on both bars.
+  fetch before pressing the tabs on both bars. Set `TAB_MOVES_SHEET` to an external directory
+  to save Chromium frames for a ready press, a slow read and two quick presses.
 - **TMDB's live facts in a browser.** The server asks TMDB for a title page's synopsis, cast and
   watch providers, so a browser route never sees the request. `playwright.config.ts` preloads
   `tests/e2e/support/fake-tmdb.mjs` into the server it starts, and `slow-read.mjs` above. It answers where to watch for
