@@ -61,7 +61,7 @@ export async function answerFor(
   const { pathname } = new URL(request.url);
 
   if (request.method === "GET") {
-    // A browser says `document` when it is opening a page. One that says nothing is let through.
+    // A browser says `document` when it is opening a page. Without the header it is let through.
     const dest = request.headers.get("sec-fetch-dest");
     return GETS.has(pathname) && (dest === null || dest === "document") ? "yes" : 404;
   }
