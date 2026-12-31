@@ -10,12 +10,14 @@
  * read can't be.
  *
  * The **cache** is in front of those reads, so while an account has a hold, its cache
- * lookups answer *nothing there* and the read goes on to the database.
+ * lookups answer *nothing there* and the read goes on to the database. What it stores
+ * meanwhile is never found again.
  *
  * Both are done at the socket (`net.Socket#write`): the app's database client is bundled
  * into the server's chunks, where no preload reaches it.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -110,17 +112,17 @@ function wait(socket, file) {
   setTimeout(look, 20);
 }
 
-/** A cache lookup that names an account with a hold finds nothing. */
+/** A cache command that names an account with a hold is about an entry of its own: a lookup
+ *  finds nothing, and what a store puts there no lookup finds. */
 function missing(chunk) {
   const on = holds();
   if (on.length === 0) return chunk;
   const text = chunk.toString("latin1");
   if (!on.some(({ userId }) => text.includes(userId))) return chunk;
   // The same length, so the command's own counts still hold.
-  const other = text.replaceAll("ordered:entry:", "ordered:ontry:");
-  return typeof chunk === "string"
-    ? Buffer.from(other, "latin1").toString("utf8")
-    : Buffer.from(other, "latin1");
+  const other = text.replaceAll("ordered:entry:", `ordered:${randomUUID().slice(0, 5)}:`);
+  // A string is left one: as latin1 its letters past ASCII would be other bytes.
+  return typeof chunk === "string" ? other : Buffer.from(other, "latin1");
 }
 
 net.Socket.prototype.write = function (...args) {

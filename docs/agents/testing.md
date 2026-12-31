@@ -90,7 +90,9 @@
   `tests/e2e/support/fake-tmdb.mjs` into the server it starts, and `slow-read.mjs` above. It answers where to watch for
   every film and show, and everything about one whose id is 1,900,000,000 or more, and passes
   every other request on. So a real title in a test keeps its name, synopsis and cast from TMDB,
-  and is streamed nowhere. A server started by hand, which Playwright then reuses, needs both, as
+  and is streamed nowhere. The app caches that *nowhere* for 6 hours for the account that asked, so
+  a local server on the same Valkey and `VALKEY_CACHE_PREFIX` can show it a real title as not
+  streaming. A server started by hand, which Playwright then reuses, needs both, as
   `playwright.config.ts` writes its `NODE_OPTIONS`, or tests that depend on either fail.
   - **It answers** the details (name, year, synopsis, genres, poster and wide picture), the
     credits, and where to watch with services, rent and buy. It has no episodes.

@@ -410,7 +410,8 @@ describe("how long a body may be", () => {
     expect(await ask(request)).toBe(400);
     await settled();
     expect(sent).toBe(64);
-    expect(kept() - before).toBeLessThan(8);
+    // One collection may leave some of what nothing holds, so it is read until it settles.
+    await expect.poll(() => kept() - before, { timeout: 4_000 }).toBeLessThan(8);
     expect(request.bodyUsed).toBe(true);
   });
 
