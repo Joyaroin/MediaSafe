@@ -183,6 +183,10 @@
   Chromium and WebKit, and holds where the keyboard goes. With `UNDO_SHEET` set to an external
   directory, it saves the message in each of its places there, at 390 and 1280 wide, light and
   dark.
+- **The message's look.** `tests/e2e/undo-message.spec.ts` raises every kind of message and
+  measures it: its words and poster, both buttons at four widths, a press while it slides, and
+  its motion. With `MESSAGE_SHEET` set to an external directory, it saves every kind there, in
+  WebKit at 390 by 844 and by 664 and in Chromium at 1360, light and dark.
 - **Not tonight.** `tests/tonight-put-away.test.ts` passes an explicit clock and zone through
   midnight, 05:00 and both clock changes. `tests/e2e/tonight-put-away.spec.ts` covers the first
   HTML, two tabs, an open page crossing 05:00, cookie refusal and focus. With `PUT_AWAY_SHEET`
