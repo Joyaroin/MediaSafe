@@ -8,7 +8,7 @@ import { SECONDARY_BUTTON } from "@/app/buttons";
 import { IN_FLIGHT, NOT_YET_ARMED } from "@/errors/recovery-buttons";
 import { referenceFor } from "@/errors/reference";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
-import { authClient } from "@/lib/auth-client";
+import { askAuth } from "@/lib/auth-client";
 import { SETTING, SETTING_LABEL } from "./settings-group";
 
 /**
@@ -74,6 +74,7 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
   const [inFlight, setInFlight] = useState(false);
   const raised = useRef<WriteFailureHandle | null>(null);
   const latest = useRef<string | null>(null);
+  const running = useRef(false);
 
   const trimmed = value.trim();
   const disabled = inFlight || trimmed.length === 0 || trimmed === committed;
@@ -87,9 +88,13 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
   // A declaration, not a `useCallback`: handed to the toast as `retry`, and a `const`
   // cannot be referenced inside its own initialiser.
   async function attempt(nextName: string): Promise<void> {
+    // The message's *Try again* stays pressable while a save runs.
+    if (running.current) return;
+    running.current = true;
     setInFlight(true);
 
     const outcome = await write(nextName);
+    running.current = false;
 
     if (outcome.ok) {
       raised.current?.resolve();
@@ -153,7 +158,7 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
 async function write(
   nextName: string,
 ): Promise<{ ok: true } | { ok: false; reference: string | null }> {
-  const { error } = await authClient.updateUser({ name: nextName });
+  const { error } = await askAuth((client) => client.updateUser({ name: nextName }));
 
   if (error) {
     return {
