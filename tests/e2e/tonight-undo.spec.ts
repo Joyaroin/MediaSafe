@@ -173,19 +173,26 @@ const CLEAR = {
   coversBanner: false,
 };
 
-/** Resizes the one page through `sizes` with `count` failed saves, and holds each to the rule. */
+/** Holds the message to the rule as the page stands, and says where it is. */
+async function clearNow(page: Page, when: string) {
+  await expect(async () => {
+    expect(await drawn(page), when).toMatchObject(CLEAR);
+  }).toPass({ timeout: 15_000 });
+  const now = await drawn(page);
+  if (now.at === "top") expect(now.top).toBeCloseTo(12, 0);
+  return now.at;
+}
+
+/**
+ * Resizes the one page through `sizes` with `count` failed saves, and holds each to the rule.
+ * A resize works the place out again, whatever came before it: what else must do so has a test
+ * below that never resizes.
+ */
 async function expectClear(page: Page, sizes: readonly Size[], count: number, when: string) {
   const places: string[] = [];
   for (const size of sizes) {
     await page.setViewportSize(size);
-    await expect(async () => {
-      expect(await drawn(page), `${when}, ${size.width}×${size.height}, ${count} saves`).toMatchObject(
-        CLEAR,
-      );
-    }).toPass({ timeout: 15_000 });
-    const now = await drawn(page);
-    places.push(now.at);
-    if (now.at === "top") expect(now.top).toBeCloseTo(12, 0);
+    places.push(await clearNow(page, `${when}, ${size.width}×${size.height}, ${count} saves`));
   }
   return places;
 }
@@ -307,6 +314,94 @@ test("in WebKit, Undo is clear of the pick's buttons at both phone sizes", async
   } finally {
     await browser.close();
   }
+});
+
+/* A phone where the shared place, with no failed saves, is over the pick's buttons, and one
+   where it is just under them. */
+const OVER: Size = { width: 390, height: 664 };
+const UNDER: Size = { width: 390, height: 844 };
+
+test("with no resize, dismissing failed saves never lets Undo down onto the pick's buttons", async ({
+  page,
+  context,
+}) => {
+  const [, ...rows] = await signIn(context, Array.from({ length: 7 }, () => ({ episodes: 4 })));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize(OVER);
+  await openStopped(page);
+  await loseSaves(page, rows.slice(0, 5));
+  await markCard(page).press("Enter");
+  await expect(bar(page)).toHaveCount(1);
+  /* The setup: the failed saves hold it over the buttons, in its shared place. */
+  expect(await clearNow(page, "5 saves")).toBe("shared");
+
+  for (const count of [4, 3, 2, 1, 0]) {
+    await dismissTo(page, count);
+    const at = await clearNow(page, `dismissed to ${count}`);
+    if (count === 0) expect(at).toBe("top");
+  }
+});
+
+test("with no resize, a message carried over to Tonight is clear of the pick's buttons", async ({
+  page,
+  context,
+}) => {
+  const [, show] = await signIn(context, [{ episodes: 4 }, { episodes: 4 }]);
+  await page.setViewportSize(OVER);
+  await openStopped(page, `/titles/${show.libraryEntryId}`);
+  await page
+    .getByRole("button", { name: /^Mark Season 1, Episode 2 — .* watched$/ })
+    .first()
+    .press("Enter");
+  await expect(bar(page)).toContainText(show.titleName);
+  expect((await drawn(page)).at).toBe("shared");
+
+  await backToTonight(page);
+  expect(await clearNow(page, "carried over")).toBe("top");
+});
+
+test("with no resize, the pick's buttons moving down the page send Undo to the top", async ({
+  page,
+  context,
+}) => {
+  await signIn(context, [{ episodes: 4 }, { episodes: 4 }]);
+  await page.setViewportSize(UNDER);
+  await openStopped(page);
+  await markCard(page).press("Enter");
+  await expect(bar(page)).toHaveCount(1);
+  expect(await clearNow(page, "before")).toBe("shared");
+
+  /* Something taller above the card. */
+  await featured(page).evaluate((card) => {
+    const above = document.createElement("div");
+    above.style.height = "48px";
+    card.before(above);
+  });
+  expect(await clearNow(page, "moved down")).toBe("top");
+});
+
+test("a window that only gets shorter, as when a browser's bar shows, sends Undo to the top", async ({
+  page,
+  context,
+}) => {
+  await signIn(context, [{ episodes: 4 }, { episodes: 4 }]);
+  await page.setViewportSize(UNDER);
+  await openStopped(page);
+  await markCard(page).press("Enter");
+  await expect(bar(page)).toHaveCount(1);
+  expect(await clearNow(page, "before")).toBe("shared");
+  /* Where the row is in the page: the card has its full height at both sizes, so the window's
+     height is all that changes. */
+  const row = () =>
+    page
+      .locator("[data-pick-actions]")
+      .filter({ visible: true })
+      .evaluate((one) => one.getBoundingClientRect().top + window.scrollY);
+  const before = await row();
+
+  await page.setViewportSize({ width: UNDER.width, height: 800 });
+  expect(await clearNow(page, "shorter")).toBe("top");
+  expect(await row()).toBe(before);
 });
 
 test("the message goes under the offline message, stays put on a scroll, and leaves other screens alone", async ({
