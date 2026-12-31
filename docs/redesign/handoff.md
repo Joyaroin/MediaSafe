@@ -21,13 +21,15 @@ of it is there.
   films' rows and the *Not started* group and its *See all*.
 - **A row:** at least 92px, a 48px poster, the episode's length on its line, and one bar with
   "1 of 10" for the season in place of the count.
-- **Undo:** a mark on the card or a row offers it in the app's shared message, once the save lands,
-  and never over the pick's buttons (spec section 8). The ring round the tick and `HeldControl`'s
-  *Undo* on the card and in the row, which section 11.2 describes, are gone.
+- **Undo:** a mark on the card or a row offers it in the app's shared message, up once the save
+  lands, for the *Undo* window (6 seconds, now timed in `library/action-toast-store.ts`), and never
+  over the pick's buttons (spec section 8). The ring that drains round the tick, `HeldControl` and
+  the *Undo* in the card and the row, which sections 11 to 11.3 describe, are gone, and
+  `UNDO_WINDOW_MS` and `undoable` with them. The ring that closes round a tick held on a title page
+  (§11.3) stays.
 - **The next dates:** *Coming up* is the first 5 within 21 days, each show once, films included,
   with *All dates*; after the lists on every size, and from `xl:` a column beside them.
-- **Still to come from the spec:** the time choice, *Not tonight*, where to watch, and
-  on Coming up the calendar buttons.
+- **Still to come from the spec:** the time choice, *Not tonight*, where to watch.
 
 ## Replaced by #706
 
@@ -110,8 +112,9 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
 ## Shared Undo from #706
 
 [Section 6 of #706](https://github.com/Joyaroin/MediaSafe/issues/706) governs shared Undo on
-title pages and lists (§§8.5–8.7) and after painting (§11.3). The latest press owns one bar
-above failed saves. It clears the phone tabs and the desktop Library selection bar.
+title pages and lists (§§8.5–8.7), after painting (§11.3) and on Tonight (§8.1). The latest press
+owns one bar above failed saves. It clears the phone tabs and the desktop Library selection bar. On
+Tonight it stands at the top of the screen when it would cover the pick's buttons (#770).
 
 ## Also changed
 

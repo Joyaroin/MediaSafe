@@ -479,9 +479,8 @@ test.describe("a long list", () => {
    * A title opened from near the foot of the list, and Back: once from a few rows up, and once
    * from the last row with the page at its very end.
    *
-   * Reduced motion is on for the press alone, so no poster flies: the flight's
-   * `document.getAnimations()` crashes WebKit's page. It is off again for Back, so the rows
-   * rise as they return.
+   * Reduced motion is on for the press alone, so no poster flies. It is off again for Back, so
+   * the rows rise as they return.
    */
   async function backFromTheFoot(page: Page): Promise<void> {
     await open(page);
