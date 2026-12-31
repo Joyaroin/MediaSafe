@@ -364,6 +364,8 @@ for (const [device, size] of [
     await page.setViewportSize(size);
     await account(context, 4, 1);
     await page.goto("/up-next");
+    /* The page streams: `goto` can be done before the card is in it. */
+    await expect(row(page)).toBeVisible();
     const { width } = await drawing(page);
     const longest = longestFor(width);
     expect(longest).toBeLessThan(90);
@@ -407,8 +409,8 @@ test("turning the phone redraws by the rule, at rest and in the hold, and moves 
       errors.push(message.text());
     }
   });
-  // Too long for a 390 phone, short enough for the desktop's column.
-  const episodes = 50;
+  // Too long for a 390 phone, short enough for the desktop's words, the left 60% of its card.
+  const episodes = 43;
   await account(context, episodes, 20);
   await open(page);
   const around = async () => {
@@ -568,10 +570,10 @@ test("finishing a long season fills the bar, then light runs along it, inside th
   context,
 }) => {
   // A bar on the phone, segments on the desktop.
-  const episodes = 50;
+  const episodes = 43;
   await account(context, episodes, episodes - 1);
   await open(page);
-  // One left of 50 is under 4px of this row, and is drawn as 4px.
+  // One left of 43 is under 8px of this row, and is drawn as its own share.
   const before = await drawing(page);
   expect((before.width * 1) / episodes).toBeLessThan(8);
   expect(before.rest).toBeCloseTo(before.width / episodes, 0);
