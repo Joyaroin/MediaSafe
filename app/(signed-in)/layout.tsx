@@ -5,6 +5,7 @@ import { ScreenChangePresses } from "../screen-change-presses";
 import { Sidebar } from "../sidebar";
 import { TabBar } from "../tab-bar";
 import { TabMovesProvider } from "../tab-moves";
+import { PageAccount } from "./page-account";
 import { TabScreen } from "./tab-screen";
 
 /**
@@ -98,6 +99,7 @@ export default function SignedInLayout({
 }>) {
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-[1800px] flex-col pb-[var(--tab-bar-height)] lg:flex-row lg:pb-0">
+      <PageAccount />
       <PathnameMemory />
       <LostChangeToast />
       <ScreenChangePresses />
