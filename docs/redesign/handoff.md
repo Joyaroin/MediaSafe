@@ -121,6 +121,10 @@ title pages and lists (§§8.5–8.7), after painting (§11.3) and on Tonight (�
 owns one bar above failed saves. It clears the phone tabs and the desktop Library selection bar. On
 Tonight it stands at the top of the screen when it would cover the pick's buttons (#770).
 
+Its look is `design/undo/` (#857): a card with the title's poster, the title over what happened, a
+coral *Undo*, and a line along the foot that runs out with its time. It slides in from the edge it
+stands at.
+
 ## Also changed
 
 No note above covers these. Where they and the sections below differ, the app is right.
