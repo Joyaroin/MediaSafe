@@ -86,15 +86,30 @@ export function keepOffThePick(bar: HTMLElement): () => void {
     screen = next;
     if (changed || pushed) place();
     saves = savesHigh();
+    watchCard();
   }
 
   const changes = new MutationObserver(look);
   changes.observe(document.body, { childList: true, subtree: true });
-  /* The offline message stays in the page while it fades out, and leaves with no change to
-     the document: its size is what says so. */
+  /* What changes size with no change to the document. The offline message stays in the page
+     while it fades out. The card and the stack take their heights from the window's, and WebKit
+     can say *resize* while both still have the old ones. */
   const sizes = new ResizeObserver(look);
   const banner = document.querySelector("[data-offline-banner]");
   if (banner) sizes.observe(banner);
+  sizes.observe(stack);
+  let card: Element | null = null;
+  watchCard();
+
+  /** The pick's card as it is now: another pick is another element. */
+  function watchCard(): void {
+    const next = pickRow()?.closest("[data-featured]") ?? null;
+    if (next === card) return;
+    if (card) sizes.unobserve(card);
+    if (next) sizes.observe(next);
+    card = next;
+  }
+
   window.addEventListener("resize", look);
 
   return () => {
@@ -112,16 +127,22 @@ function pickRow(): HTMLElement | null {
 }
 
 function offlineHeight(): number {
-  return document.querySelector<HTMLElement>("[data-offline-banner]")?.offsetHeight ?? 0;
+  return document.querySelector("[data-offline-banner]")?.getBoundingClientRect().height ?? 0;
 }
 
-/** Where an element is in the window without its transforms: a card rises as it arrives. */
+/** Keep fractional pixels and measure the card where its rise will end. */
 function laidOut(element: HTMLElement): Box {
-  let top = -window.scrollY;
-  let left = -window.scrollX;
-  for (let at = element as HTMLElement | null; at; at = at.offsetParent as HTMLElement | null) {
-    top += at.offsetTop + (at === element ? 0 : at.clientTop);
-    left += at.offsetLeft + (at === element ? 0 : at.clientLeft);
+  const card = element.closest<HTMLElement>(".toss-rise");
+  if (card === null) return element.getBoundingClientRect();
+
+  const style = card.style;
+  const transform = style.getPropertyValue("transform");
+  const priority = style.getPropertyPriority("transform");
+  style.setProperty("transform", "none", "important");
+  try {
+    return element.getBoundingClientRect();
+  } finally {
+    if (transform) style.setProperty("transform", transform, priority);
+    else style.removeProperty("transform");
   }
-  return { top, left, width: element.offsetWidth, height: element.offsetHeight };
 }

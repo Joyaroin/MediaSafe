@@ -83,18 +83,25 @@
     the page streams, React can hold a hidden second copy of a section, with a `<main>` of its
     own. So find a part by its role, inside `getByRole("main")` or not, which leaves the hidden
     copy out, or add `.filter({ visible: true })`. `locator("main …")` and `getByText` find both.
-- **Where to watch, at the browser.** `GET /api/where-to-watch/<film|show>/<tmdbId>` is there, but
-  no screen asks it yet: #773 is its first caller. From then the browser itself asks, so a browser
-  route sees that request and can stand in for the app's answer, with no TMDB behind it. On
+- **Where to watch, at the browser.** Tonight asks `GET /api/where-to-watch/<film|show>/<tmdbId>`
+  from the browser, so a browser route sees that request and can stand in for the app's answer,
+  with no TMDB behind it. `tests/e2e/support/where-to-watch.ts` does: `standInForWhereToWatch`
+  answers, holds back or fails each title's request and counts how many are held at once, and
+  `standInForPictures` draws every TMDB picture. By hand, on
   `page.route("**/api/where-to-watch/**", …)`:
   - **answers:** `route.fulfill({ json: { services: [{ name, logoPath }], rentOrBuy } })`;
   - **holds back:** keep the `Route` the handler is given, and `fulfill` it later. The page's
-    `fetch` stays pending until then;
+    `fetch` stays pending for up to the app's own 10 s, so a test that looks while it is held
+    stops the page's clock (`page.clock`);
   - **fails:** `route.fulfill({ status: 500 })` for an error answer, or `route.abort()` for a
     request that gets none.
 
   A request no route catches reaches the app, which reads TMDB, so for a made-up title in the
   reader's library the stand-in above answers it and its `providers` fates apply.
+  The order of the requests and the 10 s are `tests/where-to-watch-asking.test.ts`'s, with a
+  fetch and a clock handed in. With `WHERE_SHEET` set to an external directory,
+  `tests/e2e/tonight-where-to-watch.spec.ts` saves pictures of every state of the pick's line
+  there, at 360, 390 and 1280 wide, light and dark.
 - **A hold by real touch.** `tests/e2e/gestures.spec.ts`, *a hold takes no press from the
   finger that opened it*, sends touches with CDP's `Input.dispatchTouchEvent`, so Chromium makes
   the lifted finger's `mousedown` and `click` itself. It sends no `contextmenu` for a long press:
@@ -110,9 +117,12 @@
   ones after a lost mark that was pressed again and undone.
 - **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store over
   `tonight-screen.ts`, using individual watches from the same fake server, with no database
-  or browser. It opens and closes *Been a while* too.
+  or browser. It opens and closes *Been a while* too, and makes time choices over episodes of
+  several lengths. What is put away goes through the app's own store and a cookie of the test's,
+  which every third seed refuses, and the page is left and come back to.
   `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the
-  page's clock stopped. Both press *Undo* in the shared message. `TONIGHT_SEED=<n>` runs one seed of either, and a failure prints its presses.
+  page's clock stopped. Both press *Not tonight*, *Bring back* and the shared message's *Undo*.
+  `TONIGHT_SEED=<n>` runs one seed of either, and a failure prints its presses.
 - **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
   `tests/e2e/gestures.spec.ts` saves the failure, pending retry, returned Undo, result after Undo,
   and a newer press's bar at phone and desktop widths.
@@ -130,6 +140,11 @@
   Chromium and WebKit, and holds where the keyboard goes. With `UNDO_SHEET` set to an external
   directory, it saves the message in each of its places there, at 390 and 1280 wide, light and
   dark.
+- **Not tonight.** `tests/tonight-put-away.test.ts` passes an explicit clock and zone through
+  midnight, 05:00 and both clock changes. `tests/e2e/tonight-put-away.spec.ts` covers the first
+  HTML, two tabs, an open page crossing 05:00, cookie refusal and focus. With `PUT_AWAY_SHEET`
+  set to an external directory, it saves the card, the message, the put-away line, the all-away
+  panel and the no-more-films panel at 390 and 1280 wide, light and dark.
 - **Tonight's rows.** `tests/e2e/up-next-rows.spec.ts` checks them at several widths and browser
   fonts. With `ROW_SHEET` set to an external directory, it saves pictures of the rows, a held one,
   a finish line and the loading screen there, at 390 and 1280 wide, light and dark.
@@ -137,6 +152,11 @@
   title and comes back, and closes it during holds with saves held and lost. With `BEEN_SHEET`
   set to an external directory, it saves pictures of it closed, open and with one row there, at
   390 and 1280 wide, light and dark.
+- **The time choice.** `tests/e2e/tonight-time-choice.spec.ts` chooses, holds saves with the
+  page's clock stopped, and checks the toss, the closing row, what stands when nothing fits, the
+  keyboard and the loading screen. With `TIME_SHEET` set to an external directory, it saves
+  pictures of each choice and of nothing fitting, at 320, 390 and 1280 wide, light and dark, and
+  of the loading screen at 390 and 1280.
 - **Tonight's dates.** `tests/e2e/tonight-coming-up.spec.ts` checks where *Coming up* stands on
   Tonight, its keyboard order and a long name. With `TONIGHT_DATES_SHEET` set to an external
   directory, it saves pictures of it with five rows, one row and a long name, on the empty

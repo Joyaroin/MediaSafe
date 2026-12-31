@@ -14,7 +14,8 @@ import { toStorageState } from "./support/storage-state";
 /**
  * Tonight in its order — issue #766, spec #722 §1, §2, §6 and *Quick presses*: the parts top
  * to bottom with groups empty in turn, the pick in none of the lists, the loading screen's
- * heading, and marks and Undos pressed at random ending as a reload shows.
+ * heading, and marks, time choices, Not tonight, Undo and Bring back pressed at random,
+ * ending as a reload shows.
  *
  * `TONIGHT_SEED=<n>` runs the random test on that seed alone. Its seed is printed.
  */
@@ -76,6 +77,32 @@ async function seedNextWeek(libraryEntryId: string) {
     await pool.end();
   }
 }
+
+/** Lengths either side of both timed choices, so a mark can outgrow one. */
+async function giveLengths(shows: readonly { readonly libraryEntryId: string }[]) {
+  const pool = createPool(requireDatabaseUrl());
+  const db = drizzle(pool, { schema });
+  try {
+    for (const [at, { libraryEntryId }] of shows.entries()) {
+      const entry = await db.query.libraryEntry.findFirst({
+        where: (row, { eq }) => eq(row.id, libraryEntryId),
+      });
+      const episodes = await db.query.episode.findMany({
+        where: (row, { eq }) => eq(row.titleId, entry!.titleId),
+      });
+      for (const episode of episodes) {
+        await db
+          .update(schema.episode)
+          .set({ runtimeMins: [30, 50, 90][(episode.episodeNo + at) % 3] })
+          .where(eq(schema.episode.id, episode.id));
+      }
+    }
+  } finally {
+    await pool.end();
+  }
+}
+
+const CHOICES = ["Any length", "Half an hour", "An hour", "A film"];
 
 /** Whether TMDB's episodes of this show have come in, as the title's row says it. */
 async function arrived(libraryEntryId: string, yes: boolean) {
@@ -298,18 +325,18 @@ function drawFrom(seed: number) {
 const isAction = (route: Route) =>
   route.request().method() === "POST" && route.request().headers()["next-action"] !== undefined;
 
-const STEPS = 45;
-const SEEDS = process.env.TONIGHT_SEED === undefined ? [1, 7] : [Number(process.env.TONIGHT_SEED)];
+const STEPS = 100;
+const SEEDS = process.env.TONIGHT_SEED === undefined ? [2, 8] : [Number(process.env.TONIGHT_SEED)];
 
 for (const seed of SEEDS) {
-  test(`random marks and Undos from seed ${seed} end as a reload shows`, async ({
+  test(`random marks, time choices, Not tonight, Undo and Bring back from seed ${seed} end as a reload shows`, async ({
     page,
     context,
   }) => {
     test.setTimeout(180_000); // A limit that only stops a hang.
     console.log(`TONIGHT_SEED=${seed}`);
     const draw = drawFrom(seed);
-    await signIn(context, { watching: [2, 4, 2, 6], films: 2, notStarted: 2 });
+    await giveLengths(await signIn(context, { watching: [2, 4, 2, 6], films: 2, notStarted: 2 }));
 
     /* Counts the writes the page has had answered or refused. */
     await page.addInitScript(() => {
@@ -339,6 +366,7 @@ for (const seed of SEEDS) {
       held.push(route);
     });
 
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.clock.install();
     await page.goto("/up-next");
     await expect(featured(page)).toBeVisible();
@@ -347,8 +375,10 @@ for (const seed of SEEDS) {
 
     const main = page.getByRole("main");
     const ticks = main.locator('button[aria-label^="Mark "]:enabled');
-    /* The shared message's, outside `main`. */
-    const undos = page.locator('[data-undo-bar] button[aria-label^="Undo marking"]');
+    const notTonight = featured(page).getByRole("button", { name: "Not tonight", exact: true });
+    const bringBack = main.getByRole("button", { name: "Bring back", exact: true });
+    const message = page.locator("[data-undo-bar]");
+    const undos = message.getByRole("button", { name: /^Undo/ });
     /* A row's hold washes it; the card's shows its tick. */
     const holds = () =>
       page.evaluate(
@@ -375,23 +405,49 @@ for (const seed of SEEDS) {
       await turn();
     };
 
+    const choice = (name: string) =>
+      page.getByRole("group", { name: "How long have you got?" }).getByRole("button", { name, exact: true });
+    let chosen = CHOICES[0]!;
+    let chosenUnderHold = 0;
     const log: string[] = [];
     let overlaps = 0;
     let lost = 0;
     let undone = 0;
+    let putAway = 0;
+    let broughtBack = 0;
+    let undidPutAway = 0;
     for (let step = 0; step < STEPS; step += 1) {
       const before = await places(page);
-      const kind = draw(10);
-      if (kind < 4) {
+      const beforeHolds = await holds();
+      const kind = draw(15);
+      if (kind === 12 && await notTonight.count() && await notTonight.isEnabled()) {
+        log.push(`not tonight ${before.card}`);
+        await notTonight.press("Enter");
+        await expect(message).toContainText("Put away until tomorrow.");
+        putAway += 1;
+      } else if (kind === 13 && await bringBack.count()) {
+        log.push("bring back");
+        await bringBack.press("Enter");
+        broughtBack += 1;
+        await expect(message.filter({ hasText: "Put away until tomorrow." })).toHaveCount(0);
+      } else if (kind === 10) {
+        chosen = CHOICES[draw(CHOICES.length)]!;
+        log.push(`choose ${chosen}`);
+        if ((await holds()) > 0) chosenUnderHold += 1;
+        await choice(chosen).press("Enter");
+      } else if (kind < 4) {
         const count = await ticks.count();
         if (count === 0) continue;
         const tick = ticks.nth(draw(count));
         log.push((await tick.getAttribute("aria-label"))!.replace(/E2E Fixture /, ""));
         if ((await holds()) > 0) overlaps += 1;
         await tick.press("Enter");
-      } else if (kind === 4) {
+      } else if (kind === 4 || kind === 8) {
         if ((await undos.count()) === 0) continue;
         log.push("undo");
+        if (await message.textContent().then((text) => text?.includes("Put away until tomorrow."))) {
+          undidPutAway += 1;
+        }
         undone += 1;
         await undos.press("Enter");
       } else if (kind < 8) {
@@ -408,15 +464,25 @@ for (const seed of SEEDS) {
       await turn();
 
       expect(await page.locator("[data-undo-bar]").count(), "two messages").toBeLessThan(2);
+      const after = await places(page);
+      const titles = [after.card, ...after.lists
+        .filter(({ heading }) => heading !== "Coming up")
+        .flatMap(({ rows }) => rows)].filter(Boolean);
+      expect(new Set(titles).size, `seed ${seed}: ${log.join(", ")}`).toBe(titles.length);
       /* While a hold is on, everything is where it was. */
-      if ((await holds()) > 0) {
-        expect(await places(page), `seed ${seed}: ${log.join(", ")}`).toEqual(before);
+      if ((await holds()) > 0 && (beforeHolds > 0 || kind < 4)) {
+        expect(after, `seed ${seed}: ${log.join(", ")}`).toEqual(before);
       }
     }
+    console.log(JSON.stringify({ seed, overlaps, lost, undone, putAway, broughtBack, undidPutAway, chosenUnderHold }));
     if (process.env.TONIGHT_SEED === undefined) {
       expect(overlaps, "no two holds overlapped").toBeGreaterThan(0);
       expect(lost, "no save was lost").toBeGreaterThan(0);
       expect(undone, "no Undo was pressed").toBeGreaterThan(0);
+      expect(putAway, "no pick was put away").toBeGreaterThan(0);
+      expect(broughtBack, "Bring back was never pressed").toBeGreaterThan(0);
+      if (seed === 2) expect(undidPutAway, "no Not tonight was undone").toBeGreaterThan(0);
+      expect(chosenUnderHold, "no choice was made during a hold").toBeGreaterThan(0);
     }
 
     /* Every save answered, every hold over, the last render taken up. */
@@ -435,6 +501,9 @@ for (const seed of SEEDS) {
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Tonight" })).toBeVisible();
     await page.waitForLoadState("networkidle");
+    /* A fresh load is *Any length*, so the last choice is made again. */
+    await expect(choice("Any length")).toHaveAttribute("aria-pressed", "true");
+    await choice(chosen).press("Enter");
 
     await expect.poll(() => places(page), `seed ${seed}: ${log.join(", ")}`).toEqual(settled);
   });

@@ -29,7 +29,12 @@ of it is there.
   (§11.3) stays.
 - **The next dates:** *Coming up* is the first 5 within 21 days, each show once, films included,
   with *All dates*; after the lists on every size, and from `xl:` a column beside them.
-- **Still to come from the spec:** the time choice, *Not tonight*, where to watch.
+- **How long have you got?** The choice applies when the last held mark ends. *Any length* is
+  restored on a fresh load or after pressing Tonight's own tab.
+- **Not tonight:** the pick is put away until 05:00 in the device's time zone. *Undo* takes back
+  that press and *Bring back* returns the titles put away on Tonight.
+- **Where to watch:** the pick's first service, and each *Keep watching* row's logo, asked for
+  after the screen has painted, with JustWatch's credit at the foot (spec section 9).
 
 ## Replaced by #706
 
@@ -101,7 +106,7 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   A season whose segments would be under 4px wide on Tonight's row is one bar instead (#674).
 - **Movement:** a marked tick draws itself (#645), so section 11.2's *Mark from a row* no longer
   pops: `check-pop` is gone. On Tonight a finished pick is tossed aside and the next rises from
-  behind it, and a finished season's segments join over `--dur-travel` before a light runs once
+  behind it, as is one a mark has moved past the time choice (#771), and a finished season's segments join over `--dur-travel` before a light runs once
   along the bar (#648). With reduced motion the result shows at once. The spec's section 7 also
   brings a slide between screens back below `lg:`, on trial, in place of no directional slides.
 - **Tilt:** gone. Under a mouse a poster in a grid, rail or shelf lifts 7px instead, with a soft
