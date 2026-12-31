@@ -2,7 +2,8 @@
 
 /**
  * A message belongs to the setting it changes, not to the control on screen, and it holds
- * the newest change asked for — issue #848. With no React in it.
+ * the newest change asked for — issue #848. With no React in it. A list's name, and a title
+ * on a list, are settings here too (#850).
  *
  * For each setting this keeps which change was asked for last, which are on their way, how
  * new the server's word is known to be, and each message with its newest change. It lasts as
@@ -22,6 +23,9 @@
  * - An older change's answer raises nothing. Landed, it counts for whatever nothing newer
  *   has answered for, and is drawn once the newest one has been answered.
  * - *Try again* sends nothing while its change, or a newer one, is on its way.
+ * - A refused change is an answer, not a lost save: it counts as never asked for, so what
+ *   was asked before it is the newest again. Where *Try again* is refused, the message goes
+ *   once a screen has said so, and stays until then.
  * - A control sends one change at a time. One sent before it came on screen doesn't count.
  */
 
@@ -29,7 +33,9 @@ import { writeFailures, type WriteFailureHandle, type WriteFailureStore } from "
 
 export type Answer<V> =
   | { readonly ok: true; readonly value: V }
-  | { readonly ok: false; readonly reference: string | null };
+  | { readonly ok: false; readonly reference: string | null }
+  /** Not a lost save: what was asked can't be had, as a name another list has. */
+  | { readonly ok: false; readonly refused: V };
 
 /** One change the reader asked for. */
 export interface Change<V> {
@@ -59,6 +65,11 @@ export interface Screen<V> {
   holds(value: V, news: readonly string[]): void;
   /** Show what the server holds. */
   draw(): void;
+  /**
+   * The answer to the newest change, for a control with more to do than draw: one sent from
+   * this visit, or one *Try again* sent. A screen with this says a refusal *Try again* got.
+   */
+  answered?(answer: Answer<V>, retried: boolean): void;
 }
 
 /** One stay on screen of one control. */
@@ -74,8 +85,20 @@ export interface Visit<V> {
   leave(): void;
 }
 
+interface Asked<V> {
+  readonly number: number;
+  readonly change: Change<V>;
+  answer?: Answer<V>;
+  /** Its loss has had its message. */
+  told?: boolean;
+}
+
 interface Message<V> {
-  newest: { readonly number: number; readonly change: Change<V> } | null;
+  /**
+   * The changes asked for and not refused, oldest first, from the latest one answered on.
+   * The message is about the last of them.
+   */
+  asks: Asked<V>[];
   toast: WriteFailureHandle | null;
 }
 
@@ -115,16 +138,37 @@ export function createNewestChanges(failures: WriteFailureStore = writeFailures)
   function messageOf<V>(setting: Setting<V>, name: string): Message<V> {
     let message = setting.messages.get(name);
     if (!message) {
-      message = { newest: null, toast: null };
+      message = { asks: [], toast: null };
       setting.messages.set(name, message);
     }
     return message;
   }
 
-  async function send<V>(setting: Setting<V>, change: Change<V>): Promise<void> {
+  /** Says how the newest change a message holds went, once that is known. */
+  function tell<V>(setting: Setting<V>, message: Message<V>): void {
+    const newest = message.asks.at(-1);
+    const answer = newest?.answer;
+    if (!newest || !answer) return;
+
+    if (answer.ok) {
+      message.toast?.resolve();
+      message.toast = null;
+    } else if ("reference" in answer && !newest.told) {
+      newest.told = true;
+      if (message.toast?.standing()) return;
+      message.toast = failures.raise({
+        title: newest.change.title,
+        reference: answer.reference,
+        retry: () => retry(setting, message),
+      });
+    }
+  }
+
+  async function send<V>(setting: Setting<V>, change: Change<V>, retried = false): Promise<void> {
     const number = (count += 1);
     const message = messageOf(setting, change.message);
-    message.newest = { number, change };
+    const asked: Asked<V> = { number, change };
+    message.asks.push(asked);
     setting.asked = number;
     setting.onItsWay.add(number);
 
@@ -159,17 +203,24 @@ export function createNewestChanges(failures: WriteFailureStore = writeFailures)
       }
     }
 
-    if (message.newest?.number === number) {
-      if (answer.ok) {
-        message.toast?.resolve();
-        message.toast = null;
-      } else if (!message.toast?.standing()) {
-        message.toast = failures.raise({
-          title: change.title,
-          reference: answer.reference,
-          retry: () => retry(setting, message),
-        });
+    // Gone from the list where a newer change was answered first: it says nothing.
+    const place = message.asks.indexOf(asked);
+    if (place !== -1) {
+      if (!answer.ok && "refused" in answer) {
+        // The screen takes over the message of a *Try again*. Without one it stays.
+        if (retried && number === setting.asked && setting.here?.screen.answered) {
+          message.toast?.resolve();
+          message.toast = null;
+          message.asks = [];
+        } else {
+          message.asks.splice(place, 1);
+        }
+      } else {
+        asked.answer = answer;
+        // Nothing before an answered change can be the newest again.
+        message.asks.splice(0, place);
       }
+      tell(setting, message);
     }
 
     // The newest change's answer decides what is shown, and until it comes nothing moves.
@@ -178,13 +229,18 @@ export function createNewestChanges(failures: WriteFailureStore = writeFailures)
     setting.here?.screen.draw();
     setting.landed?.();
     setting.landed = null;
+
+    const there = setting.here;
+    if (there && number === setting.asked && (retried || there === here)) {
+      there.screen.answered?.(answer, retried);
+    }
   }
 
   function retry<V>(setting: Setting<V>, message: Message<V>): void {
-    const newest = message.newest;
+    const newest = message.asks.at(-1);
     if (!newest) return;
     if ([...setting.onItsWay].some((number) => number >= newest.number)) return;
-    void send(setting, newest.change);
+    void send(setting, newest.change, true);
   }
 
   return {
@@ -203,7 +259,7 @@ export function createNewestChanges(failures: WriteFailureStore = writeFailures)
           const message = messageOf(setting, messageName);
           message.toast?.resolve();
           message.toast = null;
-          message.newest = null;
+          message.asks = [];
           return true;
         },
         leave() {
