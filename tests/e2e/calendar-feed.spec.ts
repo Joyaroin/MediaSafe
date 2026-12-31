@@ -38,8 +38,30 @@ import { toStorageState } from "./support/storage-state";
  * links by their `mark`.
  */
 
+/* The snapshot Playwright takes as a failed test's page closes. */
 process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";
 test.use({ trace: "off" });
+
+/* The one a failed locator assertion takes for itself, and any link in an error's words, such
+   as the address of a request that got no answer. What a failure prints and saves is made from
+   these errors. They are cleaned as each is recorded, and not in an `afterEach`: a test that
+   runs out of time records the assertion it was waiting on after that has run. */
+test.beforeEach(({}, testInfo) => {
+  const withoutLink = (text?: string) =>
+    text?.replace(/\/api\/calendar\/[^\s"'`<]+/g, "/api/calendar/…");
+  const { errors } = testInfo;
+  errors.push = (...recorded) => {
+    for (const error of recorded) {
+      delete error.errorContext;
+      error.message = withoutLink(error.message);
+      error.stack = withoutLink(error.stack);
+    }
+    return Array.prototype.push.apply(errors, recorded);
+  };
+});
+
+/** Stands for a link in an assertion, so that a failure prints this and not the link. */
+const mark = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 8);
 
 let showName: string;
 
@@ -59,7 +81,8 @@ test.use({ storageState: path.join(__dirname, ".auth", "calendar-feed-session.js
 
 async function feedPath(page: Page): Promise<string> {
   const text = await page.getByTestId("calendar-feed-url").textContent();
-  return new URL(text ?? "").pathname;
+  if (!URL.canParse(text ?? "")) throw new Error("What Settings shows is no link.");
+  return new URL(text!).pathname;
 }
 
 test("the feed serves ICS without a session, and a new link kills the old one", async ({
@@ -88,14 +111,14 @@ test("the feed serves ICS without a session, and a new link kills the old one", 
   await page.getByRole("button", { name: "Make a new link" }).click();
   await expect(page.getByText("New link made. The old one no longer works.")).toBeVisible();
   const second = await feedPath(page);
-  expect(second).not.toBe(first);
+  expect(mark(second)).not.toBe(mark(first));
 
   expect((await app.get(first, { maxRedirects: 0 })).status()).toBe(404);
   expect((await app.get(second, { maxRedirects: 0 })).status()).toBe(200);
 
   // And the link survives a reload: Settings reads the token back off the session.
   await page.reload();
-  expect(await feedPath(page)).toBe(second);
+  expect(mark(await feedPath(page))).toBe(mark(second));
 
   await app.dispose();
 });
@@ -183,9 +206,6 @@ const NOTHING_OPENED =
   "On Android, add it in Google Calendar on the web.";
 const KEEP_IT = "Anyone with this link can see your dates, so keep it to yourself.";
 const WOULDNT_COPY = "This browser wouldn't copy it. Select the link and copy it yourself.";
-
-/** Stands for a link in an assertion, so that a failure prints this and not the link. */
-const mark = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 8);
 
 /** The mark of the path in a link, `https` or `webcal`; what is no link marks itself. */
 const markOfLink = (link: string) => mark(URL.canParse(link) ? new URL(link).pathname : link);
@@ -336,8 +356,8 @@ for (const [first, second] of [
       kind === "add" ? markOfLink(webcal.at(-1) ?? "") : markOfLink(await clipboard(page));
     await expect.poll(() => got(first), PATIENCE).toBe(made);
     // Nothing of the second button's happened.
-    expect(webcal).toHaveLength(first === "add" ? 1 : 0);
-    if (first === "add") expect(await clipboard(page)).toBe("before");
+    expect(webcal.length).toBe(first === "add" ? 1 : 0);
+    if (first === "add") expect(mark(await clipboard(page))).toBe(mark("before"));
 
     // Pressed again, after the answer. A press made while waiting and not ignored would be
     // queued, and sent ahead of this one: this one's button would then not get its link.
@@ -518,6 +538,9 @@ test("a refused copy shows the link to select, until the next press", async ({
   const page = await context.newPage();
   await openComingUp(page);
   await refuseClipboard(page);
+  /* What is announced is what arrives in a region that was already there. */
+  const announcers = page.getByRole("main").locator('[aria-live="polite"]');
+  await announcers.evaluateAll((all) => all.forEach((one) => one.setAttribute("data-before", "")));
 
   await copyButton(page).focus();
   await page.keyboard.press("Enter");
@@ -527,6 +550,9 @@ test("a refused copy shows the link to select, until the next press", async ({
   expect(markOfLink((await shownLink(page).textContent()) ?? "")).toBe(made);
   expect(await shownLink(page).evaluate((el) => getComputedStyle(el).userSelect)).toBe("all");
   await expect(page.getByText(WOULDNT_COPY)).toBeVisible();
+  await expect(page.locator("[data-before]").filter({ hasText: WOULDNT_COPY })).toHaveCount(1);
+  // The link itself is not read out.
+  await expect(page.locator("[aria-live]").filter({ has: shownLink(page) })).toHaveCount(0);
   await expect(copyButton(page)).toHaveAccessibleName("Copy link");
   await expect(page.getByText(KEEP_IT)).toHaveCount(0);
   await expect(copyButton(page)).toBeFocused();
@@ -578,8 +604,8 @@ for (const kind of ["add", "copy"] as const) {
     await expect(page.getByText(NOTHING_OPENED)).toHaveCount(0);
     await expect(page.getByText(KEEP_IT)).toHaveCount(0);
     await expect(copyButton(page)).toHaveAccessibleName("Copy link");
-    expect(webcal).toHaveLength(0);
-    expect(await clipboard(page)).toBe("before");
+    expect(webcal.length).toBe(0);
+    expect(mark(await clipboard(page))).toBe(mark("before"));
     expect(await standing(userId)).toBeNull();
 
     await message(page).getByRole("button", { name: "Try again" }).click();
