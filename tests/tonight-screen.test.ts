@@ -174,6 +174,7 @@ function harness(server: ReturnType<typeof library>) {
   const never = () => {
     throw new Error("Tonight makes no such write");
   };
+  const failures = createWriteFailureStore();
   const marks = createWatchMarks({
     writer: inTurn({
       record: (params) => request("record", params, server.record),
@@ -183,16 +184,16 @@ function harness(server: ReturnType<typeof library>) {
       undoUpTo: never,
       setStopped: never,
     }),
-    failures: createWriteFailureStore(),
+    failures,
   });
-  return { marks, sent };
+  return { marks, sent, failures };
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** The page: the last render's data and the screen drawn from it. */
 function page(server: ReturnType<typeof library>) {
-  const { marks, sent } = harness(server);
+  const { marks, sent, failures } = harness(server);
   let data = server.read();
   let screen = tonightScreen(data, marks, null);
   const draw = () => (screen = tonightScreen(data, marks, screen));
@@ -201,6 +202,7 @@ function page(server: ReturnType<typeof library>) {
   return {
     marks,
     sent,
+    failures,
     get screen() {
       return screen;
     },
@@ -573,6 +575,19 @@ describe("the message a mark on Tonight raises", () => {
         await app.answer(0);
 
         expect(watches()).toEqual(["another-device"]);
+      });
+
+      it("comes when a lost save is tried again from its alert, and lands", async () => {
+        const { app } = start();
+        await app.mark(id);
+        await app.answer(0, false);
+
+        app.failures.get()[0].retry!();
+        await tick();
+        expect(actionToasts.get().offer).toBeNull();
+        await app.answer(0);
+
+        expect(actionToasts.get().offer?.undoLabel).toBe(`Undo marking ${named} watched`);
       });
 
       for (const when of ["during the hold", "after the hold"]) {
