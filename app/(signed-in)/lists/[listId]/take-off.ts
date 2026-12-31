@@ -10,9 +10,9 @@ import {
   type RemoveFromListActionOutcome,
 } from "@/app/(signed-in)/lists/actions";
 import type { ListDetailTitleRow } from "@/db/access";
+import { newestChanges } from "@/errors/newest-change";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
-import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { createListOrder, type ListOrder } from "./list-order";
 
 /**
@@ -23,6 +23,9 @@ import { createListOrder, type ListOrder } from "./list-order";
  * it back and raises the write-failure toast (one per title, never one per attempt); a
  * landed one raises the action toast, whose Undo puts the title back where it was.
  * `list-order.ts` keeps what is on screen.
+ *
+ * A take-off and its Undo share the title's one message, which outlives this page (#850):
+ * `errors/newest-change.ts` holds it.
  */
 export function useTakeOff(
   props: {
@@ -44,34 +47,9 @@ export function useTakeOff(
   const [list] = useState(() =>
     "list" in props ? props.list : createListOrder(props.order, props.setOrder),
   );
-  const lost = useRef(new Map<string, { handle: WriteFailureHandle; does: Press }>());
   const removing = useRef(new Set<string>());
 
-  /* One alert per title, and it is the newest press's. Each press here sends one write, and
-     writes are answered in the order sent, so a loss being raised is of a press newer than
-     the alert standing. */
-
-  function raiseLost(
-    title: ListDetailTitleRow,
-    does: Press,
-    reference: string | null,
-    retry: () => void,
-  ) {
-    const raised = lost.current.get(title.titleId);
-    if (raised?.handle.standing()) {
-      if (raised.does === does) return;
-      raised.handle.resolve();
-    }
-    lost.current.set(title.titleId, {
-      does,
-      handle: writeFailures.raise({ title: title.name, reference, retry }),
-    });
-  }
-
-  function settleLost(title: ListDetailTitleRow) {
-    lost.current.get(title.titleId)?.handle.resolve();
-    lost.current.delete(title.titleId);
-  }
+  const message = (titleId: string) => newestChanges.inOrder(`list-title:${listId}:${titleId}`);
 
   /** `cameOff` is a retry's: where the attempt that was lost took the title from, for when
    *  the order held here no longer has it. */
@@ -87,11 +65,15 @@ export function useTakeOff(
     // Where the server had it, which a move lost on the way here may not have been.
     const had = answer(outcome.ok) || position;
     if (!outcome.ok) {
-      raiseLost(title, "take off", outcome.reference, () => void takeOff(title, position));
+      message(titleId).lost("take off", {
+        title: title.name,
+        reference: outcome.reference,
+        retry: () => void takeOff(title, position),
+      });
       return;
     }
 
-    settleLost(title);
+    message(titleId).landed();
     bar.show({
       title: title.name,
       message: `Taken off ${listName}.`,
@@ -105,18 +87,19 @@ export function useTakeOff(
     const added = await attemptAdd(listId, title.titleId, position);
     answer(added.ok);
     if (!added.ok) {
-      raiseLost(title, "put back", added.reference, () => void putBack(title, position));
+      message(title.titleId).lost("put back", {
+        title: title.name,
+        reference: added.reference,
+        retry: () => void putBack(title, position),
+      });
       return;
     }
 
-    settleLost(title);
+    message(title.titleId).landed();
   }
 
   return (title) => void takeOff(title);
 }
-
-/** A press on a title, by what losing it leaves undone. */
-type Press = "take off" | "put back";
 
 async function attemptRemove(
   listId: string,

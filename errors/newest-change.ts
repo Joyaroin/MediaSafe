@@ -2,8 +2,8 @@
 
 /**
  * A message belongs to the setting it changes, not to the control on screen, and it holds
- * the newest change asked for — issue #848. With no React in it. A list's name, and a title
- * on a list, are settings here too (#850).
+ * the newest change asked for — issue #848. With no React in it. A list's name is a setting
+ * here too (#850); a title on a list has its message kept by `inOrder` below.
  *
  * For each setting this keeps which change was asked for last, which are on their way, how
  * new the server's word is known to be, and each message with its newest change. It lasts as
@@ -29,7 +29,12 @@
  * - A control sends one change at a time. One sent before it came on screen doesn't count.
  */
 
-import { writeFailures, type WriteFailureHandle, type WriteFailureStore } from "./write-failure";
+import {
+  writeFailures,
+  type LostWrite,
+  type WriteFailureHandle,
+  type WriteFailureStore,
+} from "./write-failure";
 
 export type Answer<V> =
   | { readonly ok: true; readonly value: V }
@@ -118,6 +123,11 @@ export function createNewestChanges(failures: WriteFailureStore = writeFailures)
   // `never`: each setting has a value type of its own, set by whoever arrives at it.
   const settings = new Map<string, Setting<never>>();
   let count = 0;
+  /** `inOrder`'s messages. */
+  const standing = new Map<
+    string,
+    { readonly toast: WriteFailureHandle; readonly leaves: string; retry: LostWrite["retry"] }
+  >();
 
   function settingOf<V>(name: string): Setting<V> {
     let setting = settings.get(name) as Setting<V> | undefined;
@@ -244,6 +254,40 @@ export function createNewestChanges(failures: WriteFailureStore = writeFailures)
   }
 
   return {
+    /**
+     * The message of a thing whose saves are answered in the order asked, each answer said
+     * as it comes, an older one too, with *Try again* never held back: a title on a list
+     * (#850).
+     */
+    inOrder(name: string) {
+      return {
+        landed(): void {
+          standing.get(name)?.toast.resolve();
+          standing.delete(name);
+        },
+        /**
+         * `leaves` is what the loss leaves undone. The same again keeps the message, which
+         * then sends this one; something else raises it afresh.
+         */
+        lost(leaves: string, write: LostWrite): void {
+          const raised = standing.get(name);
+          if (raised?.toast.standing()) {
+            if (raised.leaves === leaves) {
+              raised.retry = write.retry;
+              return;
+            }
+            raised.toast.resolve();
+          }
+          const retry = () => standing.get(name)?.retry?.();
+          standing.set(name, {
+            leaves,
+            retry: write.retry,
+            toast: failures.raise({ ...write, retry }),
+          });
+        },
+      };
+    },
+
     /** A control has come on screen, showing what the server said. */
     arrive<V>(name: string, screen: Screen<V>): Visit<V> {
       const setting = settingOf<V>(name);

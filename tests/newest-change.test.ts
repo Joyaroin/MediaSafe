@@ -390,6 +390,47 @@ describe("random orders", () => {
   }
 });
 
+describe("a title's message, answered in order", () => {
+  const sent: string[] = [];
+  const write = (change: string) => ({
+    title: "Heat",
+    reference: change,
+    retry: () => void sent.push(change),
+  });
+  const start = () => {
+    sent.length = 0;
+    const failures = createWriteFailureStore();
+    const message = createNewestChanges(failures).inOrder("list-title:list:heat");
+    return { failures, message };
+  };
+
+  it("keeps one message for the same loss again, which sends the newer one", () => {
+    const { failures, message } = start();
+    message.lost("take off", write("older"));
+    message.lost("take off", write("newer"));
+    expect(failures.get().map((failure) => failure.reference)).toEqual(["older"]);
+    failures.get()[0]!.retry!();
+    expect(sent).toEqual(["newer"]);
+  });
+
+  it("raises a loss that leaves something else undone afresh, and a landing takes it away", () => {
+    const { failures, message } = start();
+    message.lost("take off", write("older"));
+    message.lost("put back", write("newer"));
+    expect(failures.get().map((failure) => failure.reference)).toEqual(["newer"]);
+    message.landed();
+    expect(failures.get()).toEqual([]);
+  });
+
+  it("raises again for a loss after the reader dismissed the message", () => {
+    const { failures, message } = start();
+    message.lost("take off", write("older"));
+    failures.dismiss(failures.get()[0]!.id);
+    message.lost("take off", write("newer"));
+    expect(failures.get().map((failure) => failure.reference)).toEqual(["newer"]);
+  });
+});
+
 describe("named orders", () => {
   const titles = (w: ReturnType<typeof world>) => w.failures.get().map((failure) => failure.title);
 
