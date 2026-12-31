@@ -1444,8 +1444,8 @@
 }
 
 /* ── Arriving beside the tick — issue #407 ───────────────────────────────────────────
-   *Watched* and *Undo* in the featured episode's held control fade in as the button
-   narrows; a fill or a fade is a token's job, the narrowing is Motion's. */
+   *Watched*, beside the pick's held tick, fades in as the button narrows; a fill or a fade
+   is a token's job, the narrowing is Motion's. */
 .held-reveal {
   transition: opacity var(--dur-base) var(--ease-press);
 }

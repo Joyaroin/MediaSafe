@@ -1,6 +1,6 @@
 /**
  * Where the *Undo* message stands — issue #770, spec #722 §8. One function of boxes, with no
- * DOM in it, so `tests/undo-place.test.ts` sweeps it. `use-undo-place.ts` measures the boxes.
+ * DOM in it, so `tests/undo-place.test.ts` sweeps it. `keep-off-the-pick.ts` measures the boxes.
  *
  * Its place is the shared one, above the tabs. **On Tonight it never covers the pick's row of
  * buttons**: when it would there, it is at the top of the screen instead, `12px` down, or

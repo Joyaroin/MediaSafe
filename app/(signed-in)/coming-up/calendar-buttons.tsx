@@ -125,34 +125,41 @@ export function CalendarButtons() {
         </button>
       </div>
 
-      <div aria-live="polite" className="px-gutter text-meta text-dim lg:max-w-3xl">
-        {added ? (
-          <p className="pt-2">
-            Nothing opened? Copy the link and add it in your calendar app. On Android, add it in
-            Google Calendar on the web.
-          </p>
-        ) : null}
+      {/* The sentences are announced and the link is not, as in Settings, so it stands between
+          two live regions. Both are always here: one that arrives with its words may say nothing. */}
+      <div className="px-gutter text-meta text-dim lg:max-w-3xl">
+        <div aria-live="polite">
+          {added ? (
+            <p className="pt-2">
+              Nothing opened? Copy the link and add it in your calendar app. On Android, add it in
+              Google Calendar on the web.
+            </p>
+          ) : null}
 
-        {warned ? (
-          <p className="pt-2">
-            {copied ? <span className="sr-only">Copied. </span> : null}
-            Anyone with this link can see your dates, so keep it to yourself.
-          </p>
-        ) : null}
+          {warned ? (
+            <p className="pt-2">
+              {copied ? <span className="sr-only">Copied. </span> : null}
+              Anyone with this link can see your dates, so keep it to yourself.
+            </p>
+          ) : null}
+        </div>
 
         {refused !== null ? (
-          <>
-            <p
-              className="mt-2 max-w-full break-all rounded-[var(--radius-5)] bg-ground px-3.5 py-3 leading-snug text-text select-all hair-line"
-              data-testid="coming-up-calendar-link"
-            >
-              {refused}
-            </p>
+          <p
+            className="mt-2 max-w-full break-all rounded-[var(--radius-5)] bg-ground px-3.5 py-3 leading-snug text-text select-all hair-line"
+            data-testid="coming-up-calendar-link"
+          >
+            {refused}
+          </p>
+        ) : null}
+
+        <div aria-live="polite">
+          {refused !== null ? (
             <p className="pt-2">
               This browser wouldn&apos;t copy it. Select the link and copy it yourself.
             </p>
-          </>
-        ) : null}
+          ) : null}
+        </div>
       </div>
     </div>
   );
