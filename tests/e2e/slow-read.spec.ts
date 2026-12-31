@@ -38,10 +38,11 @@ test("one account's read waits under its loading screen, and no other's, until l
 }) => {
   const held = await reader(browser, baseURL);
   const other = await reader(browser, baseURL);
-  /* Both libraries read once, so their answers are cached: a hold has to get past that. */
+  /* The held reader's library is read once, so its answer is cached: a hold has to get past
+     that. The other's is not, so its read goes to the database while the first one waits. */
+  await held.page.goto("/library");
+  await expect(title(held.page, held.show.titleName)).toBeVisible();
   for (const one of [held, other]) {
-    await one.page.goto("/library");
-    await expect(title(one.page, one.show.titleName)).toBeVisible();
     await one.page.goto("/up-next");
     await one.page.waitForLoadState("networkidle");
   }
