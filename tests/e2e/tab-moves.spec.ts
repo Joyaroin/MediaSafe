@@ -14,12 +14,12 @@ import {
   atRest,
   expectNothingLeft,
   expectOwnLoading,
+  forget,
   heading,
   holdTabs,
   ownLoading,
   reading,
   selected,
-  stopClock,
   tab,
   type Tab,
 } from "./support/tabs";
@@ -280,13 +280,6 @@ for (const seed of [835, 4202, 59813]) {
       await atRest(page, href);
       current = href;
     }
-    /** Six minutes on, with every tab's requests held. */
-    async function forget() {
-      await page.clock.resume();
-      requests.hold();
-      await page.clock.fastForward("06:00");
-      await stopClock(page);
-    }
     /** A press on a tab nothing comes back for: the app draws its loading screen. */
     async function pressAndWait(href: Tab) {
       await press(href);
@@ -310,10 +303,10 @@ for (const seed of [835, 4202, 59813]) {
         if (order === "a save answered" && current !== "/up-next") await go("/up-next");
         if (order === "the browser's Back") {
           // Somewhere for Back to go that isn't where the reader is.
-          await forget();
+          await forget(page, requests);
           await go(draw(others(current)));
         }
-        await forget();
+        await forget(page, requests);
 
         const failing = order === "a read that fails" || order === "the router's loading screen";
         const target = draw(failing
@@ -443,9 +436,9 @@ for (const seed of [835, 4202, 59813]) {
     }
 
     if (marked) {
-      await forget();
+      await forget(page, requests);
       await go(current === "/up-next" ? "/search" : current);
-      await forget();
+      await forget(page, requests);
       await go("/up-next");
       await expect(page.getByRole("button", {
         name: `Mark ${show.titleName}, Season 1, Episode 3 — Fixture Episode 3, watched`,

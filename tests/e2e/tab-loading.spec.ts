@@ -20,6 +20,7 @@ import {
   changeOver,
   expectNothingLeft,
   expectOwnLoading,
+  forget,
   heading,
   holdTabs,
   ownLoading,
@@ -147,9 +148,7 @@ for (const engine of ["Chromium", "WebKit"] as const) {
         await tab(page, "/coming-up").click();
         await atRest(page, "/coming-up");
         await page.waitForLoadState("networkidle");
-        requests.hold();
-        await page.clock.fastForward("06:00");
-        await stopClock(page);
+        await forget(page, requests);
         await drawnOnce("/library");
       });
     } finally {
@@ -225,10 +224,7 @@ test("called off by the tab the reader is on, or by Back, it goes at once", asyn
     requests.release("/coming-up");
     await tab(page, "/coming-up").click();
     await atRest(page, "/coming-up");
-    await stopClock(page);
-    requests.hold();
-    await page.clock.fastForward("06:00");
-    await stopClock(page);
+    await forget(page, requests);
     await pressAndWait(page, "/you");
     await page.goBack();
     await expect(ownLoading(page)).toHaveCount(0);
@@ -332,10 +328,7 @@ withSlowRead("the keyboard and a screen reader get the loading screen and the ba
     requests.release("/up-next");
     await tab(page, "/up-next").click();
     await atRest(page, "/up-next");
-    await stopClock(page);
-    requests.hold();
-    await page.clock.fastForward("06:00");
-    await stopClock(page);
+    await forget(page, requests);
     await focused.press("Enter");
     await page.clock.runFor(400);
     await expectOwnLoading(page, "/library");
@@ -350,10 +343,7 @@ withSlowRead("the keyboard and a screen reader get the loading screen and the ba
   await test.step("a failed read leaves it on the pressed tab", async () => {
     await page.clock.resume();
     await atRest(page, "/up-next");
-    await stopClock(page);
-    requests.hold();
-    await page.clock.fastForward("06:00");
-    await stopClock(page);
+    await forget(page, requests);
     await focused.press("Enter");
     await page.clock.runFor(400);
     await expectOwnLoading(page, "/library");

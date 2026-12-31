@@ -81,6 +81,7 @@ export async function holdTabs(page: Page) {
   type Go = (ending?: "dropped" | 500) => void;
   const waiting = new Map<string, Go[]>();
   const through = new Set<string>();
+  const ended = new Map<string, Parameters<Go>[0]>();
 
   await page.route(
     (url) => TABS.includes(url.pathname as Tab),
@@ -88,8 +89,8 @@ export async function holdTabs(page: Page) {
       const request = route.request();
       if (request.headers().rsc !== "1") return route.fallback();
       const href = new URL(request.url()).pathname;
-      let ending: Parameters<Go>[0];
-      if (!through.has(href)) {
+      let ending = ended.get(href);
+      if (ending === undefined && !through.has(href)) {
         ending = await new Promise<Parameters<Go>[0]>((go) =>
           waiting.set(href, [...(waiting.get(href) ?? []), go]),
         );
@@ -101,7 +102,7 @@ export async function holdTabs(page: Page) {
     },
   );
 
-  const end = (href: Tab, ending?: Parameters<Go>[0]) => {
+  const end = (href: string, ending?: Parameters<Go>[0]) => {
     for (const go of waiting.get(href)?.splice(0) ?? []) go(ending);
   };
 
@@ -110,15 +111,34 @@ export async function holdTabs(page: Page) {
     held: (href: Tab) => waiting.get(href)?.length ?? 0,
     /** Lets the tab's requests go, and every later one. */
     release(href: Tab) {
+      ended.delete(href);
       through.add(href);
       end(href);
     },
-    /** Ends the waiting ones with no answer, or with a server's error. */
-    drop: end,
-    hold(href?: Tab) {
-      for (const each of href ? [href] : TABS) through.delete(each);
+    /** Ends the tab's requests with no answer, or with a server's error, later ones too. */
+    drop(href: Tab, ending: NonNullable<Parameters<Go>[0]> = "dropped") {
+      ended.set(href, ending);
+      end(href, ending);
+    },
+    /** Holds every tab's requests from here. */
+    hold() {
+      ended.clear();
+      through.clear();
     },
   };
+}
+
+/**
+ * Six minutes on, so that no tab has a copy, with the page's clock stopped and every request
+ * held from here. Those still waiting get no answer first, so that none of them is taken for the
+ * next press's. No screen may be waiting for one of them: it would load the page again.
+ */
+export async function forget(page: Page, requests: Awaited<ReturnType<typeof holdTabs>>) {
+  await page.clock.resume();
+  for (const href of TABS) requests.drop(href);
+  requests.hold();
+  await page.clock.fastForward("06:00");
+  await stopClock(page);
 }
 
 /** Stops the page's clock a moment from now, its own now. */
