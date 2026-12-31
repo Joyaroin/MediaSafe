@@ -11,7 +11,7 @@ import {
 } from "react";
 
 import { watchMarks, type WatchMarkView } from "@/app/(signed-in)/library/watch-marks";
-import { tossCard } from "./card-toss";
+import { tossPick } from "./card-toss";
 import {
   cardHolds,
   endUndrawnHolds,
@@ -50,6 +50,7 @@ export function useTonightScreen(
   data: TonightData,
   beenAWhileOpen: boolean,
   time: TimeChoice,
+  putAway: ReadonlySet<string>,
 ): TonightScreen {
   const subscribe = useCallback((onChange: () => void) => subscribeAll(data, onChange), [data]);
   const facts = useSyncExternalStore(
@@ -61,18 +62,20 @@ export function useTonightScreen(
   const [last, setLast] = useState<TonightScreen | null>(null);
   const screen = useMemo(() => {
     void facts;
-    return tonightScreen(data, watchMarks, last, beenAWhileOpen, time);
-  }, [data, facts, last, beenAWhileOpen, time]);
+    return tonightScreen(data, watchMarks, last, beenAWhileOpen, time, putAway);
+  }, [data, facts, last, beenAWhileOpen, time, putAway]);
   if (screen !== last) setLast(screen);
 
   const drawn = useRef(screen);
   const open = useRef(beenAWhileOpen);
   const chosen = useRef(time);
+  const puttingAway = useRef(putAway);
   useLayoutEffect(() => {
     drawn.current = screen;
     open.current = beenAWhileOpen;
     chosen.current = time;
-  }, [screen, beenAWhileOpen, time]);
+    puttingAway.current = putAway;
+  }, [screen, beenAWhileOpen, time, putAway]);
 
   /** The card has shown a mark's tick since nothing was last held. */
   const cardHeld = useRef(false);
@@ -92,17 +95,17 @@ export function useTonightScreen(
       cardHeld.current = false;
       const pick = drawn.current.pick?.libraryEntryId;
       if (last === 0 || pick === undefined) return;
-      if (!tossesPick(data, watchMarks, pick, had, chosen.current)) return;
-      const card = document.querySelector<HTMLElement>(`[data-featured="${pick}"]`);
-      if (card !== null) tossCard(card, pick);
+      if (puttingAway.current.has(pick) || tossesPick(data, watchMarks, pick, had, chosen.current)) {
+        tossPick(pick);
+      }
     });
   }, [data]);
 
   useEffect(() => {
-    const end = () => endUndrawnHolds(data, watchMarks, drawn.current, beenAWhileOpen);
+    const end = () => endUndrawnHolds(data, watchMarks, drawn.current, beenAWhileOpen, putAway);
     end();
     return subscribeAll(data, end);
-  }, [data, screen, beenAWhileOpen]);
+  }, [data, screen, beenAWhileOpen, putAway]);
 
   return screen;
 }

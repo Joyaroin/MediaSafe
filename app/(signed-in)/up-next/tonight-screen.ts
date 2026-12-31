@@ -48,6 +48,8 @@ export type TonightScreen = TonightAnswer & { readonly time: TimeChoice };
 
 type Reader = Pick<WatchMarks, "read">;
 
+const NOTHING_PUT_AWAY: ReadonlySet<string> = new Set();
+
 export function filmSubject(libraryEntryId: string) {
   return { libraryEntryId, episodeId: null };
 }
@@ -134,20 +136,20 @@ export function endUndrawnHolds(
   marks: WatchMarks,
   screen: TonightScreen,
   beenAWhileOpen: boolean,
+  putAway: ReadonlySet<string> = NOTHING_PUT_AWAY,
 ): void {
   if (!beenAWhileOpen) endHolds(data, marks, screen.beenAWhile);
   const { time } = screen;
-  if (time === "any") return;
+  if (time === "any" && putAway.size === 0) return;
 
   const drawn = new Set([screen.pick?.libraryEntryId, ...screen.keepWatching, ...screen.beenAWhile]);
   const leftOut = [...showsOf(data)].filter(
-    ([id, show]) => !drawn.has(id) && !showFits(pickShow(marks, show), time),
+    ([id, show]) => !drawn.has(id) && (putAway.has(id) || !showFits(pickShow(marks, show), time)),
   );
   endHolds(data, marks, leftOut.map(([id]) => id));
 
-  /* Under a timed choice no film is drawn at all. */
-  if (time === "film") return;
   for (const { libraryEntryId } of data.films) {
+    if ((time === "any" || time === "film") && !putAway.has(libraryEntryId)) continue;
     const view = marks.read(filmSubject(libraryEntryId));
     if (drawn.has(libraryEntryId) || !view?.watched || view.phase !== "marking") continue;
     marks.settle(filmSubject(libraryEntryId));
@@ -193,8 +195,6 @@ export function tonightFacts(data: TonightData, marks: Reader): string {
   return facts.join("|");
 }
 
-const NOTHING_PUT_AWAY: ReadonlySet<string> = new Set();
-
 /**
  * The screen as it stands. `last` is what this returned the time before, or `null` the first
  * time; the same object comes back while a mark is held, whatever the time choice by then,
@@ -206,6 +206,7 @@ export function tonightScreen(
   last: TonightScreen | null,
   beenAWhileOpen: boolean,
   time: TimeChoice = "any",
+  putAway: ReadonlySet<string> = NOTHING_PUT_AWAY,
 ): TonightScreen {
   const held = last !== null && heldMarks(data, marks, last, beenAWhileOpen) > 0;
 
@@ -233,7 +234,7 @@ export function tonightScreen(
       notStarted,
       films,
       time,
-      putAway: NOTHING_PUT_AWAY,
+      putAway,
       held,
     },
     last,

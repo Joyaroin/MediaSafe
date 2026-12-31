@@ -2,7 +2,7 @@
  * Tonight's pick, tossed aside (spec #638, section 7; #648).
  *
  * When the last hold ends and the pick's title has nothing left to watch, or its mark has
- * moved it past what the time choice takes (`tossesPick`, #771), a copy of the card goes to
+ * moved it past what the time choice takes, or the reader put it away, a copy goes to
  * the left, turning and fading, over the card React draws in its place, which rises from
  * behind it. The copy is plain DOM, as `app/poster-flight.ts`'s is: it has to outlive the
  * card, and the last title's card goes with the whole surface when the server's
@@ -28,7 +28,12 @@ let tossing: Toss | null = null;
  *  owes nothing. */
 let emptyOwed: HTMLElement | null = null;
 
-export function tossCard(card: HTMLElement, entryId: string): void {
+export function tossPick(entryId: string): void {
+  const card = document.querySelector<HTMLElement>(`[data-featured="${entryId}"]`);
+  if (card !== null) tossCard(card, entryId);
+}
+
+function tossCard(card: HTMLElement, entryId: string): void {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   /* One thing travels at a time: with a row's poster on its way to a tab, the card just
      changes. */

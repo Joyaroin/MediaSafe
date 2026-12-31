@@ -178,8 +178,12 @@ async function holdWrites(page: Page) {
       for (const route of held.splice(0)) await route.continue();
       await answeredAfter(page, before);
     },
-    async lose() {
+    async lose(libraryEntryId?: string) {
       await expect.poll(() => held.length).toBeGreaterThan(0);
+      if (libraryEntryId !== undefined) {
+        expect(held).toHaveLength(1);
+        expect(held[0].request().postData()).toContain(libraryEntryId);
+      }
       for (const route of held.splice(0)) await route.abort();
     },
   };
@@ -844,4 +848,62 @@ test("a title opened from the card by keyboard owes no focus on the way back", a
 
   await expect(mark(featured(page), first)).toBeVisible();
   await expect(mark(featured(page), first)).not.toBeFocused();
+});
+
+test("Not tonight ignores a second press until the next card finishes its rise", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [first, second, third] = await tonight(page, context, [MORE, MORE, MORE]);
+  const skip = featured(page).getByRole("button", { name: "Not tonight", exact: true });
+  const message = page.locator("[data-undo-bar]");
+  await expect(skip).toBeEnabled();
+  const box = (await skip.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.click(x, y);
+  await expect(tossed(page)).toContainText(first.titleName);
+  await expect(message).toContainText(first.titleName);
+  await expect(featured(page)).toContainText(second.titleName);
+  expect(await movements(featured(page))).toEqual(["toss-rise"]);
+  expect(await tossed(page).evaluate((node) => (node as HTMLElement).inert)).toBe(true);
+  await seek(featured(page), 0.25);
+  await page.clock.runFor(100);
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("button")?.textContent, { x, y }))
+    .toBe("Not tonight");
+  await page.mouse.click(x, y);
+  await expect(featured(page)).toContainText(second.titleName);
+  await expect(message).toContainText(first.titleName);
+  await expect(page.getByText("1 put away until tomorrow")).toBeVisible();
+
+  await finish(featured(page));
+  await expect(skip).toBeEnabled();
+  await pressByKeyboard(skip);
+  await expect(message).toContainText(second.titleName);
+  await expect(featured(page)).toContainText(third.titleName);
+  await expect(page.getByText("2 put away until tomorrow")).toBeVisible();
+});
+
+test("a pending save can be lost after the title on the next episode is put away", async ({
+  page,
+  context,
+}) => {
+  const [first, second] = await tonight(page, context, [MORE, MORE]);
+  const writes = await holdWrites(page);
+  await mark(featured(page), first).press("Enter");
+  await expect(heldTick(page)).toBeVisible();
+  await expect(featured(page).getByRole("button", { name: "Not tonight" })).toHaveCount(0);
+  await endHold(page);
+  await expect(mark(featured(page), first, 3)).toBeVisible();
+
+  await featured(page).getByRole("button", { name: "Not tonight" }).press("Enter");
+  await expect(featured(page)).toContainText(second.titleName);
+  const message = page.locator("[data-undo-bar]");
+  await expect(message).toContainText(first.titleName);
+  await writes.lose(first.libraryEntryId);
+  await expect(lostToast(page)).toBeVisible();
+  await expect(featured(page)).toContainText(second.titleName);
+  await expect(message).toContainText("Put away until tomorrow.");
+  await expect(page.getByRole("main").getByRole("link", { name: new RegExp(first.titleName) })).toHaveCount(0);
 });

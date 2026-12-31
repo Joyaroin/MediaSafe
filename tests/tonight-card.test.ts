@@ -65,25 +65,27 @@ const film = (runtimeMins: number | null): TonightFilm => ({
 });
 
 const drawShow = (entry: TonightShow) =>
-  renderToStaticMarkup(createElement(TonightFeatured, { entry, kind: "show" }));
+  renderToStaticMarkup(createElement(TonightFeatured, { entry, kind: "show", putAway: () => {}, puttingAway: false }));
 const drawFilm = (of: TonightFilm) =>
-  renderToStaticMarkup(createElement(TonightFeaturedFilm, { film: of }));
+  renderToStaticMarkup(createElement(TonightFeaturedFilm, { film: of, putAway: () => {}, puttingAway: false }));
 
 const words = (markup: string) => markup.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
 /** The buttons' row, from its own tag to the end of the card. */
 const row = (markup: string) => markup.slice(markup.indexOf("data-pick-actions"));
 
 describe("the pick's card", () => {
-  it("keeps the buttons' row, empty, with nothing to mark", () => {
+  it("keeps Not tonight in the same row when there is nothing to mark", () => {
     const markable = drawShow(show([episode], 54));
     const empty = drawShow(show([], 54));
 
-    expect(row(markable)).toContain("<button");
+    expect(row(markable)).toContain("Mark watched");
+    expect(row(markable)).toContain("Not tonight");
     for (const markup of [markable, empty]) {
       expect(markup.match(/data-pick-actions/g)).toHaveLength(1);
       expect(markup).toMatch(/data-pick-actions="" class="[^"]*\bh-12\b/);
     }
-    expect(empty).not.toContain("<button");
+    expect(row(empty)).not.toContain("Mark watched");
+    expect(row(empty)).toContain("Not tonight");
     /* What it knows of the episode it was on is still there. */
     expect(words(empty)).toContain("S2 E4 · Woe&#x27;s Hollow");
     expect(words(empty)).toContain("54 min · 3 of 10");

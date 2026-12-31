@@ -53,6 +53,12 @@ after opening a title and coming back. One made while a mark is held waits for t
 nothing fits, Tonight says so where the pick would be.
 _Avoid_: Filter, duration
 
+**Put away**:
+A pick set aside with *Not tonight* until 05:00 on the device's clock. It is absent from Tonight
+except *Coming up*. *Undo* takes back one press, and *Bring back* returns the titles put away here.
+The change waits for the last held mark, but the message shows at once.
+_Avoid_: Dropped, snoozed, hidden in Library
+
 **Continue watching**:
 Titles whose Up next episode has aired — something the reader can watch right now. Tonight shows
 them as **Keep watching**: the 12 most recently watched, after any title whose episodes are still
