@@ -381,6 +381,49 @@ test("closing it on its finished last row takes the part and focus moves up", as
   await expect(keepHeading(page)).toBeFocused();
 });
 
+test("closing it while its last row fades takes the part", async ({ page, context }) => {
+  const { older } = await signIn(context, [2]);
+  await posters(page);
+  await holdWrites(page);
+  await page.clock.install();
+  await page.goto("/up-next");
+  await stopClock(page);
+  await heading(page).click();
+  await tick(page, older[0]).click();
+  await expect(rows(page)).toHaveClass(/watch-hold/);
+  await page.clock.runFor(HOLD_MS);
+  /* The hold is over and the row is on its way out: the clock stops it there. */
+  await expect(heading(page)).toHaveText("Been a while");
+  await expect(rows(page)).toHaveCount(1);
+
+  await heading(page).click();
+
+  await expect(part(page)).toHaveCount(0);
+  await expect(keepWatching(page)).toBeVisible();
+});
+
+test("a lost save in the open list puts the row's tick back", async ({ page, context }) => {
+  const { older } = await signIn(context, [2, 4]);
+  await posters(page);
+  const writes = await holdWrites(page);
+  await page.clock.install();
+  await page.goto("/up-next");
+  await stopClock(page);
+  await heading(page).click();
+  await tick(page, older[0]).click();
+  await expect.poll(() => writes.length).toBe(1);
+  await page.clock.runFor(HOLD_MS * 2);
+
+  await writes[0].abort();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await page.clock.runFor(HOLD_MS * 3);
+
+  await expect(tick(page, older[0])).toBeVisible();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(heading(page)).toHaveText(/Been a while\s*2/);
+  expect(await watches(older[0])).toBe(1);
+});
+
 for (const motion of ["reduce", "no-preference"] as const) {
   test(`opening it ${motion === "reduce" ? "moves nothing with reduced motion" : "moves otherwise"}`, async ({
     page,
@@ -441,7 +484,36 @@ test("pictures of Been a while", async ({ page, context }) => {
     }
   }
 
-  /* One row left: the others finished off, none of it saved. */
+  /* Keyboard focus on the heading, and a row held by a save that is slow. */
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/up-next");
+  await page.waitForLoadState("networkidle");
+  await keepWatching(page).getByRole("button", { name: /^Mark / }).last().focus();
+  await page.keyboard.press("Tab");
+  await expect(heading(page)).toBeFocused();
+  await toHeading();
+  await save("focus-390-light");
+  await stopClock(page);
+  await page.keyboard.press("Enter");
+  await page.clock.runFor(1_000);
+  await tick(page, older[1]).click();
+  await expect(rows(page).filter({ hasText: older[1].titleName })).toHaveClass(/watch-hold/);
+  await toHeading();
+  await save("slow-save-390-light");
+
+  /* A long list. */
+  await signIn(context, Array<number>(30).fill(4));
+  await page.clock.resume();
+  await page.goto("/up-next");
+  await heading(page).click();
+  await expect(rows(page)).toHaveCount(30);
+  await page.waitForLoadState("networkidle");
+  await rows(page).last().scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollBy(0, 200));
+  await save("long-390-light");
+
+  /* One row left. */
   const one = await signIn(context, [4], 3);
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
