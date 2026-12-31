@@ -4,8 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 
 import { SECONDARY_BUTTON } from "@/app/buttons";
 import { keepTimeChoice, onUpNextRestart, rememberedTimeChoice } from "@/app/restoration-memory";
-import { SegmentedControl } from "@/app/segmented";
-import { CHOICE_BOX, CHOICE_QUESTION, CHOICE_TRACK, CHOICE_WORDS } from "./loading-choice";
+import { ChipButton } from "@/app/(signed-in)/library/chip";
+import {
+  CHOICE_BOX,
+  CHOICE_LABEL,
+  CHOICE_QUESTION,
+  CHOICE_ROW,
+  CHOICE_SCROLLER,
+  CHOICE_WORDS,
+} from "./loading-choice";
 import { useKeptFocus } from "./kept-focus";
 import { TonightEmptied } from "./tonight-arrivals";
 import { TIME_CHOICE_NAMES, type TimeChoice, type TonightMessage } from "./tonight-pick";
@@ -31,8 +38,9 @@ const OPTIONS = (Object.keys(TIME_CHOICE_NAMES) as TimeChoice[]).map((value) => 
 }));
 
 /**
- * *How long have you got?*, above the pick (spec #722 §4, #771). The four are on one line,
- * which scrolls sideways where they don't fit.
+ * *How long have you got?*, above the pick (spec #722 §4, #771), and from `lg:` beside the
+ * heading. The four are the app's chips (`library/chip.tsx`) on one line, which scrolls
+ * sideways where they don't fit.
  */
 export function TonightTimeChoice({
   value,
@@ -47,16 +55,20 @@ export function TonightTimeChoice({
       <p aria-hidden="true" className={CHOICE_WORDS}>
         {CHOICE_QUESTION}
       </p>
-      <div data-time-choice="" className="mt-1.5 overflow-x-auto [scrollbar-width:none]">
-        <div className={`w-max min-w-full ${CHOICE_TRACK}`}>
-          <SegmentedControl
-            label={CHOICE_QUESTION}
-            options={OPTIONS}
-            value={value}
-            onChange={onChange}
-            layoutId="tonight-time-choice"
-            scrolls
-          />
+      <div data-time-choice="" className={CHOICE_SCROLLER}>
+        <div role="group" aria-label={CHOICE_QUESTION} className={CHOICE_ROW}>
+          {OPTIONS.map((option) => (
+            <ChipButton
+              key={option.value}
+              selected={option.value === value}
+              onClick={() => onChange(option.value)}
+              layoutId="tonight-time-choice"
+            >
+              <span data-label={option.label} className={CHOICE_LABEL}>
+                {option.label}
+              </span>
+            </ChipButton>
+          ))}
         </div>
       </div>
     </div>

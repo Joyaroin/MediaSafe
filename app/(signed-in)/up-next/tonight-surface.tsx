@@ -14,6 +14,7 @@ import { TonightBeenAWhile } from "./tonight-been-a-while";
 import { BESIDE_DATES } from "./tonight-coming-up";
 import { TonightCredit } from "./tonight-credit";
 import { episodeCode } from "./episode-card-line";
+import { TONIGHT_HEAD, TONIGHT_HEAD_WORDS } from "./loading-choice";
 import { cardControl, TonightFeatured, TonightFeaturedFilm } from "./tonight-featured";
 import { TonightList } from "./tonight-list";
 import { ALL_PUT_AWAY_TITLE, TonightPutAway } from "./tonight-put-away";
@@ -35,12 +36,12 @@ import { useTonightScreen } from "./use-tonight-screen";
  * screen is here**, and each part has a file of its own:
  *
  * 1. the heading and the reader's date (`tonight-arrivals.tsx`);
- * 2. *How long have you got?* (`tonight-time-choice.tsx`, #771);
+ * 2. *How long have you got?* (`tonight-time-choice.tsx`, #771), from `lg:` beside the heading;
  * 3. the pick's card (`tonight-featured.tsx`);
  * 4. *Keep watching* (`tonight-list.tsx`);
  * 5. *Been a while* (`tonight-been-a-while.tsx`), closed until the reader opens it;
  * 6. *Start something new*, films and shows on one shelf (`tonight-shelf.tsx`);
- * 7. *Coming up* (`comingUp`, `tonight-coming-up.tsx`): from `xl:` its own column beside 2 to 6;
+ * 7. *Coming up* (`comingUp`, `tonight-coming-up.tsx`): from `xl:` its own column beside 3 to 6;
  * 8. the put-away line (`tonight-put-away.tsx`, #772);
  * 9. the JustWatch credit (`tonight-credit.tsx`, #773).
  *
@@ -163,13 +164,15 @@ export function TonightSurface({
 
   return (
     <div ref={surface} className="pb-8 lg:px-10 lg:pt-8">
-      <div className="px-gutter pt-5 pb-4 lg:px-0 lg:pt-0">
-        <TonightHeading date={date} />
+      <div className={TONIGHT_HEAD}>
+        <div className={TONIGHT_HEAD_WORDS}>
+          <TonightHeading date={date} />
+        </div>
+        <TonightTimeChoice value={time} onChange={chooseTime} />
       </div>
 
       <div className={BESIDE_DATES}>
         <div className="min-w-0">
-          <TonightTimeChoice value={time} onChange={chooseTime} />
           {/* No `role="status"`: the page's status regions are its loading screens. */}
           <p aria-live="polite" aria-atomic="true" data-pick-change="" className="sr-only">
             {said}

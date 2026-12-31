@@ -414,13 +414,38 @@ for (const font of [12, 16, 24]) {
     await client.send("Page.enable");
     await client.send("Page.setFontSizes", { fontSizes: { standard: font, fixed: font } });
     await page.goto("/up-next");
+    /* The longest date there is. */
+    await page.locator("main h1 + p").filter({ visible: true }).evaluate((date) => {
+      date.textContent = "Wednesday 30 September";
+    });
+    const sides = new Set<boolean>();
     for (const width of [320, 390, 1024, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(choice(page, "A film")).toBeVisible();
       const measured = await group(page).evaluate((track) => {
         const scroller = track.closest("[data-time-choice]")!;
         const tops = [...track.querySelectorAll("button")].map((one) => one.getBoundingClientRect().top);
+        const pills = [...track.querySelectorAll("button > span")].map((one) => one.getBoundingClientRect());
+        const words = scroller.previousElementSibling!.getBoundingClientRect();
+        const heading = document.querySelector("main h1")!;
+        const date = heading.nextElementSibling!.getBoundingClientRect();
+        const line = document.createRange();
+        line.selectNodeContents(heading.nextElementSibling!);
+        const header = scroller.parentElement!.parentElement!.getBoundingClientRect();
         return {
+          /* From `lg:` the choices are beside the heading. */
+          beside: matchMedia("(min-width: 64rem)").matches,
+          gaps: pills.slice(1).map((pill, at) => pill.left - pills[at]!.right),
+          pillHeights: pills.map((pill) => pill.height),
+          radii: [...track.querySelectorAll("button > span")].map((one) =>
+            parseFloat(getComputedStyle(one).borderRadius)),
+          afterDate: words.left - line.getBoundingClientRect().right,
+          wordsBefore: pills[0]!.left - words.right,
+          wordsLevel: words.top + words.height / 2 - (pills[0]!.top + pills[0]!.height / 2),
+          footLevel: pills[0]!.bottom - date.bottom,
+          underDate: words.top - date.bottom,
+          underWords: pills[0]!.top - words.bottom,
+          spare: header.right - pills.at(-1)!.right,
           lines: new Set(tops.map(Math.round)).size,
           heights: [...track.querySelectorAll("button")].map((one) => one.getBoundingClientRect().height),
           scrolls: scroller.scrollWidth - scroller.clientWidth,
@@ -431,8 +456,29 @@ for (const font of [12, 16, 24]) {
       expect(measured.lines, where).toBe(1);
       /* At the left end of its scroller the track starts where the card does. */
       await group(page).evaluate((track) => (track.closest("[data-time-choice]")!.scrollLeft = 0));
-      const left = async (of: ReturnType<typeof group>) => Math.round((await of.boundingBox())!.x);
-      expect(await left(group(page)), where).toBe(await left(card(page)));
+      if (measured.beside) {
+        /* One line: the date, the words, then the choices at the right end, level with the date. */
+        expect(measured.afterDate, where).toBeGreaterThanOrEqual(32);
+        expect(measured.wordsBefore, where).toBeGreaterThan(0);
+        expect(measured.wordsLevel, where).toBeCloseTo(0, 0);
+        expect(measured.footLevel, where).toBeCloseTo(0, 0);
+        expect(measured.spare, where).toBeCloseTo(0, 0);
+      } else {
+        const left = async (of: ReturnType<typeof group>) => Math.round((await of.boundingBox())!.x);
+        const first = group(page).locator("button > span").first();
+        expect(await left(first), where).toBe(await left(card(page)));
+        expect(measured.underDate, where).toBeGreaterThan(0);
+        expect(measured.underWords, where).toBeGreaterThan(0);
+      }
+      sides.add(measured.beside);
+      /* Four pills, apart, `36px` high inside their targets. */
+      expect(measured.gaps, where).toHaveLength(3);
+      expect(Math.min(...measured.gaps), where).toBeGreaterThan(4);
+      for (const [at, height] of measured.pillHeights.entries()) {
+        expect(height, where).toBeCloseTo((36 / 16) * font, 0);
+        expect(measured.radii[at], where).toBeGreaterThanOrEqual(height / 2);
+      }
+      console.log(`${font}px font, ${where}: beside ${measured.beside}, after the date ${measured.afterDate.toFixed(1)}, spare ${measured.spare.toFixed(1)}`);
       expect(Math.min(...measured.heights), where).toBeGreaterThanOrEqual((44 / 16) * font - 0.5);
       expect(measured.page, where).toBe(0);
       if (width >= 390 && font <= 16) expect(measured.scrolls, where).toBe(0);
@@ -441,6 +487,56 @@ for (const font of [12, 16, 24]) {
         await choice(page, "A film").focus();
         await expect(choice(page, "A film")).toBeInViewport({ ratio: 1 });
       }
+    }
+    /* The setup: both shapes were seen, but with the largest font, whose `lg:` is past 1280. */
+    expect([...sides].sort()).toEqual(font === 24 ? [false] : [false, true]);
+  });
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`the picked choice is the text's colour reversed, the others have a hair line, ${colorScheme}, and a pick moves none`, async ({
+    page,
+    context,
+  }) => {
+    await signIn(context);
+    await pictures(page);
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/up-next");
+    const drawn = () =>
+      group(page).evaluate((track) => {
+        const probe = document.createElement("i");
+        track.append(probe);
+        const colour = (value: string) => {
+          probe.style.color = value;
+          return getComputedStyle(probe).color;
+        };
+        const [text, ground] = [colour("var(--text)"), colour("var(--ground)")];
+        probe.remove();
+        return [...track.querySelectorAll("button")].map((button) => {
+          const pill = button.querySelector("span")!;
+          const fill = button.querySelector("[data-selection-fill]");
+          return {
+            left: pill.getBoundingClientRect().left,
+            width: pill.getBoundingClientRect().width,
+            picked: button.getAttribute("aria-pressed"),
+            filled: fill !== null && getComputedStyle(fill).backgroundColor === text,
+            reversed: getComputedStyle(button.querySelector("[data-label]")!).color === ground,
+            line: getComputedStyle(pill).boxShadow !== "none",
+          };
+        });
+      });
+    const places = (all: Awaited<ReturnType<typeof drawn>>) => all.map(({ left, width }) => [left, width]);
+    const before = await drawn();
+    for (const [at, name] of ["Any length", "Half an hour", "An hour", "A film"].entries()) {
+      await choice(page, name).click();
+      await page.mouse.move(0, 0);
+      await expect(choice(page, name)).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(async () => (await drawn()).map(({ picked, filled, reversed, line }) =>
+        [picked, filled, reversed, line])).toEqual(
+        before.map((_, one) => (one === at ? ["true", true, true, false] : ["false", false, false, true])),
+      );
+      expect(places(await drawn())).toEqual(places(before));
     }
   });
 }
@@ -471,6 +567,18 @@ test("the loading screen holds the choices' place, so the card arrives where its
         .first()
         .evaluate((box) => Math.round(box.getBoundingClientRect().top + window.scrollY));
     const place = await top();
+    /* The four pills and the words before them, where the loading screen draws them. */
+    const parts = (root: string) =>
+      page.evaluate((root) => {
+        const row = [...document.querySelectorAll(root)].find((one) => one.getClientRects().length > 0)!;
+        const words = row.closest("div:has(> p)")!.querySelector("p")!;
+        return [words, ...[...row.children].map((one) => one.querySelector("span")!)].map((one) => {
+          const box = one.getBoundingClientRect();
+          return [box.left, box.top + window.scrollY, box.width, box.height].map((px) => Math.round(px * 4) / 4);
+        });
+      }, root);
+    const waiting = await parts("[data-loading-choice]");
+    expect(waiting).toHaveLength(5);
     if (SHEET) {
       /* The screen's own fade over, so the picture is of the loading screen. */
       await page.waitForTimeout(800);
@@ -481,6 +589,9 @@ test("the loading screen holds the choices' place, so the card arrives where its
     await expect(card(page)).toHaveCount(1);
     /* The page arrives with a fade that moves nothing by more than this. */
     await expect.poll(top, { message: `${width} wide` }).toBe(place);
+    await expect
+      .poll(() => parts("[data-time-choice] > [role=group]"), { message: `the choices, ${width} wide` })
+      .toEqual(waiting);
     await page.unroute("**/up-next**");
   }
 });

@@ -1,6 +1,6 @@
 import { Block, SkeletonRegion } from "@/app/skeleton";
 import { LoadingCard } from "./loading-card";
-import { LoadingChoice } from "./loading-choice";
+import { LoadingChoice, TONIGHT_HEAD, TONIGHT_HEAD_WORDS } from "./loading-choice";
 import { LoadingDates } from "./loading-dates";
 import { LoadingRows } from "./loading-rows";
 import { LoadingShelf } from "./loading-shelf";
@@ -18,17 +18,19 @@ export default function UpNextLoading() {
     <NavTransition>
       <main className="flex w-full flex-1 flex-col">
         <div className="w-full pb-8 lg:max-w-6xl lg:px-10 lg:pt-8">
-          <div className="px-gutter pt-5 pb-4 lg:px-0 lg:pt-0">
-            <UpNextHeading />
-            {/* `text-meta`'s own line box, as the page's date has. */}
-            <div className="mt-1 flex h-[1lh] items-center text-meta" aria-hidden="true">
-              <Block className="h-3 w-40" />
+          <div className={TONIGHT_HEAD}>
+            <div className={TONIGHT_HEAD_WORDS}>
+              <UpNextHeading />
+              {/* `text-meta`'s own line box, as the page's date has. */}
+              <div className="mt-1 flex h-[1lh] items-center text-meta" aria-hidden="true">
+                <Block className="h-3 w-40" />
+              </div>
             </div>
+            <LoadingChoice />
           </div>
           <SkeletonRegion className="gap-0">
             <div className={BESIDE_DATES}>
               <div className="min-w-0">
-                <LoadingChoice />
                 <LoadingCard />
                 <LoadingRows />
                 <LoadingShelf />
