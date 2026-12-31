@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -14,6 +16,9 @@ import {
   resolvedSrgb,
   wcagContrast,
 } from "./support/contrast";
+
+import { WeekDays } from "@/app/(signed-in)/coming-up/week-days";
+import { timelineRows } from "@/app/(signed-in)/up-next/upcoming-grouping";
 
 /**
  * **The colour rule** (#638, section 1; built by #639): every pairing of two tokens the
@@ -256,6 +261,34 @@ describe("the solid text button under a pointer", () => {
     expect(Math.abs(apcaLc(resolvedSrgb("dark-ground"), pointed("dark-")))).toBeGreaterThanOrEqual(
       APCA_CONTENT_TEXT_FLOOR,
     );
+  });
+});
+
+/**
+ * A day of Coming up's 7 with nothing on it has no fill and stays readable (spec #722, section
+ * 11): its words are on the page's ground, in the two colours the table above holds there.
+ */
+describe("a day with nothing on it keeps the text floor", () => {
+  const markup = renderToStaticMarkup(
+    createElement(WeekDays, {
+      today: "2026-08-24",
+      // One date past the 7, so all of them are drawn and empty.
+      rows: timelineRows(
+        [],
+        [{ libraryEntryId: "a", titleName: "A", posterPath: null, releaseDate: "2026-12-01" }],
+        "2026-08-24",
+        "each-day",
+      ),
+    }),
+  );
+
+  it("sets every word in `text` or `dim`, with no fill and nothing faded", () => {
+    const words = [...markup.matchAll(/<span class="([^"]*)"[^>]*>(?:Today|[A-Z][a-z]{2}|\d+)<\/span>/g)];
+
+    // A weekday and a number for each of the 7.
+    expect(words).toHaveLength(14);
+    for (const [, classes] of words) expect(classes).toMatch(/\btext-(text|dim)(\s|$)/);
+    expect(markup).not.toMatch(/quiet-fill|\bbg-|opacity-|\btext-(?:text|dim)\//);
   });
 });
 

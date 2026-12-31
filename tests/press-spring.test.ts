@@ -915,6 +915,8 @@ type Register = "surface" | "control" | "recording";
 const PRESS_CALL_SITES: Readonly<Record<string, readonly Register[]>> = {
   // Surfaces — cards, cells, rows and tiles. They keep the default and say nothing, and a
   // large tile staying quiet is what keeps a grid of them from reading as a trampoline.
+  /* One of Coming up's 7 days, a cell. */
+  "app/(signed-in)/coming-up/week-days.tsx": ["surface"],
   "app/(signed-in)/library/library-entry-cell.tsx": ["surface"],
   /* A custom list's icon view (`list-icon-grid.tsx`). A poster with a name under it is the
      same surface the library grid and the Up next groups draw, at the same register. */

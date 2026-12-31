@@ -190,6 +190,12 @@ describe("Coming up — its own heading, and rows in the shape they become", () 
   it("waits as one list of rows, each with a poster", () => {
     expect(markup.match(/<ul\b/g)).toHaveLength(1);
     expect(markup.match(/<li\b/g)).toHaveLength(6);
-    expect(markup.match(/aspect-\[2\/3\]/g)).toHaveLength(6);
+    expect(/<ul\b.*<\/ul>/.exec(markup)![0].match(/aspect-\[2\/3\]/g)).toHaveLength(6);
+  });
+
+  /** The 7 days' place, above the list and outside its `Reading`. */
+  it("waits with the 7 days' frames above the list", () => {
+    expect(markup.match(/data-week-day/g)).toHaveLength(7);
+    expect(markup.indexOf("data-week-day")).toBeLessThan(markup.indexOf('role="status"'));
   });
 });
