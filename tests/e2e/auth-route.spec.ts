@@ -280,7 +280,8 @@ for (const [what, query, error] of [
         page.getByRole("link", { name: "Library" }).filter({ visible: true }).first(),
       ).toBeVisible();
       await expect(failure(page)).toHaveCount(0);
-      expect(await sessionsOf(userId)).toEqual(before);
+      // The same session. Being seen pushes its expiry out, as on any visit.
+      expect((await sessionsOf(userId)).map((row) => row.id)).toEqual(before.map((row) => row.id));
     });
   });
 }
