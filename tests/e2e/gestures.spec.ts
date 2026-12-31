@@ -164,6 +164,8 @@ test.describe("paint to mark", () => {
   const failed = (page: Page) => page.getByRole("alert").filter({ hasText: "That did not save" });
 
   async function beginPaint(page: Page, from: number, through: number) {
+    // The synopsis arrives at its own height, which moves the rows and ends a hold.
+    await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
     await episodeRow(page, through).scrollIntoViewIfNeeded();
     const startTick = tick(page, from);
     await expect(episodeRow(page, from)).toContainText("Up next");
@@ -1027,19 +1029,26 @@ test.describe("paint to mark", () => {
     const draw = drawFrom(seed);
     await watchForTwoBars(page);
 
+    /* Every round's shows, before a page opens: Library is fetched ahead, and the server keeps
+       what it read, which a show put straight into the database doesn't clear. */
+    const rounds = [];
     for (const [index, strokeFirst, drops] of [
       [1, false, false],
       [2, true, false],
       [3, true, true],
     ] as const) {
-      const single = 6 + draw(3);
-      const through = 3 + draw(3);
       const earlier = await seedShowWithSeason(session.userId, {
         name: `Earlier show ${index}`, episodes: 8, watched: [1],
       });
       const later = await seedShowWithSeason(session.userId, {
         name: `Later show ${index}`, episodes: 8, watched: [1],
       });
+      rounds.push({ strokeFirst, drops, earlier, later });
+    }
+
+    for (const { strokeFirst, drops, earlier, later } of rounds) {
+      const single = 6 + draw(3);
+      const through = 3 + draw(3);
       await page.goto(`/titles/${earlier.libraryEntryId}`);
       const held = await holdWrite(page, strokeFirst ? "upToEpisodeId" : "episodeId");
       if (strokeFirst) await paint(page, 2, through);

@@ -270,9 +270,9 @@ test("the heading doesn't move when the page arrives over the loading screen", a
     { width: 1280, height: 900 },
   ]) {
     await page.setViewportSize(size);
-    await page.goto("/library");
-    await page.waitForLoadState("networkidle");
     const read = slowRead(userId, "/up-next");
+    await page.goto("/library", { waitUntil: "domcontentloaded" });
+    await read.reached();
 
     await page
       .getByRole("navigation", { name: "Primary" })

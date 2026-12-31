@@ -1,14 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 
 import { WHERE_YOU_ARE_ICON } from "./accent-meaning";
 import { OVER_MARKER, SELECTED, SELECTED_MARKER, UNSELECTED } from "./selection";
 import { DESTINATIONS } from "./destinations";
 import { DESTINATION_ICONS } from "./nav-icons";
-import { isCurrentRoute } from "./nav-route";
-import { useUpNextRepress } from "./use-up-next-repress";
+import { useTabMoves } from "./tab-moves";
 
 /**
  * The sidebar's destinations, and the one thing about them that needs the browser —
@@ -29,16 +27,7 @@ import { useUpNextRepress } from "./use-up-next-repress";
  * Spec #638 (#642): the current destination is filled with `sunk`, its label in `text`
  * (`app/selection.ts`), and its icon is coral — *where you are* (`app/accent-meaning.ts`).
  *
- * ── `isCurrentRoute`, not equality ───────────────────────────────────────────────────
- *
- * `nav-route.ts`'s one function, shared with `tab-bar.tsx` rather than each file keeping
- * its own copy of the same `startsWith` check. *Library* used to carry title detail under
- * it and *Search* the catalogue's page, so a reader three screens into either was still in
- * that section; #288 and #290 moved both to top-level addresses of their own, and
- * `nav-route.ts` records what that costs. *Lists* has no route under it — `/lists` is flat
- * — but the check costs nothing to apply uniformly, the same reasoning `tab-bar.tsx` gives
- * for *Up next*. *Settings* is the one row that gets the pushed-route treatment for real,
- * for `/settings/delete-account`.
+ * Both bars use the shown destination from `tab-moves.tsx`.
  *
  * ── The fifth row here, and the sixth destination overall ────────────────────────────
  *
@@ -84,25 +73,21 @@ function CurrentMarker() {
 }
 
 export function SidebarNav() {
-  const pathname = usePathname();
-  const isCurrent = (href: string) => isCurrentRoute(pathname, href);
-  const onUpNextLinkClick = useUpNextRepress();
+  const { isShown, navigate } = useTabMoves();
 
   return (
     <>
       <nav aria-label="Primary" className="isolate flex flex-col gap-1 px-2 py-2">
         {PRIMARY.map(({ href, label, Icon }) => {
-          const current = isCurrent(href);
+          const current = isShown(href);
 
           return (
             <Link
               key={href}
               href={href}
+              prefetch={true}
+              onNavigate={(event) => navigate(href, event)}
               aria-current={current ? "page" : undefined}
-              // Only Tonight (`/up-next`) carries a handler at all — issue #323's one
-              // gesture. Every other tab's `<Link>` is exactly what it was before this
-              // ticket.
-              onClick={href === "/up-next" ? onUpNextLinkClick : undefined}
               className={current ? CURRENT : NOT_CURRENT}
             >
               {current ? <CurrentMarker /> : null}

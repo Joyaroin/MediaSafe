@@ -413,9 +413,9 @@ test("pictures of Coming up on Tonight", async ({ page, context, slowRead }) => 
     await page.emulateMedia({ colorScheme: scheme });
     for (const size of sizes) {
       await page.setViewportSize(size);
-      await page.goto("/library");
-      await page.waitForLoadState("networkidle");
       const read = slowRead(userId, "/up-next");
+      await page.goto("/library", { waitUntil: "domcontentloaded" });
+      await read.reached();
       await page.locator('a[href="/up-next"]').filter({ visible: true }).first().click();
       await expect(page.locator('main [role="status"]')).toHaveCSS("opacity", "1");
       await settled(page);

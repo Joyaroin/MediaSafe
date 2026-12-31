@@ -3,6 +3,7 @@ import { LoadingDateRows } from "../up-next/loading-dates";
 import { CalendarButtonsLoading } from "./calendar-shape";
 import { ComingUpHeading } from "./coming-up-heading";
 import { WeekDaysLoading } from "./week-days";
+import { HeldLoading } from "../held-loading";
 import { NavTransition } from "../nav-transition";
 
 /**
@@ -13,19 +14,21 @@ import { NavTransition } from "../nav-transition";
 export default function ComingUpLoading() {
   return (
     <NavTransition>
-      <main className="flex w-full flex-1 flex-col">
-        <ComingUpHeading />
-        <CalendarButtonsLoading />
-        <WeekDaysLoading />
-        <div className="w-full lg:max-w-6xl">
-          <SkeletonRegion className="gap-0 px-gutter lg:max-w-3xl">
-            <div className="pt-3.5 pb-1.5">
-              <Block className="h-6 w-28" />
-            </div>
-            <LoadingDateRows widths={ROWS} />
-          </SkeletonRegion>
-        </div>
-      </main>
+      <HeldLoading tab="/coming-up">
+        <main className="flex w-full flex-1 flex-col">
+          <ComingUpHeading />
+          <CalendarButtonsLoading />
+          <WeekDaysLoading />
+          <div className="w-full lg:max-w-6xl">
+            <SkeletonRegion className="gap-0 px-gutter lg:max-w-3xl">
+              <div className="pt-3.5 pb-1.5">
+                <Block className="h-6 w-28" />
+              </div>
+              <LoadingDateRows widths={ROWS} />
+            </SkeletonRegion>
+          </div>
+        </main>
+      </HeldLoading>
     </NavTransition>
   );
 }

@@ -2609,6 +2609,14 @@ html[data-poster-growing] [data-title-poster] .poster {
   animation: var(--dur-slow) var(--ease-out-quart) both slide-in;
 }
 
+/* Opposite presses can put both directions on one transition. */
+::view-transition-old(.slide-forward.slide-back) {
+  animation: var(--dur-fast) var(--ease-out-quart) both nav-fade reverse;
+}
+::view-transition-new(.slide-forward.slide-back) {
+  animation: var(--dur-quick) var(--ease-out-quart) both nav-fade;
+}
+
 @keyframes slide-out {
   from {
     translate: 0;
@@ -2636,6 +2644,11 @@ html[data-poster-growing] [data-title-poster] .poster {
   :root[data-app-back="slide-back"] .route-pending-hold {
     animation-delay: 0s;
   }
+}
+
+[data-tab-loading-waited] + main .route-pending-hold {
+  opacity: 1;
+  animation-delay: 0s;
 }
 
 /* The app's back button's own transition (`app/screen-change.ts`), since React starts none

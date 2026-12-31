@@ -9,16 +9,22 @@
  * loading screen too. A query without the account's id is never held, so another account's
  * read can't be.
  *
+ * The database driver sends a queued query from whichever request freed a connection, so a
+ * query does not say whose it is. Until a hold has caught its read, the page requests of
+ * that account are therefore answered one at a time. Every other request, and every request
+ * once the read is caught, runs as it comes.
+ *
  * The **cache** is in front of those reads, so while an account has a hold, its cache
  * lookups answer *nothing there* and the read goes on to the database. What it stores
  * meanwhile is never found again.
  *
+ * A held account's requests are also answered uncompressed while its hold is on.
+ *
  * Both are done at the socket (`net.Socket#write`): the app's database client is bundled
  * into the server's chunks, where no preload reaches it.
  */
-import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
@@ -26,15 +32,51 @@ import { fileURLToPath } from "node:url";
 /** `slow-read.ts` has the same one. */
 const DIRECTORY = fileURLToPath(new URL("../.holds/", import.meta.url));
 
-/** The request being answered. */
-const requests = new AsyncLocalStorage();
+const reached = ({ file }) => existsSync(file.replace(/\.json$/, ".reached"));
+
+/** Whether this cookie is the held account's. A fixture session's token starts with the end
+ *  of its account's id (`fixture-session.ts`). */
+const ofAccount = (cookie, hold) => cookie.includes(hold.userId.slice(-36));
+
+/** Whether this cookie's account has a hold that has caught nothing yet. */
+const waitedFor = (cookie) => holds().some((hold) => ofAccount(cookie, hold) && !reached(hold));
+
+/** The page requests taking turns: the one running, and those waiting. */
+const running = new Set();
+const turns = [];
+
+function next() {
+  while (turns.length > 0 && (running.size === 0 || !waitedFor(turns[0].cookie))) {
+    turns.shift().start();
+  }
+}
 
 const emit = http.Server.prototype.emit;
 http.Server.prototype.emit = function (event, ...args) {
   if (event !== "request") return emit.call(this, event, ...args);
-  const [{ method, url }] = args;
-  const request = { method, path: new URL(url, "http://localhost").pathname, held: false };
-  return requests.run(request, () => emit.call(this, event, ...args));
+  const [{ method, url, headers }, response] = args;
+  const request = { method, path: new URL(url, "http://localhost").pathname };
+  const cookie = headers.cookie ?? "";
+  // Uncompressed: WebKit keeps back part of a gzip answer that hasn't ended, the loading
+  // screen with it.
+  if (holds().some((hold) => ofAccount(cookie, hold))) delete headers["accept-encoding"];
+  if (request.path.startsWith("/_next/") || !waitedFor(cookie)) {
+    return emit.call(this, event, ...args);
+  }
+  const start = () => {
+    // The browser gave up while it waited. No `close` is to come, so this one would never
+    // leave `running`, and every request after it would wait for it.
+    if (response.destroyed) return;
+    running.add(request);
+    response.once("close", () => {
+      running.delete(request);
+      next();
+    });
+    emit.call(this, event, ...args);
+  };
+  turns.push({ cookie, start });
+  next();
+  return true;
 };
 
 /** `null` where the file or the directory has gone: the test is over, or let go. */
@@ -149,20 +191,22 @@ net.Socket.prototype.write = function (...args) {
   if (!state) decoding.set(this, (state = { left: Buffer.alloc(0) }));
   const sent = messages(state, chunk);
 
-  const request = requests.getStore();
-  if (!request || request.method !== "GET" || request.held || sent.length === 0) {
+  const [request, another] = running;
+  if (!request || another || request.method !== "GET" || sent.length === 0) {
     return write.apply(this, args);
   }
   /* One frame carries a query's text and its values. */
   const hold = holds().find(
-    ({ userId, tab }) =>
-      tab === request.path &&
-      sent.some((message) => message.includes(userId) && !message.includes(SESSION_READ)),
+    (on) =>
+      on.tab === request.path &&
+      !reached(on) &&
+      sent.some((message) => message.includes(on.userId) && !message.includes(SESSION_READ)),
   );
   if (!hold) return write.apply(this, args);
 
   // One query of a request is enough to keep its page waiting, and takes one connection.
-  request.held = true;
+  running.delete(request);
+  setImmediate(next);
   waiting.set(this, [args]);
   appendFileSync(hold.file.replace(/\.json$/, ".reached"), "held\n");
   wait(this, hold.file);

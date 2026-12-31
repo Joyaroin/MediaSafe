@@ -441,12 +441,12 @@ test.describe("a long list", () => {
       await devtools.send("Page.setFontSizes", {
         fontSizes: { standard: viewport.font, fixed: viewport.font },
       });
-      await page.goto("/up-next");
       const read = slowRead(readers.get("long")!, "/coming-up");
+      await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+      await read.reached();
       await page.locator('a[href="/coming-up"]').filter({ visible: true }).first().click();
       const waiting = page.getByRole("status").filter({ hasText: "Reading" });
       await expect(waiting).toBeVisible(PATIENCE);
-      await read.reached();
       await expect(page.locator("[data-week-day]")).toHaveCount(7);
       await atRest(page);
       expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(

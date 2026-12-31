@@ -1,15 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 
 import { WHERE_YOU_ARE_ICON } from "./accent-meaning";
 import { DESTINATIONS } from "./destinations";
 import { DESTINATION_ICONS } from "./nav-icons";
-import { isCurrentRoute } from "./nav-route";
 import { PHONE_BAR, SELECTING_ATTRIBUTE } from "./phone-bar";
-import { useUpNextRepress } from "./use-up-next-repress";
+import { useTabMoves } from "./tab-moves";
 
 /**
  * The phone tab bar — issue #102, closing a temporary-deviation bullet,
@@ -39,11 +37,7 @@ import { useUpNextRepress } from "./use-up-next-repress";
  *
  * ── Why this is a client component ───────────────────────────────────────────────────
  *
- * Only for `usePathname`, the same reason `sidebar-nav.tsx` is one — the desktop
- * counterpart issue #136 built. `isCurrentRoute` (`nav-route.ts`) is shared between the
- * two rather than kept as two copies of the same `startsWith` check: *Search* and
- * *Library* carry pushed routes under them (title detail, catalogue results), and a
- * reader three screens deep is still in that section.
+ * The phone bar and sidebar share the shown destination from `tab-moves.tsx`.
  *
  * ── Fixed, and what that costs every screen beneath it ───────────────────────────────
  *
@@ -162,8 +156,7 @@ const TAB_LABEL = "sr-only";
  * would create one.
  */
 export function TabBar() {
-  const pathname = usePathname();
-  const onUpNextLinkClick = useUpNextRepress();
+  const { isShown, navigate } = useTabMoves();
   const navRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -205,17 +198,15 @@ export function TabBar() {
       className={`phone-tab-bar ${PHONE_BAR} grid grid-cols-5`}
     >
       {TABS.map(({ href, label, Icon }) => {
-        const current = isCurrentRoute(pathname, href);
+        const current = isShown(href);
 
         return (
           <Link
             key={href}
             href={href}
+            prefetch={true}
+            onNavigate={(event) => navigate(href, event)}
             aria-current={current ? "page" : undefined}
-            // Only Tonight (`/up-next`) carries a handler at all — issue #323's one
-            // gesture. Every other tab's `<Link>` is exactly what it was before this
-            // ticket.
-            onClick={href === "/up-next" ? onUpNextLinkClick : undefined}
             className={`${TAB} ${current ? "text-text" : "text-dim hover:text-text"}`}
           >
             {/* `data-nav-icon` is where a finished row's poster lands, and what nods as it
