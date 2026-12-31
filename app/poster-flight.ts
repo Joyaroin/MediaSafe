@@ -1,7 +1,7 @@
 import { HERO_POSTER_WIDTH } from "./(signed-in)/library/hero-poster-measure";
 import type { DestinationHref } from "./destinations";
 import { initialsSize } from "./poster";
-import { holdScreensStill } from "./screen-change";
+import { holdScreensStill, runningScreenChange } from "./screen-change";
 
 /**
  * A row's poster travelling to the tab it now belongs to — Charcoal, issue #407 (handoff
@@ -255,7 +255,8 @@ function grow(source: HTMLElement, libraryEntryId: string): void {
       aim(target);
       round?.();
       sharpen(copy, target);
-      if (flight?.playState === "finished" && !screenTransitionRunning()) return end();
+      /* A screen's own fade would be cut short by removing the copy. */
+      if (flight?.playState === "finished" && runningScreenChange() === null) return end();
     } else if (flight === null && source.getClientRects().length > 0) {
       /* No answer yet: stay on the pressed poster, through a scroll or a lift. */
       follow(copy, source);
@@ -311,18 +312,6 @@ function sharpen(copy: HTMLElement, target: HTMLElement): void {
   sharp.style.position = "absolute";
   sharp.style.inset = "0";
   own.after(sharp);
-}
-
-/** A screen's own fade, which removing the copy would cut short. */
-function screenTransitionRunning(): boolean {
-  return document.getAnimations().some((animation) => {
-    const effect = animation.effect;
-    return (
-      effect instanceof KeyframeEffect &&
-      (effect.pseudoElement?.startsWith("::view-transition") ?? false) &&
-      animation.playState !== "finished"
-    );
-  });
 }
 
 /** How far along its way a flight is, from 0 to 1, with its easing. */

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -5,6 +7,7 @@ import {
   announceScreenChange,
   APP_BACK_LIMIT_MS,
   holdScreensStill,
+  runningScreenChange,
   takeOwnPopstate,
   walkBack,
 } from "@/app/screen-change";
@@ -13,7 +16,7 @@ import {
  * How a navigation gets its movement (issue #649): the transition type a link's or the
  * router's is given as it starts, and the transition the app's back button runs round its
  * own walk through history, with every way that walk can end. Also the hold a growing poster
- * puts on view transitions (#699).
+ * puts on view transitions (#699), and which change of screen is under way (#813).
  */
 
 const addTransitionType = vi.hoisted(() => vi.fn());
@@ -107,6 +110,37 @@ describe("holding the screens still while a poster grows", () => {
   });
 });
 
+describe("the change of screen under way", () => {
+  const change = {} as ViewTransition;
+
+  it("is the browser's `activeViewTransition`", () => {
+    vi.stubGlobal("document", { activeViewTransition: change });
+    expect(runningScreenChange()).toBe(change);
+  });
+
+  it("is React's own, where the browser has no `activeViewTransition`", () => {
+    vi.stubGlobal("document", { __reactViewTransition: change });
+    expect(runningScreenChange()).toBe(change);
+  });
+
+  it("is none where nothing has started one, and once React's is over", () => {
+    vi.stubGlobal("document", {});
+    expect(runningScreenChange()).toBeNull();
+    vi.stubGlobal("document", { activeViewTransition: null, __reactViewTransition: null });
+    expect(runningScreenChange()).toBeNull();
+  });
+
+  /* The name is React's own. If an upgrade renames it, a browser with no
+     `activeViewTransition` stops waiting for a screen's fade, and nothing throws. */
+  it("is noted by the React that Next puts in the app", () => {
+    const react = readFileSync(
+      "node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.production.js",
+      "utf8",
+    );
+    expect(react).toContain("ownerDocument.__reactViewTransition = transition;");
+  });
+});
+
 describe("the app's back button", () => {
   /** A document and a history that record, with a screen that a walk can replace. */
   function browser({ transitions = true } = {}) {
@@ -188,6 +222,17 @@ describe("the app's back button", () => {
     expect(page.skipTransition).not.toHaveBeenCalled();
   });
 
+  it("is the change under way until it ends, in a browser with no `activeViewTransition`", async () => {
+    const page = browser();
+    walkBack("back");
+
+    expect(runningScreenChange()).toBe(page.startViewTransition.mock.results[0]!.value);
+    page.arrive();
+    expect(runningScreenChange()).not.toBeNull();
+    await page.end();
+    expect(runningScreenChange()).toBeNull();
+  });
+
   it("fades from `lg:`, where nothing slides, and still walks", async () => {
     at("/settings", 1024);
     const page = browser();
@@ -239,6 +284,7 @@ describe("the app's back button", () => {
 
     expect(page.skipTransition).toHaveBeenCalledTimes(1);
     expect(page.dataset).toEqual({});
+    expect(runningScreenChange()).toBeNull();
     // The browser's next back is not taken for the button's, and the button works again.
     expect(takeOwnPopstate()).toBe(false);
     walkBack("back");
