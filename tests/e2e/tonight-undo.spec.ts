@@ -617,10 +617,10 @@ test("pictures of the message in each of its places", async ({ page, context }) 
 
       /* A short window, which has the buttons at the height of the shared place. At 1280 the
          message is beside them and stays; at 390 and 1024 it goes to the top. */
-      for (const short of width === 390 ? [390] : [1280, 1024]) {
+      for (const short of width === 390 ? ([390] as const) : ([1280, 1024] as const)) {
         const at = short === 1280 ? "shared" : "top";
         const shot = `${theme}-${short}-short-${at}`;
-        await page.setViewportSize({ width: short, height: short === 390 ? 664 : 600 });
+        await page.setViewportSize({ width: short, height: { 390: 664, 1024: 520, 1280: 600 }[short] });
         await openStopped(page);
         await markCard(page).click();
         await expect(bar(page)).toHaveCount(1);
@@ -636,7 +636,6 @@ test("pictures of the message in each of its places", async ({ page, context }) 
         await undoAndSave(page);
       }
       await page.setViewportSize({ width, height: width === 390 ? 664 : 600 });
-
       await openStopped(page);
       await loseSaves(page, lost.slice(0, 2));
       await markCard(page).press("Enter");
