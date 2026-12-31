@@ -130,11 +130,11 @@ const CELL = "@container relative min-w-0 focus-within:z-10";
 const FRAME = "flex h-full w-full flex-col items-center rounded-[var(--radius-4)] py-2";
 /** An inset line, so today's takes no room. */
 const TODAY_EDGE = "shadow-[inset_0_0_0_2px_var(--color-text)]";
-const WEEKDAY = "text-[length:min(var(--text-label),32cqi)] leading-snug text-dim";
+const WEEKDAY = "text-[length:min(var(--text-label),30cqi)] leading-snug text-dim";
 const NUMBER = "bill-title text-[length:min(var(--text-bill-lg),55cqi)] text-text";
 const POSTERS = "mt-1.5 flex w-full items-start justify-center gap-[4px] px-[3px]";
 const POSTER_WIDTH = "w-full max-w-8 shrink-0 lg:w-[calc(50%-2px)] lg:max-w-10";
-const MORE = "mt-1 h-[1lh] text-[length:min(var(--text-label),32cqi)] leading-snug text-text";
+const MORE = "mt-1 h-[1lh] text-[length:min(var(--text-label),30cqi)] leading-snug text-text";
 
 function inWords(date: Date, part: "weekday" | "month", length: "short" | "long"): string {
   return date.toLocaleDateString("en-GB", { [part]: length, timeZone: "UTC" });
