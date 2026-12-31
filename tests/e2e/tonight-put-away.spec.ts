@@ -330,11 +330,19 @@ test("pictures of the put-away states", async ({ page, context }) => {
       await page.emulateMedia({ colorScheme });
       await openStopped(page);
       await page.evaluate(() => document.fonts.ready);
-      const capture = (name: string) => page.screenshot({
-        path: path.join(SHEET!, `${name}-${width}-${colorScheme}.png`),
-        fullPage: true,
-        animations: "disabled",
-      });
+      const capture = async (name: string, afterMessage = false) => {
+        await page.clock.runFor(1_000);
+        await expect(page.locator("li[data-closing]")).toHaveCount(0);
+        if (afterMessage) {
+          await page.clock.fastForward(6_000);
+          await expect(message(page)).toHaveCount(0);
+        }
+        await page.screenshot({
+          path: path.join(SHEET!, `${name}-${width}-${colorScheme}.png`),
+          fullPage: true,
+          animations: "disabled",
+        });
+      };
 
       await expect(mark(page)).toBeVisible();
       await expect(notTonight(page)).toBeVisible();
@@ -345,14 +353,14 @@ test("pictures of the put-away states", async ({ page, context }) => {
       await choice(page, "A film").press("Enter");
       await notTonight(page).press("Enter");
       await expect(page.getByRole("heading", { name: "No more films tonight" })).toBeVisible();
-      await capture("no-more-films");
+      await capture("no-more-films", true);
 
       await choice(page, "Any length").press("Enter");
       await expect(countLine(page, 2)).toBeVisible();
       await capture("two-put-away");
       await notTonight(page).press("Enter");
       await expect(page.getByRole("heading", { name: "That's everything for tonight" })).toBeVisible();
-      await capture("all-put-away");
+      await capture("all-put-away", true);
       await page.clock.resume();
     }
   }
