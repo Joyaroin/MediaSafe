@@ -52,9 +52,16 @@
   Playwright's JSX isn't React's. `tests/e2e/support/season-rows.tsx` renders the season bar's
   server markup under `tsx`, and `up-next-season-progress.spec.ts` puts it into the running app's
   page, under its stylesheet.
-- **A tab's slow or failed read.** A browser route can't show a tab's loading screen: the server
-  sends it, so holding the request at the browser holds the loading screen back too. Hold the
-  server's read, with `test` from `tests/e2e/support/slow-read.ts` and its `slowRead` fixture:
+- **A tab with nothing to draw.** A browser route holds back the router's loading screen with
+  the page, since the server sends both. 400 ms after the press the app then draws its own
+  (`app/(signed-in)/tab-screen.tsx`, `[data-own-loading]`). `holdTabs` in
+  `tests/e2e/support/tabs.ts` holds, releases, drops and fails each tab's requests, and
+  `stopClock` there makes those 400 ms the test's to run. Hold from before the app opens, or move
+  the page's clock 6 minutes on, so that the tab has no copy. A test that holds a tab's request and
+  looks at the screen behind it stops the page's clock first. `tests/e2e/tab-loading.spec.ts`
+  is the example.
+- **A tab's slow or failed read.** To see the router's loading screen, hold the server's read,
+  with `test` from `tests/e2e/support/slow-read.ts` and its `slowRead` fixture:
 
   ```ts
   const read = slowRead(userId, "/library");
@@ -92,7 +99,8 @@
     answer that hasn't ended, and a loading screen with it.
 - **Tab moves at random.** `tests/e2e/tab-moves.spec.ts` checks the address, visible screen,
   coral icon and `aria-current` through overlapping tab presses, a watch, browser Back and
-  reload. Run a single order with `-g 'seed 835'`. The ready-tab sweep waits for each full
+  reload. Run a single order with `-g 'seed 835'`, which runs that seed's ready orders and its
+  orders on tabs that aren't ready. The ready-tab sweep waits for each full
   fetch before pressing the tabs on both bars. Set `TAB_MOVES_SHEET` to an external directory
   to save Chromium frames for a ready press, a slow read and two quick presses.
 - **TMDB's live facts in a browser.** The server asks TMDB for a title page's synopsis, cast and

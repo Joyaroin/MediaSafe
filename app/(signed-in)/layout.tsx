@@ -5,6 +5,7 @@ import { ScreenChangePresses } from "../screen-change-presses";
 import { Sidebar } from "../sidebar";
 import { TabBar } from "../tab-bar";
 import { TabMovesProvider } from "../tab-moves";
+import { TabScreen } from "./tab-screen";
 
 /**
  * The signed-in shell: the desktop sidebar, the tab bar, and the container everything
@@ -102,7 +103,7 @@ export default function SignedInLayout({
       <ScreenChangePresses />
       <TabMovesProvider>
         <Sidebar />
-        <div className="flex min-w-0 flex-1 flex-col pt-3 lg:pt-0">{children}</div>
+        <TabScreen>{children}</TabScreen>
         <TabBar />
       </TabMovesProvider>
     </div>

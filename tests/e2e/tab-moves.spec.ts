@@ -8,6 +8,23 @@ import { seedShowWithSeason } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { test } from "./support/slow-read";
 import { toStorageState } from "./support/storage-state";
+import {
+  TABS,
+  address,
+  atRest,
+  changeOver,
+  expectNothingLeft,
+  expectOwnLoading,
+  forget,
+  heading,
+  holdTabs,
+  ownLoading,
+  reading,
+  selected,
+  stopClock,
+  tab,
+  type Tab,
+} from "./support/tabs";
 import { recordTransitions, transitions } from "./support/view-transition";
 import { NOWHERE, standInForPictures, standInForWhereToWatch } from "./support/where-to-watch";
 
@@ -19,47 +36,10 @@ async function capture(page: Page, name: string) {
   mkdirSync(SHEET, { recursive: true });
   await page.screenshot({ path: path.join(SHEET, `${name}.png`) });
 }
-const HEADINGS = {
-  "/up-next": "Tonight",
-  "/coming-up": "Coming up",
-  "/search": "Search",
-  "/library": "Library",
-  "/you": "Playwright Fixture",
-} as const;
-type Tab = keyof typeof HEADINGS;
-
-const bar = (page: Page) => page.getByRole("navigation", { name: "Primary" });
-const tab = (page: Page, href: Tab) => bar(page).locator(`a[href="${href}"]`);
-const heading = (page: Page, href: Tab) =>
-  page.getByRole("heading", { level: 1, name: HEADINGS[href], exact: true });
-const reading = (page: Page) => page.getByRole("status").filter({ hasText: /^Reading/ });
-const address = (href: Tab) => new RegExp(`${href}$`);
-const TABS = Object.keys(HEADINGS) as Tab[];
 const READY_ORDER: readonly Tab[] = ["/up-next", "/library", "/coming-up", "/search", "/you"];
 
 const pageRequest = (request: Request) =>
   request.method() === "GET" && (request.headers().rsc === "1" || request.isNavigationRequest());
-
-async function selected(page: Page, href: Tab) {
-  await expect(bar(page).locator('[aria-current="page"]')).toHaveCount(1);
-  await expect(tab(page, href)).toHaveAttribute("aria-current", "page");
-  await expect(bar(page).locator("a:has(.text-accent)")).toHaveCount(1);
-  await expect(tab(page, href).locator(".text-accent")).toBeVisible();
-}
-
-async function atRest(page: Page, href: Tab) {
-  await expect(page).toHaveURL(address(href));
-  await expect(heading(page, href)).toBeVisible();
-  await expect(reading(page)).toHaveCount(0);
-  await page.waitForFunction(() => {
-    const screen = document as {
-      activeViewTransition?: ViewTransition | null;
-      __reactViewTransition?: ViewTransition | null;
-    };
-    return screen.activeViewTransition == null && screen.__reactViewTransition == null;
-  });
-  await selected(page, href);
-}
 
 function drawFrom(seed: number) {
   return <T>(choices: readonly T[]): T => {
@@ -110,7 +90,8 @@ for (const seed of [835, 4202, 59813]) {
     await test.step(`${lateTab} twice, then Search before its answer`, async () => {
       await tab(page, lateTab).click();
       await expect.poll(() => asked).toBeGreaterThan(0);
-      await expect(heading(page, "/up-next")).toBeVisible();
+      // Nothing comes from the server, so the app draws the tab's loading screen.
+      await expectOwnLoading(page, lateTab);
       await selected(page, lateTab);
       await tab(page, lateTab).click();
       await tab(page, "/search").click();
@@ -189,8 +170,290 @@ for (const seed of [835, 4202, 59813]) {
   });
 }
 
+/**
+ * The same presses where a tab isn't ready (#836). Each round starts six minutes on, so no
+ * tab has a copy, and ends at rest: the last press wins, the app's own loading screen is gone,
+ * and nothing is `inert` or hidden. The page's clock is stopped while a round is under way, so
+ * the 400 ms are the test's to run.
+ */
+const ORDERS = [
+  "answered before it is drawn",
+  "answered as it is drawn",
+  "answered while it slides in",
+  "another tab",
+  "the tab the reader is on",
+  "the browser's Back",
+  "a save answered",
+  "the router's loading screen",
+] as const;
+
+function shuffled<T>(choices: readonly T[], draw: ReturnType<typeof drawFrom>): T[] {
+  const left = [...choices];
+  const out: T[] = [];
+  while (left.length > 0) out.push(...left.splice(left.indexOf(draw(left)), 1));
+  return out;
+}
+
+/** Waits for the answer to the next full request for `href`, to its last byte. */
+function answerTo(page: Page, href: Tab) {
+  return page
+    .waitForResponse((response) =>
+      new URL(response.url()).pathname === href && response.request().headers().rsc === "1",
+    )
+    .then((response) => response.finished());
+}
+
+/** Keeps every change of screen's animations paused until `window.letChange` is called. */
+async function pauseChanges(page: Page) {
+  await page.evaluate(() => {
+    const own = document.startViewTransition;
+    document.startViewTransition = function (this: Document, ...args: Parameters<typeof own>) {
+      document.startViewTransition = own;
+      const change = own.apply(this, args);
+      void change.ready.then(() => {
+        const paused = document.getAnimations().filter((one) =>
+          (one.effect as KeyframeEffect).pseudoElement?.startsWith("::view-transition"),
+        );
+        for (const one of paused) one.pause();
+        window.letChange = () => {
+          for (const one of paused) one.finish();
+        };
+      });
+      return change;
+    } as typeof own;
+  });
+}
+
+for (const seed of [835, 4202, 59813]) {
+  test(`random presses on tabs that aren't ready (seed ${seed})`, async ({
+    baseURL, browser, slowRead,
+  }) => {
+    test.setTimeout(180_000);
+    const draw = drawFrom(seed);
+    const session = await seedFixtureSession();
+    const show = await seedShowWithSeason(session.userId, { episodes: 4, watched: [1] });
+    const context = await browser.newContext({
+      baseURL,
+      storageState: toStorageState(session) as BrowserContextOptions["storageState"],
+      viewport: PHONE,
+    });
+    const page = await context.newPage();
+    await standInForPictures(page);
+    await standInForWhereToWatch(page, () => NOWHERE);
+    await page.addInitScript(() => {
+      // Says which tabs' loading screens the server has sent.
+      window.sentTabs = [];
+      const own = window.fetch;
+      window.fetch = async (input, init) => {
+        const response = await own(input, init);
+        if (response.body) {
+          const reader = response.clone().body!.getReader();
+          void (async () => {
+            const decoder = new TextDecoder();
+            let text = "";
+            for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+              text += decoder.decode(chunk.value, { stream: true });
+              for (const found of text.matchAll(/"tab":"(\/[a-z-]+)"/g)) {
+                window.sentTabs!.push(found[1]!);
+              }
+              text = text.slice(-40);
+            }
+          })().catch(() => {});
+        }
+        return response;
+      };
+    });
+    const requests = await holdTabs(page);
+
+    await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+    await atRest(page, "/up-next");
+    await page.clock.install();
+
+    let current: Tab = "/up-next";
+    let marked = false;
+
+    const press = (href: Tab) => tab(page, href).click();
+    const others = (...not: Tab[]) => TABS.filter((href) => !not.includes(href));
+    /** A move to `href`, answered at once. */
+    async function go(href: Tab) {
+      requests.release(href);
+      await press(href);
+      await page.clock.resume();
+      await atRest(page, href);
+      current = href;
+    }
+    /** A press on a tab nothing comes back for: the app draws its loading screen. */
+    async function pressAndWait(href: Tab) {
+      await press(href);
+      await selected(page, href);
+      await expect.poll(() => requests.held(href)).toBeGreaterThan(0);
+      await page.clock.runFor(399);
+      await expect(ownLoading(page)).toHaveCount(0);
+      await page.clock.runFor(1);
+      await expectOwnLoading(page, href);
+      await expect(page.locator("[inert]")).toHaveCount(1);
+    }
+    async function ends(href: Tab) {
+      await page.clock.resume();
+      await atRest(page, href);
+      await expectNothingLeft(page);
+      current = href;
+    }
+
+    for (const order of shuffled(ORDERS, draw)) {
+      await test.step(order, async () => {
+        if (order === "a save answered" && current !== "/up-next") await go("/up-next");
+        if (order === "the browser's Back") {
+          // Somewhere for Back to go that isn't where the reader is.
+          await forget(page, requests);
+          await go(draw(others(current)));
+        }
+        await forget(page, requests);
+
+        const target = draw(order === "the router's loading screen"
+          // Search reads nothing of its own before it draws, so its read can't be held.
+          ? (["/library", "/coming-up", "/you"] as const).filter((href) => href !== current)
+          : others(current));
+
+        if (order === "answered before it is drawn") {
+          await press(target);
+          await expect.poll(() => requests.held(target)).toBeGreaterThan(0);
+          await page.clock.runFor(299);
+          await watchForOwn(page);
+          requests.release(target);
+          await expect(heading(page, target)).toBeVisible();
+          await page.clock.runFor(200);
+          expect(await page.evaluate(() => window.drewOwn)).toBe(false);
+          await ends(target);
+        } else if (order === "answered as it is drawn") {
+          await press(target);
+          await expect.poll(() => requests.held(target)).toBeGreaterThan(0);
+          await page.clock.runFor(399);
+          await Promise.all([page.clock.runFor(1), requests.release(target)]);
+          await ends(target);
+        } else if (order === "answered while it slides in") {
+          await pauseChanges(page);
+          await pressAndWait(target);
+          await page.waitForFunction(() => window.letChange !== undefined);
+          const answer = answerTo(page, target);
+          requests.release(target);
+          await answer;
+          // The page waits for the slide to end.
+          await expectOwnLoading(page, target);
+          await page.evaluate(() => {
+            window.letChange!();
+            window.letChange = undefined;
+          });
+          await ends(target);
+        } else if (order === "another tab") {
+          await pressAndWait(target);
+          const next = draw(others(current, target));
+          await press(next);
+          // The first move is over, and the clock hasn't moved for the second to draw.
+          await expect(ownLoading(page)).toHaveCount(0);
+          await selected(page, next);
+          await expect.poll(() => requests.held(next)).toBeGreaterThan(0);
+          await page.clock.runFor(400);
+          await expectOwnLoading(page, next);
+          requests.release(target);
+          await expectOwnLoading(page, next);
+          requests.release(next);
+          await ends(next);
+        } else if (order === "the tab the reader is on") {
+          await pressAndWait(target);
+          await press(current);
+          await expect(ownLoading(page)).toHaveCount(0);
+          await expect(heading(page, current)).toBeVisible();
+          await selected(page, current);
+          await page.clock.runFor(2_000);
+          await expect(ownLoading(page)).toHaveCount(0);
+          requests.release(target);
+          requests.release(current);
+          await ends(current);
+        } else if (order === "the browser's Back") {
+          const left = current;
+          await pressAndWait(target);
+          await page.goBack();
+          await expect(ownLoading(page)).toHaveCount(0);
+          await expect(page).not.toHaveURL(address(left));
+          const back = TABS.find((href) => page.url().endsWith(href))!;
+          expect(back).toBeDefined();
+          requests.release(target);
+          await page.clock.runFor(2_000);
+          await ends(back);
+        } else if (order === "a save answered") {
+          let held: Route | undefined;
+          await page.route("**/*", (route) => {
+            if (held === undefined && route.request().method() === "POST" &&
+                route.request().headers()["next-action"] &&
+                route.request().postData()?.includes(show.libraryEntryId)) {
+              held = route;
+              return;
+            }
+            return route.fallback();
+          });
+          await page.getByRole("button", { name: `Mark ${show.titleName}, Season 1, Episode 2 — Fixture Episode 2, watched` }).click();
+          await expect.poll(() => held).toBeDefined();
+          await pressAndWait(target);
+          const answer = page.waitForResponse((response) => response.request() === held!.request());
+          await held!.continue();
+          await (await answer).finished();
+          await expectOwnLoading(page, target);
+          requests.release(target);
+          requests.release("/up-next");
+          await ends(target);
+          marked = true;
+        } else {
+          // The fetch ahead brings the router the loading screen, and its read is held.
+          await page.clock.resume();
+          for (const href of TABS) requests.release(href);
+          const read = slowRead(session.userId, target);
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await read.reached();
+          await expect.poll(() => page.evaluate(() => window.sentTabs)).toContain(target);
+          await changeOver(page);
+          await stopClock(page);
+          await watchForOwn(page);
+          await press(target);
+          await page.clock.runFor(300);
+          await expect(reading(page)).toHaveCount(1);
+          await page.clock.runFor(1_000);
+          await expect(reading(page)).toHaveCount(1);
+          expect(await page.evaluate(() => window.drewOwn)).toBe(false);
+          await read.release();
+          await ends(target);
+        }
+      });
+    }
+
+    if (marked) {
+      await forget(page, requests);
+      await go(current === "/up-next" ? "/search" : current);
+      await forget(page, requests);
+      await go("/up-next");
+      await expect(page.getByRole("button", {
+        name: `Mark ${show.titleName}, Season 1, Episode 3 — Fixture Episode 3, watched`,
+      })).toBeVisible();
+    }
+    await context.close();
+  });
+}
+
+/** Notes, in `window.drewOwn`, whether the app's own loading screen is ever drawn from here. */
+async function watchForOwn(page: Page) {
+  await page.evaluate(() => {
+    window.drewOwn = false;
+    new MutationObserver(() => {
+      if (document.querySelector("[data-own-loading]")) window.drewOwn = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+}
+
 declare global {
   interface Window {
+    sentTabs?: string[];
+    drewOwn?: boolean;
+    letChange?: () => void;
     tabPress?: { target: string; start: number; arrival: number | null; loading: boolean };
     sentLoading?: boolean;
   }
