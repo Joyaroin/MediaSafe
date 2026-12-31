@@ -30,8 +30,7 @@ import { toStorageState } from "./support/storage-state";
  * the library, and the shared account must stay empty.
  *
  * The feed is fetched by **path** against this suite's own server, never by the URL's
- * origin: Settings writes the URL against `BETTER_AUTH_URL`, which locally is the dev server
- * on :3000, not the build under test.
+ * origin.
  *
  * The tests from *Coming up's two buttons* down are issue #777's. A link is the whole
  * credential, so this file keeps no trace and no snapshot of a failed page, and compares
@@ -80,7 +79,8 @@ test.beforeAll(async () => {
 test.use({ storageState: path.join(__dirname, ".auth", "calendar-feed-session.json") });
 
 async function feedPath(page: Page): Promise<string> {
-  const text = await page.getByTestId("calendar-feed-url").textContent();
+  // Visible only: while the page streams, React can hold a hidden second copy.
+  const text = await page.getByTestId("calendar-feed-url").filter({ visible: true }).textContent();
   if (!URL.canParse(text ?? "")) throw new Error("What Settings shows is no link.");
   return new URL(text!).pathname;
 }
@@ -116,7 +116,7 @@ test("the feed serves ICS without a session, and a new link kills the old one", 
   expect((await app.get(first, { maxRedirects: 0 })).status()).toBe(404);
   expect((await app.get(second, { maxRedirects: 0 })).status()).toBe(200);
 
-  // And the link survives a reload: Settings reads the token back off the session.
+  // And the link survives a reload.
   await page.reload();
   expect(mark(await feedPath(page))).toBe(mark(second));
 

@@ -3,7 +3,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-import { asUserId, type UserId } from "@/db/access";
+import { asUserId, readAccountLinks, type UserId } from "@/db/access";
 /* eslint-disable-next-line no-restricted-imports --
  * The reason the restriction exists, reaching for the thing it restricts. This module is
  * the one place a session becomes a user id, so it is the one place that needs the
@@ -186,37 +186,40 @@ export async function requireTimezone(): Promise<string> {
 }
 
 /**
+ * The signed-in reader's row of links, read by their own id. Not off the session, which holds
+ * neither token (`lib/auth.ts`). No row means the account was deleted since the session was
+ * read, so this redirects as with no session.
+ */
+async function requireAccountLinks() {
+  const links = await readAccountLinks(await requireUserId());
+
+  if (links === null) redirect("/sign-in");
+
+  return links;
+}
+
+/**
  * This reader's calendar feed token, or `null` before they have made a link — Settings'
- * calendar control, issue #366. Off the resolved session like `requireTimezone`; the cookie
- * cache is off (`lib/auth.ts`), so a token replaced a moment ago is the one read here.
+ * calendar control, issue #366. Read from the database each time, so a token replaced a
+ * moment ago is the one read here.
  */
 export async function requireCalendarFeedToken(): Promise<string | null> {
-  const session = await currentSession();
-
-  if (!session) redirect("/sign-in");
-
-  return session.user.calendarFeedToken ?? null;
+  return (await requireAccountLinks()).calendarFeedToken;
 }
 
 /**
  * Whether this reader shares their last watched title, and the link's token — Settings'
  * share row, issue #530. The token is kept while sharing is off (so switching on again
- * brings the same link back), which is why the two are read together: the page shows the
- * link only when `on`. Off the resolved session like `requireCalendarFeedToken`; the
- * cookie cache is off, so a switch made a moment ago is the one read here.
+ * brings the same link back), which is why the two are read together, off one row: the page
+ * shows the link only when `on`.
  */
 export async function requireLastWatchedSharing(): Promise<{
   readonly on: boolean;
   readonly token: string | null;
 }> {
-  const session = await currentSession();
+  const links = await requireAccountLinks();
 
-  if (!session) redirect("/sign-in");
-
-  return {
-    on: session.user.sharesLastWatched,
-    token: session.user.lastWatchedToken ?? null,
-  };
+  return { on: links.sharesLastWatched, token: links.lastWatchedToken };
 }
 
 /**

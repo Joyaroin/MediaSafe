@@ -196,11 +196,14 @@ export const authOptions = {
        * own token would be choosing a guessable one.
        * `unique` so the feed's lookup by token is an index read and two accounts can never
        * answer to one URL.
+       * `returned: false`: the session doesn't hold it, and Settings reads it through
+       * `db/access.ts`.
        */
       calendarFeedToken: {
         type: "string",
         required: false,
         input: false,
+        returned: false,
         unique: true,
       },
 
@@ -215,12 +218,13 @@ export const authOptions = {
        * what lets switching it back on bring the same link back; "New link" replaces it.
        * `input: false` and `unique` for `calendarFeedToken`'s reasons: the server mints it
        * (`switchOnLastWatchedSharing`, `renewLastWatchedToken` in `db/access.ts`), and the
-       * lookup by token is one index read.
+       * lookup by token is one index read. `returned: false` for `calendarFeedToken`'s reason.
        */
       lastWatchedToken: {
         type: "string",
         required: false,
         input: false,
+        returned: false,
         unique: true,
       },
 
@@ -297,6 +301,13 @@ export const authOptions = {
       ipAddressHeaders: ["cf-connecting-ip", "x-forwarded-for"],
     },
   },
+
+  /**
+   * Where a failed sign-in is sent when Better Auth has no address of the app's for it, as
+   * with a callback whose state is missing or matches no sign-in: the sign-in page, which
+   * says it failed. Root-relative, so it is on whichever address the callback was.
+   */
+  onAPIError: { errorURL: "/sign-in" },
 
   databaseHooks: {
     user: {

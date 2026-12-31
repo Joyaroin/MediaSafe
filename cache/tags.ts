@@ -427,6 +427,8 @@ export const UNCACHED_READS = {
     "The Because you watched rail's seed: one indexed row, ordered and limited in SQL. The expensive half of that rail is the TMDB call it feeds, and that is cached in borrowed-facts.ts under the seed's own tag. Caching this as well would add a second place for the rail to disagree with the library about what you last watched, to save a lookup that costs less than the cache read.",
   accountFootprint:
     "Read once, on the delete-account confirmation, by a reader who is about to make it wrong. Caching a count somebody is reading in order to destroy buys nothing and adds a way for the number and the deletion to disagree.",
+  readAccountLinks:
+    "Settings' two links (issue #825): one row by the reader's own id, and a link just replaced or switched off must be the one the page shows. A cached row could show a revoked link as the one that stands.",
   accountsHoldingTitles:
     "A write's own read: it resolves who to bust *for* the cache. Caching it would mean invalidation deciding who to invalidate from a cached answer, which is the one place a stale row turns into a bust that never happens.",
   entryEpisodeFacts:

@@ -101,12 +101,11 @@ export default async function SettingsPage() {
    * shown an empty Settings — see `lib/session.ts` on why that is a redirect and not a
    * thrown read failure.
    *
-   * The id itself is still unused: nothing on this page reads a database row, the
-   * display name and timezone included — `requireDisplayName()` and `requireTimezone()`
-   * below both read straight off the session Better Auth already resolved, the same
-   * shape `requireImportOfferAnswered()` takes elsewhere. Calling this is what makes the
-   * route protected today, and `tests/route-manifest.test.ts` is what proves it stays
-   * that way.
+   * The id itself is unused here. `requireDisplayName()` and `requireTimezone()` below read
+   * straight off the session Better Auth already resolved, the same shape
+   * `requireImportOfferAnswered()` takes elsewhere; the two links' functions each read the
+   * reader's row. Calling this is what makes the route protected today, and
+   * `tests/route-manifest.test.ts` is what proves it stays that way.
    */
   await requireUserId();
   const name = await requireDisplayName();

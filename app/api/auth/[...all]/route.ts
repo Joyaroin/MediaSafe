@@ -2,16 +2,25 @@
  * Both imports below, and the whole file's reason for existing: this is where Better
  * Auth's own HTTP endpoints are mounted. The restriction exists so that no *page*
  * resolves its own session or builds a second instance, and this route does neither — it
- * hands every request straight to Better Auth. It is the second and last module allowed
+ * hands the requests it takes to Better Auth. It is the second and last module allowed
  * to reach `lib/auth.ts`; `lib/session.ts` is the first.
  */
 import { toNextJsHandler } from "better-auth/next-js";
 
 import { getAuth } from "@/lib/auth";
+import { answerFor } from "@/lib/auth-requests";
+
+/** Said to whoever sent a request the app doesn't make. The app shows none of these. */
+const REFUSALS = {
+  400: "That request could not be read.",
+  403: "That request was not taken.",
+  404: "There is nothing here.",
+};
 
 /**
- * Better Auth's own endpoints — sign-in, the Google callback, sign-out, session — under
- * `/api/auth`. Everything Better Auth needs a URL for is here and nowhere else.
+ * Better Auth's endpoints under `/api/auth`, those in the table in `lib/auth-requests.ts`
+ * alone. A request in it is handed to Better Auth as it arrived; any other is answered here,
+ * before Better Auth sees it.
  *
  * ── Why the handler is wrapped rather than passed ────────────────────────────────────
  *
@@ -20,15 +29,18 @@ import { getAuth } from "@/lib/auth";
  * resolves the connection pool as it initialises, and this module is in the graph
  * `next build` walks — including in CI, which has no `DATABASE_URL` and no secret on
  * purpose. The function form of `toNextJsHandler` takes a request handler instead, so
- * `getAuth()` runs on the first request rather than on the first import.
+ * `getAuth()` runs on the first request it takes rather than on the first import.
+ * `BETTER_AUTH_URL` is read on each request for the same reason.
  *
  * ── Only GET and POST ────────────────────────────────────────────────────────────────
  *
- * `toNextJsHandler` also returns PATCH, PUT and DELETE. Better Auth's endpoints are GET
- * and POST, so exporting the other three would mount three methods that exist only to
- * answer 404 from further inside — and, on a route this exposed, three more doors than
- * the app has reasons for.
+ * `toNextJsHandler` also returns PATCH, PUT and DELETE. The table has GET and POST rows
+ * alone, so the other three are not exported. A HEAD arrives through GET and is not in the
+ * table.
  */
-export const { GET, POST } = toNextJsHandler((request: Request) =>
-  getAuth().handler(request),
-);
+export const { GET, POST } = toNextJsHandler(async (request: Request) => {
+  const answer = await answerFor(request, process.env.BETTER_AUTH_URL);
+  if (answer !== "yes") return new Response(REFUSALS[answer], { status: answer });
+
+  return getAuth().handler(request);
+});

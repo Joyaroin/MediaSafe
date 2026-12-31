@@ -17,7 +17,7 @@ import { toStorageState } from "./support/storage-state";
  * watch, and the shared account must stay empty. `seedWatchingShow` writes one.
  *
  * The link is fetched by **path** against this suite's own server, never by the URL's
- * origin: Settings writes the URL against `BETTER_AUTH_URL`, which is not this server.
+ * origin.
  */
 
 let showName: string;
@@ -39,7 +39,8 @@ test.use({ storageState: path.join(__dirname, ".auth", "last-watched-session.jso
 const toggle = (page: Page) => page.getByRole("switch", { name: /Sharing is/ });
 
 async function linkPath(page: Page): Promise<string> {
-  const text = await page.getByTestId("last-watched-url").textContent();
+  // Visible only: while the page streams, React can hold a hidden second copy.
+  const text = await page.getByTestId("last-watched-url").filter({ visible: true }).textContent();
   return new URL(text ?? "").pathname;
 }
 
@@ -74,7 +75,7 @@ test("off by default; on, off, on again and a new link each do what the row says
   await expect(toggle(page)).toHaveAttribute("aria-checked", "false");
   expect((await ask(first)).status()).toBe(404);
 
-  // The off survives a reload: Settings reads it back off the session.
+  // The off survives a reload.
   await page.reload();
   await expect(toggle(page)).toHaveAttribute("aria-checked", "false");
 
