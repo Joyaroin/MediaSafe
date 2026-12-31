@@ -49,7 +49,8 @@ export function useTakeOff(
   );
   const removing = useRef(new Set<string>());
 
-  const message = (titleId: string) => newestChanges.inOrder(`list-title:${listId}:${titleId}`);
+  /** A press's part in the title's message: asked for as the press is sent. */
+  const pressOn = (titleId: string) => newestChanges.inOrder(`list-title:${listId}:${titleId}`);
 
   /** `cameOff` is a retry's: where the attempt that was lost took the title from, for when
    *  the order held here no longer has it. */
@@ -60,12 +61,13 @@ export function useTakeOff(
     const bar = actionToasts.begin();
 
     removing.current.add(titleId);
+    const message = pressOn(titleId);
     const answer = list.send({ kind: "take-off", titleId });
     const outcome = await attemptRemove(listId, titleId).finally(() => removing.current.delete(titleId));
     // Where the server had it, which a move lost on the way here may not have been.
     const had = answer(outcome.ok) || position;
     if (!outcome.ok) {
-      message(titleId).lost("take off", {
+      message.lost("take off", {
         title: title.name,
         reference: outcome.reference,
         retry: () => void takeOff(title, position),
@@ -73,7 +75,7 @@ export function useTakeOff(
       return;
     }
 
-    message(titleId).landed();
+    message.landed();
     bar.show({
       title: title.name,
       posterPath: title.posterPath,
@@ -84,11 +86,12 @@ export function useTakeOff(
 
   /** Undo: the title goes back in at the position it came off, in one write. */
   async function putBack(title: ListDetailTitleRow, position: number) {
+    const message = pressOn(title.titleId);
     const answer = list.send({ kind: "add", title, position });
     const added = await attemptAdd(listId, title.titleId, position);
     answer(added.ok);
     if (!added.ok) {
-      message(title.titleId).lost("put back", {
+      message.lost("put back", {
         title: title.name,
         reference: added.reference,
         retry: () => void putBack(title, position),
@@ -96,7 +99,7 @@ export function useTakeOff(
       return;
     }
 
-    message(title.titleId).landed();
+    message.landed();
   }
 
   return (title) => void takeOff(title);

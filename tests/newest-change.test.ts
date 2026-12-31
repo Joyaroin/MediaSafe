@@ -390,7 +390,125 @@ describe("random orders", () => {
   }
 });
 
-describe("a title's message, answered in order", () => {
+/**
+ * A title on a list (#850): *Take off*, *Undo* and *Try again*, with a leave and a return
+ * between. One visit's answers come in the order asked. Two visits' come in any order.
+ */
+async function titleInAnyOrder(seed: number, steps: string[], reached: Record<string, number>) {
+  const random = seeded(seed);
+  const failures = createWriteFailureStore();
+  const changes = createNewestChanges(failures);
+  type Does = "take off" | "put back";
+  interface Press {
+    readonly number: number;
+    readonly does: Does;
+    readonly lost: boolean;
+    readonly message: ReturnType<typeof changes.inOrder>;
+  }
+  /** What the server holds once it has taken every press so far, in the order asked. */
+  let onList = true;
+  let asked: Press | null = null;
+  let presses = 0;
+  /** The presses not yet answered, by the visit they were made in. */
+  const visits: Press[][] = [[]];
+  let newestAnswered: Press | null = null;
+  let dismissed = false;
+
+  function press(does: Does) {
+    const lost = random() < 0.5;
+    asked = { number: (presses += 1), does, lost, message: changes.inOrder("list-title:list:heat") };
+    if (!lost) onList = does === "put back";
+    visits.at(-1)!.push(asked);
+  }
+
+  function answer(visit: Press[]) {
+    const one = visit.shift()!;
+    const late = one.number < (newestAnswered?.number ?? 0);
+    if (late) reached[one.lost ? "late loss" : "late landing"]! += 1;
+    else {
+      newestAnswered = one;
+      dismissed = false;
+    }
+    if (one.lost) {
+      one.message.lost(one.does, {
+        title: "Heat",
+        reference: `${one.number}`,
+        retry: () => press(one.does),
+      });
+    } else {
+      one.message.landed();
+    }
+  }
+
+  function check() {
+    const stands = newestAnswered?.lost === true && !dismissed;
+    expect(failures.get(), "one message, for the newest press answered, where it was lost").toHaveLength(
+      stands ? 1 : 0,
+    );
+  }
+
+  for (let step = 0; step < 40; step += 1) {
+    const out = visits.filter((visit) => visit.length > 0);
+    const moves: [number, string, () => unknown][] = [
+      [3, "take off", () => press("take off")],
+      [3, "put back", () => press("put back")],
+      [2, "leave and return", () => visits.push([])],
+    ];
+    if (out.length > 0) {
+      moves.push([8, "answer", () => answer(out[Math.floor(random() * out.length)]!)]);
+    }
+    if (failures.get().length > 0) {
+      moves.push([2, "try again", () => failures.get()[0]!.retry!()]);
+      moves.push([
+        1,
+        "dismiss",
+        () => {
+          failures.dismiss(failures.get()[0]!.id);
+          dismissed = true;
+        },
+      ]);
+    }
+    let pick = random() * moves.reduce((total, [weight]) => total + weight, 0);
+    const [, label, move] = moves.find(([weight]) => (pick -= weight) < 0)!;
+    steps.push(label);
+    move();
+    check();
+  }
+
+  steps.push("answer the rest");
+  for (;;) {
+    const out = visits.filter((visit) => visit.length > 0);
+    if (out.length === 0) break;
+    answer(out[Math.floor(random() * out.length)]!);
+    check();
+  }
+  if (failures.get().length === 0) return;
+
+  // What stands sends the newest press again, and no older one.
+  const newest = asked! as Press;
+  failures.get()[0]!.retry!();
+  expect((asked! as Press).number).toBe(newest.number + 1);
+  expect((asked! as Press).does).toBe(newest.does);
+  if (!(asked! as Press).lost) expect(onList).toBe(newest.does === "put back");
+  reached["tried again"]! += 1;
+}
+
+it(`a title on a list, answered in any order: seeds ${SEEDS[0]} to ${SEEDS.at(-1)}`, async () => {
+  const reached = { "late loss": 0, "late landing": 0, "tried again": 0 };
+  for (const seed of SEEDS) {
+    const steps: string[] = [];
+    try {
+      await titleInAnyOrder(seed, steps, reached);
+    } catch (error) {
+      throw new Error(`CHANGE_SEED=${seed}\n${steps.join("\n")}\n${(error as Error).message}`);
+    }
+  }
+  if (!process.env.CHANGE_SEED) {
+    for (const [what, times] of Object.entries(reached)) expect(times, what).toBeGreaterThan(100);
+  }
+});
+
+describe("a title's message, one press at a time", () => {
   const sent: string[] = [];
   const write = (change: string) => ({
     title: "Heat",
@@ -400,34 +518,77 @@ describe("a title's message, answered in order", () => {
   const start = () => {
     sent.length = 0;
     const failures = createWriteFailureStore();
-    const message = createNewestChanges(failures).inOrder("list-title:list:heat");
-    return { failures, message };
+    const changes = createNewestChanges(failures);
+    /** A press on the title, sent now. */
+    const press = () => changes.inOrder("list-title:list:heat");
+    return { failures, press };
   };
 
   it("keeps one message for the same loss again, which sends the newer one", () => {
-    const { failures, message } = start();
-    message.lost("take off", write("older"));
-    message.lost("take off", write("newer"));
+    const { failures, press } = start();
+    press().lost("take off", write("older"));
+    press().lost("take off", write("newer"));
     expect(failures.get().map((failure) => failure.reference)).toEqual(["older"]);
     failures.get()[0]!.retry!();
     expect(sent).toEqual(["newer"]);
   });
 
   it("raises a loss that leaves something else undone afresh, and a landing takes it away", () => {
-    const { failures, message } = start();
-    message.lost("take off", write("older"));
-    message.lost("put back", write("newer"));
+    const { failures, press } = start();
+    press().lost("take off", write("older"));
+    press().lost("put back", write("newer"));
     expect(failures.get().map((failure) => failure.reference)).toEqual(["newer"]);
-    message.landed();
+    press().landed();
     expect(failures.get()).toEqual([]);
   });
 
   it("raises again for a loss after the reader dismissed the message", () => {
-    const { failures, message } = start();
-    message.lost("take off", write("older"));
+    const { failures, press } = start();
+    press().lost("take off", write("older"));
     failures.dismiss(failures.get()[0]!.id);
-    message.lost("take off", write("newer"));
+    press().lost("take off", write("newer"));
     expect(failures.get().map((failure) => failure.reference)).toEqual(["newer"]);
+  });
+
+  it("keeps a newer press's message when an older press lands late", () => {
+    const { failures, press } = start();
+    const takeOff = press();
+    press().landed();
+    press().lost("put back", write("undo"));
+    takeOff.landed();
+    expect(failures.get().map((failure) => failure.reference)).toEqual(["undo"]);
+    failures.get()[0]!.retry!();
+    expect(sent).toEqual(["undo"]);
+  });
+
+  for (const leaves of ["take off", "put back"]) {
+    it(`keeps a newer press's message when an older press that leaves "${leaves}" is lost late`, () => {
+      const { failures, press } = start();
+      const older = press();
+      press().lost("put back", write("newer"));
+      older.lost(leaves, write("older"));
+      expect(failures.get().map((failure) => failure.reference)).toEqual(["newer"]);
+      failures.get()[0]!.retry!();
+      expect(sent).toEqual(["newer"]);
+    });
+  }
+
+  it("says nothing of an older loss that comes after a newer landing", () => {
+    const { failures, press } = start();
+    const older = press();
+    press().landed();
+    older.lost("take off", write("older"));
+    expect(failures.get()).toEqual([]);
+  });
+
+  it("says an older loss while the newer press is still out", () => {
+    const { failures, press } = start();
+    const older = press();
+    const newer = press();
+    older.lost("take off", write("older"));
+    expect(failures.get().map((failure) => failure.reference)).toEqual(["older"]);
+    newer.landed();
+    expect(failures.get()).toEqual([]);
   });
 });
 

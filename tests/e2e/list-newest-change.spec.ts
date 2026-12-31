@@ -2,6 +2,7 @@ import {
   expect as baseExpect,
   test,
   type Page,
+  type Request,
   type Route,
 } from "@playwright/test";
 import { and, asc, eq } from "drizzle-orm";
@@ -552,6 +553,47 @@ test("Try again after a return takes the title off the page that is there, and a
   await expect(messages(page)).toHaveCount(0);
   await agrees(page, list, "First", [title!, kept!]);
 });
+
+/** Answers come out of order only across a leave and a return: Next sends a page's one at a time. */
+for (const fate of ["landed", "lost"] as const) {
+  test(`an older take-off's answer, ${fate}, leaves the message of a newer Undo that was lost`, async ({
+    page,
+  }) => {
+    const list = await seedList(await signIn(page), "First", 2);
+    const [title, kept] = list.titles;
+    await open(page, list);
+    const saves = await holdSaves(page, list);
+
+    await takeOff(page, title!).click();
+    const older = await saves.next();
+    await leave(page);
+    await back(page, list);
+    await expect(takeOff(page, title!)).toHaveCount(1);
+    const response = fate === "landed" ? await older.fetch() : null;
+
+    await takeOff(page, title!).click();
+    await land(await saves.next());
+    await lost(page, saves, () => undo(page).click());
+
+    const isIt = (request: Request) => request === older.request();
+    const over = response
+      ? page.waitForEvent("requestfinished", isIt)
+      : page.waitForEvent("requestfailed", isIt);
+    await (response ? older.fulfill({ response }) : lose(older));
+    await over;
+    // A whole trip after the answer, so it has been dealt with.
+    await leave(page);
+    await back(page, list);
+    await expect(messages(page)).toHaveCount(1);
+    await expect(takeOff(page, title!)).toHaveCount(0);
+
+    await tryAgain(page).click();
+    await land(await saves.next());
+    await expect(takeOff(page, title!)).toHaveCount(1);
+    await expect(messages(page)).toHaveCount(0);
+    await agrees(page, list, "First", [title!, kept!]);
+  });
+}
 
 test("the same title on another list keeps a message of its own", async ({ page }) => {
   const userId = await signIn(page);

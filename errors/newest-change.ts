@@ -131,6 +131,8 @@ export function createNewestChanges(failures: WriteFailureStore = writeFailures)
     string,
     { readonly toast: WriteFailureHandle; readonly leaves: string; retry: LostWrite["retry"] }
   >();
+  /** For each of `inOrder`'s names, the number of the newest press answered. */
+  const answered = new Map<string, number>();
 
   function settingOf<V>(name: string): Setting<V> {
     let setting = settings.get(name) as Setting<V> | undefined;
@@ -258,13 +260,21 @@ export function createNewestChanges(failures: WriteFailureStore = writeFailures)
 
   return {
     /**
-     * The message of a thing whose saves are answered in the order asked, each answer said
-     * as it comes, an older one too, with *Try again* never held back: a title on a list
-     * (#850).
+     * One press on a thing whose answers are each said as they come, with *Try again* never
+     * held back: a title on a list (#850). Called as the press is sent, which numbers it. An
+     * answer that comes after a newer press's changes nothing: it is not what the message is
+     * about, and its *Try again* would undo the newer change.
      */
     inOrder(name: string) {
+      const number = (count += 1);
+      const late = () => {
+        if (number < (answered.get(name) ?? 0)) return true;
+        answered.set(name, number);
+        return false;
+      };
       return {
         landed(): void {
+          if (late()) return;
           standing.get(name)?.toast.resolve();
           standing.delete(name);
         },
@@ -273,6 +283,7 @@ export function createNewestChanges(failures: WriteFailureStore = writeFailures)
          * then sends this one; something else raises it afresh.
          */
         lost(leaves: string, write: LostWrite): void {
+          if (late()) return;
           const raised = standing.get(name);
           if (raised?.toast.standing()) {
             if (raised.leaves === leaves) {

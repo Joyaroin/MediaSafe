@@ -113,4 +113,4 @@ a retry that lands after a failure. Two rules that are not negotiable:
 change, the control asks `errors/newest-change.ts` which change the message holds and which
 answer counts, and keeps no handle of its own. Settings' name, timezone, *Last watched* and
 calendar link do, and so does a list's name. A title on a list keeps its message there too,
-with `inOrder`: its answers are each said as they come.
+with `inOrder`: its answers are each said as they come, unless a newer press was answered first.

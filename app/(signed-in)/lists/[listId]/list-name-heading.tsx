@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { PLAIN_BUTTON, PRIMARY_BUTTON } from "@/app/buttons";
 import { renameListAction, type RenameListActionOutcome } from "@/app/(signed-in)/lists/actions";
 import { LIST_NAME_MAX_LENGTH } from "@/db/access";
-import { newestChanges, type Answer, type Visit } from "@/errors/newest-change";
+import { newestChanges, type Answer, type Change, type Visit } from "@/errors/newest-change";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
 import { WarningSign } from "@/errors/warning-sign";
@@ -85,17 +85,7 @@ export function ListNameHeading({
     }
 
     setDuplicate(false);
-    void visit.current?.ask({
-      message: "name",
-      // Read when the message is raised: the name the list still has.
-      get title() {
-        return saved.current;
-      },
-      send: () => {
-        setName(trimmed);
-        return write(listId, trimmed);
-      },
-    });
+    void visit.current?.ask(changeTo(trimmed, listId, saved, setName));
   }
 
   if (!editing) {
@@ -140,6 +130,26 @@ export function ListNameHeading({
       ) : null}
     </form>
   );
+}
+
+/** `saved` and `show` are the list's page's, not the form's: *Cancel* may take that away first. */
+function changeTo(
+  name: string,
+  listId: string,
+  saved: RefObject<string>,
+  show: (name: string) => void,
+): Change<string> {
+  return {
+    message: "name",
+    // Read when the message is raised: the name the list still has.
+    get title() {
+      return saved.current;
+    },
+    send: () => {
+      show(name);
+      return write(listId, name);
+    },
+  };
 }
 
 async function write(listId: string, name: string): Promise<Answer<string>> {
