@@ -29,7 +29,7 @@ import { GHOST_RECOVERY } from "@/errors/recovery-buttons";
  * ── It walks history, and the `href` is not what a press follows ─────────────────────
  *
  * A computed destination would be a *new* entry on the stack, so Up next would come back
- * scrolled to its start with all five rails reset. Walking history is what makes #276's
+ * scrolled to its start with its shelf reset. Walking history is what makes #276's
  * restoration apply unchanged: the surface comes back exactly as the reader left it, and
  * opening a show costs them nothing.
  *

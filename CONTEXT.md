@@ -35,10 +35,10 @@ The services a title can be streamed on in Canada, never the shops that rent or 
 
 **Tonight**:
 The destination for what the reader can watch right now, under the reader's own date. At the top,
-one **pick**: the first of Keep watching, else of Been a while, else the newest added of the films
-to watch and the Not started shows. Under it: Keep watching, Been a while, Films to watch and up to
-three Not started shows, none of them holding the pick. In a wide computer window Coming up's next
-dates stand beside them. Nothing changes place while a mark is still held. A Not started show
+one **pick**: the first of Keep watching, else of Been a while, else of Start something new.
+Under it: Keep watching, Been a while and Start something new, none of them holding the pick. In a
+wide computer window Coming up's next dates stand beside them. Nothing changes place while a mark
+is still held. A Not started show
 starts from its earliest aired episode: of the aired episodes in seasons above 0, the one with the
 lowest season number, then the lowest episode number. For most shows that is S1 E1. The first tab,
 and the screen the app opens on.
@@ -50,9 +50,11 @@ them as **Keep watching**: the 12 most recently watched, after any title whose e
 arriving, and without the pick. The rest are under *Been a while*.
 _Avoid_: Watching list, in progress
 
-**Films to watch**:
-Released films on the reader's watchlist — the film half of what can be watched right now.
-_Avoid_: Watchlist (the wider state, which includes unreleased films)
+**Start something new**:
+Tonight's one shelf of things to begin: Not started shows with an aired episode, and released
+films with no watch that aren't Dropped. Newest added first, then by name, up to 12, and never the
+pick. It chooses from every such film and the 48 most recently added such shows.
+_Avoid_: Films to watch (as a list's name), recommendations
 
 **Not started**:
 A show in the reader's library with no watches that isn't Dropped.
@@ -68,7 +70,7 @@ _Avoid_: Caught up (in the UI)
 **To watch**:
 The UI's word for a film in the reader's library with no watch — the database state
 `watchlist`, which a show with no watches shares and the UI calls *Not started*. A released
-one is also in *Films to watch*; an unreleased one is in Library's Coming soon.
+one can be on Tonight; an unreleased one is in Library's Coming soon.
 _Avoid_: Watchlist (in the UI)
 
 **Coming back**:

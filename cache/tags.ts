@@ -267,7 +267,7 @@ export const CACHED_READS = {
   libraryEntryIdForEpisode: { cachedAs: "library", readsCurrentDate: false },
   listUpNextRails: { cachedAs: "up-next", readsCurrentDate: true },
   /**
-   * Issue #540's Not started group. Tagged `up-next` with the rails it sits beside: adding a
+   * Issue #540's shows not started. Tagged `up-next` with the rails they sit beside: adding a
    * show, removing one, a watch, giving up and resuming all bust that tag already, and each
    * of them moves this read's membership. It selects through `library_entry_state` and
    * compares episodes' `air_date` to `current_date` to find a show's earliest aired episode,
@@ -590,7 +590,7 @@ export function cachedUpNextRails(userId: UserId): Promise<UpNextRails> {
 }
 
 /**
- * Tonight's Not started group (#540). Tagged `up-next` with the rails, and keyed by the day
+ * Tonight's shows not started (#540). Tagged `up-next` with the rails, and keyed by the day
  * like them: whether an episode has aired changes at midnight with no write.
  *
  * `limit` is an argument, so it is in the invocation key (`JSON.stringify(args)`): two

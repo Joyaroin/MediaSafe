@@ -16,15 +16,15 @@ import { NavTransition } from "../nav-transition";
 
 /**
  * Tonight — the screen the app opens on, at `/up-next`. One surface on every screen size
- * (`tonight-surface.tsx`): the pick, then *Keep watching*, *Been a while*, films to watch and
- * shows not started, with Coming up's next rows beside them from `xl:`.
+ * (`tonight-surface.tsx`): the pick, then *Keep watching*, *Been a while* and *Start something
+ * new*, with Coming up's next rows beside them from `xl:`.
  *
  * ── What it reads ────────────────────────────────────────────────────────────────────
  *
  * - `cachedUpNextRails`: the shows being watched, in two groups, and titles still arriving.
  * - `cachedWatchlistFilms`: the films to watch.
  * - `cachedNotStartedShows` (#540): `NOT_STARTED_POOL_SIZE` shows (#765). The pick is chosen
- *   from all of them when nothing is being watched, and the Not started group holds three.
+ *   from all of them when nothing is being watched, and the shelf takes its shows from them.
  * - `cachedUpcomingEpisodes`: the same cached read `/coming-up` makes, for the column from
  *   `xl:`. The server does not know the viewport, so a narrower load pays for it too.
  * - The reader's timezone, to know which day *today* is.
