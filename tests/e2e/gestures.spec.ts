@@ -160,7 +160,7 @@ test.describe("paint to mark", () => {
   const episodeRow = (page: Page, episode: number) =>
     episodes(page).locator("li", { hasText: `Fixture Episode ${episode}` });
 
-  const bar = (page: Page) => page.locator("[data-undo-bar]");
+  const bar = (page: Page) => page.locator("[data-undo-bar]:not([data-leaving])");
   const failed = (page: Page) => page.getByRole("alert").filter({ hasText: "That did not save" });
 
   async function beginPaint(page: Page, from: number, through: number) {

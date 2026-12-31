@@ -131,7 +131,7 @@ async function dismissTo(page: Page, count: number) {
 function drawn(page: Page) {
   return page.evaluate(() => {
     const message = document.querySelector<HTMLElement>("[data-undo-bar]")!;
-    const button = [...message.querySelectorAll("button")].at(-1)!;
+    const button = message.querySelector("button")!;
     const row = [...document.querySelectorAll<HTMLElement>("[data-pick-actions]")].find(
       (one) => one.offsetHeight > 0,
     );
@@ -306,7 +306,7 @@ async function sweep(page: Page, context: BrowserContext, sizes: readonly Size[]
     await expect(skip).toBeEnabled();
     await skip.press("Enter");
     await expect(bar(page)).toContainText(show.titleName);
-    await expect(bar(page)).toContainText("Put away until tomorrow.");
+    await expect(bar(page)).toContainText("Put away until tomorrow");
     for (const count of show === longPick ? [5, 1, 0] : [0]) {
       await dismissTo(page, count);
       await expect(featured(page).locator("[data-pick-actions] button")).toHaveCount(2);
@@ -575,7 +575,7 @@ test("at 360 × 664 offline, both buttons scroll clear and Not tonight Undo cove
   await featured(page).getByRole("button", { name: "Not tonight", exact: true }).click();
   await expect(featured(page)).toContainText(next.titleName);
   await expect(bar(page)).toContainText(first.titleName);
-  await expect(bar(page)).toContainText("Put away until tomorrow.");
+  await expect(bar(page)).toContainText("Put away until tomorrow");
   await expect(async () => {
     expect(await drawn(page)).toMatchObject(CLEAR);
   }).toPass();
@@ -587,7 +587,7 @@ test("a quarter pixel of overlap with both buttons moves Undo to the top", async
   await page.setViewportSize({ width: 390, height: 1_000 });
   await openStopped(page);
   await featured(page).getByRole("button", { name: "Not tonight", exact: true }).press("Enter");
-  await expect(bar(page)).toContainText("Put away until tomorrow.");
+  await expect(bar(page)).toContainText("Put away until tomorrow");
   expect(await clearNow(page, "before")).toBe("shared");
   const row = featured(page).locator("[data-pick-actions]");
   await expect(row.getByRole("button")).toHaveCount(2);
