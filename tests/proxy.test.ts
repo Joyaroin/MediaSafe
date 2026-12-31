@@ -1,11 +1,12 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
 
-import { proxy } from "@/proxy";
+import { config, proxy } from "@/proxy";
+import { matcherRunsOn } from "./support/route-manifest";
 
 /**
  * What the gate answers, request by request (issue #669). *Which* routes it stands in front of
- * is the matcher's, and `tests/route-manifest.test.ts` checks that.
+ * is the matcher's, and `tests/route-manifest.test.ts` checks that against a build.
  */
 
 const ORIGIN = "http://localhost:3000";
@@ -68,4 +69,16 @@ describe("a request carrying a session cookie", () => {
     expect(response.headers.has("x-action-redirect")).toBe(false);
     expect(response.headers.has("location")).toBe(false);
   });
+});
+
+describe("where to watch", () => {
+  it.each(["/api/where-to-watch/film/1", "/api/where-to-watch/nothing/%3C%3E"])(
+    "is behind the gate: %s",
+    (path) => {
+      expect(matcherRunsOn(config.matcher, `${ORIGIN}${path}`)).toBe(true);
+      const response = gate("GET", {}, path);
+      expect(passedOn(response)).toBe(false);
+      expect(response.headers.get("location")).toBe(`${ORIGIN}/sign-in`);
+    },
+  );
 });

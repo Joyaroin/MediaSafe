@@ -702,7 +702,8 @@ describe("readEpisodeWatches", () => {
 
       const ids = [episodeIds["1-1"], upToEpisodeId];
       expect(await readEpisodeWatches(userId, entryId, ids, tx)).toEqual(
-        ids.map((id) => ({ episodeId: id, watches: 1, appKeys: [`${sourceKey}:${id}`] })),
+        ids.map((id) => ({ episodeId: id, watches: 1, appKeys: [`${sourceKey}:${id}`],
+          watchTargets: [`app:${sourceKey}:${id}`] })),
       );
     }));
 

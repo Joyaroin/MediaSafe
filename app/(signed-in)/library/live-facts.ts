@@ -15,6 +15,7 @@ import type { TitleKind } from "@/tmdb/mirror";
  * The live-only reads of title detail — synopsis, cast and crew, watch providers (issue
  * #218). `live-title-facts-streamed.tsx` makes each during the page render, and
  * `title-detail-actions.ts` makes it again on a reader's *Try again*.
+ * `app/api/where-to-watch/[kind]/[tmdbId]/route.ts` makes the where-to-watch one.
  *
  * ── One `Outcome` per field, not one for all three ────────────────────────────────────
  *
@@ -37,8 +38,8 @@ import type { TitleKind } from "@/tmdb/mirror";
  *
  * Every cache key in this application carries one (`cache/`, and the lint rule that
  * enforces it). It arrives as a parameter rather than being resolved here: `requireUserId`
- * is a session lookup, and the three reads run concurrently on one page render. Both
- * callers already hold a `UserId` before they get here.
+ * is a session lookup, and the three reads run concurrently on one page render. Every
+ * caller already holds a `UserId` before it gets here.
  */
 export type Outcome<T> =
   | { readonly ok: true; readonly value: T }

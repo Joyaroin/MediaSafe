@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, webkit, type Locator, type Page } from "@playwright/test";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+
+import { devices, expect, test, webkit, type Locator, type Page } from "@playwright/test";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
 import { readerDay } from "@/app/(signed-in)/up-next/upcoming-grouping";
@@ -138,9 +139,11 @@ async function inWebKit(
   viewport: { width: number; height: number },
   check: (page: Page) => Promise<void>,
 ): Promise<void> {
+  test.skip(!existsSync(webkit.executablePath()), "Playwright's WebKit is not installed here");
   const browser = await webkit.launch();
   try {
     const context = await browser.newContext({
+      ...devices["Desktop Safari"],
       baseURL,
       viewport,
       storageState: stateOf("long"),

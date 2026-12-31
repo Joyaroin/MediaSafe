@@ -27,7 +27,7 @@ const ORIGIN = `http://localhost:${PORT}`;
  *
  * ── One project, one port ─────────────────────────────────────────────────────────────
  *
- * Chromium only — the three properties under test are about the pending state's own
+ * A Chromium project alone — the three properties under test are about the pending state's own
  * timing, not about a browser engine's rendering quirks, so a second and third project
  * would triple the run for nothing this ticket asks for. Port 3100 by default, not 3000,
  * so this never fights a `next dev` server already running on the usual port.

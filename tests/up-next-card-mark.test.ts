@@ -321,7 +321,7 @@ describe("an Ongoing tile's mark", () => {
     await settle();
 
     expect(removed).toEqual([
-      { libraryEntryId: "entry-1", episodeId: "episode-1-2" },
+      { libraryEntryId: "entry-1", episodeId: "episode-1-2", target: "app:key-1" },
     ]);
     // The tile walks back by the same rule it walked forward by.
     const reading = readUpNextMark(marks, entry.libraryEntryId, entry.queue);

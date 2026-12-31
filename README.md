@@ -29,9 +29,9 @@ account starts empty and can add titles from search.
 
 ## What it does
 
-- **Tonight** — opens on the one episode you are most likely to watch next, over its artwork,
-  with every other show that has an unwatched episode ready beneath it. Mark it watched with a
-  tap, a swipe, or by painting down an episode list; every mark can be undone.
+- **Tonight** — opens on the one episode or film you are most likely to watch next, over its
+  artwork, with every other show that has an unwatched episode ready beneath it. Mark it watched with
+  a tap, a swipe, or by painting down an episode list; every mark can be undone.
 - **Coming up** — what airs next across your library, by day, in your own time zone. Also
   published as a private **iCalendar feed** you can subscribe to from any calendar app.
 - **Library** — shows, films and your own lists. Shows and films are grouped into sections by

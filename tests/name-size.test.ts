@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { longestWordEm, titleNameSize } from "@/app/(signed-in)/library/name-size";
+import {
+  longestWordEm,
+  nameSize,
+  TITLE_NAME_SIZES,
+  titleNameSize,
+} from "@/app/(signed-in)/library/name-size";
 
 /**
  * A title page's name below `lg:` (issue #719): as large as lets its longest word fit beside
@@ -158,5 +163,144 @@ describe("a title's name size", () => {
   it("keeps a Greek name that starts with one on one line at 320", () => {
     /* As WebKit draws it, 3.805em, in the 152px beside the poster. */
     expect(sizeAt("Ύψωμα", 320, 16) * 3.805).toBeLessThanOrEqual(152);
+  });
+});
+
+/** Every name the tests above ask about, and 22 and 23 characters, where the card's are long. */
+const EVERY_NAME = [
+  ...NAMES,
+  "Mindhunter: Homecoming",
+  "Mindhunter: Homecomings",
+  "a ".repeat(2000),
+  "M".repeat(5000),
+  "  Mindhunter:   Homecoming  Two ",
+  "",
+  "   ",
+  "\n\t",
+  "\u200B".repeat(30),
+  "****",
+  "<>",
+  "I am Mindhunter or so",
+  "illicit WOMAN",
+  "한",
+  "한한한",
+  "🎬🎬",
+  "Amélie",
+  "Amélie".normalize("NFD"),
+  "é".normalize("NFD").repeat(26),
+  "Spider-Man",
+  "Alien—Romulus",
+  "X-Men",
+  "Catch-22",
+  "Toy\u00A0Story",
+  "千と千尋の神隠し",
+  "오징어 게임",
+  "한 千尋千尋千尋",
+  "ジョー",
+  "シャーロック",
+  "ファッション",
+  "人々の",
+  "映画！",
+  "レ・ミゼラブル",
+  "千、尋",
+  "「ジョー」",
+  "（シャー）",
+  "『千と千尋』",
+  "君の名は。",
+  "“千尋”",
+  "Метод",
+  "Τώρα",
+  "Преступление",
+  "Κυνόδοντας",
+  ..."ΈΉΊΌΎΏ".split("").map((letter) => letter.repeat(10)),
+  "Ύψωμα",
+];
+
+/** How many characters the page shows of a name. */
+const shownLength = (name: string) =>
+  [...name.normalize("NFC").replace(/\s+/g, " ").trim()].length;
+
+describe("a name's size from the sizes it is given", () => {
+  it("is today's, with the title page's sizes", () => {
+    for (const name of EVERY_NAME) {
+      const em = longestWordEm(name.normalize("NFC").replace(/\s+/g, " ").trim());
+      const today =
+        shownLength(name) > 26
+          ? "1.625rem"
+          : em === 0
+            ? "var(--text-bill-xl)"
+            : `clamp(1.625rem, calc(100cqw / ${em}), var(--text-bill-xl))`;
+      expect(nameSize(name, TITLE_NAME_SIZES), name).toBe(today);
+      expect(titleNameSize(name), name).toBe(today);
+    }
+  });
+
+  /* The pick's card (spec #722, section 3): a long name is one over 22 characters. */
+  const CARD = [
+    { where: "below lg:", smallest: 1.625, largest: 2.75, longLargest: 1.85 },
+    { where: "from lg:", smallest: 2.25, largest: 4, longLargest: 2.75 },
+  ];
+
+  it.each(CARD)(
+    "is the largest the longest word fits between the card's sizes, $where",
+    ({ smallest, largest, longLargest }) => {
+      const sizes = {
+        largest: `${largest}rem`,
+        smallest: `${smallest}rem`,
+        longFrom: 23,
+        longLargest: `${longLargest}rem`,
+      };
+      /* What the browser makes of the rule in a container `room` wide, in px. */
+      const drawn = (rule: string, room: number, font: number) => {
+        const clamped = /^clamp\(([\d.]+)rem, calc\(100cqw \/ ([\d.]+)\), ([\d.]+)rem\)$/.exec(rule);
+        if (clamped === null) {
+          expect(rule).toMatch(/^[\d.]+rem$/);
+          return parseFloat(rule) * font;
+        }
+        const [, least, em, most] = clamped.map(Number) as [number, number, number, number];
+        return Math.max(least * font, Math.min(room / em, most * font));
+      };
+      const reached = new Set<string>();
+      for (const name of EVERY_NAME) {
+        const cap = shownLength(name) >= 23 ? longLargest : largest;
+        const em = longestWordEm(name.normalize("NFC").replace(/\s+/g, " ").trim());
+        const rule = nameSize(name, sizes);
+        for (const font of [9, 16, 32]) {
+          for (let room = 100; room <= 1100; room += 3) {
+            const size = drawn(rule, room, font);
+            const what = `${name.slice(0, 30)}, ${room}px of room, ${font}px font`;
+            /* One comparison each, not an `expect` each: there are over 100,000. */
+            const fault =
+              size < smallest * font || size > cap * font
+                ? "outside its sizes"
+                : size * em > room + 1e-6 && size > smallest * font
+                  ? "too large for its longest word"
+                  : size * em < room - 1e-6 && size < cap * font
+                    ? "smaller than its longest word allows"
+                    : null;
+            if (fault !== null) expect.fail(`${what}: ${size}px is ${fault}`);
+            reached.add(
+              size === cap * font ? "cap" : size === smallest * font ? "smallest" : "between",
+            );
+          }
+        }
+      }
+      expect([...reached].sort()).toEqual(["between", "cap", "smallest"]);
+    },
+  );
+
+  it.each(CARD)("is long from 23 characters on the card, $where", ({ smallest, largest, longLargest }) => {
+    const sizes = {
+      largest: `${largest}rem`,
+      smallest: `${smallest}rem`,
+      longFrom: 23,
+      longLargest: `${longLargest}rem`,
+    };
+    expect(shownLength("Mindhunter: Homecoming")).toBe(22);
+    expect(nameSize("Mindhunter: Homecoming", sizes)).toMatch(new RegExp(`, ${largest}rem\\)$`));
+    expect(shownLength("Mindhunter: Homecomings")).toBe(23);
+    expect(nameSize("Mindhunter: Homecomings", sizes)).toMatch(new RegExp(`, ${longLargest}rem\\)$`));
+    expect(nameSize("", sizes)).toBe(`${largest}rem`);
+    expect(nameSize("\u200B".repeat(30), sizes)).toBe(`${longLargest}rem`);
   });
 });

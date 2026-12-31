@@ -112,6 +112,55 @@ describe("both dark blocks map every token the rule measures", () => {
 });
 
 /**
+ * `.dark-colours` draws one element dark in either theme (issue #779). It sets `--color-*`
+ * where the theme blocks set `--*`, so a colour in their list and not in its own would be the
+ * light theme's on a dark card. Whole lists are compared, not the tokens the table measures.
+ */
+describe("the dark class sets what the dark theme sets", () => {
+  const css = readFileSync(join(__dirname, "../app/globals.css"), "utf8").replace(
+    /\/\*[\s\S]*?\*\//g,
+    "",
+  );
+  /** The custom properties a block declares, as `[name without --, value]`. */
+  const declared = (block: RegExp): [string, string][] => {
+    const body = css.match(block)?.[1];
+    expect(body, `${block} is in the stylesheet`).toBeDefined();
+    return [...body!.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name!, value!]);
+  };
+  const theClass = () => Object.fromEntries(declared(/\.dark-colours\s*\{([^}]*)\}/));
+
+  it.each([
+    ["the system's dark", /:root:not\(\[data-theme="light"\]\)\s*\{([^}]*)\}/],
+    ["a chosen Dark", /:root\[data-theme="dark"\]\s*\{([^}]*)\}/],
+  ])("every colour of %s, at the same value", (_, block) => {
+    const theirs = declared(block).map(([name, value]) => [`color-${name}`, value]);
+    expect(theClass()).toEqual(Object.fromEntries(theirs));
+  });
+
+  it("every value in the dark set", () => {
+    const set = [...css.matchAll(/^\s*--dark-([\w-]+):/gm)].map(([, name]) => name!);
+    expect(set.length).toBeGreaterThan(0);
+    expect(theClass()).toEqual(
+      Object.fromEntries(set.map((name) => [`color-${name}`, `var(--dark-${name})`])),
+    );
+  });
+
+  it("the dark theme's version of what more contrast changes", () => {
+    const more = String.raw`@media \(prefers-contrast: more\)\s*\{\s*`;
+    const root = declared(new RegExp(String.raw`${more}:root\s*\{([^}]*)\}`));
+    const card = declared(
+      new RegExp(String.raw`${more}:root\s*\{[^}]*\}\s*\.dark-colours\s*\{([^}]*)\}`),
+    );
+    expect(root.length).toBeGreaterThan(0);
+    expect(Object.fromEntries(card)).toEqual(
+      Object.fromEntries(
+        root.map(([name, value]) => [name, value.replace("var(--", "var(--dark-")]),
+      ),
+    );
+  });
+});
+
+/**
  * The table holds `sunk` to 1.2:1 on `ground` and on `raised`; this holds the three things
  * the spec draws in it to being drawn in it, on the page and on a card alike.
  */

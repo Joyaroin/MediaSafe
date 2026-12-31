@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TitleWriteOutcome } from "@/app/(signed-in)/library/watch-action";
-import { createWatchMarks, inTurn, type WatchMarks } from "@/app/(signed-in)/library/watch-marks";
+import { createWatchMarks, inTurn, type WatchMarks, type WatchWriter } from "@/app/(signed-in)/library/watch-marks";
 import {
   filmSubject,
   heldMarks,
@@ -13,6 +13,7 @@ import {
 import { markFromCard, readUpNextMark, undoFromCard } from "@/app/(signed-in)/up-next/up-next-mark";
 import type { TonightFilm, TonightNotStartedShow } from "@/db/access";
 import { createWriteFailureStore } from "@/errors/write-failure";
+import * as fake from "./support/fake-watch-server";
 
 /**
  * What Tonight draws — issue #766, spec #722 §1, §2 and §6, over the real marks store and a
@@ -38,10 +39,25 @@ interface Kept {
 }
 
 function library(shape: readonly [string, number, number, number][]) {
-  const titles = new Map<string, Kept>(
-    shape.map(([id, episodes, watched, at]) => [id, { id, episodes, watched, at }]),
-  );
-  let clock = 1_000;
+  const titles = shape.map(([id, episodes, watched, at]) => ({ id, episodes, watched, at }));
+  const server = fake.createServer();
+  const episodeAt = (id: string, number: number) => `${id}-e${number}`;
+  for (const { id, watched, at } of titles) {
+    for (let number = 1; number <= watched; number += 1) {
+      const episodeId = episodeAt(id, number);
+      server.rows.push({ libraryEntryId: id, episodeId, source: "import", sourceKey: episodeId, watchedAt: at });
+    }
+  }
+
+  function current(title: Kept): Kept {
+    const watches = server.rows.filter((row) => row.libraryEntryId === title.id);
+    return {
+      ...title,
+      watched: Math.max(0, ...watches.map((row) =>
+        row.episodeId === null ? 1 : Number(row.episodeId.split("-e")[1]))),
+      at: Math.max(0, ...watches.map((row) => row.watchedAt ?? 0)),
+    };
+  }
 
   function show(title: Kept): TonightNotStartedShow {
     const episode = (n: number) => ({
@@ -85,9 +101,10 @@ function library(shape: readonly [string, number, number, number][]) {
   }
 
   function read(): TonightData {
-    const shows = [...titles.values()].filter((t) => t.episodes > 0 && t.watched < t.episodes);
+    const entries = titles.map(current);
+    const shows = entries.filter((t) => t.episodes > 0 && t.watched < t.episodes);
     const watching = shows.filter((t) => t.watched > 0).sort((a, b) => b.at - a.at);
-    const films: TonightFilm[] = [...titles.values()]
+    const films: TonightFilm[] = entries
       .filter((t) => t.episodes === 0 && t.watched === 0)
       .map((t) => ({
         kind: "film",
@@ -112,15 +129,13 @@ function library(shape: readonly [string, number, number, number][]) {
 
   return {
     read,
-    record(id: string, episodeId: string | null) {
-      const title = titles.get(id)!;
-      const n = episodeId === null ? 1 : Number(episodeId.split("-e")[1]);
-      title.watched = Math.max(title.watched, n);
-      title.at = ++clock;
+    record({ libraryEntryId, episodeId, sourceKey, onlyIfUnwatched }: Parameters<WatchWriter["record"]>[0]) {
+      fake.recordWatch(server, libraryEntryId, episodeId, sourceKey, onlyIfUnwatched);
+      return fake.episodeReading(server, libraryEntryId, episodeId);
     },
-    undo(id: string, episodeId: string | null) {
-      const title = titles.get(id)!;
-      title.watched = episodeId === null ? 0 : Number(episodeId.split("-e")[1]) - 1;
+    undo({ libraryEntryId, episodeId, target }: Parameters<WatchWriter["undo"]>[0]) {
+      fake.undoWatch(server, libraryEntryId, episodeId, target);
+      return fake.episodeReading(server, libraryEntryId, episodeId);
     },
   };
 }
@@ -128,17 +143,16 @@ function library(shape: readonly [string, number, number, number][]) {
 /** A marks store over that server, whose writes wait until the test answers them. */
 function harness(server: ReturnType<typeof library>) {
   const sent: { id: string; answer(landed: boolean): void }[] = [];
-  const request = (
-    { libraryEntryId, episodeId }: { libraryEntryId: string; episodeId: string | null },
-    apply: (id: string, episode: string | null) => void,
+  const request = <Params extends { libraryEntryId: string }>(
+    params: Params,
+    apply: (params: Params) => ReturnType<typeof fake.episodeReading>,
   ) =>
     new Promise<TitleWriteOutcome>((resolve) => {
       sent.push({
-        id: libraryEntryId,
+        id: params.libraryEntryId,
         answer(landed) {
           if (!landed) return resolve({ ok: false, reference: "lost" });
-          apply(libraryEntryId, episodeId);
-          resolve({ ok: true, state: "watching", stateReadAt: 1 });
+          resolve({ ok: true, state: "watching", stateReadAt: 1, episodeWatches: [apply(params)] });
         },
       });
     });
@@ -339,6 +353,48 @@ describe("what is where", () => {
 
     expect(mounted.pick?.libraryEntryId).toBe("done");
     expect(heldMarks(app.data, app.marks, mounted)).toBe(1);
+  });
+});
+
+/* A title page names the watches it reads. Tonight seeds every episode and film it lists as
+   unwatched, with no names (`use-tonight-screen.ts`, `up-next-mark.ts`, `film-mark.ts`). */
+describe("Tonight after a title page showed a watch since taken back elsewhere", () => {
+  function titlePage(marks: WatchMarks, libraryEntryId: string, episodeId: string | null) {
+    marks.subscribe(
+      { libraryEntryId, episodeId },
+      { watched: true, watches: 1, phase: "settled", pending: false, watchTargets: ["id:taken-back"] },
+      () => {},
+    )();
+  }
+  function tonight(marks: WatchMarks, libraryEntryId: string, episodeId: string | null) {
+    marks.subscribe(
+      { libraryEntryId, episodeId },
+      { watched: false, watches: 0, phase: "unwatched", pending: false },
+      () => {},
+    );
+  }
+
+  it("offers that episode again, and not the one after it", () => {
+    const app = page(library(SHAPE));
+    const { queue } = showsOf(app.data).get("mid")!;
+    titlePage(app.marks, "mid", "mid-e2");
+    expect(readUpNextMark(app.marks, "mid", queue).episode?.episodeId).toBe("mid-e3");
+
+    for (const { episodeId } of queue.episodes) tonight(app.marks, "mid", episodeId);
+
+    expect(readUpNextMark(app.marks, "mid", queue).episode?.episodeId).toBe("mid-e2");
+  });
+
+  it("lists that film again", () => {
+    const app = page(library(SHAPE));
+    titlePage(app.marks, "film", null);
+    app.draw();
+    expect(app.screen.filmRows).toEqual([]);
+
+    tonight(app.marks, "film", null);
+    app.draw();
+
+    expect(app.screen.filmRows).toEqual(["film"]);
   });
 });
 

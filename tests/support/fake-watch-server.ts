@@ -11,7 +11,7 @@ export interface FakeEpisode {
 
 export interface FakeWatch {
   readonly libraryEntryId: string;
-  readonly episodeId: string;
+  readonly episodeId: string | null;
   readonly source: "app" | "import";
   readonly sourceKey: string;
   /** `null` for an undated watch, which only an import writes. */
@@ -32,7 +32,7 @@ export function copyOf(server: FakeServer): FakeServer {
   return { rows: [...server.rows], now: server.now };
 }
 
-export function countOf(server: FakeServer, libraryEntryId: string, episodeId: string): number {
+export function countOf(server: FakeServer, libraryEntryId: string, episodeId: string | null): number {
   return server.rows.filter(
     (row) => row.libraryEntryId === libraryEntryId && row.episodeId === episodeId,
   ).length;
@@ -47,7 +47,7 @@ function insert(server: FakeServer, row: FakeWatch): void {
 export function recordWatch(
   server: FakeServer,
   libraryEntryId: string,
-  episodeId: string,
+  episodeId: string | null,
   sourceKey: string,
   onlyIfUnwatched = false,
 ): void {
@@ -61,17 +61,36 @@ export function recordWatch(
   });
 }
 
-/** Removes the newest watch of the episode, `watched_at desc nulls last`. */
-export function undoWatch(server: FakeServer, libraryEntryId: string, episodeId: string): void {
-  let newest: FakeWatch | undefined;
-  for (const row of server.rows) {
-    if (row.libraryEntryId !== libraryEntryId || row.episodeId !== episodeId) continue;
-    if (newest === undefined || (row.watchedAt ?? -1) >= (newest.watchedAt ?? -1)) newest = row;
-  }
-  server.rows = server.rows.filter((row) => row !== newest);
+export type WatchTarget = `app:${string}` | `id:${string}`;
+
+export function targetOf(row: FakeWatch): WatchTarget {
+  return row.source === "app" ? `app:${row.sourceKey}` : `id:${row.sourceKey}`;
 }
 
-export function unwatch(server: FakeServer, libraryEntryId: string, episodeId: string): void {
+export function episodeReading<Subject extends string | null>(
+  server: FakeServer, libraryEntryId: string, episodeId: Subject,
+) {
+  const rows = server.rows
+    .filter((row) => row.libraryEntryId === libraryEntryId && row.episodeId === episodeId)
+    .sort((one, other) => (one.watchedAt ?? -1) - (other.watchedAt ?? -1) ||
+      one.sourceKey.localeCompare(other.sourceKey));
+  return {
+    episodeId,
+    watches: rows.length,
+    appKeys: rows.map((row) => row.source === "app" ? row.sourceKey : null),
+    watchTargets: rows.map(targetOf),
+  };
+}
+
+export function undoWatch(
+  server: FakeServer, libraryEntryId: string, episodeId: string | null, target?: WatchTarget,
+): void {
+  target ??= episodeReading(server, libraryEntryId, episodeId).watchTargets.at(-1);
+  server.rows = server.rows.filter((row) => row.libraryEntryId !== libraryEntryId ||
+    row.episodeId !== episodeId || targetOf(row) !== target);
+}
+
+export function unwatch(server: FakeServer, libraryEntryId: string, episodeId: string | null): void {
   server.rows = server.rows.filter(
     (row) => row.libraryEntryId !== libraryEntryId || row.episodeId !== episodeId,
   );
