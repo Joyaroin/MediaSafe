@@ -7,7 +7,7 @@ import { getCookies } from "better-auth/cookies";
 import { makeSignature } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   asUserId,
@@ -85,6 +85,11 @@ afterAll(async () => {
 beforeEach(() => {
   stand.db = db;
   stand.cookie = "";
+});
+
+// A test that fails must not leave its `getSession` answering for the next one.
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 let counter = 0;
@@ -209,7 +214,6 @@ describe("what Settings reads for the signed-in reader", () => {
 
     expect((await requireLastWatchedSharing()).on).toBe(false);
     expect(spy).toHaveBeenCalled();
-    spy.mockRestore();
   });
 
   it("goes to sign-in once the session has ended", async () => {
@@ -237,7 +241,6 @@ describe("what Settings reads for the signed-in reader", () => {
 
     expect(await thrownBy(read)).toMatchObject(TO_SIGN_IN);
     expect(spy).toHaveBeenCalled();
-    spy.mockRestore();
   });
 
   it.each([
@@ -296,7 +299,6 @@ describe("what Settings reads for the signed-in reader", () => {
     }
 
     expect((await reading) === reader.feed).toBe(true);
-    spy.mockRestore();
     // The limit only stops a hang.
   }, 60_000);
 });
