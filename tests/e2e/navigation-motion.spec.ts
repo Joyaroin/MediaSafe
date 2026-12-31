@@ -791,8 +791,7 @@ async function openHandList(browser: Browser, size: { width: number; height: num
   return { context, page, list: new RegExp(`${at}$`) };
 }
 
-/** Every view transition from here stays where it is, until the returned style is removed.
- *  By the stylesheet: `freezeTransition` asks `document.getAnimations()`, which crashes
+/** Every view transition stays where it is while the returned style is there. By the stylesheet: `freezeTransition` asks `document.getAnimations()`, which crashes
  *  WebKit (#813). */
 const holdTransitions = (page: Page) =>
   page.addStyleTag({
@@ -800,6 +799,33 @@ const holdTransitions = (page: Page) =>
       animation-play-state: paused !important;
     }`,
   });
+
+/**
+ * Marks `<html>` when the running change is over (`data-over`), and when React asks to be told
+ * that (`data-held`), which is it holding a commit back until then.
+ */
+const watchChange = (page: Page) =>
+  page.evaluate(async () => {
+    const change = (document as unknown as { __reactViewTransition: ViewTransition })
+      .__reactViewTransition;
+    await change.ready;
+    const { finished } = change;
+    const then = finished.then.bind(finished);
+    void then(() => (document.documentElement.dataset.over = ""));
+    finished.then = ((...args: Parameters<typeof then>) => {
+      document.documentElement.dataset.held = "";
+      return then(...args);
+    }) as typeof finished.then;
+  });
+
+/**
+ * Waits for the change `watchChange` saw to be over, which paused animations never are on their
+ * own, and then lets later changes run: the screen gone back to may still arrive with a fade.
+ */
+async function overThenLetGo(page: Page, style: Awaited<ReturnType<typeof holdTransitions>>) {
+  await expect(page.locator("html")).toHaveAttribute("data-over", "");
+  await style.evaluate((element) => (element as Element).remove());
+}
 
 /** Whether a change of screen is running: React's own note of it, until it is over. */
 const changing = (page: Page) =>
@@ -847,29 +873,16 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       await expect(page).toHaveURL(/\/library$/);
       await expect.poll(() => changing(page)).toBe(true);
 
-      // Notes React asking to be told when the change is over, which is it holding a commit.
-      await page.evaluate(async () => {
-        const change = (document as unknown as { __reactViewTransition: ViewTransition })
-          .__reactViewTransition;
-        await change.ready;
-        const finished = change.finished;
-        const then = finished.then.bind(finished);
-        finished.then = ((...args: Parameters<typeof then>) => {
-          document.documentElement.dataset.held = "";
-          return then(...args);
-        }) as typeof finished.then;
-      });
+      await watchChange(page);
       await expect(page.locator("html")).not.toHaveAttribute("data-held", /.*/);
       save();
       await expect(page.locator("html")).toHaveAttribute("data-held", /.*/);
       expect(await changing(page)).toBe(true);
 
       await page.goBack();
-      // Only the app can end a change whose animations are paused.
-      await expect.poll(() => changing(page)).toBe(false);
+      await overThenLetGo(page, style);
       await expect(page).toHaveURL(list);
       await expect(movedFirst(page)).toBeVisible();
-      await style.evaluate((element) => (element as Element).remove());
       arrive();
       await expect.poll(() => changing(page)).toBe(false);
       await expect(page).toHaveURL(list);
@@ -941,12 +954,12 @@ test("two quick backs, the first mid-change, end on the first screen", async ({ 
   await navLink(page, "You").click();
   await expect(page).toHaveURL(/\/you$/);
   await expect.poll(() => changing(page)).toBe(true);
+  await watchChange(page);
   await page.goBack();
   await page.goBack();
 
+  await overThenLetGo(page, style);
   await expect(page).toHaveURL(list);
-  await expect.poll(() => changing(page)).toBe(false);
-  await style.evaluate((element) => (element as Element).remove());
   await expect.poll(() => changing(page)).toBe(false);
   await expect(page).toHaveURL(list);
   await expect(handles(page)).toHaveCount(2);
