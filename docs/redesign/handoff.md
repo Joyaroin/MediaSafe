@@ -101,7 +101,7 @@ this document differ, the spec wins; its visual reference is [`design/refined/`]
   A season whose segments would be under 4px wide on Tonight's row is one bar instead (#674).
 - **Movement:** a marked tick draws itself (#645), so section 11.2's *Mark from a row* no longer
   pops: `check-pop` is gone. On Tonight a finished pick is tossed aside and the next rises from
-  behind it, and a finished season's segments join over `--dur-travel` before a light runs once
+  behind it, as is one a mark has moved past the time choice (#771), and a finished season's segments join over `--dur-travel` before a light runs once
   along the bar (#648). With reduced motion the result shows at once. The spec's section 7 also
   brings a slide between screens back below `lg:`, on trial, in place of no directional slides.
 - **Tilt:** gone. Under a mouse a poster in a grid, rail or shelf lifts 7px instead, with a soft

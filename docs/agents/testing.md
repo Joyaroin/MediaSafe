@@ -110,7 +110,8 @@
   ones after a lost mark that was pressed again and undone.
 - **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store over
   `tonight-screen.ts`, using individual watches from the same fake server, with no database
-  or browser. It opens and closes *Been a while* too.
+  or browser. It opens and closes *Been a while* too, and makes time choices over episodes of
+  several lengths.
   `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the
   page's clock stopped. Both press *Undo* in the shared message. `TONIGHT_SEED=<n>` runs one seed of either, and a failure prints its presses.
 - **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
@@ -137,6 +138,11 @@
   title and comes back, and closes it during holds with saves held and lost. With `BEEN_SHEET`
   set to an external directory, it saves pictures of it closed, open and with one row there, at
   390 and 1280 wide, light and dark.
+- **The time choice.** `tests/e2e/tonight-time-choice.spec.ts` chooses, holds saves with the
+  page's clock stopped, and checks the toss, the closing row, what stands when nothing fits, the
+  keyboard and the loading screen. With `TIME_SHEET` set to an external directory, it saves
+  pictures of each choice and of nothing fitting, at 320, 390 and 1280 wide, light and dark, and
+  of the loading screen at 390 and 1280.
 - **Tonight's dates.** `tests/e2e/tonight-coming-up.spec.ts` checks where *Coming up* stands on
   Tonight, its keyboard order and a long name. With `TONIGHT_DATES_SHEET` set to an external
   directory, it saves pictures of it with five rows, one row and a long name, on the empty

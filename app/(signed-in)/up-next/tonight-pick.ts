@@ -119,7 +119,7 @@ export function offerOf(
 }
 
 /** Whether a show with something left is listed under this choice. */
-function showFits({ offer }: PickShow, time: TimeChoice): boolean {
+export function showFits({ offer }: PickShow, time: TimeChoice): boolean {
   if (time === "any") return true;
   if (time === "film" || typeof offer === "string") return false;
   const mins = offer.runtimeMins;

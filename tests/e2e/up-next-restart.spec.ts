@@ -92,3 +92,21 @@ test("pressing Tonight while already on Tonight returns the shelf to its left en
 
   await expect.poll(offset).toBe(0);
 });
+
+test("pressing Tonight while already on Tonight puts the time choice back to Any length", async ({
+  page,
+}) => {
+  await page.goto("/up-next");
+  await page.waitForLoadState("networkidle");
+  const choice = (name: string) =>
+    page.getByRole("group", { name: "How long have you got?" }).getByRole("button", { name, exact: true });
+  await choice("A film").click();
+  /* Proven chosen before proving reset. */
+  await expect(choice("A film")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("region", { name: "More films" })).toBeVisible();
+
+  await tonightTabBarLink(page).click();
+
+  await expect(choice("Any length")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("region", { name: "Start something new" })).toBeVisible();
+});

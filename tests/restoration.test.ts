@@ -15,6 +15,7 @@ import {
   searchPlace,
   upNextPlace,
   withRailOffset,
+  withTimeChoice,
   type SearchPlace,
   type UpNextPlace,
 } from "@/app/restoration";
@@ -48,6 +49,7 @@ const SEVERANCE: StandInResult = { id: 95396, name: "Severance" };
 const WHERE_UP_NEXT_WAS: UpNextPlace = {
   rails: { Ongoing: 482, "Coming back": 0, "Old friends": 1140 },
   beenAWhileOpen: true,
+  time: "hour",
 };
 
 const WHERE_SEARCH_WAS: SearchPlace<StandInResult> = {
@@ -103,9 +105,9 @@ describe("what is remembered round-trips", () => {
   it("remembers the last place rather than the first", () => {
     const memory = rememberUpNext(
       rememberUpNext(NOTHING_REMEMBERED, WHERE_UP_NEXT_WAS),
-      { rails: { Ongoing: 12 }, beenAWhileOpen: false },
+      { rails: { Ongoing: 12 }, beenAWhileOpen: false, time: "any" },
     );
-    expect(upNextPlace(memory)).toEqual({ rails: { Ongoing: 12 }, beenAWhileOpen: false });
+    expect(upNextPlace(memory)).toEqual({ rails: { Ongoing: 12 }, beenAWhileOpen: false, time: "any" });
   });
 });
 
@@ -203,6 +205,25 @@ describe("Been a while, open or closed — issue #778", () => {
   });
 });
 
+describe("the time choice — issue #771", () => {
+  it("is Any length for a reader who gave none, and after a re-press of the tab", () => {
+    const memory = rememberUpNext(NOTHING_REMEMBERED, WHERE_UP_NEXT_WAS);
+    expect(upNextPlace(NOTHING_REMEMBERED).time).toBe("any");
+    expect(upNextPlace(forgetUpNext(memory)).time).toBe("any");
+  });
+
+  it("comes back as it was left, with the rest of the place where it was", () => {
+    const chosen = withTimeChoice(UP_NEXT_START, "film");
+    expect(upNextPlace(rememberUpNext(NOTHING_REMEMBERED, chosen)).time).toBe("film");
+    expect(withTimeChoice(WHERE_UP_NEXT_WAS, "half-hour")).toEqual({
+      ...WHERE_UP_NEXT_WAS,
+      time: "half-hour",
+    });
+    expect(withRailOffset(chosen, "Ongoing", 9).time).toBe("film");
+    expect(withBeenAWhile(chosen, true).time).toBe("film");
+  });
+});
+
 describe("nothing here is changed in place", () => {
   /**
    * State in, state out. The memory is handed around between several rails and a
@@ -221,6 +242,7 @@ describe("nothing here is changed in place", () => {
     expect(WHERE_UP_NEXT_WAS).toEqual({
       rails: { Ongoing: 482, "Coming back": 0, "Old friends": 1140 },
       beenAWhileOpen: true,
+      time: "hour",
     });
   });
 });

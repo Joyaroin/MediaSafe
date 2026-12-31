@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { watchMarks } from "@/app/(signed-in)/library/watch-marks";
 
@@ -9,12 +9,19 @@ import { TonightHeading, TonightNoPick } from "./tonight-arrivals";
 import { TonightBeenAWhile } from "./tonight-been-a-while";
 import { BESIDE_DATES } from "./tonight-coming-up";
 import { TonightCredit } from "./tonight-credit";
+import { episodeCode } from "./episode-card-line";
 import { TonightFeatured, TonightFeaturedFilm } from "./tonight-featured";
 import { TonightList } from "./tonight-list";
 import { TonightPutAway } from "./tonight-put-away";
-import { endHolds, showsOf } from "./tonight-screen";
+import { endHolds, showsOf, type TonightScreen } from "./tonight-screen";
 import { shelfTitles, TonightShelf } from "./tonight-shelf";
-import { TonightTimeChoice } from "./tonight-time-choice";
+import {
+  NOTHING_FITS,
+  TonightNothingFits,
+  TonightTimeChoice,
+  useTimeChoice,
+} from "./tonight-time-choice";
+import { readUpNextMark } from "./up-next-mark";
 import { useBeenAWhileOpen } from "./use-section-open";
 import { useTonightScreen } from "./use-tonight-screen";
 
@@ -32,8 +39,8 @@ import { useTonightScreen } from "./use-tonight-screen";
  * 8. the put-away line (`tonight-put-away.tsx`, #772);
  * 9. the JustWatch credit (`tonight-credit.tsx`, #773).
  *
- * What each part holds is `tonight-screen.ts`'s answer, which stands still while any mark is
- * held. The lists keep one place in the tree whatever the pick is, so a new pick never
+ * What each part holds is `tonight-screen.ts`'s answer to the time choice, which stands still
+ * while any mark is held. A change of pick is announced, once and politely. The lists keep one place in the tree whatever the pick is, so a new pick never
  * remounts them: a row mid-hold keeps its hold.
  */
 export function TonightSurface({
@@ -61,7 +68,8 @@ export function TonightSurface({
     [rails.ongoing, rails.oldFriends, notStarted, films],
   );
   const [beenAWhileOpen, setBeenAWhileOpen] = useBeenAWhileOpen();
-  const screen = useTonightScreen(data, beenAWhileOpen);
+  const [time, chooseTime] = useTimeChoice();
+  const screen = useTonightScreen(data, beenAWhileOpen, time);
 
   function toggleBeenAWhile() {
     /* Before the rows go: a hold that ends here ends as any other does. */
@@ -88,6 +96,17 @@ export function TonightSurface({
   const beenAWhile = screen.beenAWhile.flatMap((id) => shows.get(id) ?? []);
   const pickedShow = screen.pick === null ? undefined : shows.get(screen.pick.libraryEntryId);
   const pickedFilm = screen.pick === null ? undefined : filmsById.get(screen.pick.libraryEntryId);
+  const nothingFits =
+    screen.message === null || screen.message === "all-put-away" ? null : screen.message;
+  const said = usePickChange(screen, () => {
+    if (pickedShow !== undefined) {
+      const { episode } = readUpNextMark(watchMarks, pickedShow.libraryEntryId, pickedShow.queue);
+      const { seasonNo, episodeNo } = episode ?? pickedShow;
+      return `${pickedShow.titleName}, ${episodeCode(seasonNo, episodeNo)}`;
+    }
+    if (pickedFilm !== undefined) return pickedFilm.titleName;
+    return nothingFits === null ? "" : NOTHING_FITS[nothingFits].title;
+  });
 
   return (
     <div className="pb-8 lg:px-10 lg:pt-8">
@@ -97,13 +116,22 @@ export function TonightSurface({
 
       <div className={BESIDE_DATES}>
         <div className="min-w-0">
-          <TonightTimeChoice />
+          <TonightTimeChoice value={time} onChange={chooseTime} />
+          {/* No `role="status"`: the page's status regions are its loading screens. */}
+          <p aria-live="polite" aria-atomic="true" data-pick-change="" className="sr-only">
+            {said}
+          </p>
           {/* Keyed by entry: a different pick is a different card, with no hold of the last
               one's carried into it. */}
           {screen.pick !== null && pickedShow !== undefined ? (
             <TonightFeatured key={pickedShow.libraryEntryId} entry={pickedShow} kind={screen.pick.kind} />
           ) : pickedFilm !== undefined ? (
             <TonightFeaturedFilm key={pickedFilm.libraryEntryId} film={pickedFilm} />
+          ) : nothingFits !== null ? (
+            <TonightNothingFits
+              message={nothingFits}
+              onShowAny={() => chooseTime("any")}
+            />
           ) : (
             <TonightNoPick />
           )}
@@ -115,8 +143,8 @@ export function TonightSurface({
             onToggle={toggleBeenAWhile}
           />
           <TonightShelf
-            heading="Start something new"
-            time="any"
+            heading={screen.time === "film" ? "More films" : "Start something new"}
+            time={screen.time}
             titles={screen.startSomethingNew.flatMap((id) => shelf.get(id) ?? [])}
           />
         </div>
@@ -128,4 +156,12 @@ export function TonightSurface({
       <TonightCredit />
     </div>
   );
+}
+
+/** The words for the pick, from the time another one takes its place: nothing until then. */
+function usePickChange(screen: TonightScreen, words: () => string): string {
+  const key = screen.pick?.libraryEntryId ?? screen.message ?? "";
+  const [said, setSaid] = useState({ key, words: "" });
+  if (said.key !== key) setSaid({ key, words: words() });
+  return said.words;
 }

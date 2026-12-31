@@ -409,7 +409,9 @@ test("the message goes under the offline message, stays put on a scroll, and lea
   context,
 }) => {
   await signIn(context, [{ episodes: 6 }, { episodes: 4 }]);
-  await page.setViewportSize({ width: 360, height: 664 });
+  /* High enough that the shared place is over the buttons with the offline message up too,
+     which pushes them down. */
+  await page.setViewportSize({ width: 360, height: 800 });
   await openStopped(page);
 
   await markCard(page).click();

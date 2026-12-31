@@ -1529,7 +1529,7 @@
 }
 
 /* ── The toss — #648 ────────────────────────────────────────────────────────────────
-   Tonight's finished pick goes left, turning and fading, and the next card rises from
+   Tonight's pick, when `card-toss.ts` says, goes left, turning and fading, and the next card rises from
    behind it, both over `--dur-travel`. With nothing to feature, what stands in its place
    fades in once the toss is over. All three follow from `card-toss.ts`'s `tossCard`, which
    does nothing under reduced motion. Unlayered, so the copy's position wins over the card's

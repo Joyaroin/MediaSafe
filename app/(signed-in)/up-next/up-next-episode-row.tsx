@@ -218,7 +218,11 @@ function MarkableRow({
   const leaving = mark.finished && mark.held === null;
   const recorded = mark.held ?? (leaving ? showing : null);
   const line = recorded === null ? WATCHED : finishLine(finishFactsFor(entry, recorded));
-  const press = pressWithPulse(entry, mark);
+  /* A row on its way out takes no press, by tick or swipe: a mark there would be held by a
+     row that is no longer counted, and things would move under it (#771). */
+  const present = useIsPresent();
+  const pressed = pressWithPulse(entry, mark);
+  const press = present ? pressed : { ...pressed, mark: () => {} };
   const draws = useDrawsMark(mark.held !== null || leaving);
   /* How far the held tick's stroke had got, for the rewind if its write is lost. */
   const stoppedAt = useRef<string | null>(null);

@@ -1,4 +1,6 @@
 
+import type { TimeChoice } from "@/app/(signed-in)/up-next/tonight-pick";
+
 /**
  * Where the reader was — the one place in this application that decides what Up next and
  * search hand back when a reader returns to them (issue #276).
@@ -58,14 +60,15 @@
 export type RailOffsets = Readonly<Record<string, number>>;
 
 /**
- * Where the reader was on Up next: how far along each of its rails, and whether they had
- * *Been a while* open (#778). It also held the landing pager's page until Charcoal slice 5
- * (issue #399) retired the pager — Coming up is a route of its own now, and the address says
+ * Where the reader was on Up next: how far along each of its rails, whether they had
+ * *Been a while* open (#778), and their answer to *How long have you got?* (#771). It also
+ * held the landing pager's page until Charcoal slice 5 (issue #399) retired the pager — Coming up is a route of its own now, and the address says
  * which one the reader was on.
  */
 export interface UpNextPlace {
   readonly rails: RailOffsets;
   readonly beenAWhileOpen: boolean;
+  readonly time: TimeChoice;
 }
 
 /**
@@ -98,8 +101,8 @@ export interface Remembered<Result> {
  *  default. */
 export const NOTHING_REMEMBERED: Remembered<never> = {};
 
-/** Up next, unvisited: every rail at its start, and *Been a while* closed. */
-export const UP_NEXT_START: UpNextPlace = { rails: {}, beenAWhileOpen: false };
+/** Up next, unvisited: every rail at its start, *Been a while* closed and *Any length*. */
+export const UP_NEXT_START: UpNextPlace = { rails: {}, beenAWhileOpen: false, time: "any" };
 
 /**
  * Search, unvisited: nothing typed, nothing found.
@@ -168,11 +171,16 @@ export function withBeenAWhile(place: UpNextPlace, open: boolean): UpNextPlace {
   return { ...place, beenAWhileOpen: open };
 }
 
+/** The same place with this time choice. */
+export function withTimeChoice(place: UpNextPlace, time: TimeChoice): UpNextPlace {
+  return { ...place, time };
+}
+
 /**
  * Clear Up next's place — issue #323's *pressing Up next while already on Up next starts
  * the screen over*. The next read of it answers `UP_NEXT_START` exactly as it would for a
  * reader who has not been there this session: every rail at its
- * start and *Been a while* closed. Search's place, if any, is untouched.
+ * start, *Been a while* closed and *Any length*. Search's place, if any, is untouched.
  *
  * Spelled as a write of `UP_NEXT_START` rather than an omitted key, unlike `NOTHING_REMEMBERED`'s
  * own *never seen* — a re-press is not that. The reader has very much been here; what

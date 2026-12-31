@@ -14,7 +14,8 @@ import { toStorageState } from "./support/storage-state";
 /**
  * Tonight in its order — issue #766, spec #722 §1, §2, §6 and *Quick presses*: the parts top
  * to bottom with groups empty in turn, the pick in none of the lists, the loading screen's
- * heading, and marks and Undos pressed at random ending as a reload shows.
+ * heading, and marks, Undos and time choices (#771) pressed at random ending as a reload
+ * shows.
  *
  * `TONIGHT_SEED=<n>` runs the random test on that seed alone. Its seed is printed.
  */
@@ -76,6 +77,32 @@ async function seedNextWeek(libraryEntryId: string) {
     await pool.end();
   }
 }
+
+/** Lengths either side of both timed choices, so a mark can outgrow one. */
+async function giveLengths(shows: readonly { readonly libraryEntryId: string }[]) {
+  const pool = createPool(requireDatabaseUrl());
+  const db = drizzle(pool, { schema });
+  try {
+    for (const [at, { libraryEntryId }] of shows.entries()) {
+      const entry = await db.query.libraryEntry.findFirst({
+        where: (row, { eq }) => eq(row.id, libraryEntryId),
+      });
+      const episodes = await db.query.episode.findMany({
+        where: (row, { eq }) => eq(row.titleId, entry!.titleId),
+      });
+      for (const episode of episodes) {
+        await db
+          .update(schema.episode)
+          .set({ runtimeMins: [30, 50, 90][(episode.episodeNo + at) % 3] })
+          .where(eq(schema.episode.id, episode.id));
+      }
+    }
+  } finally {
+    await pool.end();
+  }
+}
+
+const CHOICES = ["Any length", "Half an hour", "An hour", "A film"];
 
 /** Whether TMDB's episodes of this show have come in, as the title's row says it. */
 async function arrived(libraryEntryId: string, yes: boolean) {
@@ -298,18 +325,18 @@ function drawFrom(seed: number) {
 const isAction = (route: Route) =>
   route.request().method() === "POST" && route.request().headers()["next-action"] !== undefined;
 
-const STEPS = 45;
-const SEEDS = process.env.TONIGHT_SEED === undefined ? [1, 7] : [Number(process.env.TONIGHT_SEED)];
+const STEPS = 60;
+const SEEDS = process.env.TONIGHT_SEED === undefined ? [2, 8] : [Number(process.env.TONIGHT_SEED)];
 
 for (const seed of SEEDS) {
-  test(`random marks and Undos from seed ${seed} end as a reload shows`, async ({
+  test(`random marks, Undos and time choices from seed ${seed} end as a reload shows`, async ({
     page,
     context,
   }) => {
     test.setTimeout(180_000); // A limit that only stops a hang.
     console.log(`TONIGHT_SEED=${seed}`);
     const draw = drawFrom(seed);
-    await signIn(context, { watching: [2, 4, 2, 6], films: 2, notStarted: 2 });
+    await giveLengths(await signIn(context, { watching: [2, 4, 2, 6], films: 2, notStarted: 2 }));
 
     /* Counts the writes the page has had answered or refused. */
     await page.addInitScript(() => {
@@ -375,21 +402,30 @@ for (const seed of SEEDS) {
       await turn();
     };
 
+    const choice = (name: string) =>
+      page.getByRole("group", { name: "How long have you got?" }).getByRole("button", { name, exact: true });
+    let chosen = CHOICES[0]!;
+    let chosenUnderHold = 0;
     const log: string[] = [];
     let overlaps = 0;
     let lost = 0;
     let undone = 0;
     for (let step = 0; step < STEPS; step += 1) {
       const before = await places(page);
-      const kind = draw(10);
-      if (kind < 4) {
+      const kind = draw(12);
+      if (kind === 10) {
+        chosen = CHOICES[draw(CHOICES.length)]!;
+        log.push(`choose ${chosen}`);
+        if ((await holds()) > 0) chosenUnderHold += 1;
+        await choice(chosen).press("Enter");
+      } else if (kind < 4) {
         const count = await ticks.count();
         if (count === 0) continue;
         const tick = ticks.nth(draw(count));
         log.push((await tick.getAttribute("aria-label"))!.replace(/E2E Fixture /, ""));
         if ((await holds()) > 0) overlaps += 1;
         await tick.press("Enter");
-      } else if (kind === 4) {
+      } else if (kind === 4 || kind === 8) {
         if ((await undos.count()) === 0) continue;
         log.push("undo");
         undone += 1;
@@ -417,6 +453,7 @@ for (const seed of SEEDS) {
       expect(overlaps, "no two holds overlapped").toBeGreaterThan(0);
       expect(lost, "no save was lost").toBeGreaterThan(0);
       expect(undone, "no Undo was pressed").toBeGreaterThan(0);
+      expect(chosenUnderHold, "no choice was made during a hold").toBeGreaterThan(0);
     }
 
     /* Every save answered, every hold over, the last render taken up. */
@@ -435,6 +472,9 @@ for (const seed of SEEDS) {
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Tonight" })).toBeVisible();
     await page.waitForLoadState("networkidle");
+    /* A fresh load is *Any length*, so the last choice is made again. */
+    await expect(choice("Any length")).toHaveAttribute("aria-pressed", "true");
+    await choice(chosen).press("Enter");
 
     await expect.poll(() => places(page), `seed ${seed}: ${log.join(", ")}`).toEqual(settled);
   });
