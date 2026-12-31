@@ -482,13 +482,19 @@ describe("the writes a store makes", () => {
   it.each([
     ["marking watched", (store: Marks) => store.mark(subject, naming)],
     ["unwatching", (store: Marks) => store.unwatch(subject, naming)],
-    ["undoing a mark", (store: Marks) => store.undo(subject, naming)],
+    ["undoing a mark", (store: Marks) => {
+      store.subscribe(
+        subject,
+        { watched: true, watches: 1, phase: "settled", pending: false, watchTargets: ["id:watch"] },
+        () => {},
+      );
+      return store.undo(subject, naming);
+    }],
     ["marking up to an episode", (store: Marks) => store.markUpTo(subject, [subject], naming)],
     ["undoing a painted stroke", (store: Marks) => store.undoUpTo(press, naming)],
   ])("%s: the redirect goes through, with no toast", async (_name, write) => {
     const error = toSignIn();
     const { store, failures } = marks(error);
-
     await expect(write(store)).rejects.toBe(error);
 
     expect(failures.get()).toEqual([]);

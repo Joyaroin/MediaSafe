@@ -121,6 +121,10 @@ function world(draw: Draw, firstEpisodeWatched = false) {
   const removalLost = new Set<string>();
   const undoLost = new Map<string, Set<fake.WatchTarget>>();
   const undoAlerts = new Map<string, fake.WatchTarget>();
+  /** The watches an episode's last read showed without naming them. An *Undo* of one is lost at
+   *  the press: its alert stays until an answer shows fewer watches than there were then. */
+  const unnamed = new Map<string, ReadonlySet<fake.WatchTarget>>();
+  const unnamedUndoLost = new Map<string, number>();
   let retryingUndo: fake.WatchTarget | undefined;
   let justLostUndo: { at: string; target: fake.WatchTarget } | undefined;
   /** A stroke's lost *Undo* is an alert of its own, for good. */
@@ -282,7 +286,14 @@ function world(draw: Draw, firstEpisodeWatched = false) {
     rewatch: (on, names) => saves(() => store.rewatch(on, names), `record ${idOf(on)}`),
     unwatch: (on, names) => saves(() => store.unwatch(on, names), `remove ${idOf(on)}`),
     undo: (on, names) => {
-      const target = fake.episodeReading(soon(), on.libraryEntryId, on.episodeId!).watchTargets.at(-1);
+      const { watches, watchTargets } = fake.episodeReading(soon(), on.libraryEntryId, on.episodeId!);
+      const target = watchTargets.at(-1);
+      if (target && unnamed.get(idOf(on))?.has(target)) {
+        seen.add("undo without a name");
+        if (!unnamedUndoLost.has(idOf(on))) unnamedUndoLost.set(idOf(on), watches);
+        return saves(() => store.undo(on, names));
+      }
+      if (target) touch(on.libraryEntryId, on.episodeId!);
       return saves(() => store.undo(on, names), ...(target ? [`undo ${idOf(on)}`] : []));
     },
     undoUpTo: (one, names) =>
@@ -303,13 +314,24 @@ function world(draw: Draw, firstEpisodeWatched = false) {
   const rowsFor = (title: string, episode: string, at = server) =>
     at.rows.filter((row) => row.libraryEntryId === title && row.episodeId === episode);
 
-  /** A surface showing this episode, rendered from a read of the server as it is now. */
-  function read(title: string, episode: string) {
+  /** A surface showing this episode, rendered from a read of the server as it is now. A title
+   *  page's read names the watches, and Tonight's doesn't. */
+  function read(title: string, episode: string, named = true) {
     const { watches, watchTargets } = fake.episodeReading(server, title, episode);
-    if (!written.has(key(title, episode))) confirmed.set(key(title, episode), rowsFor(title, episode));
+    const at = key(title, episode);
+    if (!written.has(at)) {
+      const before = confirmed.get(at)?.length;
+      confirmed.set(at, rowsFor(title, episode));
+      if (named) unnamed.delete(at);
+      else if (watches !== before) {
+        unnamed.set(at, new Set(watchTargets));
+        seen.add(watches < before! ? "fewer, unnamed" : "more, unnamed");
+      } else if (watches > 0) seen.add("as many, unnamed");
+    }
     marks.subscribe(
       subject(title, episode),
-      { watched: watches > 0, watches, phase: watches > 0 ? "settled" : "unwatched", pending: false, watchTargets },
+      { watched: watches > 0, watches, phase: watches > 0 ? "settled" : "unwatched", pending: false,
+        ...(named ? { watchTargets } : {}) },
       () => {},
     );
   }
@@ -441,11 +463,10 @@ function world(draw: Draw, firstEpisodeWatched = false) {
             void marks.unwatch(on, unwatchNaming(title, episode.id));
           });
           add("menu undo", `menu undo ${at}`, () => {
-            touch(title, episode.id);
             void marks.undo(on, undoNaming(title, episode.id));
           });
         }
-        add("read", `newer read of ${at}`, () => {
+        const newerRead = (named: boolean) => {
           // Not with a save of the title out: one on its way could then save what it left out.
           const quiet = !out.some((one) => one.title === title);
           if (quiet && !written.has(key(title, episode.id))) {
@@ -457,8 +478,11 @@ function world(draw: Draw, firstEpisodeWatched = false) {
             }
             reread.add(key(title, episode.id));
           }
-          read(title, episode.id);
-        });
+          read(title, episode.id, named);
+        };
+        add("read", `newer read of ${at}`, () => newerRead(true));
+        add("read without names", `newer read of ${at} without names`, () => newerRead(false));
+        add("read without names", `same read of ${at} without names`, () => read(title, episode.id, false));
       }
 
       for (const season of SEASONS) {
@@ -655,6 +679,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
       ...[...asks.values()].filter((ask) => ask.lost && !ask.saved).map((ask) => ask.at),
       ...[...removalLost].map((at) => at.replace("|", "|unwatch ")),
       ...[...undoLost].flatMap(([at, targets]) => [...targets].map(() => at.replace("|", "|undo "))),
+      ...[...unnamedUndoLost.keys()].map((at) => at.replace("|", "|undo ")),
       ...[...bulkLost.keys()].map((through) => through.replace("|", "|through ")),
       ...strokeUndoLost.map((one) => one.replace("|", "|stroke undo ")),
     ].sort();
@@ -680,6 +705,8 @@ function world(draw: Draw, firstEpisodeWatched = false) {
             lostAnswers.delete(at);
             confirmed.set(at, rowsFor(title, episodeId));
             listed.set(at, appKeys);
+            unnamed.delete(at);
+            if (appKeys.length < (unnamedUndoLost.get(at) ?? 0)) unnamedUndoLost.delete(at);
           }
           saved(save, episodeWatches.map((one) => one.episodeId));
           request.answer({ ok: true, state: "watching", stateReadAt: (minted += 1), episodeWatches });
@@ -715,7 +742,7 @@ function world(draw: Draw, firstEpisodeWatched = false) {
     if (justLostUndo) {
       const { at, target } = justLostUndo;
       for (const alert of failures.get()) {
-        if (key(alert.title, alert.episode!) === at.replace("|", "|undo ") && !undoAlerts.has(alert.id)) {
+        if (alert.retry && key(alert.title, alert.episode!) === at.replace("|", "|undo ") && !undoAlerts.has(alert.id)) {
           undoAlerts.set(alert.id, target);
         }
       }
@@ -926,6 +953,11 @@ describe("the watch store, pressed at random", () => {
       "read",
       "answer",
       "press after a newer read",
+      "read without names",
+      "fewer, unnamed",
+      "as many, unnamed",
+      "more, unnamed",
+      "undo without a name",
       "bulk mark while saving",
       "two titles saving",
       "lose",

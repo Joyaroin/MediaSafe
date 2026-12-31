@@ -367,6 +367,8 @@ interface Mark {
   lostUnwatch?: WriteFailureHandle;
   /** Undo attempts and alerts are shared only by presses for the same watch. */
   undos: Map<WatchTarget, UndoWrite>;
+  /** The alert for an *Undo* of a watch without a name, and how many watches were shown then. */
+  unnamedUndo?: { readonly alert: WriteFailureHandle; readonly watches: number };
   /**
    * Whether this store has ever written to this episode. Not the same question as
    * *is something outstanding* — a write that landed leaves nothing outstanding and is
@@ -764,10 +766,17 @@ export function createWatchMarks({
     if (undo.inFlight === 0) one.undos.delete(target);
   }
 
-  /** A reply for the episode can settle an alert once its watch is gone. */
+  /** A reply for the episode can settle an alert once its watch is gone. One that lists a watch
+   *  without a name doesn't say that a watch with an `id:` name is gone. */
   function settleLostUndos(one: Mark, watchTargets: readonly (WatchTarget | null)[]): void {
     for (const [target, undo] of one.undos) {
-      if (undo.alert && !watchTargets.includes(target)) settleUndo(one, target, undo);
+      const listed = watchTargets.includes(target) ||
+        (target.startsWith("id:") && watchTargets.includes(null));
+      if (undo.alert && !listed) settleUndo(one, target, undo);
+    }
+    if (one.unnamedUndo && watchTargets.length < one.unnamedUndo.watches) {
+      one.unnamedUndo.alert.resolve();
+      one.unnamedUndo = undefined;
     }
   }
 
@@ -775,12 +784,24 @@ export function createWatchMarks({
    * Pick the newest visible watch once. An outstanding Undo hides just its own
    * target, so a second deliberate press can take the watch underneath it.
    * A lost attempt restores its watch and offers to send the same target again.
+   *
+   * A watch has no name when the last answer for it came from the version before this one, which
+   * lists `appKeys` alone (`null` for an import's watch), or when the last read counted watches
+   * without naming them. Sent without a name, the *Undo* could take another watch, so it is lost
+   * here: the usual alert, with nothing to try again and no reference, as nothing failed.
    */
   async function undo(subject: WatchSubject, naming: WatchNaming): Promise<void> {
     if (painting) return;
     const one = ensure(subject, UNSEEN);
-    const target = shown(one).watchTargets?.at(-1);
-    if (!target) return;
+    const { watches, watchTargets } = shown(one);
+    if (watches === 0) return;
+    const target = watchTargets?.at(-1);
+    if (!target) {
+      if (!one.unnamedUndo?.alert.standing()) {
+        one.unnamedUndo = { alert: failures.raise({ ...naming, reference: null }), watches };
+      }
+      return;
+    }
     const write = one.undos.get(target) ?? { inFlight: 0, saved: false };
     return attemptUndo(one, subject, naming, target, write);
   }
@@ -1097,9 +1118,13 @@ export function createWatchMarks({
       one.listeners.add(onChange);
       // The newer server read wins over a mark nothing has written to — and only over
       // that one. `answered` moves with it: the count a press starts from is now this one.
+      // Tonight's reads don't name the watches: with the same count the names known stay, and
+      // with another they go, as they may name a watch since taken back.
       const { watchTargets, ...view } = initial;
-      if (!one.written && (watchTargets || !one.answered.watchTargets)) {
-        one.answered = { watches: initial.watches, watchTargets };
+      if (!one.written) {
+        const { answered } = one;
+        const known = initial.watches === answered.watches ? answered.watchTargets : undefined;
+        one.answered = { watches: initial.watches, watchTargets: watchTargets ?? known };
         if (!sameView(one.view, view)) apply(one, view);
       }
       return () => {
