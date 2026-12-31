@@ -1,7 +1,7 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { expect, type BrowserContext, type Page, type Route } from "@playwright/test";
+import { devices, expect, webkit, type BrowserContext, type Page, type Route } from "@playwright/test";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
@@ -491,6 +491,175 @@ for (const font of [12, 16, 24]) {
     }
     /* The setup: both shapes were seen, but with the largest font, whose `lg:` is past 1280. */
     expect([...sides].sort()).toEqual(font === 24 ? [false] : [false, true]);
+  });
+}
+
+const NAMES = ["Any length", "Half an hour", "An hour", "A film"];
+/** How far a pill's focus ring reaches outside it: its offset and its line. */
+const RING = 5;
+
+/** The focused pill's ring against the line that clips it, and where everything else is. */
+const ringNow = (page: Page) =>
+  page.evaluate((ring) => {
+    const button = document.activeElement!;
+    const pill = button.querySelector("span")!;
+    const line = button.closest("[data-time-choice]")!;
+    const view = line.getBoundingClientRect();
+    const box = pill.getBoundingClientRect();
+    const style = getComputedStyle(pill);
+    return {
+      name: button.textContent!.trim(),
+      ring: [style.outlineStyle, style.outlineWidth, style.outlineOffset].join(" "),
+      cutLeft: Math.max(0, Math.round(view.left - (box.left - ring))),
+      cutRight: Math.max(0, Math.round(box.right + ring - Math.min(view.right, window.innerWidth))),
+    };
+  }, RING);
+
+/** Where the page is, and where its heading and card are in the window. */
+const around = (page: Page) =>
+  page.evaluate(() => [
+    window.scrollX,
+    window.scrollY,
+    ...["main h1", "[data-featured]"].flatMap((one) => {
+      const box = document.querySelector(one)!.getBoundingClientRect();
+      return [box.left, box.top];
+    }),
+  ]);
+
+const lineAt = (page: Page) =>
+  page.locator("[data-time-choice]").evaluate((line) => ({
+    at: line.scrollLeft,
+    most: line.scrollWidth - line.clientWidth,
+  }));
+
+for (const engine of ["Chromium", "WebKit"] as const) {
+  test(`the keyboard sees each choice's whole ring, and a press scrolls nothing, in ${engine}`, async ({
+    browser,
+    baseURL,
+  }) => {
+    test.skip(
+      engine === "WebKit" && !existsSync(webkit.executablePath()),
+      "WebKit isn't installed here: `npx playwright install webkit` installs it.",
+    );
+    test.setTimeout(120_000);
+    const own = engine === "WebKit" ? await webkit.launch() : browser;
+    const context = await own.newContext({
+      ...(engine === "WebKit" ? devices["Desktop Safari"] : {}),
+      baseURL,
+      hasTouch: true,
+    });
+    await signIn(context);
+    const page = await context.newPage();
+    await pictures(page);
+    /* Safari's Tab passes buttons by; with Option it reaches them. */
+    const forward = engine === "WebKit" ? "Alt+Tab" : "Tab";
+    const back = `Shift+${forward}`;
+    const client = engine === "WebKit" ? null : await context.newCDPSession(page);
+    await client?.send("Page.enable");
+
+    /* The width, the browser's font and its motion. WebKit's font can't be set from here. */
+    const states = [
+      [360, 16, "no-preference"],
+      [320, 16, "reduce"],
+      ...(client ? ([[360, 24, "no-preference"], [320, 24, "reduce"]] as const) : []),
+      [1280, 16, "no-preference"],
+    ] as const;
+
+    for (const [width, font, motion] of states) {
+      const where = `${width} wide, ${font}px`;
+      await client?.send("Page.setFontSizes", { fontSizes: { standard: font, fixed: font } });
+      await page.emulateMedia({ reducedMotion: motion });
+      await page.setViewportSize({ width, height: 664 });
+      await page.goto("/up-next");
+      await expect(choice(page, "A film")).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await page.evaluate(() => window.scrollTo({ top: 40, behavior: "instant" }));
+      await expect.poll(() => page.evaluate(() => window.scrollY), { message: where }).toBe(40);
+      const overflows = width < 1280;
+      expect((await lineAt(page)).most > 0, `${where}: the line overflows`).toBe(overflows);
+
+      const shows = async (name: string, step: string) => {
+        await expect(choice(page, name), `${where}, ${step}`).toBeFocused();
+        expect(await ringNow(page), `${where}, ${step}`).toEqual({
+          name,
+          ring: "solid 2px 3px",
+          cutLeft: 0,
+          cutRight: 0,
+        });
+        if (SHEET && engine === "Chromium" && font === 16) {
+          await picture(page, `ring-${width}-${step.replaceAll(" ", "-")}`);
+        }
+      };
+
+      /* To the first choice by the keyboard, from the top of the page. */
+      const first = choice(page, NAMES[0]!);
+      for (let at = 0; at < 30; at += 1) {
+        await page.keyboard.press(forward);
+        if (await first.evaluate((one) => one === document.activeElement)) break;
+      }
+      await page.evaluate(() => window.scrollTo({ top: 40, behavior: "instant" }));
+      const still = await around(page);
+      await shows(NAMES[0]!, "Tab to Any length");
+      for (const name of NAMES.slice(1)) {
+        await page.keyboard.press(forward);
+        await shows(name, `Tab to ${name}`);
+        expect(await around(page), `${where}, Tab to ${name}`).toEqual(still);
+      }
+      const end = await lineAt(page);
+      expect(end.at > 0, `${where}: the line was scrolled`).toBe(overflows);
+
+      for (const name of NAMES.slice(0, -1).reverse()) {
+        await page.keyboard.press(back);
+        await shows(name, `Shift+Tab to ${name}`);
+        expect(await around(page), `${where}, Shift+Tab to ${name}`).toEqual(still);
+      }
+
+      /* And back into the line from after it, with the line at its start. */
+      await choice(page, "A film").focus();
+      await page.keyboard.press(forward);
+      await expect(choice(page, "A film")).not.toBeFocused();
+      await page.locator("[data-time-choice]").evaluate((line) => (line.scrollLeft = 0));
+      await page.evaluate(() => window.scrollTo({ top: 40, behavior: "instant" }));
+      await page.keyboard.press(back);
+      await shows("A film", "Shift+Tab back to A film");
+
+      /* A press, by mouse and by finger, on what shows of each pill, the line at either end. */
+      let pressed = 0;
+      for (const by of ["mouse", "touchscreen"] as const) {
+        for (const side of ["start", "end"] as const) {
+          for (const name of NAMES) {
+            /* Another is picked first, so the press is seen to land. */
+            const other = NAMES.find((one) => one !== name)!;
+            await choice(page, other).evaluate((button: HTMLButtonElement) => button.click());
+            await expect(choice(page, name)).toHaveAttribute("aria-pressed", "false");
+            await page.locator("[data-time-choice]").evaluate((line, side) => {
+              line.scrollLeft = side === "start" ? 0 : line.scrollWidth;
+            }, side);
+            const before = await lineAt(page);
+            const spot = await choice(page, name).evaluate((button) => {
+              const box = button.querySelector("span")!.getBoundingClientRect();
+              const view = button.closest("[data-time-choice]")!.getBoundingClientRect();
+              const [left, right] = [Math.max(box.left, view.left), Math.min(box.right, view.right)];
+              const [x, y] = [(left + right) / 2, box.top + box.height / 2];
+              return { x, y, shown: right - left, hits: button.contains(document.elementFromPoint(x, y)) };
+            });
+            /* With the largest font a pill can be off the line altogether: no press reaches it. */
+            if (spot.shown < 8) continue;
+            const what = `${where}, ${by} on ${name}, the line at its ${side}`;
+            expect(spot.hits, what).toBe(true);
+            if (by === "mouse") await page.mouse.click(spot.x, spot.y);
+            else await page.touchscreen.tap(spot.x, spot.y);
+            await expect(choice(page, name), what).toHaveAttribute("aria-pressed", "true");
+            expect(await lineAt(page), what).toEqual(before);
+            pressed += 1;
+          }
+        }
+      }
+      /* Two presses, two ends and four pills, less any pill that is off the line. */
+      expect(pressed, where).toBeGreaterThanOrEqual(12);
+    }
+    await context.close();
+    if (own !== browser) await own.close();
   });
 }
 

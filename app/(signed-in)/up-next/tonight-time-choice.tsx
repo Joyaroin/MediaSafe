@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FocusEvent } from "react";
 
 import { SECONDARY_BUTTON } from "@/app/buttons";
 import { keepTimeChoice, onUpNextRestart, rememberedTimeChoice } from "@/app/restoration-memory";
@@ -37,6 +37,24 @@ const OPTIONS = (Object.keys(TIME_CHOICE_NAMES) as TimeChoice[]).map((value) => 
   label: TIME_CHOICE_NAMES[value],
 }));
 
+/** How far a pill's focus ring reaches outside it: its offset and its line (`chip.tsx`). */
+const RING = 5;
+
+/**
+ * Scrolls the line, and nothing else, until the choice the keyboard has reached shows its whole
+ * ring: the browser's own scrolling on focus leaves a choice that is partly shown where it is.
+ * A press by finger or mouse brings no ring, so it scrolls nothing.
+ */
+function showRing({ currentTarget: line, target }: FocusEvent<HTMLDivElement>) {
+  if (!target.matches(":focus-visible")) return;
+  const view = line.getBoundingClientRect();
+  const choice = target.getBoundingClientRect();
+  const pastRight = choice.right + RING - view.right;
+  const pastLeft = view.left - (choice.left - RING);
+  if (pastRight > 0) line.scrollLeft += Math.ceil(pastRight);
+  else if (pastLeft > 0) line.scrollLeft -= Math.ceil(pastLeft);
+}
+
 /**
  * *How long have you got?*, above the pick (spec #722 §4, #771), and from `lg:` beside the
  * heading. The four are the app's chips (`library/chip.tsx`) on one line, which scrolls
@@ -55,7 +73,7 @@ export function TonightTimeChoice({
       <p aria-hidden="true" className={CHOICE_WORDS}>
         {CHOICE_QUESTION}
       </p>
-      <div data-time-choice="" className={CHOICE_SCROLLER}>
+      <div data-time-choice="" className={CHOICE_SCROLLER} onFocus={showRing}>
         <div role="group" aria-label={CHOICE_QUESTION} className={CHOICE_ROW}>
           {OPTIONS.map((option) => (
             <ChipButton
