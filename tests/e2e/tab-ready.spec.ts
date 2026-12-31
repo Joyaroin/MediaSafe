@@ -71,42 +71,41 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       storageState: toStorageState(one) as never,
       reducedMotion: "no-preference",
     });
-    try {
-      const page = await context.newPage();
-      /* Asked for, and never answered. */
-      const asked: string[] = [];
-      await page.route("https://image.tmdb.org/**", (route) => {
-        asked.push(route.request().url());
-      });
-      await page.clock.install();
-      await page.goto("/settings");
-      await page.waitForLoadState("networkidle");
-      await page.clock.pauseAt(Date.now() + 60_000);
+    const page = await context.newPage();
+    /* Asked for, and never answered. */
+    const asked: string[] = [];
+    await page.route("https://image.tmdb.org/**", (route) => {
+      asked.push(route.request().url());
+    });
+    await page.clock.install();
+    await page.goto("/settings");
+    await page.waitForLoadState("networkidle");
+    await page.clock.pauseAt(Date.now() + 60_000);
 
-      for (const [href, picture] of [
-        ["/library", page.locator('main img[src*="e2e-fixture"]').first()],
-        ["/you", page.locator(`main img[src="${one.avatar}"]`)],
-      ] as const) {
-        const read = slowRead(one.userId, href);
-        await tab(page, href).click();
-        await read.reached();
-        await expect(loading(page)).toBeVisible();
+    for (const [href, picture] of [
+      ["/library", page.locator('main img[src*="e2e-fixture"]').first()],
+      ["/you", page.locator(`main img[src="${one.avatar}"]`)],
+    ] as const) {
+      const read = slowRead(one.userId, href);
+      await tab(page, href).click();
+      await read.reached();
+      await expect(loading(page)).toBeVisible();
 
-        /* Past the 300 ms React keeps a loading screen for, and short of the 800 it waits
-           for a picture. Its timers run on the page's clock, which now stands still. */
-        await page.clock.runFor(450);
-        await read.release();
+      /* Past the 300 ms React keeps a loading screen for, and short of the 800 it waits
+         for a picture. Its timers run on the page's clock, which now stands still. */
+      await page.clock.runFor(450);
+      await read.release();
 
-        await expect(picture).toBeVisible();
-        /* The picture is still on its way, and was asked for once. */
-        expect(await picture.evaluate((img: HTMLImageElement) => img.complete)).toBe(false);
-        const src = await picture.getAttribute("src");
-        expect(asked.filter((url) => url === src)).toHaveLength(1);
-      }
-    } finally {
-      await context.close();
-      await other?.close();
+      await expect(picture).toBeVisible();
+      /* The picture is still on its way, and was asked for once. */
+      expect(await picture.evaluate((img: HTMLImageElement) => img.complete)).toBe(false);
+      const src = await picture.getAttribute("src");
+      expect(asked.filter((url) => url === src)).toHaveLength(1);
     }
+
+    /* Only when it has passed: a failed test's browsers go with its worker. */
+    await context.close();
+    await other?.close();
   });
 }
 

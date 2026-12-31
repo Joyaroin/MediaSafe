@@ -10,7 +10,11 @@ import { toStorageState } from "./support/storage-state";
  * whom it leaves alone, and that nothing stays held.
  */
 
-/** A reader with one show, on the server under test, in a browser of its own. */
+/**
+ * A reader with one show, on the server under test, in a browser of its own. A test closes it
+ * only when it has passed: closing one with a read still held waits for the read, which hides
+ * the failure, and a failed test's browser goes with its worker anyway.
+ */
 async function reader(browser: Browser, baseURL: string | undefined) {
   const session = await seedFixtureSession();
   const show = await seedShowWithSeason(session.userId, { episodes: 2, watched: [1] });
@@ -34,32 +38,30 @@ test("one account's read waits under its loading screen, and no other's, until l
 }) => {
   const held = await reader(browser, baseURL);
   const other = await reader(browser, baseURL);
-  try {
-    /* Both libraries read once, so their answers are cached: a hold has to get past that. */
-    for (const one of [held, other]) {
-      await one.page.goto("/library");
-      await expect(title(one.page, one.show.titleName)).toBeVisible();
-      await one.page.goto("/up-next");
-      await one.page.waitForLoadState("networkidle");
-    }
-
-    const read = slowRead(held.userId, "/library");
-    await library(held.page).click();
-    await read.reached();
-    await expect(loading(held.page)).toBeVisible();
-
-    await library(other.page).click();
-    await expect(title(other.page, other.show.titleName)).toBeVisible();
-    /* The first is still waiting. */
-    await expect(loading(held.page)).toBeVisible();
-    await expect(title(held.page, held.show.titleName)).toHaveCount(0);
-
-    await read.release();
-    await expect(title(held.page, held.show.titleName)).toBeVisible();
-  } finally {
-    await held.context.close();
-    await other.context.close();
+  /* Both libraries read once, so their answers are cached: a hold has to get past that. */
+  for (const one of [held, other]) {
+    await one.page.goto("/library");
+    await expect(title(one.page, one.show.titleName)).toBeVisible();
+    await one.page.goto("/up-next");
+    await one.page.waitForLoadState("networkidle");
   }
+
+  const read = slowRead(held.userId, "/library");
+  await library(held.page).click();
+  await read.reached();
+  await expect(loading(held.page)).toBeVisible();
+
+  await library(other.page).click();
+  await expect(title(other.page, other.show.titleName)).toBeVisible();
+  /* The first is still waiting. */
+  await expect(loading(held.page)).toBeVisible();
+  await expect(title(held.page, held.show.titleName)).toHaveCount(0);
+
+  await read.release();
+  await expect(title(held.page, held.show.titleName)).toBeVisible();
+
+  await held.context.close();
+  await other.context.close();
 });
 
 test("a read told to fail ends on the failure screen, and Try again reads it", async ({
@@ -68,21 +70,19 @@ test("a read told to fail ends on the failure screen, and Try again reads it", a
   slowRead,
 }) => {
   const one = await reader(browser, baseURL);
-  try {
-    await one.page.goto("/up-next");
-    await one.page.waitForLoadState("networkidle");
+  await one.page.goto("/up-next");
+  await one.page.waitForLoadState("networkidle");
 
-    const read = slowRead(one.userId, "/library");
-    await library(one.page).click();
-    await expect(loading(one.page)).toBeVisible();
-    await read.fail();
-    await expect(one.page.getByText("This did not load")).toBeVisible();
+  const read = slowRead(one.userId, "/library");
+  await library(one.page).click();
+  await expect(loading(one.page)).toBeVisible();
+  await read.fail();
+  await expect(one.page.getByText("This did not load")).toBeVisible();
 
-    await one.page.getByRole("button", { name: "Try again" }).click();
-    await expect(title(one.page, one.show.titleName)).toBeVisible();
-  } finally {
-    await one.context.close();
-  }
+  await one.page.getByRole("button", { name: "Try again" }).click();
+  await expect(title(one.page, one.show.titleName)).toBeVisible();
+
+  await one.context.close();
 });
 
 test("a test that ends, passed or failed, lets go of what it held", async ({
@@ -90,19 +90,17 @@ test("a test that ends, passed or failed, lets go of what it held", async ({
   baseURL,
 }) => {
   const one = await reader(browser, baseURL);
-  try {
-    /* A test's holds, made and ended by hand, as the fixture does. */
-    const holds = slowReads();
-    const read = holds.hold(one.userId, "/library");
-    await one.page.goto("/library", { waitUntil: "commit" });
-    await read.reached();
-    await expect(loading(one.page)).toBeVisible();
+  /* A test's holds, made and ended by hand, as the fixture does. */
+  const holds = slowReads();
+  const read = holds.hold(one.userId, "/library");
+  await one.page.goto("/library", { waitUntil: "commit" });
+  await read.reached();
+  await expect(loading(one.page)).toBeVisible();
 
-    holds.end({ passed: false });
-    await expect(title(one.page, one.show.titleName)).toBeVisible();
-  } finally {
-    await one.context.close();
-  }
+  holds.end({ passed: false });
+  await expect(title(one.page, one.show.titleName)).toBeVisible();
+
+  await one.context.close();
 });
 
 test("a test that passed and never held its read is failed", () => {
