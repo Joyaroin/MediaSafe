@@ -1275,6 +1275,12 @@
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-text) 9%, transparent);
 }
 
+/* With no `<img>`, what is drawn over the box is on its pale colour, not on artwork: a
+   picture that didn't load is taken away (`app/eager-image.tsx`). */
+.poster:not(:has(> img)) {
+  --poster-ink: var(--color-text);
+}
+
 /* ── The dark poster ring — issue #330 ───────────────────────────────────────────────
    In dark, 9% text mixed against near-black is invisible — `--text` is `--dark-text` there,
    the brightest neutral on the sheet, so the plate line above would need to seat a poster
