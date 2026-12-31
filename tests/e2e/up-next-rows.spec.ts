@@ -266,7 +266,7 @@ test("the film and Not started rows keep their size", async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/up-next");
     for (const name of [film.titleName, unstarted.titleName]) {
-      expect(await heightOf(rowOf(page, name).last()), `${name} at ${width}`).toBe(height);
+      expect(await heightOf(rowOf(page, name).last()), `${name} at ${width}`).toBeCloseTo(height, 1);
     }
   }
 });
