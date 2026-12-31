@@ -3,6 +3,7 @@ import { requireTimezone, requireUserId } from "@/lib/session";
 import { readerDay, timelineRows } from "../up-next/upcoming-grouping";
 import { UpcomingSurface } from "../up-next/upcoming-surface";
 import { NavTransition } from "../nav-transition";
+import { CalendarButtons } from "./calendar-buttons";
 import { ComingUpHeading } from "./coming-up-heading";
 import { WeekDays } from "./week-days";
 
@@ -43,7 +44,7 @@ export default async function ComingUpPage() {
     <NavTransition>
       <main className="flex w-full flex-1 flex-col">
         <ComingUpHeading />
-        {/* The calendar buttons go here (#777). */}
+        {rows.length > 0 ? <CalendarButtons /> : null}
         <WeekDays rows={rows} today={today} />
 
         <div className="w-full lg:max-w-6xl">

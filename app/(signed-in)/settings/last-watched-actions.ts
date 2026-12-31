@@ -23,7 +23,7 @@ export type LastWatchedOffOutcome =
 /**
  * The three writes behind Settings' *share my last watched title* row — issue #530. Each
  * calls `requireUserId()` first, then catches a failed write and returns it with a
- * reference rather than throwing, for `renewCalendarFeedAction`'s reason: React strips a
+ * reference rather than throwing, for `calendar-feed-actions.ts`'s reason: React strips a
  * thrown action error before the browser sees it, and catching is what gets the real
  * exception to Sentry and a reference id onto the toast. None of them reports a write as
  * done that was not.

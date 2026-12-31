@@ -168,9 +168,8 @@ function tagFor(read: CachedRead, userId: UserId): string {
  *
  * `db/views.ts` derives *released* from `season_no > 0 AND air_date IS NOT NULL AND
  * air_date <= current_date`, and all three derived views rest on it. So the clock alone
- * moves a show from COMING BACK to ONGOING when tonight's episode airs, moves a caught-up
- * show back to watching, and lengthens the queue an Ongoing tile walks — **with no write
- * anywhere in the system**.
+ * moves a caught-up show back to watching, and lengthens the queue an Ongoing tile walks —
+ * **with no write anywhere in the system**.
  *
  * A tag cannot fire for that: there is no write to hang the bust on. Before this, the
  * consequence was bounded only by how often the reader wrote something — an account that
@@ -276,21 +275,20 @@ export const CACHED_READS = {
   listNotStartedShows: { cachedAs: "up-next", readsCurrentDate: true },
   listWatchlistFilms: { cachedAs: "up-next", readsCurrentDate: true },
   /**
-   * Issue #251's Upcoming — page two of the same pager, so the same `up-next` fact.
+   * Issue #251's Upcoming: the same account's entries, so the same `up-next` fact.
    *
    * **`readsCurrentDate` is true twice over**, which is worth stating because this read is
    * the one that would be most quietly wrong without it. It selects through
    * `library_entry_state`, so a show moving from watching to caught up moves what it
    * returns; and its own `where` compares `air_date` to `current_date`, so tonight's
-   * episode leaves this page for the next-episodes rail at midnight with no write anywhere.
+   * episode leaves this read at midnight with no write anywhere.
    * Without the day in the key, a reader who wrote nothing for a week would be shown last
    * week's *Today*.
    */
   listUpcomingEpisodes: { cachedAs: "up-next", readsCurrentDate: true },
   /**
-   * Issue #252's half of the same page, under the same fact for the same reason — one tag
-   * across the pager, so watchlisting a film cannot leave the rail on page one and the
-   * section on page two disagreeing about what is on the watchlist.
+   * Issue #252's films on Coming up, under the same fact for the same reason: watchlisting a
+   * film cannot leave Tonight and Coming up disagreeing about what is on the watchlist.
    *
    * **`readsCurrentDate` is true twice over**, exactly as it is for the episodes: it
    * selects through `library_entry_state`, so a film leaving the watchlist changes what it
@@ -610,7 +608,7 @@ export function cachedNotStartedShows(
 }
 
 /**
- * The landing screen's films rail (#250). Tagged `up-next` with the rails: it is the same
+ * Tonight's films to watch (#250). Tagged `up-next` with the rails: it is the same
  * account's entries, filtered to one state and one kind.
  *
  * It replaces `cachedWatchlist` and `cachedAbandoned`, whose five vertical groups this
@@ -630,13 +628,11 @@ export function cachedWatchlistFilms(
 }
 
 /**
- * Upcoming's episodes (#251) — the landing screen's second page, tagged `up-next` with the
- * two rails on its first.
+ * Upcoming's episodes (#251), tagged `up-next` with Tonight's reads.
  *
- * One tag across the pager is the property rather than an economy: marking an episode from
- * a card can move a show from watching to caught up, which changes both what the rail
- * offers and what this page lists, and a reader who paged sideways expecting the two to
- * agree would find they did not if this carried a fact of its own.
+ * One tag is the property rather than an economy: marking an episode from a card can move a
+ * show from watching to caught up, which changes both what Tonight offers and what Coming up
+ * lists, and the two would disagree if this carried a fact of its own.
  *
  * **The rows are cached; the grouping is not, and must not be.** What this returns is a
  * window a day wider than the server's own day (`listUpcomingEpisodes` argues why), which
@@ -661,7 +657,7 @@ export function cachedUpcomingEpisodes(
  * Coming up's films (#252), beside the episodes and under the same `up-next` tag.
  *
  * The tag is shared with `cachedWatchlistFilms` deliberately, and that is the property
- * worth naming: these are the *same watchlist*, read twice at different widths, and every
+ * worth naming: these are the *same watchlist*, read twice, and every
  * write that can move a title on or off it — add, remove, a state change — busts both at
  * once inside its own action. A fact of its own here would be a list still counting down
  * to a film the reader had removed a page earlier.
@@ -978,6 +974,7 @@ export const INVALIDATES = {
   markImportOfferAnswered: [],
   /** `user.calendar_feed_token`, which no cached read selects; the feed's own reads are
    *  uncached (`UNCACHED_READS`). */
+  ensureCalendarFeedToken: [],
   renewCalendarFeedToken: [],
   /** `user.shares_last_watched` and `user.last_watched_token`, which no cached read selects;
    *  the link's own reads are uncached (`UNCACHED_READS`). */

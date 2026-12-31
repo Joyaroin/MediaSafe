@@ -192,8 +192,8 @@ export const authOptions = {
        *
        * Declared here for `timezone`'s reason. `required: false` because a reader who never
        * asked for a feed has no secret to leak: the column stays null until they make one.
-       * `input: false` because the server mints it (`renewCalendarFeedToken` in
-       * `db/access.ts`); a client choosing its own token would be choosing a guessable one.
+       * `input: false` because the server mints it (`db/access.ts`); a client choosing its
+       * own token would be choosing a guessable one.
        * `unique` so the feed's lookup by token is an index read and two accounts can never
        * answer to one URL.
        */

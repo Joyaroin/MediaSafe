@@ -1,22 +1,30 @@
+import { createHash } from "node:crypto";
+
+import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import {
   asUserId,
   calendarFeedOwner,
+  ensureCalendarFeedToken,
   listCalendarFeed,
   renewCalendarFeedToken,
   type UserId,
 } from "@/db/access";
 import type { Transaction } from "@/db/client";
 import { episode, libraryEntry, title, user, watch } from "@/db/schema";
-import { inTransaction, setUpTestDatabase } from "./support/database";
+import { database, inTransaction, setUpTestDatabase } from "./support/database";
 
 /**
- * The calendar feed's reads and its one write — issue #366, against a real database.
+ * The calendar feed's reads and its two writes — issues #366 and #777, against a real database.
  *
  * Two properties matter and both fail silently: the feed's membership (a calendar that
  * holds another reader's shows, or quietly drops a premiere, raises no error), and the
- * token (a replaced token that still answers is a URL the reader believes they revoked).
+ * token (a replaced token that still answers is a URL the reader believes they revoked, and a
+ * token replaced unasked is a calendar that stops without a word).
+ *
+ * A token is the whole credential, so the newer tests compare `mark`s of them: a failure
+ * prints no token.
  */
 
 setUpTestDatabase("mediasafe_calendar_feed_test");
@@ -183,4 +191,119 @@ describe("the feed token", () => {
       expect(await calendarFeedOwner(second, tx)).toBe(reader);
     });
   });
+});
+
+/** Stands for a token in an assertion, so that a failure prints this and not the token. */
+function mark(token: string | null): string | null {
+  return token === null ? null : createHash("sha256").update(token).digest("hex").slice(0, 8);
+}
+
+async function storedMark(tx: Transaction, userId: UserId): Promise<string | null> {
+  const [row] = await tx
+    .select({ token: user.calendarFeedToken })
+    .from(user)
+    .where(eq(user.id, userId));
+  return mark(row.token);
+}
+
+describe("ensureCalendarFeedToken", () => {
+  it("makes a link when there is none, and hands back the one that stands after that", async () => {
+    await inTransaction(async (tx) => {
+      const reader = await seedUser(tx, "ensure-none");
+
+      const made = await ensureCalendarFeedToken(reader, tx);
+
+      expect(/^[A-Za-z0-9_-]{43}$/.test(made)).toBe(true);
+      expect(await calendarFeedOwner(made, tx)).toBe(reader);
+      expect(await storedMark(tx, reader)).toBe(mark(made));
+      expect(mark(await ensureCalendarFeedToken(reader, tx))).toBe(mark(made));
+      expect(await storedMark(tx, reader)).toBe(mark(made));
+    });
+  });
+
+  it("never replaces a link made by Make a new link", async () => {
+    await inTransaction(async (tx) => {
+      const reader = await seedUser(tx, "ensure-renewed");
+      await renewCalendarFeedToken(reader, tx);
+      const renewed = await renewCalendarFeedToken(reader, tx);
+
+      expect(mark(await ensureCalendarFeedToken(reader, tx))).toBe(mark(renewed));
+      expect(await calendarFeedOwner(renewed, tx)).toBe(reader);
+    });
+  });
+
+  it("touches no other reader's link, whether they have one or not", async () => {
+    await inTransaction(async (tx) => {
+      const reader = await seedUser(tx, "ensure-reader");
+      const linked = await seedUser(tx, "ensure-linked");
+      const unlinked = await seedUser(tx, "ensure-unlinked");
+      const theirs = await renewCalendarFeedToken(linked, tx);
+
+      const made = await ensureCalendarFeedToken(reader, tx);
+
+      expect(mark(made)).not.toBe(mark(theirs));
+      expect(await storedMark(tx, linked)).toBe(mark(theirs));
+      expect(await storedMark(tx, unlinked)).toBeNull();
+    });
+  });
+
+  /**
+   * Two connections, and the second is inside the write while the first is uncommitted: the
+   * test waits until Postgres says the first is blocking it, so the two cannot have run one
+   * after the other.
+   */
+  it("gives two calls at once, with no link yet, the same link", async () => {
+    const db = database();
+    const reader = await db.transaction((tx) => seedUser(tx, "ensure-race"));
+    const firstWritten = Promise.withResolvers<{ pid: number; token: string }>();
+    const commitFirst = Promise.withResolvers<void>();
+    const secondStarted = Promise.withResolvers<number>();
+
+    const pidOf = async (tx: Transaction) => {
+      const { rows } = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+      return rows[0].pid;
+    };
+    const first = db.transaction(async (tx) => {
+      const pid = await pidOf(tx);
+      firstWritten.resolve({ pid, token: await ensureCalendarFeedToken(reader, tx) });
+      await commitFirst.promise;
+    });
+    void first.catch(firstWritten.reject);
+    const one = await firstWritten.promise;
+
+    let secondFinished = false;
+    const second = db.transaction(async (tx) => {
+      secondStarted.resolve(await pidOf(tx));
+      return ensureCalendarFeedToken(reader, tx);
+    });
+    void second.then(() => {
+      secondFinished = true;
+    }, secondStarted.reject);
+
+    let met = false;
+    try {
+      const secondPid = await secondStarted.promise;
+      await expect
+        .poll(
+          async () => {
+            if (secondFinished) return true;
+            const { rows } = await db.execute<{ blocked: boolean }>(
+              sql`select ${one.pid} = any(pg_blocking_pids(${secondPid})) as blocked`,
+            );
+            met = rows[0].blocked;
+            return met;
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+    } finally {
+      commitFirst.resolve();
+      await first;
+    }
+
+    const two = await second;
+    expect(met).toBe(true);
+    expect(mark(two)).toBe(mark(one.token));
+    expect(await db.transaction((tx) => storedMark(tx, reader))).toBe(mark(one.token));
+  }, 30_000);
 });
