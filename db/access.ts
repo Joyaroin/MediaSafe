@@ -5222,11 +5222,10 @@ export async function lastWatchedOwner(
 }
 
 /**
- * ── Both links, for Settings — issue #825 ────────────────────────────────────────────
- *
- * The session holds neither token (`returned: false`, `lib/auth.ts`), so this reads them off
- * the account's own row, with whether sharing is on: one row, so the switch and its link
- * are from the same moment. `null` is no such account; a failed query throws.
+ * Both links, for Settings — issue #825. The session holds neither token (`returned: false`,
+ * `lib/auth.ts`), so this reads them off the account's own row, with whether sharing is on:
+ * one row, so the switch and its link are from the same moment. `null` is no such account;
+ * a failed query throws.
  */
 export async function readAccountLinks(
   userId: UserId,

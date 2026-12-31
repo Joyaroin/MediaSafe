@@ -147,7 +147,7 @@ describe("what a session answers with", () => {
     const headers = new Headers({ cookie: reader.cookie });
     const direct = fieldsOf(await auth.api.getSession({ headers }), reader.id);
 
-    // Better Auth's own handler, not the app's route, which #826 narrows.
+    // Better Auth's own handler, not the app's route.
     const response = await auth.handler(
       new Request("http://localhost:3000/api/auth/get-session", { headers }),
     );

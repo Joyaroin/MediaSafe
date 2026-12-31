@@ -196,8 +196,8 @@ export const authOptions = {
        * own token would be choosing a guessable one.
        * `unique` so the feed's lookup by token is an index read and two accounts can never
        * answer to one URL.
-       * `returned: false` because only Settings and the feed's route read it: the session
-       * doesn't hold it, and Settings reads it through `db/access.ts`.
+       * `returned: false`: the session doesn't hold it, and Settings reads it through
+       * `db/access.ts`.
        */
       calendarFeedToken: {
         type: "string",
