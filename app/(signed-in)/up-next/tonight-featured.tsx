@@ -277,9 +277,11 @@ function PickCard({
         />
       </div>
 
+      {/* From `lg:` the words' box ends at 60% of the card and has no padding of its own there,
+          so a card `652px` wide gives the words their `350px`. */}
       <div
         data-tonight-text=""
-        className="@container relative px-5 pb-5 max-lg:pt-[var(--tonight-fade)] max-lg:[background-image:var(--tonight-scrim)] lg:w-[60%] lg:px-8 lg:pt-6 lg:pb-8"
+        className="@container relative px-5 pb-5 max-lg:pt-[var(--tonight-fade)] max-lg:[background-image:var(--tonight-scrim)] lg:w-[60%] lg:pr-0 lg:pl-8 lg:pt-6 lg:pb-8"
         style={tonightScrimVars()}
       >
         <p className="text-item leading-5 text-text">{label}</p>

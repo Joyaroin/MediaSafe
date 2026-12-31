@@ -75,7 +75,9 @@ const change = (
       .select({ titleId: schema.libraryEntry.titleId })
       .from(schema.libraryEntry)
       .where(eq(schema.libraryEntry.id, libraryEntryId));
-    await db.update(schema.title).set(title).where(eq(schema.title.id, entry!.titleId));
+    if (Object.keys(title).length > 0) {
+      await db.update(schema.title).set(title).where(eq(schema.title.id, entry!.titleId));
+    }
     if (episodeMins !== null) {
       await db
         .update(schema.episode)
@@ -86,28 +88,31 @@ const change = (
 
 const upTo = (n: number) => Array.from({ length: n }, (_, index) => index + 1);
 
+/** An account whose one title is a pick of this kind, with a name of one line or two. */
+async function seedAccount(kind: Kind, lines: 1 | 2): Promise<Account> {
+  const session = await seedFixtureSession();
+  const name = lines === 1 ? ONE_LINE : TWO_LINES;
+  let seeded: SeededTitle;
+  if (kind === "film") {
+    seeded = await seedFilm(session.userId);
+    await change(seeded.libraryEntryId, { name, runtimeMins: 139 });
+  } else {
+    /* The one-line show is 3 of 10 at 54 min, the other 13 of 24 at 1 h 12 min. */
+    const [episodes, watched, mins] = lines === 1 ? [10, 3, 54] : [24, 13, 72];
+    seeded = await seedShowWithSeason(session.userId, {
+      name,
+      episodes,
+      watched: kind === "show" ? upTo(watched) : [],
+    });
+    await change(seeded.libraryEntryId, {}, mins);
+  }
+  const state = toStorageState(session) as Account["state"];
+  return { ...seeded, kind, lines, name, state };
+}
+
 test.beforeAll(async () => {
   for (const kind of ["show", "not started", "film"] as const) {
-    for (const lines of [1, 2] as const) {
-      const session = await seedFixtureSession();
-      const name = lines === 1 ? ONE_LINE : TWO_LINES;
-      let seeded: SeededTitle;
-      if (kind === "film") {
-        seeded = await seedFilm(session.userId);
-        await change(seeded.libraryEntryId, { name, runtimeMins: 139 });
-      } else {
-        /* The one-line show is 3 of 10 at 54 min, the other 13 of 24 at 1 h 12 min. */
-        const [episodes, watched, mins] = lines === 1 ? [10, 3, 54] : [24, 13, 72];
-        seeded = await seedShowWithSeason(session.userId, {
-          name,
-          episodes,
-          watched: kind === "show" ? upTo(watched) : [],
-        });
-        await change(seeded.libraryEntryId, {}, mins);
-      }
-      const state = toStorageState(session) as Account["state"];
-      accounts.push({ ...seeded, kind, lines, name, state });
-    }
+    for (const lines of [1, 2] as const) accounts.push(await seedAccount(kind, lines));
   }
 
   const authDir = path.join(__dirname, ".auth");
@@ -154,7 +159,7 @@ async function buttonAboveTabs(page: Page, width: number, height: number, who: A
     const box = element.getBoundingClientRect();
     const name = element.querySelector("h2")!;
     const button = element.querySelector<HTMLElement>("[data-card-action]")!;
-    const tabs = document.querySelector("nav[aria-label='Primary']")!.getBoundingClientRect();
+    const tabs = document.querySelector("nav.phone-tab-bar")!.getBoundingClientRect();
     return {
       scrolled: window.scrollY,
       top: box.top,
@@ -475,8 +480,10 @@ const PIXEL = Buffer.from(
 test("one picture file is asked for, never two, and a failed one leaves the title's colour", async ({
   page,
 }) => {
-  const who = account("show", 1);
+  /* Accounts of their own, changed before any page has read them. */
+  const who = await seedAccount("show", 1);
   await change(who.libraryEntryId, { backdropPath: WIDE, posterColour: COLOUR });
+  const bare = await seedAccount("show", 2);
   const asked: string[] = [];
   let fails = false;
   await page.unroute("https://image.tmdb.org/**");
@@ -486,7 +493,6 @@ test("one picture file is asked for, never two, and a failed one leaves the titl
   });
   const picture = card(page).locator("img");
 
-  /* A new account's read, so the change above is what it sees. */
   for (const [width, file] of [
     [390, `/t/p/w780${WIDE}`],
     [1360, `/t/p/w1280${WIDE}`],
@@ -521,7 +527,7 @@ test("one picture file is asked for, never two, and a failed one leaves the titl
 
   /* With no picture and no colour: `sunk`, the card's own, and nothing is asked for. */
   asked.length = 0;
-  await open(page, account("show", 2));
+  await open(page, bare);
   await page.waitForLoadState("networkidle");
   await expect(card(page).locator("img")).toHaveCount(0);
   expect(asked).toEqual([]);
@@ -605,8 +611,13 @@ for (const [width, height] of [
     await held.shift()!.abort();
     await expect(tick).toHaveCount(0);
     await expect(card(page)).toContainText("54 min · 3 of 10");
-    await expect(page.getByRole("alert").filter({ hasText: who.name })).toBeVisible();
+    const alert = page.getByRole("alert").filter({ hasText: who.name });
+    await expect(alert).toBeVisible();
     await page.clock.runFor(2_000);
+    /* On a phone the message lies over the button. */
+    await alert.getByRole("button", { name: "Dismiss" }).click();
+    await page.clock.runFor(2_000);
+    await expect(alert).toHaveCount(0);
     await expect(mark).toBeEnabled();
     expect(await boxes(page)).toEqual(before);
 
