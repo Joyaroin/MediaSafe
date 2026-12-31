@@ -1,13 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { PLAIN_BUTTON, PRIMARY_BUTTON } from "@/app/buttons";
 import { renameListAction, type RenameListActionOutcome } from "@/app/(signed-in)/lists/actions";
 import { LIST_NAME_MAX_LENGTH } from "@/db/access";
+import { newestChanges, type Answer, type Visit } from "@/errors/newest-change";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
-import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { WarningSign } from "@/errors/warning-sign";
 
 /**
@@ -20,66 +20,81 @@ import { WarningSign } from "@/errors/warning-sign";
  * that names the list both sit outside this component. A name another of this account's lists
  * already has is the reader's to fix, so it is said beside the field and nothing is sent
  * again; a lost write raises the write-failure toast and puts the old name back. The new
- * name shows as soon as it is saved, and the lists read's cache is busted by the action.
+ * name shows from the press, and the lists read's cache is busted by the action.
+ *
+ * The message belongs to the list's name, not to this form (#850): `errors/newest-change.ts`
+ * says which rename it holds, what its *Try again* sends and which answer counts. Each time
+ * the surface makes this afresh is a new visit, so a rename cancelled while on its way does
+ * not hold back the next one.
  */
 export function ListNameHeading({
   listId,
   name,
+  saved,
+  refused,
   onNameChange: setName,
   editing,
   onEditingChange: setEditing,
+  onRefused,
 }: {
   readonly listId: string;
   readonly name: string;
+  /** The name the server is known to hold, kept by the surface. */
+  readonly saved: RefObject<string>;
+  /** A name *Try again* was told another list has, for the form to open with. */
+  readonly refused: string | null;
   readonly onNameChange: (name: string) => void;
   readonly editing: boolean;
   readonly onEditingChange: (editing: boolean) => void;
+  readonly onRefused: (name: string) => void;
 }) {
   // Seeded each time editing starts: the surface mounts this form afresh per rename.
-  const [draft, setDraft] = useState(name);
-  const [duplicate, setDuplicate] = useState(false);
+  const [draft, setDraft] = useState(refused ?? name);
+  const [duplicate, setDuplicate] = useState(refused !== null);
   const [pending, setPending] = useState(false);
-  const raised = useRef<WriteFailureHandle | null>(null);
-  // The name as it stands, for a retry that runs after later renders have moved on.
-  const current = useRef(name);
-  current.current = name;
+  const visit = useRef<Visit<string> | null>(null);
 
-  async function save(next: string): Promise<void> {
+  useEffect(() => {
+    const arrived = newestChanges.arrive<string>(`list-name:${listId}`, {
+      saving: (messages) => setPending(messages.length > 0),
+      holds: (next) => {
+        saved.current = next;
+      },
+      draw: () => setName(saved.current),
+      answered: (answer, retried) => {
+        if (answer.ok) {
+          setEditing(false);
+        } else if ("refused" in answer) {
+          if (retried) onRefused(answer.refused);
+          else setDuplicate(true);
+        } else if (!retried) {
+          setEditing(false);
+        }
+      },
+    });
+    visit.current = arrived;
+    return arrived.leave;
+  }, [listId, saved, setName, setEditing, onRefused]);
+
+  function save(next: string): void {
     const trimmed = next.trim();
-    const before = current.current;
-    if (trimmed.length === 0 || trimmed === before) {
+    // The name the list has sends nothing, unless a rename on its way may not leave it so.
+    if (trimmed.length === 0 || (trimmed === name && visit.current?.unchanged("name"))) {
       setEditing(false);
       return;
     }
 
-    setPending(true);
     setDuplicate(false);
-    setName(trimmed);
-
-    const outcome = await rename(listId, trimmed);
-    setPending(false);
-
-    if (outcome.ok) {
-      raised.current?.resolve();
-      raised.current = null;
-      setName(outcome.name);
-      setEditing(false);
-      return;
-    }
-
-    setName(before);
-
-    if (outcome.reason === "duplicate") {
-      setDuplicate(true);
-      return;
-    }
-
-    setEditing(false);
-    if (raised.current?.standing()) return;
-    raised.current = writeFailures.raise({
-      title: before,
-      reference: outcome.reference,
-      retry: () => void save(trimmed),
+    void visit.current?.ask({
+      message: "name",
+      // Read when the message is raised: the name the list still has.
+      get title() {
+        return saved.current;
+      },
+      send: () => {
+        setName(trimmed);
+        return write(listId, trimmed);
+      },
     });
   }
 
@@ -125,6 +140,14 @@ export function ListNameHeading({
       ) : null}
     </form>
   );
+}
+
+async function write(listId: string, name: string): Promise<Answer<string>> {
+  const outcome = await rename(listId, name);
+  if (outcome.ok) return { ok: true, value: outcome.name };
+  return outcome.reason === "duplicate"
+    ? { ok: false, refused: name }
+    : { ok: false, reference: outcome.reference };
 }
 
 async function rename(listId: string, name: string): Promise<RenameListActionOutcome> {
