@@ -16,7 +16,10 @@ export function LoadingCard() {
       <Block className="h-3 w-16" />
       <Block className="h-11 w-[70%] lg:h-16 lg:w-[40%]" />
       <Block className="h-4 w-[45%] lg:w-[25%]" />
-      <Block className="h-12 w-[calc(50%-0.3125rem)] rounded-[var(--radius-5)] lg:w-[176px]" />
+      <div className="grid grid-cols-2 gap-2.5 lg:w-[362px]">
+        <Block className="h-12 rounded-[var(--radius-5)]" />
+        <Block className="h-12 rounded-[var(--radius-5)]" />
+      </div>
     </div>
   );
 }

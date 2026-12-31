@@ -1,19 +1,22 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { watchMarks } from "@/app/(signed-in)/library/watch-marks";
 
 import type { TonightFilm, TonightNotStartedShow, TonightShow, UpNextPendingEntry } from "@/db/access";
-import { TonightHeading, TonightNoPick } from "./tonight-arrivals";
+import { tossPick } from "./card-toss";
+import { dismissPutAwayUndo, offerPutAwayUndo } from "./put-away-message";
+import type { PutAwayEntry } from "./put-away-cookie";
+import { TonightEmptied, TonightHeading, TonightNoPick } from "./tonight-arrivals";
 import { TonightBeenAWhile } from "./tonight-been-a-while";
 import { BESIDE_DATES } from "./tonight-coming-up";
 import { TonightCredit } from "./tonight-credit";
 import { episodeCode } from "./episode-card-line";
-import { TonightFeatured, TonightFeaturedFilm } from "./tonight-featured";
+import { cardControl, TonightFeatured, TonightFeaturedFilm } from "./tonight-featured";
 import { TonightList } from "./tonight-list";
-import { TonightPutAway } from "./tonight-put-away";
-import { endHolds, showsOf, type TonightScreen } from "./tonight-screen";
+import { ALL_PUT_AWAY_TITLE, TonightPutAway } from "./tonight-put-away";
+import { endHolds, heldMarks, showsOf, type TonightScreen } from "./tonight-screen";
 import { shelfTitles, TonightShelf } from "./tonight-shelf";
 import {
   NOTHING_FITS,
@@ -23,6 +26,7 @@ import {
 } from "./tonight-time-choice";
 import { readUpNextMark } from "./up-next-mark";
 import { useBeenAWhileOpen } from "./use-section-open";
+import { usePutAway } from "./use-put-away";
 import { useTonightScreen } from "./use-tonight-screen";
 
 /**
@@ -39,9 +43,9 @@ import { useTonightScreen } from "./use-tonight-screen";
  * 8. the put-away line (`tonight-put-away.tsx`, #772);
  * 9. the JustWatch credit (`tonight-credit.tsx`, #773).
  *
- * What each part holds is `tonight-screen.ts`'s answer to the time choice, which stands still
- * while any mark is held. A change of pick is announced, once and politely. The lists keep one place in the tree whatever the pick is, so a new pick never
- * remounts them: a row mid-hold keeps its hold.
+ * The time choice and what's put away go into `tonight-screen.ts`, whose answer stands still
+ * while any mark is held. The lists keep their place in the tree when the pick changes,
+ * so a row mid-hold keeps its hold.
  */
 export function TonightSurface({
   date,
@@ -49,6 +53,7 @@ export function TonightSurface({
   films,
   notStarted,
   comingUp,
+  initialPutAway,
 }: {
   /** The reader's own day in words. */
   date: string;
@@ -62,6 +67,7 @@ export function TonightSurface({
   notStarted: readonly TonightNotStartedShow[];
   /** *Coming up*, server-rendered, or `null` with no dates. */
   comingUp: ReactNode;
+  initialPutAway: readonly PutAwayEntry[];
 }) {
   const data = useMemo(
     () => ({ ongoing: rails.ongoing, oldFriends: rails.oldFriends, notStarted, films }),
@@ -69,7 +75,40 @@ export function TonightSurface({
   );
   const [beenAWhileOpen, setBeenAWhileOpen] = useBeenAWhileOpen();
   const [time, chooseTime] = useTimeChoice();
-  const screen = useTonightScreen(data, beenAWhileOpen, time);
+  const { entries, current, edit } = usePutAway(initialPutAway);
+  const putAway = useMemo(() => new Set(entries.map(({ id }) => id)), [entries]);
+  const screen = useTonightScreen(data, beenAWhileOpen, time, putAway);
+  const surface = useRef<HTMLDivElement>(null);
+  const focusAfter = useRef<{ screen: TonightScreen; target: "pick" | "heading" } | null>(null);
+
+  useLayoutEffect(() => {
+    const move = focusAfter.current;
+    if (move === null || move.screen === screen || surface.current === null) return;
+    focusAfter.current = null;
+    const root = surface.current;
+    const card = root.querySelector<HTMLElement>("[data-featured]");
+    const heading = root.querySelector<HTMLElement>("h1");
+    const target = move.target === "heading"
+      ? heading
+      : (card === null ? null : cardControl(card) ?? card.querySelector<HTMLElement>("h2 a"))
+        ?? root.querySelector<HTMLElement>("[data-nothing-fits] button")
+        ?? root.querySelector<HTMLElement>("[data-bring-back]")
+        ?? heading;
+    target?.focus({ preventScroll: true });
+  }, [screen]);
+
+  function putPickAway(id: string, title: string) {
+    if (current.current.some((entry) => entry.id === id)) return;
+    focusAfter.current = { screen, target: "pick" };
+    if (heldMarks(data, watchMarks, screen, beenAWhileOpen) === 0) tossPick(id);
+    edit({ add: id });
+    offerPutAwayUndo(title, () => {
+      if (focusAfter.current?.target === "pick") focusAfter.current = null;
+      edit({ remove: [id] });
+    });
+  }
+
+
 
   function toggleBeenAWhile() {
     /* Before the rows go: a hold that ends here ends as any other does. */
@@ -90,14 +129,23 @@ export function TonightSurface({
     () => new Map(data.films.map((film) => [film.libraryEntryId, film])),
     [data.films],
   );
+  function bringBack() {
+    const ids = current.current.flatMap(({ id }) => rows.has(id) || filmsById.has(id) ? [id] : []);
+    if (ids.length === 0) return;
+    focusAfter.current = { screen, target: "heading" };
+    dismissPutAwayUndo();
+    edit({ remove: ids });
+  }
+
   const shelf = useMemo(() => shelfTitles(data.notStarted, data.films), [data.notStarted, data.films]);
 
   const keepWatching = screen.keepWatching.flatMap((id) => rows.get(id) ?? []);
   const beenAWhile = screen.beenAWhile.flatMap((id) => shows.get(id) ?? []);
   const pickedShow = screen.pick === null ? undefined : shows.get(screen.pick.libraryEntryId);
   const pickedFilm = screen.pick === null ? undefined : filmsById.get(screen.pick.libraryEntryId);
-  const nothingFits =
-    screen.message === null || screen.message === "all-put-away" ? null : screen.message;
+  const allPutAway = screen.message === "all-put-away";
+  const nothingFits = screen.message === "all-put-away" ? null : screen.message;
+  const putAwayLine = <TonightPutAway count={screen.putAwayCount} bringBack={bringBack} />;
   const said = usePickChange(screen, () => {
     if (pickedShow !== undefined) {
       const { episode } = readUpNextMark(watchMarks, pickedShow.libraryEntryId, pickedShow.queue);
@@ -105,11 +153,12 @@ export function TonightSurface({
       return `${pickedShow.titleName}, ${episodeCode(seasonNo, episodeNo)}`;
     }
     if (pickedFilm !== undefined) return pickedFilm.titleName;
+    if (allPutAway) return ALL_PUT_AWAY_TITLE;
     return nothingFits === null ? "" : NOTHING_FITS[nothingFits].title;
   });
 
   return (
-    <div className="pb-8 lg:px-10 lg:pt-8">
+    <div ref={surface} className="pb-8 lg:px-10 lg:pt-8">
       <div className="px-gutter pt-5 pb-4 lg:px-0 lg:pt-0">
         <TonightHeading date={date} />
       </div>
@@ -124,14 +173,33 @@ export function TonightSurface({
           {/* Keyed by entry: a different pick is a different card, with no hold of the last
               one's carried into it. */}
           {screen.pick !== null && pickedShow !== undefined ? (
-            <TonightFeatured key={pickedShow.libraryEntryId} entry={pickedShow} kind={screen.pick.kind} />
+            <TonightFeatured
+              key={pickedShow.libraryEntryId}
+              entry={pickedShow}
+              kind={screen.pick.kind}
+              putAway={() => putPickAway(pickedShow.libraryEntryId, pickedShow.titleName)}
+              puttingAway={putAway.has(pickedShow.libraryEntryId)}
+            />
           ) : pickedFilm !== undefined ? (
-            <TonightFeaturedFilm key={pickedFilm.libraryEntryId} film={pickedFilm} />
+            <TonightFeaturedFilm
+              key={pickedFilm.libraryEntryId}
+              film={pickedFilm}
+              putAway={() => putPickAway(pickedFilm.libraryEntryId, pickedFilm.titleName)}
+              puttingAway={putAway.has(pickedFilm.libraryEntryId)}
+            />
           ) : nothingFits !== null ? (
             <TonightNothingFits
               message={nothingFits}
               onShowAny={() => chooseTime("any")}
             />
+          ) : allPutAway ? (
+            <TonightEmptied>
+              <section className="mx-gutter rounded-[var(--radius-6)] px-5 py-6 hair-line lg:mx-0 lg:px-8">
+                <h2 className="bill-title text-bill-md text-text">{ALL_PUT_AWAY_TITLE}</h2>
+                <p className="mt-2 text-note text-dim">Everything ready to watch is put away until tomorrow.</p>
+              </section>
+              {putAwayLine}
+            </TonightEmptied>
           ) : (
             <TonightNoPick />
           )}
@@ -152,7 +220,7 @@ export function TonightSurface({
         <div className="min-w-0">{comingUp}</div>
       </div>
 
-      <TonightPutAway />
+      {allPutAway ? null : putAwayLine}
       <TonightCredit />
     </div>
   );

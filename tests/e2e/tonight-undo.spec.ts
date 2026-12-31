@@ -158,9 +158,10 @@ function drawn(page: Page) {
         document.elementFromPoint(press.x + press.width / 2, press.y + press.height / 2),
       ),
       coversButtons: shares(row),
+      rowBottom: row?.getBoundingClientRect().bottom,
       coversSaves: shares(saves),
       coversBanner: shares(banner),
-      banner: banner.offsetHeight,
+      banner: banner.getBoundingClientRect().height,
     };
   });
 }
@@ -227,23 +228,24 @@ async function backToTonight(page: Page) {
 
 // ── Its place ────────────────────────────────────────────────────────────────────────
 
-const PHONES: readonly Size[] = [
-  { width: 360, height: 664 },
-  { width: 390, height: 844 },
-];
+const PHONES: readonly Size[] = [360, 390, 430].flatMap((width) =>
+  [664, 740, 844].map((height) => ({ width, height })),
+);
 const SIZES: readonly Size[] = [...PHONES, { width: 1024, height: 600 }, { width: 1360, height: 900 }];
 
 /**
  * Three ways a message comes to be on Tonight — a save that lands during the hold, one that
- * lands after it, and one carried over from a title's page — each resized through `sizes`
- * with five, one and no failed saves.
+ * lands after it, and one carried over from a title's page — and two title lengths after
+ * Not tonight. Each is resized through `sizes`.
  */
 async function sweep(page: Page, context: BrowserContext, sizes: readonly Size[]) {
   const [pick, ...rest] = await signIn(context, [
     { episodes: 12, name: "Severance and a longer name than most shows have" },
-    ...Array.from({ length: 6 }, () => ({ episodes: 4 })),
+    { episodes: 4, name: "The Bear" },
+    { episodes: 4, name: "Slow Horses" },
+    ...Array.from({ length: 5 }, () => ({ episodes: 4 })),
   ]);
-  const lost = rest.slice(1);
+  const lost = rest.slice(2);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize(sizes[0]);
   const seen = new Set<string>();
@@ -285,6 +287,27 @@ async function sweep(page: Page, context: BrowserContext, sizes: readonly Size[]
       for (const place of await expectClear(page, sizes, count, when)) seen.add(place);
     }
   }
+  const [longPick, shortPick, , ...putAwayLost] = await signIn(context, [
+    { episodes: 4, name: "Severance and a longer name than most shows have" },
+    { episodes: 4, name: "The Bear" },
+    { episodes: 4, name: "Slow Horses" },
+    ...Array.from({ length: 5 }, () => ({ episodes: 4 })),
+  ]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openStopped(page);
+  await loseSaves(page, putAwayLost);
+  for (const show of [longPick, shortPick]) {
+    const skip = featured(page).getByRole("button", { name: "Not tonight", exact: true });
+    await expect(featured(page)).toContainText(show.titleName);
+    await skip.press("Enter");
+    await expect(bar(page)).toContainText(show.titleName);
+    await expect(bar(page)).toContainText("Put away until tomorrow.");
+    for (const count of show === longPick ? [5, 1, 0] : [0]) {
+      await dismissTo(page, count);
+      await expect(featured(page).locator("[data-pick-actions] button")).toHaveCount(2);
+      for (const place of await expectClear(page, sizes, count, "after Not tonight")) seen.add(place);
+    }
+  }
   /* The setup: the message was in each of its places somewhere. */
   expect([...seen].sort()).toEqual(["shared", "top"]);
 }
@@ -297,7 +320,7 @@ test("Undo is clear of the pick's buttons and the failed saves at every size", a
   await sweep(page, context, SIZES);
 });
 
-test("in WebKit, Undo is clear of the pick's buttons at both phone sizes", async ({ baseURL }) => {
+test("in WebKit, Undo is clear of the pick's buttons across the sweep", async ({ baseURL }) => {
   test.skip(
     !existsSync(webkit.executablePath()),
     "WebKit isn't installed here: `npx playwright install webkit` installs it.",
@@ -310,7 +333,7 @@ test("in WebKit, Undo is clear of the pick's buttons at both phone sizes", async
       baseURL,
       storageState: { cookies: [], origins: [] },
     });
-    await sweep(await context.newPage(), context, PHONES);
+    await sweep(await context.newPage(), context, SIZES);
   } finally {
     await browser.close();
   }
@@ -319,7 +342,7 @@ test("in WebKit, Undo is clear of the pick's buttons at both phone sizes", async
 /* A phone where the shared place, with no failed saves, is over the pick's buttons, and one
    where it is just under them. */
 const OVER: Size = { width: 390, height: 664 };
-const UNDER: Size = { width: 390, height: 844 };
+const UNDER: Size = { width: 390, height: 940 };
 
 test("with no resize, dismissing failed saves never lets Undo down onto the pick's buttons", async ({
   page,
@@ -371,13 +394,16 @@ test("with no resize, the pick's buttons moving down the page send Undo to the t
   await expect(bar(page)).toHaveCount(1);
   expect(await clearNow(page, "before")).toBe("shared");
 
-  /* Something taller above the card. */
-  await featured(page).evaluate((card) => {
+  const shared = await drawn(page);
+  const extra = shared.top - shared.rowBottom! + 16;
+  expect(extra).toBeGreaterThan(16);
+  await featured(page).evaluate((card, height) => {
     const above = document.createElement("div");
-    above.style.height = "48px";
+    above.style.height = `${height}px`;
     card.before(above);
-  });
+  }, extra);
   expect(await clearNow(page, "moved down")).toBe("top");
+  expect((await drawn(page)).rowBottom! - shared.rowBottom!).toBeCloseTo(extra, 1);
 });
 
 test("a window that only gets shorter, as when a browser's bar shows, sends Undo to the top", async ({
@@ -431,7 +457,7 @@ test("the message goes under the offline message, stays put on a scroll, and lea
   await expect(async () => {
     const now = await drawn(page);
     expect(now).toMatchObject({ ...CLEAR, at: "top" });
-    expect(now.top).toBeCloseTo(now.banner + 12, 0);
+    expect(now.top).toBeCloseTo(now.banner + 12, 2);
   }).toPass();
   await context.setOffline(false);
   await expect.poll(async () => (await drawn(page)).top).toBeCloseTo(12, 0);
@@ -446,6 +472,62 @@ test("the message goes under the offline message, stays put on a scroll, and lea
   const tabs = (await page.locator("nav.phone-tab-bar").boundingBox())!;
   await expect.poll(async () => (await drawn(page)).at).toBe("shared");
   expect((await drawn(page)).bottom).toBeCloseTo(tabs.y - 12, 0);
+});
+
+test("at 360 × 664 offline, both buttons scroll clear and Not tonight Undo covers neither", async ({
+  page,
+  context,
+}) => {
+  const [first, next] = await signIn(context, [{ episodes: 4 }, { episodes: 4 }]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 360, height: 664 });
+  await openStopped(page);
+  await context.setOffline(true);
+  await expect(page.locator("[data-offline-banner]")).toBeVisible();
+  const gaps = () => featured(page).evaluate((node) => {
+    const top = document.querySelector("nav.phone-tab-bar")!.getBoundingClientRect().top;
+    return [...node.querySelectorAll("[data-pick-actions] button")]
+      .map((button) => top - button.getBoundingClientRect().bottom);
+  });
+  expect(await gaps()).toHaveLength(2);
+  await page.mouse.wheel(0, 70);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect.poll(async () => Math.min(...await gaps())).toBeGreaterThanOrEqual(0);
+  await featured(page).getByRole("button", { name: "Not tonight", exact: true }).click();
+  await expect(featured(page)).toContainText(next.titleName);
+  await expect(bar(page)).toContainText(first.titleName);
+  await expect(bar(page)).toContainText("Put away until tomorrow.");
+  await expect(async () => {
+    expect(await drawn(page)).toMatchObject(CLEAR);
+  }).toPass();
+});
+
+test("a quarter pixel of overlap with both buttons moves Undo to the top", async ({ page, context }) => {
+  await signIn(context, [{ episodes: 4, name: "Lighthouse" }, { episodes: 4, name: "The Cove" }]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 1_000 });
+  await openStopped(page);
+  await featured(page).getByRole("button", { name: "Not tonight", exact: true }).press("Enter");
+  await expect(bar(page)).toContainText("Put away until tomorrow.");
+  expect(await clearNow(page, "before")).toBe("shared");
+  const row = featured(page).locator("[data-pick-actions]");
+  await expect(row.getByRole("button")).toHaveCount(2);
+  const measured = await row.evaluate((element: HTMLElement) => {
+    const bar = document.querySelector<HTMLElement>("[data-undo-bar]")!;
+    const before = bar.getBoundingClientRect().top;
+    const padding = Number.parseFloat(getComputedStyle(bar).paddingTop);
+    bar.style.paddingTop = `${padding + before - Math.floor(before) + 1.875}px`;
+    const messageTop = bar.getBoundingClientRect().top;
+    element.style.position = "relative";
+    element.style.top = `${messageTop - element.getBoundingClientRect().bottom + 0.25}px`;
+    const actualOverlap = element.getBoundingClientRect().bottom - messageTop;
+    // The screen has changed, as when a different pick is drawn.
+    element.append(document.createElement("span"));
+    return { messageTop, actualOverlap };
+  });
+  expect(measured.actualOverlap).toBeCloseTo(0.25, 2);
+  expect(measured.messageTop % 1).toBeCloseTo(0.125, 2);
+  expect(await clearNow(page, `shared place overlaps by ${measured.actualOverlap}px`)).toBe("top");
 });
 
 // ── Undo ─────────────────────────────────────────────────────────────────────────────

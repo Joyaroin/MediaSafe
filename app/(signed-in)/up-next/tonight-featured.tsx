@@ -9,7 +9,7 @@ import { HeroBackdrop } from "@/app/(signed-in)/library/hero-backdrop";
 import { nameSize, PICK_NAME_SIZES } from "@/app/(signed-in)/library/name-size";
 import { lengthInWords } from "@/app/(signed-in)/library/title-meta-line";
 import { DrawnTick, useDrawsMark } from "@/app/(signed-in)/library/watch-mark-motion";
-import { PRIMARY_BUTTON } from "@/app/buttons";
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/app/buttons";
 import { carryPoster } from "@/app/poster-handoff-memory";
 import { posterBandStyle, tonightScrimVars, tonightShadeGradient } from "@/app/poster-tint";
 import { smooth } from "@/app/motion";
@@ -39,7 +39,7 @@ import {
  * title's wide picture, and at its foot the label, the name, the episode or *Film* and its
  * year, one line with the length and the season's count and the service's place
  * (`tonight-service.tsx`), the season's segments for a show (`season-bar.tsx`), and a `48px`
- * row for *Mark watched*, whose other half is free. Its size is `loading-card.tsx`'s.
+ * row for *Mark watched* and *Not tonight*. Its size is `loading-card.tsx`'s.
  *
  * Which title it is comes from `tonight-pick.ts`; the card draws what it is handed.
  *
@@ -84,16 +84,18 @@ import {
  * very long season's one bar it runs at the same moment. When the last hold ends and the
  * pick has nothing left to watch, or its next episode is too long for the time choice, the
  * card is tossed aside and the next rises from behind it (`use-tonight-screen.ts`, `card-toss.ts`). A card that changes title
- * for any other reason just changes. Keyboard focus follows the control it was on
+ * after *Not tonight* is tossed the same way. Keyboard focus follows the control it was on
  * (`kept-focus.ts`).
  */
 export function TonightFeatured({
   entry,
   kind,
+  putAway,
+  puttingAway,
 }: {
   entry: TonightShow;
   kind: TonightPick["kind"];
-}) {
+} & PutAwayControl) {
   const mark = useUpNextMark(entry);
   useHold(mark.held?.episodeId ?? null, mark.settle);
 
@@ -139,6 +141,8 @@ export function TonightFeatured({
       length={lengthInWords(runtimeMins)}
       count={progress}
       bar={<SeasonBar progress={progress} joined={finish !== null} />}
+      putAway={recorded === null ? putAway : null}
+      puttingAway={puttingAway}
     >
         <FeaturedMark
           shape={`featured-mark-${entry.libraryEntryId}`}
@@ -160,7 +164,11 @@ export function TonightFeatured({
 
 /** A film's card: its name, *Film* and its year, its length, and the same *Mark watched*
  *  (#766). */
-export function TonightFeaturedFilm({ film }: { film: TonightFilm }) {
+export function TonightFeaturedFilm({
+  film,
+  putAway,
+  puttingAway,
+}: { film: TonightFilm } & PutAwayControl) {
   const mark = useFilmMark(film);
   const recorded = mark.held || mark.leaving;
 
@@ -179,6 +187,8 @@ export function TonightFeaturedFilm({ film }: { film: TonightFilm }) {
       length={lengthInWords(film.runtimeMins)}
       count={null}
       bar={null}
+      putAway={recorded ? null : putAway}
+      puttingAway={puttingAway}
     >
       <FeaturedMark
         shape={`featured-mark-${film.libraryEntryId}`}
@@ -198,6 +208,11 @@ export function TonightFeaturedFilm({ film }: { film: TonightFilm }) {
   );
 }
 
+interface PutAwayControl {
+  putAway: (() => void) | null;
+  puttingAway: boolean;
+}
+
 /** The card both kinds of pick share: the picture, the words and what is under them. */
 function PickCard({
   libraryEntryId,
@@ -215,6 +230,8 @@ function PickCard({
   count,
   bar,
   children,
+  putAway,
+  puttingAway,
 }: {
   libraryEntryId: string;
   label: string;
@@ -237,10 +254,17 @@ function PickCard({
   bar: React.ReactNode;
   /** What is in the row at the foot. */
   children: React.ReactNode;
-}) {
+} & PutAwayControl) {
   const [card, focus] = useKeptFocus<HTMLElement>(cardControl);
   const [rises, setRises] = useState(() => risesFromToss(libraryEntryId));
   useLayoutEffect(() => cardArrived(libraryEntryId), [libraryEntryId]);
+  useLayoutEffect(() => {
+    if (!rises || card.current === null) return;
+    let live = true;
+    void Promise.allSettled(card.current.getAnimations().map((animation) => animation.finished))
+      .then(() => { if (live) setRises(false); });
+    return () => { live = false; };
+  }, [card, rises]);
 
   const facts = [length, count === null ? null : `${count.watched} of ${count.released}`]
     .filter((part) => part !== null)
@@ -250,9 +274,6 @@ function PickCard({
     <section
       ref={card}
       {...focus}
-      onAnimationEnd={(event) => {
-        if (event.target === event.currentTarget) setRises(false);
-      }}
       data-featured={libraryEntryId}
       aria-labelledby="tonight-featured-title"
       className={`dark-colours relative isolate overflow-hidden ${PICK_CARD_SHAPE}${rises ? " toss-rise" : ""}`}
@@ -347,6 +368,16 @@ function PickCard({
           className="mt-4 grid h-12 grid-cols-[minmax(max-content,1fr)_minmax(0,1fr)] gap-2.5 lg:grid-cols-[repeat(2,minmax(max-content,176px))]"
         >
           {children}
+          {putAway === null ? null : (
+            <button
+              type="button"
+              onClick={putAway}
+              disabled={rises || puttingAway}
+              className={`${SECONDARY_BUTTON} col-start-2 whitespace-nowrap px-1!`}
+            >
+              Not tonight
+            </button>
+          )}
         </div>
       </div>
     </section>
@@ -431,7 +462,7 @@ function FeaturedMark({
 /** What keyboard focus goes to on the card: the held tick during the hold, *Mark watched*
  *  otherwise, and the title on a card with neither. Nothing while the button is still
  *  disabled. */
-function cardControl(card: HTMLElement): HTMLElement | null {
+export function cardControl(card: HTMLElement): HTMLElement | null {
   const action = card.querySelector<HTMLElement>("[data-card-action]");
   if (action === null) return card.querySelector("h2 a");
   return action.matches(":disabled") ? null : action;

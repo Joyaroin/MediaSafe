@@ -15,6 +15,7 @@ import { UpNextWatching } from "@/app/(signed-in)/up-next/up-next-rails";
  */
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/session", () => ({
   requireUserId: async () => "reader",
   requireTimezone: async () => "UTC",
@@ -71,6 +72,7 @@ describe("the empty Tonight", () => {
         notStarted: [],
         comingUp: rows.length === 0 ? null : createElement(TonightComingUp, { rows }),
         readLibraryIsEmpty: async () => true,
+        initialPutAway: [],
       })) as ReactElement,
     );
   }

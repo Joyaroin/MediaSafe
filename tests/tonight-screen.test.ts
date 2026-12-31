@@ -14,6 +14,7 @@ import {
   tossesPick,
   type TonightData,
 } from "@/app/(signed-in)/up-next/tonight-screen";
+import { dismissPutAwayUndo, offerPutAwayUndo } from "@/app/(signed-in)/up-next/put-away-message";
 import { markFilmFromCard } from "@/app/(signed-in)/up-next/film-mark";
 import {
   offerOf,
@@ -205,13 +206,14 @@ function harness(server: ReturnType<typeof library>) {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** The page: the last render's data and the screen drawn from it. */
-function page(server: ReturnType<typeof library>) {
+function page(server: ReturnType<typeof library>, initialPutAway: Iterable<string> = []) {
   const { marks, sent, failures } = harness(server);
   let data = server.read();
   /* Been a while, open unless a test folds it, so that every row is drawn. */
   let open = true;
   let time: TimeChoice = "any";
-  let screen = tonightScreen(data, marks, null, open, time);
+  const putAway = new Set(initialPutAway);
+  let screen = tonightScreen(data, marks, null, open, time, putAway);
   /* What `use-tonight-screen.ts` keeps: how many holds were on, whether the card had one, and
      whether the last hold's end tossed it. */
   let held = 0;
@@ -228,13 +230,13 @@ function page(server: ReturnType<typeof library>) {
     held = now;
   };
   const effect = () => {
-    endUndrawnHolds(data, marks, screen, open);
-    screen = tonightScreen(data, marks, screen, open, time);
+    endUndrawnHolds(data, marks, screen, open, putAway);
+    screen = tonightScreen(data, marks, screen, open, time, putAway);
     held = heldMarks(data, marks, screen, open);
   };
   const draw = () => {
     look();
-    screen = tonightScreen(data, marks, screen, open, time);
+    screen = tonightScreen(data, marks, screen, open, time, putAway);
     /* The hook's effect. Under *Any length* it is a closed *Been a while*'s alone, which the
        tests of that do by hand. */
     if (screen.time !== "any") effect();
@@ -247,6 +249,17 @@ function page(server: ReturnType<typeof library>) {
     marks,
     sent,
     failures,
+    putAway,
+    notTonight(id: string) {
+      putAway.add(id);
+      offerPutAwayUndo(id, () => { putAway.delete(id); });
+      draw();
+    },
+    bringBack() {
+      putAway.clear();
+      dismissPutAwayUndo();
+      draw();
+    },
     get screen() {
       return screen;
     },
@@ -297,7 +310,8 @@ function page(server: ReturnType<typeof library>) {
     /** The message's *Undo*, as `action-toast-toasts.tsx` presses it. */
     async pressUndo() {
       const { offer } = actionToasts.get();
-      expect(offer?.canRun?.()).toBe(true);
+      expect(offer).not.toBeNull();
+      expect(offer?.canRun?.() ?? true).toBe(true);
       expect(actionToasts.dismiss(offer!.id)).toBe(true);
       offer!.undo();
       draw();
@@ -309,8 +323,8 @@ function page(server: ReturnType<typeof library>) {
       data = server.read();
       held = 0;
       cardHeld = false;
-      screen = tonightScreen(data, marks, null, open, time);
-      endUndrawnHolds(data, marks, screen, open);
+      screen = tonightScreen(data, marks, null, open, time, putAway);
+      endUndrawnHolds(data, marks, screen, open, putAway);
     },
     /** The hold's 1200 ms are up. */
     endHold(id: string) {
@@ -1012,6 +1026,63 @@ describe("how long have you got", () => {
   }
 });
 
+describe("Not tonight", () => {
+  it("leaves the pick and count in place until the last of two row holds ends", async () => {
+    const app = page(library(SHAPE), ["old"]);
+    await app.mark("mid");
+    await app.mark("last");
+    expect(heldMarks(app.data, app.marks, app.screen, true)).toBe(2);
+    const before = app.screen;
+
+    app.notTonight("done");
+    expect(actionToasts.get().offer).toMatchObject({ title: "done", message: "Put away until tomorrow." });
+    expect(app.screen).toBe(before);
+    app.endHold("mid");
+    expect(heldMarks(app.data, app.marks, app.screen, true)).toBe(1);
+    expect(app.screen).toBe(before);
+    app.endHold("last");
+    expect(app.screen.pick?.libraryEntryId).toBe("mid");
+    expect(app.screen.putAwayCount).toBe(2);
+
+    await app.answer(0, true);
+    await app.answer(0, false);
+    expect(app.screen.putAwayCount).toBe(2);
+    expect(actionToasts.get().offer?.title).toBe("done");
+  });
+
+  it("puts away a card whose earlier save is still pending and leaves it away after the failure", async () => {
+    const app = page(library([["mid", 4, 1, 40], ["other", 4, 1, 20]]));
+    await app.mark("mid");
+    app.endHold("mid");
+    expect(app.sent.map(({ saves }) => saves)).toEqual(["mid mid-e2"]);
+    expect(app.screen.pick?.libraryEntryId).toBe("mid");
+    expect(readUpNextMark(app.marks, "mid", showsOf(app.data).get("mid")!.queue).episode?.episodeId)
+      .toBe("mid-e3");
+
+    app.notTonight("mid");
+    expect(app.screen.pick?.libraryEntryId).toBe("other");
+    await app.answer(0, false);
+    expect(app.screen.pick?.libraryEntryId).toBe("other");
+    expect(app.screen.keepWatching).not.toContain("mid");
+    expect(app.screen.putAwayCount).toBe(1);
+    expect(app.failures.get()).toEqual(expect.arrayContaining([expect.objectContaining({ title: "mid" })]));
+  });
+
+  it("counts 14 films put away when each could return alone and shows 13 after Bring back", () => {
+    const films = Array.from({ length: 14 }, (_, i): [string, number, number, number] =>
+      [`film-${i}`, 0, 0, i],
+    );
+    const app = page(library(films), [...films.map(([id]) => id), "someone-elses-title"]);
+    expect(app.screen).toMatchObject({ pick: null, putAwayCount: 14, message: "all-put-away" });
+    app.choose("film");
+    expect(app.screen.message).toBe("films-put-away");
+    app.bringBack();
+    expect(app.screen.putAwayCount).toBe(0);
+    expect(app.screen.pick).not.toBeNull();
+    expect(app.screen.startSomethingNew).toHaveLength(12);
+  });
+});
+
 // ── Pressed at random ────────────────────────────────────────────────────────────────
 
 const SEEDS = 300;
@@ -1047,8 +1118,8 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
   /* The app has one message, so each seed starts with none. */
   const earlier = actionToasts.get().offer;
   if (earlier !== null) actionToasts.dismiss(earlier.id);
-  /** The newest mark pressed: the only one the message may speak of. */
-  let newest: { id: string; episode: string | undefined; saves: string } | null = null;
+  /** The newest mark or Not tonight pressed: the only one the message may speak of. */
+  let newest: { id: string; episode: string | undefined; saves: string | null } | null = null;
   const log: string[] = [];
   const note = (step: string) => log.push(step);
   const why = () => `seed ${seed}: ${log.join(", ")}`;
@@ -1102,6 +1173,7 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
       const { id } = newest!;
       note(`undo ${id}`);
       if (!held.includes(id)) seen.add("undo after the hold");
+      if (offer.message === "Put away until tomorrow.") seen.add("undo of put away");
       if (!drawn(app.screen).includes(id)) seen.add("undo of a title gone");
       /* Pressed again, as by a double click: the message is no longer there to press. */
       await app.pressUndo();
@@ -1120,7 +1192,7 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
       if (!landed && held.length > 1) seen.add("lost under two holds");
       const offered = actionToasts.get().offer;
       await app.answer(at, landed);
-      if (request.saves === newest?.saves) {
+      if (request.saves !== null && request.saves === newest?.saves) {
         seen.add(landed ? "newest saved" : "newest lost");
         /* A lost save shows no *Undo*; a saved one offers it. */
         expect(actionToasts.get().offer === null, why()).toBe(!landed);
@@ -1144,6 +1216,23 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
       app.choose(choice);
       if (held.length === 0 && holding().length === 0) expect(app.screen.time, why()).toBe(choice);
       if (app.screen.pick === null && app.screen.time !== "any") seen.add("nothing fits");
+    } else if (kind === 7) {
+      const id = app.screen.pick?.libraryEntryId;
+      if (id === undefined || held.includes(id) || app.putAway.has(id)) return;
+      note(`not tonight ${id}`);
+      if (held.length > 0) seen.add("put away under a hold");
+      app.notTonight(id);
+      newest = { id, episode: undefined, saves: null };
+      expect(actionToasts.get().offer?.message, why()).toBe("Put away until tomorrow.");
+    } else if (kind === 8) {
+      if (app.screen.putAwayCount === 0) return;
+      note("bring back");
+      const { offer } = actionToasts.get();
+      if (held.length > 0) seen.add("brought back under a hold");
+      app.bringBack();
+      expect(actionToasts.get().offer, why()).toBe(
+        offer?.message === "Put away until tomorrow." ? null : offer,
+      );
     } else {
       /* Away and back once everything is answered and no hold is on, with *Undo* perhaps still
          up. A lost save after leaving sooner can hide a later episode's hold for good, which
@@ -1176,6 +1265,7 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
     }
     /* Everything listed with a tick fits the choice the screen shows, unless a hold keeps it. */
     if (holding().length === 0) {
+      for (const id of drawn(app.screen)) expect(app.putAway.has(id), why()).toBe(false);
       for (const id of ticked(app.screen)) {
         const show = showsOf(app.data).get(id);
         if (show === undefined) continue;
@@ -1195,14 +1285,14 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
     }
   };
 
-  for (let at = 0; at < STEPS; at += 1) await step(draw(8));
+  for (let at = 0; at < STEPS; at += 1) await step(draw(10));
 
   while (holding().length > 0 || app.sent.length > 0) {
     await step(app.sent.length > 0 ? 3 : 2);
   }
   app.land();
 
-  const reloaded = page(server);
+  const reloaded = page(server, app.putAway);
   reloaded.choose(app.time);
   expect(places(app.screen), why()).toEqual(places(reloaded.screen));
   /* And each card and row offers the episode a reload offers, a closed list's rows too. */
@@ -1227,16 +1317,19 @@ describe("Tonight pressed at random", () => {
 
     if (only === undefined) {
       expect([...seen].sort()).toEqual([
+        "brought back under a hold",
         "chose under a hold",
-      "folded a hold",
+        "folded a hold",
         "lost under two holds",
         "newest lost",
         "newest saved",
         "nothing fits",
         "overlap",
+        "put away under a hold",
         "tossed for its length",
         "undo after the hold",
         "undo of a title gone",
+        "undo of put away",
       ]);
     }
   }, 120_000); // A limit that only stops a hang.

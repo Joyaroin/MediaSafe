@@ -1,3 +1,5 @@
+import { headers } from "next/headers";
+
 import {
   cachedLibrarySections,
   cachedNotStartedShows,
@@ -8,6 +10,7 @@ import {
 } from "@/cache/tags";
 import { requireTimezone, requireUserId } from "@/lib/session";
 import { TonightComingUp } from "./tonight-coming-up";
+import { readPutAway } from "./put-away-cookie";
 import { NOT_STARTED_POOL_SIZE } from "./not-started";
 import { headingDate } from "./up-next-heading";
 import { readerDay, tonightDates } from "./upcoming-grouping";
@@ -56,13 +59,14 @@ export default async function UpNextPage() {
    * `Promise.all` rejects on the first rejection, which is what this page's error
    * discipline asks for — either failing throws into `error.tsx`. Nothing here catches.
    */
-  const [rails, films, notStarted, upcoming, upcomingFilms, zone] = await Promise.all([
+  const [rails, films, notStarted, upcoming, upcomingFilms, zone, requestHeaders] = await Promise.all([
     cachedUpNextRails(userId),
     cachedWatchlistFilms(userId),
     cachedNotStartedShows(userId, NOT_STARTED_POOL_SIZE),
     cachedUpcomingEpisodes(userId),
     cachedUpcomingFilms(userId),
     requireTimezone(),
+    headers(),
   ]);
 
   /**
@@ -78,7 +82,8 @@ export default async function UpNextPage() {
      drawn when a hold lets go, and the empty screen's own read is then still on the way if the
      write was slow: the route would fall back to its loading screen, over the card being
      tossed (#648). */
-  const today = readerDay(zone, new Date());
+  const now = new Date();
+  const today = readerDay(zone, now);
   const dates = tonightDates(upcoming, upcomingFilms, today);
   const watching = await UpNextWatching({
     date: headingDate(today),
@@ -87,6 +92,7 @@ export default async function UpNextPage() {
     notStarted,
     comingUp: dates.length === 0 ? null : <TonightComingUp rows={dates} />,
     readLibraryIsEmpty,
+    initialPutAway: readPutAway(requestHeaders.get("cookie"), now),
   });
 
   return (

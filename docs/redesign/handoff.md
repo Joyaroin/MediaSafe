@@ -29,7 +29,11 @@ of it is there.
   (§11.3) stays.
 - **The next dates:** *Coming up* is the first 5 within 21 days, each show once, films included,
   with *All dates*; after the lists on every size, and from `xl:` a column beside them.
-- **Still to come from the spec:** the time choice, *Not tonight*, where to watch.
+- **How long have you got?** The choice applies when the last held mark ends. *Any length* is
+  restored on a fresh load or after pressing Tonight's own tab.
+- **Not tonight:** the pick is put away until 05:00 in the device's time zone. *Undo* takes back
+  that press and *Bring back* returns the titles put away on Tonight.
+- **Still to come from the spec:** where to watch.
 
 ## Replaced by #706
 

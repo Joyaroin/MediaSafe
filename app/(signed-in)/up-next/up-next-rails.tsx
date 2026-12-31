@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { TonightFilm, TonightNotStartedShow, UpNextRails } from "@/db/access";
+import type { PutAwayEntry } from "./put-away-cookie";
 import { TonightSurface } from "./tonight-surface";
 import { BESIDE_DATES } from "./tonight-coming-up";
 import { TonightEmptied, TonightHeading } from "./tonight-arrivals";
@@ -34,6 +35,7 @@ export async function UpNextWatching({
   notStarted,
   comingUp,
   readLibraryIsEmpty,
+  initialPutAway,
 }: {
   /** The reader's own day in words, under the heading. */
   date: string;
@@ -46,6 +48,7 @@ export async function UpNextWatching({
   /** Whether the library holds no title at all (#556), for the empty state's *Bring your
    *  library in*. A function, so the read runs only when the empty state is drawn. */
   readLibraryIsEmpty: () => Promise<boolean>;
+  initialPutAway: readonly PutAwayEntry[];
 }) {
   const noEpisodes = rails.ongoing.length === 0 && rails.oldFriends.length === 0;
 
@@ -78,6 +81,7 @@ export async function UpNextWatching({
       films={films}
       notStarted={notStarted}
       comingUp={comingUp}
+      initialPutAway={initialPutAway}
     />
   );
 }

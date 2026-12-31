@@ -152,6 +152,7 @@ async function buttonAboveTabs(page: Page, width: number, height: number, who: A
     const box = element.getBoundingClientRect();
     const name = element.querySelector("h2")!;
     const button = element.querySelector<HTMLElement>("[data-card-action]")!;
+    const skip = [...element.querySelectorAll("button")].find((button) => button.textContent === "Not tonight")!;
     const tabs = document.querySelector("nav.phone-tab-bar")!.getBoundingClientRect();
     return {
       scrolled: window.scrollY,
@@ -164,6 +165,7 @@ async function buttonAboveTabs(page: Page, width: number, height: number, who: A
         name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).fontSize),
       ),
       button: button.getBoundingClientRect(),
+      skip: skip.getBoundingClientRect(),
       tabsTop: tabs.top,
       tabsShown: tabs.height > 0,
     };
@@ -177,10 +179,49 @@ async function buttonAboveTabs(page: Page, width: number, height: number, who: A
   expect(at.tabsShown, where).toBe(true);
   expect(at.lines, where).toBe(who.lines);
   expect(at.button.height, where).toBe(48);
+  expect(at.skip.height, where).toBe(at.button.height);
+  expect(at.skip.top, where).toBe(at.button.top);
+  expect(at.skip.left, where).toBeGreaterThanOrEqual(at.button.right);
   expect(at.button.bottom, `${where}: Mark watched under the tabs`).toBeLessThanOrEqual(at.tabsTop);
   /* The words fit, so the card is as high as the rule makes it. */
   expect(at.height, where).toBeCloseTo(Math.min(500, Math.max(340, height - 262)), 0);
 }
+
+test("measures both buttons at 360 × 664 with and without the offline banner", async ({
+  page,
+  context,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 360, height: 664 });
+  const measure = () => card(page).evaluate((node) => {
+    const tabs = document.querySelector("nav.phone-tab-bar")!.getBoundingClientRect().top;
+    const buttons = [...node.querySelectorAll("[data-pick-actions] button")];
+    return {
+      top: node.getBoundingClientRect().top,
+      banner: document.querySelector("[data-offline-banner]")!.getBoundingClientRect().height,
+      gaps: buttons.map((button) => tabs - button.getBoundingClientRect().bottom),
+      scroll: window.scrollY,
+    };
+  });
+  for (const who of accounts) {
+    await open(page, who);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const online = await measure();
+    expect(online.gaps, who.kind).toHaveLength(2);
+    expect(online.gaps.every((gap) => gap >= 0), who.kind).toBe(true);
+    await context.setOffline(true);
+    await expect.poll(async () => (await measure()).banner).toBeGreaterThan(0);
+    const offline = await measure();
+    expect(offline.scroll).toBe(0);
+    expect(offline.gaps).toHaveLength(2);
+    await page.mouse.wheel(0, 70);
+    await expect.poll(async () => (await measure()).scroll).toBeGreaterThan(0);
+    await expect.poll(async () => Math.min(...(await measure()).gaps)).toBeGreaterThanOrEqual(0);
+    console.log(JSON.stringify({ kind: who.kind, lines: who.lines, online, offline, scrolled: await measure() }));
+    await context.setOffline(false);
+    await expect.poll(async () => (await measure()).banner).toBe(0);
+  }
+});
 
 /** The card's height where the words are no higher (spec #722 §3): the least and the most it is
  *  below `lg:`, and from there the least, its share of the window, and the most. */
