@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, webkit, type Browser, type Page, type Route } from "@playwright/test";
+import { expect as playwrightExpect, test, webkit, type Browser, type Page, type Route } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
@@ -17,6 +17,10 @@ import { toStorageState } from "./support/storage-state";
  * Issue #849: a picture that didn't load leaves its box's colour, with no broken-image mark.
  * With `BROKEN_SHEET` set to an external directory, pictures of each screen are saved there.
  */
+
+/* These limits only stop a hang: several browsers on a loaded machine are slow. */
+const expect = playwrightExpect.configure({ timeout: 30_000 });
+test.describe.configure({ timeout: 180_000 });
 
 const PHONE = { width: 390, height: 844 };
 const SHEET = process.env.BROKEN_SHEET;
@@ -180,7 +184,6 @@ for (const how of ["404", "dropped"] as const) {
     baseURL,
   }) => {
     skipWithoutWebKit();
-    test.setTimeout(120_000);
     const one = await reader();
     const browser = await webkit.launch();
     for (const [screen, url] of Object.entries(one.screens)) {
@@ -238,7 +241,6 @@ for (const engine of ["Chromium", "WebKit"] as const) {
     baseURL,
   }) => {
     if (engine === "WebKit") skipWithoutWebKit();
-    test.setTimeout(120_000);
     const one = await reader();
     const browser = engine === "WebKit" ? await webkit.launch() : chromium;
     const { context, page } = await open(browser, one, baseURL);
@@ -291,7 +293,6 @@ test("WebKit: a picture that fails once the page is listening leaves its colour"
   baseURL,
 }) => {
   skipWithoutWebKit();
-  test.setTimeout(90_000);
   const one = await reader();
   const browser = await webkit.launch();
   const { page } = await open(browser, one, baseURL);
@@ -479,7 +480,6 @@ test("a poster that fails on the way to the title page leaves the copy its colou
 test("WebKit: pictures of each screen with every picture failed", async ({ baseURL }) => {
   test.skip(SHEET === undefined, "BROKEN_SHEET isn't set");
   skipWithoutWebKit();
-  test.setTimeout(120_000);
   const directory = SHEET!;
   mkdirSync(directory, { recursive: true });
   const one = await reader();

@@ -10,7 +10,7 @@ type ImageProps = Omit<React.ComponentProps<"img">, "ref"> & {
 /**
  * An `<img>` that is taken away once it hasn't loaded, because a browser may draw a mark of its
  * own where it stood (Safari's blue "?"). The address that failed is remembered, so another one
- * in the same place is asked for. It has no `onLoad`, so a screen change waits for it as for a
+ * in the same place is asked for. It adds no `onLoad`, so a screen change waits for it as for a
  * bare `<img>`: React's wait looks at that and not at `onError`.
  */
 export function FallibleImage({ fallback = null, onError, ...props }: ImageProps) {
