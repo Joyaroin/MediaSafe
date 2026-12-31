@@ -686,7 +686,11 @@ test("a press that fails after the reader has left can still be tried from its m
   await context.close();
 });
 
-test("in WebKit, Safari's engine, a link still on its way is copied", async ({
+/**
+ * Playwright's WebKit also lets a write made after the answer through, so this can't show
+ * Safari's rule about the press: the test of the press, above, shows where the call is made.
+ */
+test("in WebKit, Safari's engine, the clipboard takes a link still on its way", async ({
   baseURL,
 }) => {
   test.skip(!existsSync(webkit.executablePath()), "Playwright's WebKit is not installed here");
@@ -701,13 +705,22 @@ test("in WebKit, Safari's engine, a link still on its way is copied", async ({
     });
     const page = await context.newPage();
     await openComingUp(page);
+    await page.evaluate(() => {
+      const writeText = navigator.clipboard.writeText.bind(navigator.clipboard);
+      Object.assign(window, { asText: 0 });
+      navigator.clipboard.writeText = (text) => {
+        (window as unknown as { asText: number }).asText += 1;
+        return writeText(text);
+      };
+    });
     const asks = await holdAsks(page);
 
     await copyButton(page).click();
     await (await asks.next()).continue();
-    // A clipboard written after the answer is refused here, and the link would be shown.
     await expect(copyButton(page)).toHaveAccessibleName("Copied", PATIENCE);
     await expect(shownLink(page)).toHaveCount(0);
+    // The promise was taken: the text was not written again once the link had answered.
+    expect(await page.evaluate(() => (window as unknown as { asText: number }).asText)).toBe(0);
   } finally {
     await browser.close();
   }
