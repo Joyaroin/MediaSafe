@@ -615,21 +615,27 @@ test("pictures of the message in each of its places", async ({ page, context }) 
       await picture(page, `${name}-bottom`);
       await undoAndSave(page);
 
-      /* At the top: a short window has the buttons where the message would be. */
-      await page.setViewportSize({ width, height: width === 390 ? 664 : 600 });
-      await openStopped(page);
-      await markCard(page).click();
-      await expect(bar(page)).toHaveCount(1);
-      await expect.poll(async () => (await drawn(page)).at).toBe("top");
-      await page.clock.runFor(100);
-      await picture(page, `${name}-top`);
+      /* A short window, which has the buttons at the height of the shared place. At 1280 the
+         message is beside them and stays; at 390 and 1024 it goes to the top. */
+      for (const short of width === 390 ? [390] : [1280, 1024]) {
+        const at = short === 1280 ? "shared" : "top";
+        const shot = `${theme}-${short}-short-${at}`;
+        await page.setViewportSize({ width: short, height: short === 390 ? 664 : 600 });
+        await openStopped(page);
+        await markCard(page).click();
+        await expect(bar(page)).toHaveCount(1);
+        await expect.poll(async () => (await drawn(page)).at).toBe(at);
+        await page.clock.runFor(100);
+        await picture(page, shot);
 
-      await context.setOffline(true);
-      await expect.poll(async () => (await drawn(page)).banner).toBeGreaterThan(0);
-      await expect.poll(async () => (await drawn(page)).coversBanner).toBe(false);
-      await picture(page, `${name}-top-offline`);
-      await context.setOffline(false);
-      await undoAndSave(page);
+        await context.setOffline(true);
+        await expect.poll(async () => (await drawn(page)).banner).toBeGreaterThan(0);
+        await expect.poll(async () => (await drawn(page)).coversBanner).toBe(false);
+        await picture(page, `${shot}-offline`);
+        await context.setOffline(false);
+        await undoAndSave(page);
+      }
+      await page.setViewportSize({ width, height: width === 390 ? 664 : 600 });
 
       await openStopped(page);
       await loseSaves(page, lost.slice(0, 2));
