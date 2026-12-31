@@ -15,7 +15,7 @@ import { toStorageState } from "./support/storage-state";
 /**
  * Issue #552 — Library is grouped into sections by state, each with a row of posters, a count
  * that opens the section's full grid, and (in the grid only) a sort, a back control and
- * hold-to-select. Tonight's Not started group links to the Not started grid.
+ * hold-to-select. Nothing on Tonight links to the Not started grid (#767).
  *
  * Two fixture accounts, because the cases need different libraries:
  *
@@ -265,14 +265,15 @@ test.describe("the mixed library", () => {
     await page.mouse.up();
   });
 
-  test("Tonight's Not started group links to the Not started grid", async ({ page }) => {
+  test("Nothing on Tonight links to the Not started grid, which Library has", async ({ page }) => {
     await page.goto("/up-next");
 
-    const group = page.getByRole("region", { name: "Not started" });
-    await expect(group.getByRole("heading", { name: "Not started" })).toBeVisible();
-    await group.getByRole("link", { name: "See all" }).click();
+    // The setup: these shows are not started, so Tonight has them to offer.
+    await expect(page.getByRole("main")).toContainText(notStarted[0].titleName);
+    await expect(page.locator('main a[href*="section=not-started"]')).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("link", { name: "See all" })).toHaveCount(0);
 
-    await expect(page).toHaveURL(/\/library\?view=show&section=not-started$/);
+    await page.goto("/library?view=show&section=not-started");
     await expect(page.getByRole("heading", { name: "Not started", level: 1 })).toBeVisible();
     await expect(cell(page, notStarted[0])).toBeVisible();
     await expect(cell(page, notStarted[1])).toBeVisible();
