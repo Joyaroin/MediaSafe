@@ -94,7 +94,7 @@ Its first caller was **the add on the search screen**, issue #55. That raise now
 `app/(signed-in)/search/row-writes.ts` and
 `app/(signed-in)/catalogue/[kind]/[tmdbId]/add-to-library-control.tsx`, and it is the pattern
 to copy. Many other writes call it the same way now, such as the watch marks in
-`library/watch-marks.ts` and the list take-off in `lists/[listId]/take-off.ts`.
+`library/watch-marks.ts` and a move on a list in `lists/[listId]/reorder.ts`.
 
 **A redirect is not a lost write.** The `catch` round a server action that writes calls
 `rethrowFromWrite(error)` from `errors/signed-out.ts` before anything else, so an ended session
@@ -108,3 +108,9 @@ a retry that lands after a failure. Two rules that are not negotiable:
   toast that expires on its own makes the write silent again a few seconds later.
 - **Raise one toast per lost write, not one per attempt.** A retry that fails again has
   nothing new to say, and a stack of identical toasts buries the title that was lost.
+
+**A setting's message outlives its control.** Where an older *Try again* could undo a newer
+change, the control asks `errors/newest-change.ts` which change the message holds and which
+answer counts, and keeps no handle of its own. Settings' name, timezone, *Last watched* and
+calendar link do, and so does a list's name. A title on a list keeps its message there too,
+with `inOrder`: its answers are each said as they come, unless a newer press was answered first.

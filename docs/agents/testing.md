@@ -186,6 +186,17 @@
   and counts after each step. The same file plays every short
   order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode. It plays longer
   ones after a lost mark that was pressed again and undone.
+- **A setting's message at random** (#848, #850). `tests/newest-change.test.ts` presses
+  `errors/newest-change.ts` against a server in memory whose answers come back late and in any
+  order, with no database or browser. It compares what a screen shows, and which messages
+  stand, with what the server holds, over a setting, *Last watched* and a list's name, with
+  its *Cancel* and a name another list has. It checks a title's message on a list the same way,
+  with its answers out of order across a leave and a return. `CHANGE_SEED=<n>` runs one seed, and a failure
+  prints its steps. `tests/e2e/newest-change.spec.ts` holds Settings' saves at the browser,
+  and keeps to digests of the two secret links. `tests/e2e/list-newest-change.spec.ts` holds a
+  list's saves the same way, from whichever page sends them. With `LIST_SHEET` set to an
+  external directory, it saves pictures of the rename form as *Try again* opens it there, at
+  390 and 1280 wide, light and dark.
 - **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store over
   `tonight-screen.ts`, using individual watches from the same fake server, with no database
   or browser. It opens and closes *Been a while* too, and makes time choices over episodes of
@@ -213,6 +224,11 @@
   Chromium and WebKit, and holds where the keyboard goes. With `UNDO_SHEET` set to an external
   directory, it saves the message in each of its places there, at 390 and 1280 wide, light and
   dark.
+- **The message's look.** `tests/e2e/undo-message.spec.ts` raises every kind of message and
+  measures it: its words and poster, both buttons at four widths, and its motion. In WebKit and
+  Chromium it stops the slide at a chosen millisecond and presses the message, its words and the
+  tabs, and by real touch it lifts a finger off something else than it came down on. With `MESSAGE_SHEET` set to an external directory, it saves every kind there, in
+  WebKit at 390 by 844 and by 664 and in Chromium at 1360, light and dark.
 - **Not tonight.** `tests/tonight-put-away.test.ts` passes an explicit clock and zone through
   midnight, 05:00 and both clock changes. `tests/e2e/tonight-put-away.spec.ts` covers the first
   HTML, two tabs, an open page crossing 05:00, cookie refusal and focus. With `PUT_AWAY_SHEET`

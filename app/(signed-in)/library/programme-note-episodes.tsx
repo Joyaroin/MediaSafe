@@ -4,6 +4,7 @@ import { useRef, useState, type CSSProperties } from "react";
 
 import { SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
 import { PendingLine } from "@/app/pending-line";
+import { episodeCode } from "@/app/(signed-in)/up-next/episode-card-line";
 import type { EpisodeDetail } from "@/db/access";
 import { IN_FLIGHT } from "@/errors/recovery-buttons";
 import type { TitleKind } from "@/tmdb/mirror";
@@ -66,6 +67,7 @@ export function ProgrammeNoteEpisodes({
   episodes,
   libraryEntryId,
   titleName,
+  posterPath,
   episodesPending,
   today,
 }: {
@@ -73,6 +75,8 @@ export function ProgrammeNoteEpisodes({
   episodes: readonly EpisodeDetail[];
   libraryEntryId: string;
   titleName: string;
+  /** For the *Undo* message a mark raises. */
+  posterPath: string | null;
   /** The reader's calendar day, for what *Mark season* can reach. */
   today: string;
   /**
@@ -133,6 +137,7 @@ export function ProgrammeNoteEpisodes({
       episodes={episodes}
       libraryEntryId={libraryEntryId}
       titleName={titleName}
+      posterPath={posterPath}
       today={today}
     />
   );
@@ -198,11 +203,13 @@ function SeasonList({
   episodes,
   libraryEntryId,
   titleName,
+  posterPath,
   today,
 }: {
   episodes: readonly EpisodeDetail[];
   libraryEntryId: string;
   titleName: string;
+  posterPath: string | null;
   today: string;
 }) {
   // The watch menu is hoisted here rather than kept per row: at most one is ever open,
@@ -245,6 +252,7 @@ function SeasonList({
         episode: `${markUpToCount(covered)}, through ${episodeFullName(to)}`,
       };
       void watchMarks.markStroke(subject(to), episodesUpTo(live, to).map(subject), naming, {
+        posterPath,
         message: strokeSummary(covered.length),
         undoLabel: `Undo marking ${episodeCount(covered.length)} watched`,
       });
@@ -296,6 +304,7 @@ function SeasonList({
             scope={episodesUpTo(live, one)}
             libraryEntryId={libraryEntryId}
             titleName={titleName}
+            posterPath={posterPath}
             today={today}
           />
         ))}
@@ -463,6 +472,7 @@ function EpisodeLine({
   scope,
   libraryEntryId,
   titleName,
+  posterPath,
   onOpenMenu,
   today,
   painted = false,
@@ -476,6 +486,7 @@ function EpisodeLine({
   scope: readonly EpisodeDetail[];
   libraryEntryId: string;
   titleName: string;
+  posterPath: string | null;
   /** Opens the season's one `WatchMenu` on this episode. */
   onOpenMenu: (episode: EpisodeDetail) => void;
   /** The reader's day — an episode after it has not aired, and has no tick. */
@@ -493,7 +504,9 @@ function EpisodeLine({
     libraryEntryId,
     episodeId: episode.id,
     titleName,
+    posterPath,
     episodeName: fullName,
+    episodeCode: episodeCode(episode.seasonNo, episode.episodeNo),
     /* Marking an episode with unwatched episodes before it offers to mark those too, on
        the same toast, rather than a separate mark-up-to control drawn on every row. It is
        the same write the confirm dialog makes, through the same store. */

@@ -1,11 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { PLAIN_BUTTON, SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
+import { newestChanges, type Answer, type Change, type Visit } from "@/errors/newest-change";
 import { referenceFor } from "@/errors/reference";
-import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { askAuth } from "@/lib/auth-client";
 import { readDeviceTimezone } from "@/lib/timezone";
 import { SETTING, SETTING_HELP, SETTING_LABEL } from "./settings-group";
@@ -44,12 +44,10 @@ import { SETTING, SETTING_HELP, SETTING_LABEL } from "./settings-group";
  *
  * ── The write, the toast, and the rollback ────────────────────────────────────────────
  *
- * Same shape as `display-name-control.tsx`: a `latest` ref carries the newest attempted
- * zone so a standing toast's *Try again* never resubmits a zone the reader has since
- * moved past, `raised.current?.standing()` keeps a second failure from raising a second
- * toast (`AGENTS.md` — one toast per lost write), and `title: "Timezone"` with no
- * `episode` matches the acceptance criterion exactly. A failure reverts `displayed` to
- * `committed` — the last zone the server actually confirmed — which is *the displayed
+ * As in `display-name-control.tsx`: the message belongs to the zone, and
+ * `errors/newest-change.ts` says which change it holds and which answer counts.
+ * `title: "Timezone"` with no `episode` matches the acceptance criterion exactly. A failure
+ * reverts `displayed` to the last zone the server is known to hold, which is *the displayed
  * zone returns to the stored one on failure; the screen never shows a zone that is not
  * saved.*
  *
@@ -70,13 +68,23 @@ import { SETTING, SETTING_HELP, SETTING_LABEL } from "./settings-group";
  */
 export function TimezoneControl({ timezone }: { readonly timezone: string }) {
   const router = useRouter();
-  const [committed, setCommitted] = useState(timezone);
   const [displayed, setDisplayed] = useState(timezone);
   const [inFlight, setInFlight] = useState(false);
   const [showList, setShowList] = useState(false);
-  const raised = useRef<WriteFailureHandle | null>(null);
-  const latest = useRef<string | null>(null);
-  const running = useRef(false);
+  const committed = useRef(timezone);
+  const visit = useRef<Visit<string> | null>(null);
+
+  useEffect(() => {
+    const arrived = newestChanges.arrive<string>("timezone", {
+      saving: (messages) => setInFlight(messages.length > 0),
+      holds: (saved) => {
+        committed.current = saved;
+      },
+      draw: () => setDisplayed(committed.current),
+    });
+    visit.current = arrived;
+    return arrived.leave;
+  }, []);
 
   function useDeviceZone(): void {
     if (inFlight) return;
@@ -89,42 +97,10 @@ export function TimezoneControl({ timezone }: { readonly timezone: string }) {
   }
 
   function change(zone: string): void {
-    if (zone === committed) return;
-    latest.current = zone;
+    // The saved zone chosen again sends nothing, unless another may still be saved.
+    if (zone === committed.current && visit.current?.unchanged("timezone")) return;
     setDisplayed(zone);
-    void attempt(zone);
-  }
-
-  // A declaration, not a `useCallback`: handed to the toast as `retry`, and a `const`
-  // cannot be referenced inside its own initialiser.
-  async function attempt(nextZone: string): Promise<void> {
-    // The message's *Try again* stays pressable while a save runs.
-    if (running.current) return;
-    running.current = true;
-    setInFlight(true);
-
-    const outcome = await write(nextZone);
-    running.current = false;
-
-    if (outcome.ok) {
-      raised.current?.resolve();
-      raised.current = null;
-      setCommitted(nextZone);
-      setDisplayed(nextZone);
-      setInFlight(false);
-      router.refresh();
-      return;
-    }
-
-    setInFlight(false);
-    setDisplayed(committed);
-
-    if (raised.current?.standing()) return;
-    raised.current = writeFailures.raise({
-      title: "Timezone",
-      reference: outcome.reference,
-      retry: () => void attempt(latest.current ?? committed),
-    });
+    void visit.current?.ask(changeTo(zone, router));
   }
 
   return (
@@ -218,9 +194,17 @@ function zoneOptions(current: string): string[] {
   return zones.includes(current) ? zones : [current, ...zones];
 }
 
-async function write(
-  nextZone: string,
-): Promise<{ ok: true } | { ok: false; reference: string | null }> {
+/** Made outside the control, as `errors/newest-change.ts` asks. */
+function changeTo(zone: string, router: ReturnType<typeof useRouter>): Change<string> {
+  return {
+    message: "timezone",
+    title: "Timezone",
+    send: () => write(zone),
+    landed: () => router.refresh(),
+  };
+}
+
+async function write(nextZone: string): Promise<Answer<string>> {
   const { error } = await askAuth((client) => client.updateUser({ timezone: nextZone }));
 
   if (error) {
@@ -232,5 +216,5 @@ async function write(
     };
   }
 
-  return { ok: true };
+  return { ok: true, value: nextZone };
 }

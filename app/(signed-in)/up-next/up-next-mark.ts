@@ -14,6 +14,7 @@ import {
   type WatchSubject,
 } from "@/app/(signed-in)/library/watch-marks";
 import type { QueuedEpisode, UpNextEntry, UpNextQueue } from "@/db/access";
+import { episodeCode } from "./episode-card-line";
 import { holdOverWhile } from "./hold-over";
 
 /**
@@ -387,7 +388,7 @@ export function offerUndo(offer: ActionOffer): () => () => void {
  *  `watch-marks.ts`'s — this chooses the subject, the naming and what *Undo* presses. */
 export function markFromCard(
   marks: WatchMarks,
-  entry: Pick<UpNextEntry, "libraryEntryId" | "titleName">,
+  entry: Pick<UpNextEntry, "libraryEntryId" | "titleName" | "posterPath">,
   episode: QueuedEpisode,
 ): Promise<void> {
   const naming = namingFor(entry.titleName, episode);
@@ -398,6 +399,8 @@ export function markFromCard(
       offerUndo({
         ...naming,
         title: entry.titleName,
+        code: episodeCode(episode.seasonNo, episode.episodeNo),
+        posterPath: entry.posterPath,
         undoLabel: `Undo marking ${queuedEpisodeFullName(episode)} watched`,
         undo: () => void undoFromCard(marks, entry, episode),
         canRun: () => !marks.painting(),

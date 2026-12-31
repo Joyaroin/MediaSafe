@@ -167,6 +167,11 @@ const ACCENT_CALL_SITES: Readonly<Record<string, AccentSite>> = {
       "the primary button — issue #357's one solid main action per surface — and the face " +
       "it and Search's Add pill take under a pointer",
   },
+  "app/(signed-in)/library/action-toast-toasts.tsx": {
+    meaning: "THE_BUTTON_REGISTER",
+    tokens: 2,
+    reason: "*Undo*, the message's one main action, and its face under a pointer (#857)",
+  },
   "app/globals.css": {
     meaning: "THE_BUTTON_REGISTER",
     tokens: 2,

@@ -4,6 +4,11 @@ export interface ActionOffer {
   /** The episode, named in full — absent for a film, or for a change to the title itself.
    *  An episode is never referred to by number alone. */
   readonly episode?: string;
+  /** The episode as the screen writes it, `S2 E2` (`episodeCode`). A screen reader hears
+   *  `episode` instead. */
+  readonly code?: string;
+  /** TMDB's `poster_path`, drawn on the message. Absent or `null` where there is none. */
+  readonly posterPath?: string | null;
   readonly undoLabel?: string;
   /**
    * For a single watch, take back the newest one, including when a tick found a watch
@@ -27,6 +32,18 @@ export interface ActionOffer {
    * exception's text: the error discipline's rule for every user-facing string.
    */
   readonly message?: string;
+}
+
+/**
+ * What a message says, for every message: under the title on screen, where it has no full
+ * stop, and aloud, where the episode is named in full (#857).
+ */
+export function actionWords(offer: ActionOffer): { readonly line: string; readonly spoken: string } {
+  const said = (offer.message ?? "Watched.").replace(/\.$/, "");
+  return {
+    line: [said, offer.code].filter(Boolean).join(" · "),
+    spoken: [offer.title, offer.episode, said, "You can undo this."].filter(Boolean).join(". "),
+  };
 }
 
 export interface RaisedAction extends ActionOffer {
