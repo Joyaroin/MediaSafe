@@ -59,6 +59,8 @@ const newLink = (page: Page, control: Locator) =>
 const newLastWatched = (page: Page) => newLink(page, lastWatchedLink(page));
 const newCalendar = (page: Page) => newLink(page, calendarLink(page));
 
+const linkMark = async (link: Locator) => mark(await link.textContent());
+
 /** A press before React has taken an element over is lost. */
 const ready = (locator: Locator) =>
   expect
@@ -365,11 +367,13 @@ test("Last watched: an older off answered after a newer new link still switches 
   const off = await saves.next();
   await leaveAndBack(page);
   // The server has not had the off, so this page still shows sharing on.
+  await expect(lastWatchedLink(page)).toBeVisible();
+  const older = await linkMark(lastWatchedLink(page));
   await newLastWatched(page).click();
   const renew = await saves.next();
   const offAnswer = await off.fetch();
   await land(renew);
-  await expect(page.getByText("New link made. The old one no longer works.")).toBeVisible();
+  await expect.poll(() => linkMark(lastWatchedLink(page))).not.toBe(older);
 
   await off.fulfill({ response: offAnswer });
 
@@ -406,8 +410,6 @@ const LINKS: readonly Link[] = [
     shown: calendarLink,
   },
 ];
-
-const linkMark = async (link: Locator) => mark(await link.textContent());
 
 for (const link of LINKS) {
   test(`${link.name}: a newer link that lands takes the lost one's message away`, async ({ page }) => {
