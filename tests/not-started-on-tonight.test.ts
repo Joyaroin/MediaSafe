@@ -2,21 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import type { TitleWriteOutcome } from "@/app/(signed-in)/library/watch-action";
 import { createWatchMarks } from "@/app/(signed-in)/library/watch-marks";
-import { startWithInWords } from "@/app/(signed-in)/up-next/episode-card-line";
-import { NOT_STARTED_ON_TONIGHT } from "@/app/(signed-in)/up-next/not-started";
+import { startsOver } from "@/app/(signed-in)/up-next/remembered-rail";
 import { tonightScreen, type TonightData } from "@/app/(signed-in)/up-next/tonight-screen";
 import { markFromCard, undoFromCard } from "@/app/(signed-in)/up-next/up-next-mark";
 import type { TonightEpisode, TonightNotStartedShow } from "@/db/access";
 import { createWriteFailureStore } from "@/errors/write-failure";
 
 /**
- * Tonight's Not started group — the surface's rules (issue #551), with no DOM, as
- * `up-next-card-mark.test.ts` does for the cards: where the shows go (the pick or the
- * group), when a row leaves, and the line it reads. The rendered behaviour is
- * `tests/e2e/tonight-not-started.spec.ts`.
- *
- * #766 replaced one rule: a show not started is the pick **as soon as** nothing else is
- * being watched, where it used to wait for the next load.
+ * Tonight's shows not started — issue #551's rules as issue #767 left them, with no DOM: they
+ * stand on *Start something new* (`tests/tonight-pick.test.ts` holds its order and its 12),
+ * and when one leaves it. The rendered behaviour is `tests/e2e/tonight-not-started.spec.ts`.
  */
 
 function episodeAt(seasonNo: number, episodeNo: number, name: string): TonightEpisode {
@@ -102,23 +97,22 @@ const data = (over: Partial<TonightData>): TonightData => ({
   ...over,
 });
 
-describe("where the Not started shows go", () => {
+describe("where the shows not started go", () => {
   const five = ["a", "b", "c", "d", "e"].map((id, at) => show(id, [PILOT, SECOND], at + 1));
   const watching = show("w", [SECOND]);
 
-  it("keeps the newest three in the group while Continue watching has an entry", () => {
+  it("puts them all on the shelf while a show is being watched", () => {
     const screen = tonightScreen(data({ ongoing: [watching], notStarted: five }), harness().marks, null);
 
     expect(screen.pick).toEqual({ libraryEntryId: "w", kind: "show" });
-    expect(screen.notStartedRows).toEqual(["a", "b", "c"]);
-    expect(screen.notStartedRows).toHaveLength(NOT_STARTED_ON_TONIGHT);
+    expect(screen.startSomethingNew).toEqual(["a", "b", "c", "d", "e"]);
   });
 
-  it("picks the newest, and leaves it out of the group, when nothing is being watched", () => {
+  it("picks the newest, and leaves it off the shelf, when nothing is being watched", () => {
     const screen = tonightScreen(data({ notStarted: five }), harness().marks, null);
 
     expect(screen.pick).toEqual({ libraryEntryId: "a", kind: "show-not-started" });
-    expect(screen.notStartedRows).toEqual(["b", "c", "d"]);
+    expect(screen.startSomethingNew).toEqual(["b", "c", "d", "e"]);
   });
 
   it("picks one as soon as the last show is finished, without waiting for a load", async () => {
@@ -140,34 +134,32 @@ describe("where the Not started shows go", () => {
   });
 });
 
-describe("a Not started row's life", () => {
+/** Started from its title's page: the shelf has no tick. */
+describe("a show on the shelf that is started somewhere else", () => {
   const busy = () => {
     const entry = show("a", [PILOT, SECOND]);
     return { entry, held: data({ ongoing: [show("w", [SECOND])], notStarted: [entry] }) };
   };
 
-  it("stays through the press and its hold, and the show leads when the hold ends", async () => {
+  it("leaves the shelf for the front of Keep watching", async () => {
     const { marks, answerRecord } = harness();
     const { entry, held } = busy();
     let screen = tonightScreen(held, marks, null);
-    expect(screen.notStartedRows).toEqual(["a"]);
+    expect(screen.startSomethingNew).toEqual(["a"]);
 
     void markFromCard(marks, entry, PILOT);
     await settle();
-    screen = tonightScreen(held, marks, screen);
-    expect(screen.notStartedRows).toEqual(["a"]);
-
     answerRecord[0]({ ok: true, state: "watching", stateReadAt: 1 });
     await settle();
     marks.settle({ libraryEntryId: "a", episodeId: PILOT.episodeId });
     screen = tonightScreen(held, marks, screen);
 
-    expect(screen.notStartedRows).toEqual([]);
+    expect(screen.startSomethingNew).toEqual([]);
     expect(screen.pick).toEqual({ libraryEntryId: "a", kind: "show" });
     expect(screen.keepWatching).toEqual(["w"]);
   });
 
-  it("stays when the mark is taken back", async () => {
+  it("is back on it when the mark is taken back", async () => {
     const { marks, answerRecord } = harness();
     const { entry, held } = busy();
     let screen = tonightScreen(held, marks, null);
@@ -180,27 +172,28 @@ describe("a Not started row's life", () => {
     await settle();
     screen = tonightScreen(held, marks, screen);
 
-    expect(screen.notStartedRows).toEqual(["a"]);
+    expect(screen.startSomethingNew).toEqual(["a"]);
   });
 
-  it("stays when its run arrived empty", () => {
+  it("stands on it when its run arrived empty", () => {
     const screen = tonightScreen(
       data({ ongoing: [show("w", [SECOND])], notStarted: [show("a", [])] }),
       harness().marks,
       null,
     );
 
-    expect(screen.notStartedRows).toEqual(["a"]);
+    expect(screen.startSomethingNew).toEqual(["a"]);
   });
 });
 
-describe("the line", () => {
-  it("reads Start with the code and the episode's name, and no season count", () => {
-    expect(startWithInWords(1, 1, "Pilot")).toBe("Start with S1 E1 · Pilot");
-    expect(startWithInWords(1, 1, "Pilot")).not.toMatch(/this season|remaining/);
-  });
+/** Spec §7. Nothing on screen changes the choice until #771. */
+describe("the shelf's place and the time choice", () => {
+  const any = { choice: "any", contents: "a,b,c" };
 
-  it("reads without a name when TMDB has none", () => {
-    expect(startWithInWords(2, 1, null)).toBe("Start with S2 E1");
+  it("starts from the left only when the choice changes what is in it", () => {
+    expect(startsOver(any, { choice: "film", contents: "c" })).toBe(true);
+    expect(startsOver(any, { choice: "hour", contents: "a,b,c" })).toBe(false);
+    expect(startsOver(any, { choice: "any", contents: "a,b" })).toBe(false);
+    expect(startsOver(undefined, any)).toBe(false);
   });
 });

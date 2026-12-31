@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 
 import {
@@ -14,8 +12,9 @@ import {
   titleScrimGradient,
   TONIGHT_SCRIM,
   tonightScrimAlpha,
-  tonightScrimGradient,
   tonightScrimVars,
+  tonightShadeAlpha,
+  tonightShadeGradient,
 } from "@/app/poster-tint";
 import { hexToOklch, inSrgbGamut, oklabToHex } from "@/lib/oklab";
 
@@ -190,105 +189,45 @@ describe("text over a title's artwork keeps §10's floors (Charcoal, issue #398)
   });
 });
 
-describe("Tonight's scrim keeps §10's floors (Charcoal, issue #400)", () => {
-  /**
-   * The featured episode's text over its artwork, on the phone (everything below `xl:`) and
-   * the desktop card, composited over pure white and pure black artwork in both themes.
-   * The `ground` scrim is measured from the *Up next* label's top; every line of the block
-   * sits at or below it, so a title wrapping to two lines only moves the lines under it
-   * further into the scrim — which is what the two layouts below check, line by line.
-   */
-  const ARTWORK: Record<string, [number, number, number]> = {
-    white: [1, 1, 1],
-    black: [0, 0, 0],
-  };
-  const THEMES = [
-    { theme: "light", ground: "ground", text: "text", dim: "dim" },
-    { theme: "dark", ground: "dark-ground", text: "dark-text", dim: "dark-dim" },
-  ] as const;
-  const LAYOUTS = ["phone", "desktop"] as const;
-
-  function over(
-    top: [number, number, number],
-    alpha: number,
-    under: [number, number, number],
-  ): [number, number, number] {
-    return top.map((c, i) => alpha * c + (1 - alpha) * under[i]) as [number, number, number];
-  }
-
-  /**
-   * `--text-display` in px at the browser's default base, as `app/globals.css` declares it:
-   * the phone's in `@theme`, then the one under `xl:`.
-   */
-  function displaySizes(): Record<(typeof LAYOUTS)[number], number> {
-    const declared = [
-      ...readFileSync("app/globals.css", "utf8").matchAll(/--text-display:\s*([\d.]+)rem;/g),
-    ].map((match) => Number(match[1]) * 16);
-    expect(declared, "one Display size per layout").toHaveLength(2);
-    return { phone: declared[0], desktop: declared[1] };
-  }
-
-  /**
-   * Where each line of the text block starts, in px from the label's top, for a title of
-   * one line and of two — the Display size's line box (at `1`), the block's own gaps, and
-   * `kind` for which floor applies. The label is small text at the very top; the title is
-   * large; the episode line and the count are small, under the title.
-   */
-  function linesOf(layout: (typeof LAYOUTS)[number], titleLines: 1 | 2) {
-    const display = displaySizes()[layout];
-    const title = 16 + 6;
-    const episode = title + display * titleLines + 8;
-    return [
-      { name: "the Up next label", at: 0, kind: "small" },
-      { name: "the title", at: title, kind: "large" },
-      { name: "the episode line and count", at: episode, kind: "small" },
-    ] as const;
-  }
-
-  const cases = LAYOUTS.flatMap((layout) =>
-    THEMES.flatMap((t) =>
-      Object.entries(ARTWORK).flatMap(([artwork, rgb]) =>
-        ([1, 2] as const).map((titleLines) => ({ layout, ...t, artwork, rgb, titleLines })),
-      ),
-    ),
-  );
-
-  it.each(cases)(
-    "$layout, $theme, over $artwork artwork, a $titleLines-line title: every line clears its floor",
-    (c) => {
-      const ground = resolvedSrgb(c.ground);
-      for (const line of linesOf(c.layout, c.titleLines)) {
-        const backdrop = over(ground, tonightScrimAlpha(line.at, c.layout), c.rgb);
-        const floor = line.kind === "large" ? 3 : 4.5;
-        expect(wcagContrast(resolvedSrgb(c.text), backdrop), `${line.name}, text`).toBeGreaterThanOrEqual(floor);
-        if (line.kind === "small") {
-          expect(wcagContrast(resolvedSrgb(c.dim), backdrop), `${line.name}, dim`).toBeGreaterThanOrEqual(floor);
-        }
-      }
-    },
-  );
-
-  it.each(LAYOUTS)("%s: the ground scrim is 90%% at the label and only rises below it", (layout) => {
-    expect(tonightScrimAlpha(0, layout)).toBeCloseTo(0.9, 10);
+describe("the pick's shade is painted as it is tested (#768)", () => {
+  /* The floors over white and black pictures are `tests/contrast.test.ts`'s, which CI runs. */
+  it("below lg: rises only downward, from 90% at the label to solid", () => {
+    const { atLabel, fadeAbove, solidBelow } = TONIGHT_SCRIM.below;
+    expect(tonightScrimAlpha(0)).toBeCloseTo(atLabel, 10);
     let previous = 0;
-    for (let offset = -300; offset <= 400; offset += 1) {
-      const alpha = tonightScrimAlpha(offset, layout);
+    for (let offset = -100; offset <= 200; offset += 1) {
+      const alpha = tonightScrimAlpha(offset);
       expect(alpha).toBeGreaterThanOrEqual(previous);
       previous = alpha;
     }
-    expect(tonightScrimAlpha(TONIGHT_SCRIM.ground[layout].solidBelow, layout)).toBe(1);
-    expect(tonightScrimAlpha(-TONIGHT_SCRIM.ground[layout].fadeAbove, layout)).toBe(0);
+    expect(tonightScrimAlpha(solidBelow)).toBe(1);
+    expect(tonightScrimAlpha(-fadeAbove)).toBe(0);
   });
 
-  it("paints the measures it is tested with, for both layouts", () => {
+  it("below lg: paints those measures", () => {
     const vars = tonightScrimVars() as Record<string, string>;
-    for (const layout of LAYOUTS) {
-      const { fadeAbove, solidBelow } = TONIGHT_SCRIM.ground[layout];
-      expect(vars[`--tonight-fade-${layout}`]).toBe(`${fadeAbove}px`);
-      expect(vars[`--tonight-solid-${layout}`]).toBe(`${fadeAbove + solidBelow}px`);
-    }
-    expect(tonightScrimGradient()).toContain("var(--color-ground) 90%, transparent) var(--tonight-fade)");
-    expect(tonightScrimGradient()).toContain("var(--color-ground) var(--tonight-solid)");
+    expect(vars["--tonight-fade"]).toBe("60px");
+    expect(vars["--tonight-scrim"]).toContain(
+      "var(--color-ground) 90%, transparent) var(--tonight-fade), var(--color-ground) 170px)",
+    );
+  });
+
+  it("from lg: is clear at the right edge and above 330px, away from the left", () => {
+    expect(tonightShadeAlpha(1, 330)).toBe(0);
+    expect(tonightShadeAlpha(1, 0)).toBeCloseTo(0.78, 10);
+    expect(tonightShadeAlpha(0, 330)).toBeCloseTo(0.86, 10);
+    expect(tonightShadeAlpha(0.6, 330)).toBeCloseTo(0.52, 10);
+    /* The two together, as two layers of one colour composite. */
+    expect(tonightShadeAlpha(0.6, 150)).toBeCloseTo(1 - (1 - 0.52) * (1 - 0.55), 10);
+  });
+
+  it("from lg: paints the stops it is computed from", () => {
+    const layers = tonightShadeGradient();
+    const ground = (percent: number) =>
+      `color-mix(in oklab, var(--color-ground) ${percent}%, transparent)`;
+    expect(layers).toBe(
+      `linear-gradient(to right, ${ground(86)} 0%, ${ground(52)} 60%, ${ground(0)} 100%), ` +
+        `linear-gradient(to top, ${ground(78)} 0px, ${ground(55)} 150px, ${ground(35)} 230px, ${ground(0)} 330px)`,
+    );
   });
 });
-

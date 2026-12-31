@@ -150,7 +150,9 @@ describe("Up next — a region boundary, not a whole surface", () => {
     for (const drawn of ["<LoadingChoice />", "<LoadingCard />", "<LoadingRows />", "<LoadingDates />"]) {
       expect(source).toContain(drawn);
     }
-    expect(part("card")).toContain("min-h-[344px]");
+    /* The card's place and size are one string, which the loading card and the card both
+       wear (#768); `tests/e2e/tonight-card.spec.ts` measures what it makes. */
+    expect(part("card")).toContain("${PICK_CARD_SHAPE}");
     expect(part("rows")).toContain("ROW_LIST");
     expect(part("rows")).toContain("className={ROW}");
   });
@@ -190,6 +192,12 @@ describe("Coming up — its own heading, and rows in the shape they become", () 
   it("waits as one list of rows, each with a poster", () => {
     expect(markup.match(/<ul\b/g)).toHaveLength(1);
     expect(markup.match(/<li\b/g)).toHaveLength(6);
-    expect(markup.match(/aspect-\[2\/3\]/g)).toHaveLength(6);
+    expect(/<ul\b.*<\/ul>/.exec(markup)![0].match(/aspect-\[2\/3\]/g)).toHaveLength(6);
+  });
+
+  /** The 7 days' place, above the list and outside its `Reading`. */
+  it("waits with the 7 days' frames above the list", () => {
+    expect(markup.match(/data-week-day/g)).toHaveLength(7);
+    expect(markup.indexOf("data-week-day")).toBeLessThan(markup.indexOf('role="status"'));
   });
 });

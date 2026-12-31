@@ -1,9 +1,10 @@
 import { cachedUpcomingEpisodes, cachedUpcomingFilms } from "@/cache/tags";
 import { requireTimezone, requireUserId } from "@/lib/session";
-import { readerDay } from "../up-next/upcoming-grouping";
+import { readerDay, timelineRows } from "../up-next/upcoming-grouping";
 import { UpcomingSurface } from "../up-next/upcoming-surface";
 import { NavTransition } from "../nav-transition";
 import { ComingUpHeading } from "./coming-up-heading";
+import { WeekDays } from "./week-days";
 
 /**
  * Coming up — a destination of its own since Charcoal slice 5 (issue #399). Until then it
@@ -35,15 +36,18 @@ export default async function ComingUpPage() {
    */
   const today = readerDay(zone, new Date());
 
+  /** Asked for once, so the 7 days count exactly what the list draws. */
+  const rows = timelineRows(episodes, films, today, "each-day");
+
   return (
     <NavTransition>
       <main className="flex w-full flex-1 flex-col">
         <ComingUpHeading />
         {/* The calendar buttons go here (#777). */}
-        {/* The next 7 days go here (#775). */}
+        <WeekDays rows={rows} today={today} />
 
         <div className="w-full lg:max-w-6xl">
-          <UpcomingSurface episodes={episodes} films={films} today={today} />
+          <UpcomingSurface rows={rows} />
         </div>
       </main>
     </NavTransition>

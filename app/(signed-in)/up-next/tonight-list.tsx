@@ -2,7 +2,12 @@
 
 import { AnimatePresence } from "motion/react";
 
-import { isEpisodeEntry, isPendingEntry, type UpNextRailEntry } from "@/db/access";
+import {
+  isEpisodeEntry,
+  isPendingEntry,
+  type TonightShow,
+  type UpNextPendingEntry,
+} from "@/db/access";
 import { ROW_LIST } from "./up-next-card-styles";
 import { UpNextEpisodeRow, UpNextPendingRow } from "./up-next-episode-row";
 import { useSectionOpen } from "./use-section-open";
@@ -17,7 +22,7 @@ import { useSectionOpen } from "./use-section-open";
  * out of the flow where it stands and fades while the rows below take its place by their
  * own layout animation, on `smooth` — the row closing, without animating a height.
  */
-export function TonightList({ entries }: { entries: readonly UpNextRailEntry[] }) {
+export function TonightList({ entries }: { entries: readonly (TonightShow | UpNextPendingEntry)[] }) {
   const pending = entries.filter(isPendingEntry);
   const episodes = entries.filter(isEpisodeEntry);
   /* Its episode rows only: they alone close through `AnimatePresence`, and an arriving row goes at
@@ -43,6 +48,7 @@ export function TonightList({ entries }: { entries: readonly UpNextRailEntry[] }
               key={entry.libraryEntryId}
               entry={entry}
               aboveFold={pending.length + index < FIRST_PAINT}
+              service
             />
           ))}
         </AnimatePresence>

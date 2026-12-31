@@ -679,7 +679,8 @@ describe("the press answers the gesture the product is built around", () => {
     const source = codeOf(EPISODE_ROW);
 
     // The row element is not itself pressable. Its classes are `ROW`, shared with the
-    // film rows (`up-next-card-styles.ts`), and the hold adds a wash and nothing else.
+    // loading screen's rows (`up-next-card-styles.ts`), and the hold adds a wash and
+    // nothing else.
     const row = codeOf("app/(signed-in)/up-next/up-next-card-styles.ts").match(
       /export const ROW =\s*"([^"]*)"/,
     );
@@ -687,7 +688,7 @@ describe("the press answers the gesture the product is built around", () => {
     expect(row![1]).not.toMatch(/(^|\s)pressable(\s|$)/);
     expect(source).toContain("className={`${held ? `${ROW} watch-hold` : ROW} ${SWIPEABLE}`}");
     // `SWIPEABLE` is swipe to mark's (#408) and adds no press either.
-    expect(source).toMatch(/export const SWIPEABLE = "(?![^"]*\bpressable\b)[^"]*"/);
+    expect(source).toMatch(/const SWIPEABLE = "(?![^"]*\bpressable\b)[^"]*"/);
 
     // And the control slot is rendered after the pressable link closes, so the check is a
     // sibling of it rather than a descendant.
@@ -915,15 +916,16 @@ type Register = "surface" | "control" | "recording";
 const PRESS_CALL_SITES: Readonly<Record<string, readonly Register[]>> = {
   // Surfaces — cards, cells, rows and tiles. They keep the default and say nothing, and a
   // large tile staying quiet is what keeps a grid of them from reading as a trampoline.
+  /* One of Coming up's 7 days, a cell. */
+  "app/(signed-in)/coming-up/week-days.tsx": ["surface"],
   "app/(signed-in)/library/library-entry-cell.tsx": ["surface"],
   /* A custom list's icon view (`list-icon-grid.tsx`). A poster with a name under it is the
      same surface the library grid and the Up next groups draw, at the same register. */
   "app/(signed-in)/lists/[listId]/list-icon-grid.tsx": ["surface"],
   /* A list's card on Lists — the whole card is the link since Charcoal (#402), a surface. */
   "app/(signed-in)/lists/list-row.tsx": ["surface"],
-  "app/(signed-in)/up-next/film-row.tsx": ["surface"],
-  /* The Not started row, in a file of its own since #766. */
-  "app/(signed-in)/up-next/tonight-not-started-row.tsx": ["surface"],
+  /* A poster on *Start something new* (#767): a tile. */
+  "app/(signed-in)/up-next/tonight-shelf.tsx": ["surface"],
   /* The Up next row, which replaced the rail's tile. **Two surface sites in one file**,
      which is new and is not a second register: an episode row and a pending row are the
      same surface at two states of the same title, and they are two elements because one
@@ -1057,8 +1059,7 @@ describe("every pressable call site declares a register or is deliberately left 
       "app/(signed-in)/search/catalogue-result.tsx",
       "app/(signed-in)/search/search-surface.tsx",
       "app/(signed-in)/search/where-up-to.tsx",
-      "app/(signed-in)/up-next/film-row.tsx",
-      "app/(signed-in)/up-next/tonight-not-started-row.tsx",
+      "app/(signed-in)/up-next/tonight-shelf.tsx",
       "app/(signed-in)/up-next/up-next-card.tsx",
       "app/(signed-in)/up-next/up-next-episode-row.tsx",
       "app/tab-bar.tsx",

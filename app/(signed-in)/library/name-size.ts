@@ -229,3 +229,10 @@ export const TITLE_NAME_SIZES: NameSizes = {
 export function titleNameSize(name: string): string {
   return nameSize(name, TITLE_NAME_SIZES);
 }
+
+/** The sizes of a name on Tonight's pick card (spec #722 §3): below `lg:` and from there.
+ *  A name over 22 characters has a smaller largest size. */
+export const PICK_NAME_SIZES: { readonly below: NameSizes; readonly wide: NameSizes } = {
+  below: { largest: "2.75rem", smallest: "1.625rem", longFrom: 23, longLargest: "1.85rem" },
+  wide: { largest: "4rem", smallest: "2.25rem", longFrom: 23, longLargest: "2.75rem" },
+};

@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * The phone's two rails — issue #250, replacing `tests/phone-groups-scroll.test.ts`, whose
+ * Tonight's lists and shelf, first written for the phone's two rails — issue #250, replacing `tests/phone-groups-scroll.test.ts`, whose
  * five vertical groups this ticket deleted.
  *
  * Everything here is a property that would fail **silently** rather than on sight, which is
@@ -56,7 +56,7 @@ const SURFACE = `${UP_NEXT}/up-next-rails.tsx`;
 const EPISODE_RAIL = `${UP_NEXT}/tonight-surface.tsx`;
 const LIST = `${UP_NEXT}/tonight-list.tsx`;
 const FEATURED = `${UP_NEXT}/tonight-featured.tsx`;
-const FILM_RAIL = `${UP_NEXT}/film-row.tsx`;
+const SHELF = `${UP_NEXT}/tonight-shelf.tsx`;
 const NOTHING = `${UP_NEXT}/up-next-nothing.tsx`;
 /** The Up next row. */
 const TILE = `${UP_NEXT}/up-next-episode-row.tsx`;
@@ -103,57 +103,43 @@ describe("the Up next row draws a poster and not a still", () => {
     // `ROW_POSTER_WIDTH`/`POSTER` rather than left beside the new box under a stale name.
     expect(code).not.toMatch(/\bSTILL\b/);
     expect(code).not.toMatch(/\bROW_STILL_WIDTH\b/);
-    // The row's poster box (`up-next-card-styles.ts`), shared with the film rows: the
-    // handoff's `36` by `54` at `--radius-1` (Charcoal, issue #400).
+    // The row's poster box (`up-next-card-styles.ts`): `48px` wide at `--radius-1`
+    // (spec #722 §6, issue #769, which replaces #400's `36px`).
     expect(code).toMatch(/className=\{ROW_POSTER\}/);
     expect(sourceAt(`${UP_NEXT}/up-next-card-styles.ts`)).toMatch(
-      /export const ROW_POSTER = "w-9 shrink-0 \[--poster-radius:var\(--radius-1\)\]";/,
+      /export const ROW_POSTER = "w-\[48px\] shrink-0 \[--poster-radius:var\(--radius-1\)\]";/,
     );
   });
 });
 
 /**
- * **Issue #321 — the meta line drops the air date and the runtime.** Same device as the
- * still's own describe block above, and for the identical reason: `up-next-episode-row.tsx`
- * cannot be rendered under Vitest, so this reads what the rendered markup would carry off
- * the source.
- *
- * `episode-card-line.ts`'s own suite (`tests/up-next-episode-card-line.test.ts`) proves the
- * two surviving strings are correct; this proves the row still calls them and calls nothing
- * else — the row's half of *removing two fields must not leave a gap*.
+ * **Issue #321 dropped the air date and the runtime from the row; #769 brings the length
+ * back** (spec #722 §6). The air date stays off. Same device as the describe block above:
+ * `up-next-episode-row.tsx` cannot be rendered under Vitest, so this reads what the rendered
+ * markup would carry off the source. What the line says is `rowLine`'s, whose own suite is
+ * `tests/up-next-episode-card-line.test.ts`.
  */
-describe("the Up next row's meta line carries no air date and no runtime", () => {
+describe("the Up next row's line says the episode and its length, and no air date", () => {
   const code = codeOf(sourceAt(TILE));
 
-  it("reads the episode code, the season count, and nothing else, from episode-card-line", () => {
+  it("takes the line from episode-card-line", () => {
     expect(code).toMatch(
-      /import \{ episodeCode, seasonCountInWords \} from "\.\/episode-card-line"/,
+      /import \{ episodeCode, rowLine, seasonCountInWords \} from "\.\/episode-card-line"/,
     );
+    expect(code).toMatch(/rowLine\(code, episodeName, runtimeMins\)/);
     expect(code).not.toMatch(/\bepisodeMetaLine\b/);
     expect(code).not.toMatch(/\bairDateInWords\b/);
   });
 
-  it("never reads an air date or a runtime off the entry or the queue", () => {
+  it("never reads an air date off the entry or the queue", () => {
     expect(code).not.toMatch(/\bairDate\b/);
-    expect(code).not.toMatch(/\bruntimeMins\b/);
   });
 
-  it("still names the episode as real text beside the code, never the code alone", () => {
-    // Charcoal (issue #400) sets the code and the episode's name on one Meta line, the
-    // handoff's *S1 E2 · Hands*. The name is still real text, and the code stands alone
-    // only where TMDB has not named the episode.
-    expect(code).toMatch(/\{episodeName === null \? code : `\$\{code\} · \$\{episodeName\}`\}/);
-  });
-
-  it("keeps the season count on the tabular-figures hook", () => {
-    expect(code).toMatch(/data-numeric>\s*\{seasonCountInWords\(progress\)\}/);
-  });
-
-  /** Issue #551: a Not started row says where the show starts, and carries no count. */
-  it("gives a Not started row its own line and no season count", () => {
-    const row = codeOf(sourceAt(`${UP_NEXT}/tonight-not-started-row.tsx`));
-    expect(row).toMatch(/startWithInWords\(entry\.seasonNo, entry\.episodeNo, episodeName\)/);
-    expect(row).not.toMatch(/seasonCountInWords/);
+  it("draws the season's bar and count from the row's one reading", () => {
+    expect(code).toMatch(/<RowSeasonBar progress=\{progress\} \/>/);
+    const bar = codeOf(sourceAt(`${UP_NEXT}/row-season-bar.tsx`));
+    expect(bar).toMatch(/data-numeric[^>]*>\s*\{progress\.watched\} of \{progress\.released\}/);
+    expect(bar).toMatch(/fillTransform\(progress\)/);
   });
 
   /** Issue #538: Tonight's rows count the season; "+N remaining" is Coming up's alone. */
@@ -185,10 +171,10 @@ describe("the lists are made from the read's two orderings", () => {
     expect(list.indexOf("<UpNextPendingRow")).toBeLessThan(list.indexOf("<UpNextEpisodeRow"));
   });
 
-  it("orders Keep watching, Been a while, the films and Not started", () => {
+  it("orders Keep watching, Been a while and the shelf", () => {
     const surface = sourceAt(EPISODE_RAIL);
-    const at = ["<TonightList", "<TonightBeenAWhile", "<TonightFilmRows", "<TonightNotStarted"].map(
-      (tag) => surface.indexOf(tag),
+    const at = ["<TonightList", "<TonightBeenAWhile", "<TonightShelf"].map((tag) =>
+      surface.indexOf(tag),
     );
     expect(at.every((one) => one > -1)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -219,8 +205,8 @@ describe("the lists are made from the read's two orderings", () => {
 
 
 
-describe("the film rows", () => {
-  const source = sourceAt(FILM_RAIL);
+describe("the films on the shelf", () => {
+  const source = sourceAt(SHELF);
 
   /** Both predicates live in the read, and both are predicates rather than slices. */
   it("is the entries standing at Watchlist whose title is a film", () => {
@@ -234,21 +220,14 @@ describe("the film rows", () => {
   it("navigates to the title rather than opening anything over the screen", () => {
     // `PosterLink` goes to `/titles/{libraryEntryId}` (`poster-link.tsx`). `\s+` rather
     // than one space: the attributes are wrapped, and the destination is what matters.
-    expect(source).toMatch(
-      /<PosterLink\s+(?:ref=\{link\}\s+)?libraryEntryId=\{film\.libraryEntryId\}/,
-    );
+    expect(source).toMatch(/<PosterLink\s+libraryEntryId=\{title\.libraryEntryId\}/);
   });
 
-  /**
-   * **One tap, like an episode.** A watchlist film can be logged from Up next without
-   * opening it first — through the same `useWatchMark` path the film's own page uses, so
-   * the optimism, rollback and Undo toast are the ones that already exist, not a second
-   * marking path.
-   */
-  it("marks a film watched through the shared watch mark", () => {
-    expect(source).toMatch(/useFilmMark\(film\)/);
+  /** A film's mark is the pick's card's alone (#767): the shelf has no tick. */
+  it("has no mark of its own, and the card's is the shared watch mark", () => {
+    expect(source).not.toMatch(/useFilmMark|useWatchMark|<button/);
+    expect(sourceAt(`${UP_NEXT}/tonight-featured.tsx`)).toMatch(/useFilmMark\(film\)/);
     expect(sourceAt(`${UP_NEXT}/film-mark.ts`)).toMatch(/useWatchMark\(/);
-    expect(source).toMatch(/aria-label=\{`Mark \$\{film\.titleName\} watched`\}/);
   });
 });
 
@@ -256,9 +235,10 @@ describe("empty and failed are never the same thing", () => {
   it("renders an empty list as absent, with no heading over nothing", () => {
     // Pending titles are rows of Keep watching like any other (#272). A list is drawn while
     // it has rows, or its last one is still closing (`use-section-open.ts`).
-    for (const list of ["tonight-been-a-while", "tonight-not-started", "film-row"]) {
-      expect(sourceAt(`${UP_NEXT}/${list}.tsx`)).toMatch(/if \(!section\.open\) return null;/);
-    }
+    expect(sourceAt(`${UP_NEXT}/tonight-been-a-while.tsx`)).toMatch(
+      /if \(!section\.open\) return null;/,
+    );
+    expect(sourceAt(SHELF)).toMatch(/if \(titles\.length === 0\) return null;/);
     // Only its episode rows say when they have closed, so the section waits for those alone.
     const list = sourceAt(LIST);
     expect(list).toMatch(/useSectionOpen\(episodes\.length\)/);
@@ -308,7 +288,7 @@ describe("empty and failed are never the same thing", () => {
       EPISODE_RAIL,
       LIST,
       FEATURED,
-      FILM_RAIL,
+      SHELF,
       `${UP_NEXT}/tonight-coming-up.tsx`,
       `${UP_NEXT}/tonight-been-a-while.tsx`,
       `${UP_NEXT}/tonight-screen.ts`,

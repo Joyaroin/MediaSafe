@@ -1,96 +1,90 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ComponentProps } from "react";
 
+import { RailTrack } from "@/app/rail-track";
 import {
   keepRailOffset,
   onUpNextRestart,
   rememberedRailOffset,
 } from "@/app/restoration-memory";
 
+/** The time choice a track was last drawn under, and what it held. */
+interface Drawn {
+  readonly choice: string;
+  readonly contents: string;
+}
+
+/** A track starts from the left when the time choice has changed what is in it (spec #722 §7). */
+export function startsOver(before: Drawn | undefined, now: Drawn): boolean {
+  return before !== undefined && before.choice !== now.choice && before.contents !== now.contents;
+}
+
+/** By rail. Outside the component: the choice may change while the track isn't drawn. */
+const lastDrawn = new Map<string, Drawn>();
+
 /**
- * The phone rail's track, and the whole of what a rail has to do to come back to where the
- * reader left it — issue #276's *returning to Up next from a title page restores each
- * rail's horizontal scroll offset*.
+ * A sideways track that comes back to where the reader left it (issue #276), and keeps what
+ * the keyboard has reached on screen (`app/rail-track.tsx`). Tonight's shelf is drawn with it.
  *
- * ── The binding is here; the rules are in `app/restoration.ts` ───────────────────────
+ * This file owns an element, a scroll event and a `scrollLeft`. Which offset a rail comes back
+ * to is decided by `app/restoration.ts`, and asserted in `tests/restoration.test.ts`.
  *
- * This file owns an element, a scroll event and a `scrollLeft`. Which offset a rail comes
- * back to, what a rail nobody has scrolled is worth, and how one rail's offset is recorded
- * without disturbing the other four are decided by the pure module and asserted in
- * `tests/restoration.test.ts` with no DOM at all. It is the same split `use-claimed-drag.ts`
- * and `app/gesture-rules.ts` already make one surface over, for the reason that module
- * gives: a rule that only exists inside a scroll handler in a browser is a rule nothing can
- * assert.
+ * ── Restored in an effect ────────────────────────────────────────────────────────────
  *
- * ── The label is the key ─────────────────────────────────────────────────────────────
- *
- * Five rails across two devices — *Ongoing*, *Coming back* and *Old friends* on the
- * desktop, *Next episodes* and *Films to watch* on the phone — and the label is already
- * what tells them apart. An index would hand one rail's place to another the first time a
- * rail above it was empty and absent, which is a state all five have.
- *
- * ── One client component on an otherwise server-rendered rail ────────────────────────
- *
- * `up-next-phone-rail.tsx`'s `RailSection` is a Server Component and stays one: the cards
- * are handed down as already-rendered children, so nothing but this `<ol>` and its two
- * lines of bookkeeping cross into the bundle. The desktop rail (`up-next-rail.tsx`) is a
- * client component already, for its arrows, and does the same two things against the track
- * it has to keep a ref to anyway — four lines rather than a shared hook, because a hook
- * that minted the ref would take the arrows' own measurements off an element
- * `react-hooks/exhaustive-deps` could no longer see was stable.
- *
- * ── Restored in an effect, and once ──────────────────────────────────────────────────
- *
- * Every card on both devices is a fixed width, so the track's `scrollWidth` is right on the
- * first paint and does not wait for a poster. The effect writes `0` over `0` for a reader
- * who has not been here, which is the position the track is already in — so a first visit
- * is untouched, and so is the server's render of it.
+ * What it holds is of a fixed width, so the track's `scrollWidth` is right on the first paint
+ * and does not wait for a poster. The effect writes `0` over `0` for a reader who has not
+ * been here, which is the position the track is already in.
  */
 export function RememberedTrack({
   rail,
-  className,
+  choice,
+  contents,
   children,
+  ...track
 }: {
-  /** The rail's own label, which is what its offset is remembered under. */
+  /** What its offset is remembered under. */
   rail: string;
-  className: string;
-  children: React.ReactNode;
-}) {
-  const track = useRef<HTMLOListElement | null>(null);
+  /** The time choice what it holds was chosen under. */
+  choice: string;
+  /** What it holds, as one string. */
+  contents: string;
+} & Omit<ComponentProps<"ol">, "ref" | "onScroll" | "onFocus">) {
+  const element = useRef<HTMLOListElement | null>(null);
 
   useEffect(() => {
-    const element = track.current;
-    if (element === null) return;
-    element.scrollLeft = rememberedRailOffset(rail);
+    if (element.current !== null) element.current.scrollLeft = rememberedRailOffset(rail);
   }, [rail]);
 
+  /* After the restore above, so on a new mount this has the last word. */
+  useEffect(() => {
+    const now = { choice, contents };
+    const before = lastDrawn.get(rail);
+    lastDrawn.set(rail, now);
+    if (!startsOver(before, now)) return;
+    keepRailOffset(rail, 0);
+    if (element.current !== null) element.current.scrollLeft = 0;
+  }, [rail, choice, contents]);
+
   /**
-   * **A re-press of the Up next tab, issue #323.** `startUpNextOver()` has already cleared
-   * the memory by the time this fires, so `rememberedRailOffset(rail)` reads `0` — the same
-   * call the mount effect above makes, reused rather than hand-written as a second
-   * `element.scrollLeft = 0`, which is exactly the kind of copy that drifts from the rule
-   * it was copied from the day the rule changes.
+   * **A re-press of the Tonight tab, issue #323.** `startUpNextOver()` has already cleared
+   * the memory by the time this fires, so `rememberedRailOffset(rail)` reads `0`.
    */
   useEffect(
     () =>
       onUpNextRestart(() => {
-        const element = track.current;
-        if (element === null) return;
-        element.scrollLeft = rememberedRailOffset(rail);
+        if (element.current !== null) element.current.scrollLeft = rememberedRailOffset(rail);
       }),
     [rail],
   );
 
   function recordScroll() {
-    const element = track.current;
-    if (element === null) return;
-    keepRailOffset(rail, element.scrollLeft);
+    if (element.current !== null) keepRailOffset(rail, element.current.scrollLeft);
   }
 
   return (
-    <ol ref={track} onScroll={recordScroll} className={className}>
+    <RailTrack {...track} ref={element} onScroll={recordScroll}>
       {children}
-    </ol>
+    </RailTrack>
   );
 }

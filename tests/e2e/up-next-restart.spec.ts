@@ -4,12 +4,12 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import { seedFixtureSession } from "./support/fixture-session";
-import { seedWatchingShow } from "./support/fixture-library";
+import { seedUnwatchedTitle, seedWatchingShow } from "./support/fixture-library";
 import { toStorageState } from "./support/storage-state";
 
 /**
  * Issue #323's browser property: **pressing Tonight while already on Tonight** returns the
- * scroll position to the top.
+ * scroll position to the top, and *Start something new* to its left end (#767).
  *
  * ── Its own fixture account, not the shared one ───────────────────────────────────────
  *
@@ -34,6 +34,10 @@ test.beforeAll(async () => {
   // push Tonight past a 400px viewport.
   for (let i = 0; i < 6; i += 1) {
     await seedWatchingShow(userId);
+  }
+  // More posters than the shelf shows at once, so it has somewhere to scroll.
+  for (let i = 0; i < 8; i += 1) {
+    await seedUnwatchedTitle(userId, "film");
   }
 
   const authDir = path.join(__dirname, ".auth");
@@ -68,4 +72,23 @@ test("pressing Tonight while already on Tonight returns to the top", async ({ pa
 
   await expect(page).toHaveURL(/\/up-next$/);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test("pressing Tonight while already on Tonight returns the shelf to its left end", async ({
+  page,
+}) => {
+  await page.goto("/up-next");
+  const shelf = page.getByRole("region", { name: "Start something new" });
+  const track = shelf.locator("ol");
+  const offset = () => track.evaluate((element) => element.scrollLeft);
+  await expect(shelf.getByRole("listitem")).toHaveCount(8);
+  await page.waitForLoadState("networkidle");
+
+  await track.evaluate((element) => element.scrollTo({ left: 280, behavior: "instant" }));
+  // Proven scrolled before proving reset.
+  await expect.poll(offset).toBeGreaterThan(0);
+
+  await tonightTabBarLink(page).click();
+
+  await expect.poll(offset).toBe(0);
 });

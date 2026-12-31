@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   longestWordEm,
   nameSize,
+  PICK_NAME_SIZES,
   TITLE_NAME_SIZES,
   titleNameSize,
 } from "@/app/(signed-in)/library/name-size";
@@ -240,6 +241,16 @@ describe("a name's size from the sizes it is given", () => {
     { where: "below lg:", smallest: 1.625, largest: 2.75, longLargest: 1.85 },
     { where: "from lg:", smallest: 2.25, largest: 4, longLargest: 2.75 },
   ];
+
+  it("has the card's sizes in the card's own list", () => {
+    const [below, wide] = CARD.map(({ smallest, largest, longLargest }) => ({
+      largest: `${largest}rem`,
+      smallest: `${smallest}rem`,
+      longFrom: 23,
+      longLargest: `${longLargest}rem`,
+    }));
+    expect(PICK_NAME_SIZES).toEqual({ below, wide });
+  });
 
   it.each(CARD)(
     "is the largest the longest word fits between the card's sizes, $where",

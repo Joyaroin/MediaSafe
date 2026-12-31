@@ -5,11 +5,12 @@ import type { QueuedEpisode } from "@/db/access";
 import {
   episodeCode,
   remainingInWords,
+  rowLine,
   seasonCountInWords,
 } from "@/app/(signed-in)/up-next/episode-card-line";
 
 /**
- * The two strings an episode card prints — issue #250, narrowed by #321.
+ * The strings Tonight's and Coming up's rows print — issue #250.
  *
  * They are a module rather than expressions inside the card precisely so this suite can
  * exist: `vitest.config.mts` runs in `node` with no DOM, which is the same split
@@ -37,6 +38,44 @@ describe("remainingInWords", () => {
   /** Withheld at zero: with aired-only counting, zero is *this is the last one out*. */
   it("goes absent at zero", () => {
     expect(remainingInWords(0)).toBeNull();
+  });
+});
+
+/**
+ * A Tonight row's line, spec #722 §6 (issue #769). The length is apart from the rest so that
+ * the row can cut the one and never the other. Every part may be missing, and no dot may
+ * stand with nothing on one side of it: the sweep is all eight.
+ */
+describe("rowLine", () => {
+  const CODE = "S2 E2";
+  const NAME = "Pasta";
+
+  it.each([
+    [CODE, NAME, 31, "S2 E2 · Pasta", " · 31 min"],
+    [CODE, NAME, null, "S2 E2 · Pasta", null],
+    [CODE, null, 31, "S2 E2", " · 31 min"],
+    [CODE, null, null, "S2 E2", null],
+    [null, NAME, 31, "Pasta", " · 31 min"],
+    [null, NAME, null, "Pasta", null],
+    [null, null, 31, "", "31 min"],
+    [null, null, null, "", null],
+  ])("of %s, %s and %s reads %j then %j", (code, name, mins, episode, length) => {
+    expect(rowLine(code, name, mins)).toEqual({ episode, length });
+  });
+
+  it.each(["", "   ", "\n\t"])("takes the name %j for no name", (name) => {
+    expect(rowLine(CODE, name, 31)).toEqual({ episode: CODE, length: " · 31 min" });
+  });
+
+  it("takes a length of 0 for none", () => {
+    expect(rowLine(CODE, NAME, 0)).toEqual({ episode: "S2 E2 · Pasta", length: null });
+  });
+
+  it("leaves a name of marks alone as it is written", () => {
+    expect(rowLine(CODE, "**** <>", 72)).toEqual({
+      episode: "S2 E2 · **** <>",
+      length: " · 1 h 12 min",
+    });
   });
 });
 

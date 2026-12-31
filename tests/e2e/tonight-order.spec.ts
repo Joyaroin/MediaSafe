@@ -121,25 +121,25 @@ for (const [name, size, library, headings] of [
     "every part",
     { width: 1280, height: 900 },
     { watching: Array<number>(14).fill(4), films: 2, notStarted: 2, coming: true },
-    ["Keep watching", "Been a while 2", "Films to watch", "Not started", "Coming up"],
+    ["Keep watching", "Been a while 2", "Start something new", "Coming up"],
   ],
   [
     "no Keep watching but the pick",
     { width: 390, height: 844 },
     { watching: [4], films: 1, notStarted: 1 },
-    ["Films to watch", "Not started"],
+    ["Start something new"],
   ],
   [
     "no Been a while and no films",
     { width: 390, height: 844 },
     { watching: [4, 4], notStarted: 1 },
-    ["Keep watching", "Not started"],
+    ["Keep watching", "Start something new"],
   ],
   [
     "films only",
     { width: 390, height: 844 },
     { films: 2 },
-    ["Films to watch"],
+    ["Start something new"],
   ],
 ] as const) {
   test(`with ${name}, the parts come in order and the pick is listed nowhere else`, async ({

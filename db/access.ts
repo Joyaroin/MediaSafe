@@ -3588,8 +3588,8 @@ export interface UpNextEntry {
    *
    * **Empty is a fact and not a gap**: a card with nothing to mark, which stays and offers
    * no control. `UpNextQueue` says when one arrives. `stillOnRail` (`up-next-mark.ts`) keeps
-   * it, and `up-next-episode-row.tsx`, `tonight-not-started-row.tsx` and
-   * `tonight-featured.tsx` draw it without the control.
+   * it, and `up-next-episode-row.tsx` and `tonight-featured.tsx` draw it without the
+   * control.
    */
   readonly queue: UpNextQueue;
 }
@@ -4585,7 +4585,7 @@ function startingEpisodeId(titleId: PgColumn): SQL<string> {
 }
 
 /**
- * Tonight's **Not started** group — issue #540: up to `limit` shows in the reader's library
+ * Tonight's shows not started — issue #540: up to `limit` shows in the reader's library
  * with no watches that are not Dropped and that have an aired episode to start from, as
  * `TonightNotStartedShow`s.
  *
@@ -4619,7 +4619,7 @@ function startingEpisodeId(titleId: PgColumn): SQL<string> {
  * `added_at`, so the name and then the id are what make this a total order. It is
  * `upNextPending`'s order for the same reason.
  *
- * The caller passes `limit`; the number three belongs to the surface (#551), not to the read.
+ * The caller passes `limit`; the number belongs to the surface, not to the read.
  */
 export async function listNotStartedShows(
   userId: UserId,
@@ -4739,7 +4739,7 @@ export interface LibraryStateGroupEntry {
  * **The films rail's membership: standing at Watchlist, a film, and released** — issue
  * #250, narrowed by the UI overhaul.
  *
- * *Released* is the film's half of `CONTINUE_WATCHING`'s rule: Films to watch is what you
+ * *Released* is the film's half of `CONTINUE_WATCHING`'s rule: these are the films you
  * could watch tonight, and a film whose release date is still ahead — *Avengers: Secret
  * Wars*, 2027 — is on Coming up (`listUpcomingFilms`) instead. **A null release date has
  * not released**, exactly as a null air date has not aired, so an undated film is on
@@ -4914,8 +4914,7 @@ export interface UpcomingEpisode {
  * **No `LIMIT`.** The bound is the catalogue's: TMDB mirrors the episodes it has announced,
  * which for a show in production is a handful ahead of today and for everything else is
  * none. A cap here would be *showing 20 of 34* with the number filed off, on a surface
- * whose whole content is *what is still to come* — and `up-next-phone-rail.tsx` refuses the
- * same thing one screen over for the same reason.
+ * whose whole content is *what is still to come*.
  *
  * Unguarded, like every read in this file. A failure throws to the route's `error.tsx`,
  * which draws the read-failure treatment with a reference id — *nothing is coming* is
@@ -5365,7 +5364,7 @@ export interface EpisodeDetail {
    * already selects four from the same table and returns the same rows.
    *
    * `stillPath` is TMDB's `still_path` — a CDN path and never a URL, because the schema
-   * stores no image blobs and `episode-still.tsx` is what turns one into a URL. `null`
+   * stores no image blobs. `null`
    * is TMDB having no frame for this episode: not an error, and not a missing read.
    *
    * `airDate` is the ISO `YYYY-MM-DD` string Postgres hands back for a `date` column,

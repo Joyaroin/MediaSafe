@@ -1,24 +1,38 @@
 /**
  * The class strings Tonight's episode rows and pending rows share, and the loading screen's
- * rows. Plain strings in a plain module, so a server component can import them too.
+ * rows, so the three are one height. Plain strings in a plain module, so a server component
+ * can import them too.
  *
- * ── A row, at the handoff's measure — Charcoal, issue #400 ───────────────────────────
+ * ── A row, at spec #722 §6's measure — issue #769 ────────────────────────────────────
  *
- * Handoff §6: `64px` high (`68px` on a desktop), a `36` by `54` poster, the title at Row
- * size, a Meta line, the trailing control, a hairline between rows. The UI overhaul's raised
- * cards go: Tonight's emphasis is the pick over its artwork, and a list under it in seven
- * raised cards was seven more surfaces competing with it.
+ * At least `92px` high: a `48px` poster with `10px` over and under it, and beside it the
+ * title, the episode's line and the season's bar. It grows with the browser's font. A
+ * hairline between rows.
+ *
+ * It is a container: under `16rem` wide, which a phone's row is with a large font, *Undo*
+ * lies over the title for the hold (`HeldControl` in `up-next-card.tsx`).
  *
  * `relative overflow-hidden` is the hold's: `watch-hold` washes the row itself and its
  * `::before` wash must not escape it. The hairline is a `border-b` in `hair`, the rule
  * between rows, not a frame — the last row has none.
  */
 export const ROW =
-  "relative flex h-16 items-center gap-3 overflow-hidden border-b border-hair last:border-b-0 lg:h-[68px]";
+  "@container relative flex min-h-[92px] items-center gap-3 overflow-hidden border-b border-hair py-2.5 last:border-b-0";
 
 /** The list the rows sit in. */
 export const ROW_LIST = "stagger-rise flex flex-col";
 
-export const ROW_POSTER_WIDTH = 36;
+export const ROW_POSTER_WIDTH = 48;
 
-export const ROW_POSTER = "w-9 shrink-0 [--poster-radius:var(--radius-1)]";
+export const ROW_POSTER = "w-[48px] shrink-0 [--poster-radius:var(--radius-1)]";
+
+/** The title, the first of a row's three lines. */
+export const ROW_NAME = "text-row font-semibold leading-tight";
+
+/** The second: one line's height, so the title above doesn't move when another line rolls in.
+ *  It is taller only where the length alone is wider than the row's words, and wraps. */
+export const ROW_LINE = "mt-0.5 min-h-5";
+
+/** The third: the season's bar, its count and the logo's place (`row-season-bar.tsx`). The
+ *  logo's `22px` is kept with nothing in it, so a row is this high either way. */
+export const ROW_PROGRESS = "mt-1 flex min-h-[22px] items-center gap-[8px] text-meta leading-5";

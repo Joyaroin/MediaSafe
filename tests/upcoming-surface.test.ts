@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { WeekDays, WeekDaysLoading } from "@/app/(signed-in)/coming-up/week-days";
 import { TonightComingUp } from "@/app/(signed-in)/up-next/tonight-coming-up";
 import { nextPerTitle, timelineRows } from "@/app/(signed-in)/up-next/upcoming-grouping";
 import { UpcomingNothing } from "@/app/(signed-in)/up-next/upcoming-nothing";
@@ -85,7 +86,28 @@ function render(
   films: readonly UpcomingFilm[] = [],
   today = TODAY,
 ): string {
-  return renderToStaticMarkup(createElement(UpcomingSurface, { episodes, films, today }));
+  const rows = timelineRows(episodes, films, today, "each-day");
+  return renderToStaticMarkup(createElement(UpcomingSurface, { rows }));
+}
+
+/** The 7 days over the same rows the list is given. */
+function renderWeek(
+  episodes: readonly UpcomingEpisode[],
+  films: readonly UpcomingFilm[] = [],
+  today = TODAY,
+): string {
+  const rows = timelineRows(episodes, films, today, "each-day");
+  return renderToStaticMarkup(createElement(WeekDays, { rows, today }));
+}
+
+/** Each of the days, in order. */
+function daysOf(markup: string): string[] {
+  return [...markup.matchAll(/<li\b[^>]*>(.*?)<\/li>/g)].map((match) => match[1]);
+}
+
+/** What a day's button is called, or `null` for a day that isn't one. */
+function nameOf(day: string): string | null {
+  return /<button[^>]* aria-label="([^"]+)"/.exec(day)?.[1] ?? null;
 }
 
 /** The text of each row, in order, tags taken out. */
@@ -327,6 +349,159 @@ describe("how many rows a show has", () => {
   });
 });
 
+describe("the next 7 days — spec #722, section 11", () => {
+  /** 24 August 2026 is a Monday. */
+  const episodes = [
+    episodeOn(TODAY, { libraryEntryId: "daily", episodeNo: 1 }),
+    episodeOn(TODAY, { libraryEntryId: "daily", episodeNo: 2 }),
+    episodeOn("2026-08-26", { libraryEntryId: "daily", episodeNo: 3 }),
+    episodeOn("2026-08-30", { titleName: "The Bear", posterPath: "/bear.jpg" }),
+    // Day 7 is the same weekday as today, and is not one of the 7.
+    episodeOn("2026-08-31", { libraryEntryId: "daily", episodeNo: 4 }),
+    // Yesterday is nobody's day.
+    episodeOn("2026-08-23"),
+  ];
+  const films = [
+    filmOn("2026-08-26", { titleName: "Anora", posterPath: "/anora.jpg" }),
+    filmOn("2026-08-26", { titleName: "Flow", posterPath: "/flow.jpg" }),
+    filmOn("2026-08-26", { titleName: "Zodiac", posterPath: "/zodiac.jpg" }),
+    filmOn("2026-12-01", { titleName: "Silo" }),
+  ];
+
+  it("starts today, and each day with something on says how many rows it has", () => {
+    const days = daysOf(renderWeek(episodes, films));
+
+    expect(days).toHaveLength(7);
+    expect(days.map(nameOf)).toEqual([
+      // Two episodes of one show on one day are one row.
+      "Today, Monday 24 August, 1 title",
+      null,
+      "Wednesday 26 August, 4 titles",
+      null,
+      null,
+      null,
+      "Sunday 30 August, 1 title",
+    ]);
+  });
+
+  it("counts exactly the list's rows for each day, films included", () => {
+    const list = render(episodes, films);
+    const counts = daysOf(renderWeek(episodes, films)).map((day) =>
+      Number(/(\d+) titles?"/.exec(day)?.[1] ?? 0),
+    );
+    const inList = [24, 25, 26, 27, 28, 29, 30].map(
+      (date) => list.split(`<time dateTime="2026-08-${date}"`).length - 1,
+    );
+
+    expect(counts).toEqual(inList);
+    expect(counts).toEqual([1, 0, 4, 0, 0, 0, 1]);
+  });
+
+  it("draws the weekday, *Today* for the first, and the day's number", () => {
+    const days = daysOf(renderWeek(episodes, films));
+
+    const words = [
+      ["Today", "24"],
+      ["Tue", "25"],
+      ["Wed", "26"],
+      ["Thu", "27"],
+      ["Fri", "28"],
+      ["Sat", "29"],
+      ["Sun", "30"],
+    ];
+    words.forEach(([weekday, number], index) => {
+      expect(days[index]).toContain(`>${weekday}</span>`);
+      expect(days[index]).toContain(`>${number}</span>`);
+    });
+  });
+
+  it("draws the day's first two posters, the second from lg: alone, and how many more", () => {
+    const wednesday = daysOf(renderWeek(episodes, films))[2];
+    const posters = [...wednesday.matchAll(/class="poster ([^"]*)"[^>]*><img[^>]*src="([^"]+)"/g)];
+
+    // By name, as the list draws them: Anora, Flow, Severance, Zodiac.
+    expect(posters.map((poster) => poster[2])).toEqual([
+      "https://image.tmdb.org/t/p/w92/anora.jpg",
+      "https://image.tmdb.org/t/p/w92/flow.jpg",
+    ]);
+    expect(posters[0][1].split(" ")).not.toContain("hidden");
+    expect(posters[1][1].split(" ")).toEqual(expect.arrayContaining(["hidden", "lg:block"]));
+    expect(wednesday).toContain('<span class="lg:hidden">+3</span>');
+    expect(wednesday).toContain('<span class="hidden lg:inline">+2</span>');
+  });
+
+  it("says no *+* for a day whose posters are all drawn", () => {
+    const [today] = daysOf(renderWeek(episodes, films));
+    const two = daysOf(renderWeek([], [filmOn(TODAY), filmOn(TODAY)]))[0];
+
+    expect(today).not.toContain("+");
+    expect(two).toContain('<span class="lg:hidden">+1</span>');
+    expect(two).not.toContain("lg:inline");
+  });
+
+  it("keeps the frame and shows initials for a title with no artwork", () => {
+    const [today] = daysOf(renderWeek([episodeOn(TODAY, { posterPath: null })]));
+
+    expect(today).not.toContain("<img");
+    expect(today).toContain(">S</span>");
+  });
+
+  it("makes a day with nothing on it no button, with no fill, and words a reader hears", () => {
+    const tuesday = daysOf(renderWeek(episodes, films))[1];
+
+    expect(tuesday).not.toContain("<button");
+    expect(tuesday).not.toContain("<form");
+    expect(tuesday).not.toContain("quiet-fill");
+    expect(tuesday).toContain('<span class="sr-only">Tuesday 25 August, no titles</span>');
+  });
+
+  it("fills the days that have something on", () => {
+    const [today, , wednesday] = daysOf(renderWeek(episodes, films));
+
+    for (const day of [today, wednesday]) {
+      expect(day).toMatch(/<button[^>]*class="[^"]*quiet-fill/);
+    }
+  });
+
+  it("tells today apart by its outline as well as its word, empty or not", () => {
+    for (const markup of [renderWeek(episodes, films), renderWeek([], [filmOn("2026-12-01")])]) {
+      const outlined = daysOf(markup).map((day) => day.includes("var(--color-text)]"));
+
+      expect(outlined).toEqual([true, false, false, false, false, false, false]);
+    }
+  });
+
+  it("draws all 7 empty when the only dates are later", () => {
+    const days = daysOf(renderWeek([], [filmOn("2026-12-01")]));
+
+    expect(days).toHaveLength(7);
+    expect(days.map(nameOf)).toEqual(Array(7).fill(null));
+  });
+
+  it("draws nothing over no rows", () => {
+    expect(renderWeek([])).toBe("");
+    expect(renderWeek([episodeOn("2026-08-23")])).toBe("");
+  });
+
+  it("starts at the day it is handed, over a new month and year", () => {
+    const names = daysOf(
+      renderWeek([], [filmOn("2027-01-03"), filmOn("2026-12-30")], "2026-12-30"),
+    ).map(nameOf);
+
+    expect(names[0]).toBe("Today, Wednesday 30 December, 1 title");
+    expect(names[4]).toBe("Sunday 3 January, 1 title");
+  });
+
+  it("waits as 7 days, with no list and nothing to press", () => {
+    const waiting = renderToStaticMarkup(createElement(WeekDaysLoading));
+
+    expect(waiting.match(/data-week-day/g)).toHaveLength(7);
+    expect(waiting).not.toContain("<li");
+    expect(waiting).not.toContain("<button");
+    expect(waiting).toContain('aria-hidden="true"');
+  });
+});
+
 describe("Tonight's preview, unchanged until #776", () => {
   const preview = (episodes: readonly UpcomingEpisode[]) =>
     renderToStaticMarkup(createElement(TonightComingUp, { episodes, today: TODAY }));
@@ -368,10 +543,12 @@ describe("Tonight's preview, unchanged until #776", () => {
 describe("Coming up is a route of its own, with both reads and one day", () => {
   const page = sourceAt(PAGE);
 
-  it("hands the surface both reads and the reader's day", () => {
-    expect(page).toMatch(
-      /<UpcomingSurface\s+episodes=\{episodes\}\s+films=\{films\}\s+today=\{today\}\s*\/>/,
-    );
+  /** One list of rows, so the 7 days can't count anything the list does not draw. */
+  it("asks for the rows once, and gives them to the 7 days and the list", () => {
+    expect(page.match(/timelineRows\(/g)).toHaveLength(1);
+    expect(page).toContain('timelineRows(episodes, films, today, "each-day")');
+    expect(page).toMatch(/<WeekDays\s+rows=\{rows\}\s+today=\{today\}\s*\/>/);
+    expect(page).toMatch(/<UpcomingSurface\s+rows=\{rows\}\s*\/>/);
     // #556: the empty screen points to Search; no rail of trending titles hangs off it.
     expect(page).not.toMatch(/suggestion/i);
   });

@@ -2,49 +2,44 @@
 
 import * as m from "motion/react-m";
 import Link from "next/link";
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState, type CSSProperties } from "react";
 
 import { CheckmarkIcon } from "@/app/(signed-in)/library/checkmark-icon";
-import { titleMetaLine } from "@/app/(signed-in)/library/title-meta-line";
+import { HeroBackdrop } from "@/app/(signed-in)/library/hero-backdrop";
+import { nameSize, PICK_NAME_SIZES } from "@/app/(signed-in)/library/name-size";
+import { lengthInWords } from "@/app/(signed-in)/library/title-meta-line";
 import { DrawnTick, useDrawsMark } from "@/app/(signed-in)/library/watch-mark-motion";
-import { stillSrc } from "@/app/(signed-in)/library/episode-still";
-import { PRIMARY_BUTTON_LARGE, SECONDARY_BUTTON } from "@/app/buttons";
-import { posterSrc } from "@/app/poster";
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/app/buttons";
 import { carryPoster } from "@/app/poster-handoff-memory";
-import {
-  posterBandStyle,
-  TONIGHT_SCRIM_LAYOUT,
-  tonightScrimGradient,
-  tonightScrimVars,
-} from "@/app/poster-tint";
+import { posterBandStyle, tonightScrimVars, tonightShadeGradient } from "@/app/poster-tint";
 import { smooth } from "@/app/motion";
 import { Roll } from "@/app/roll";
 import type { TonightFilm, TonightShow } from "@/db/access";
+import type { TitleKind } from "@/tmdb/mirror";
 import { cardArrived, risesFromToss } from "./card-toss";
 import { episodeCode } from "./episode-card-line";
 import { useFilmMark } from "./film-mark";
 import { finishFactsFor, finishLine, WATCHED } from "./finish-line";
 import { useKeptFocus } from "./kept-focus";
+import { PICK_CARD_SHAPE } from "./loading-card";
 import { SeasonBar } from "./season-bar";
 import type { TonightPick } from "./tonight-pick";
+import { TonightPickService } from "./tonight-service";
 import { UndoRing, useHold } from "./up-next-card";
 import { markLabel, pressWithPulse, shownFor } from "./up-next-episode-row";
 import {
-  cardPicture,
-  featuredPicture,
   queuedEpisodeFullName,
   seasonProgress,
   useUpNextMark,
-  type CardPicture,
   type SeasonProgress,
 } from "./up-next-mark";
 
 /**
- * **The pick's card** — issue #400 (handoff §8.1), and since #766 a film's too and with the
- * heading above it: an area at least `344px` high (`480px` from `lg:`) over the title's
- * picture, and anchored to its foot the label, the name at Display size, one line, the
- * season's progress for a show (`season-bar.tsx`) and one `56px` filled *Mark watched*.
- * #768 redraws it.
+ * **The pick's card** — spec #722 §3 (#768), for a show, a show not started and a film: the
+ * title's wide picture, and at its foot the label, the name, the episode or *Film* and its
+ * year, one line with the length and the season's count and the service's place
+ * (`tonight-service.tsx`), the season's segments for a show (`season-bar.tsx`), and a `48px`
+ * row for *Mark watched*, whose other half is free. Its size is `loading-card.tsx`'s.
  *
  * Which title it is comes from `tonight-pick.ts`; the card draws what it is handed.
  *
@@ -56,17 +51,23 @@ import {
  * stands on its tick, without *Undo*, while another mark is still held
  * (`tonight-screen.ts`).
  *
- * ── Text over artwork, measured from the text ────────────────────────────────────────
+ * ── Dark in both themes, and shaded ──────────────────────────────────────────────────
  *
- * The artwork can be anything, so the text never sits on it bare (handoff §10). The
- * `ground` scrim is the text block's own background, its top padding the scrim's fade, so
- * it is `90%` at the label and solid below it however tall the block grows; a title that
- * wraps grows the area downward rather than climbing into the artwork. `TONIGHT_SCRIM`
- * holds it.
+ * `.dark-colours` (`app/globals.css`) draws the card in the dark theme's colours, more
+ * contrast included. The picture can be anything, so the words never sit on it bare: the
+ * shade is `TONIGHT_SCRIM`'s (`app/poster-tint.ts`), the words' own background below `lg:`
+ * and two sides of the card from there, where the words keep to its left 60%.
+ *
+ * With no picture, or one that doesn't load, the card is the title's colour, or `sunk`.
+ *
+ * ── A name's size ────────────────────────────────────────────────────────────────────
+ *
+ * `name-size.ts`'s `PICK_NAME_SIZES`, one below `lg:` and one from there, each fitted to the
+ * words' own box, which is the `@container` they are measured against. Two lines, then cut.
  *
  * ── Nothing teleports — issue #407 (handoff §11.2) ───────────────────────────────────
  *
- * A mark narrows *Mark watched* into a `56px` filled tick at its left edge, with *Watched*
+ * A mark narrows *Mark watched* into a `48px` filled tick at its left edge, with *Watched*
  * beside it and a quiet *Undo* at the right end, and the ring draining round the tick for
  * as long as *Undo* is offered (`FeaturedMark`). In the same beat the season's progress moves
  * and the count rolls. When the hold ends the tick widens back into the button, for the next
@@ -117,6 +118,12 @@ export function TonightFeatured({
   const press = pressWithPulse(entry, mark);
   const next = press.episode;
   const episodeLine = episodeName === null ? code : `${code} · ${episodeName}`;
+  /* The length of the episode on the card, so it stays through its hold. */
+  const runtimeMins =
+    showing === null
+      ? entry.runtimeMins
+      : (entry.queue.episodes.find((one) => one.episodeId === showing.episodeId)?.runtimeMins ??
+        null);
 
   return (
     <PickCard
@@ -125,15 +132,16 @@ export function TonightFeatured({
       titleName={entry.titleName}
       posterPath={entry.posterPath}
       posterColour={entry.posterColour}
-      picture={featuredPicture(entry, showing)}
+      backdropPath={entry.backdropPath}
+      kind={entry.kind}
+      tmdbId={entry.tmdbId}
       linkLabel={`${entry.titleName} — ${code}${episodeName === null ? "" : `, ${episodeName}`}`}
       line={finish ?? episodeLine}
       finish={finish !== null}
+      length={lengthInWords(runtimeMins)}
       count={progress}
+      bar={<SeasonBar progress={progress} joined={finish !== null} />}
     >
-      <SeasonBar progress={progress} joined={finish !== null} />
-
-      <div className="mt-4">
         <FeaturedMark
           shape={`featured-mark-${entry.libraryEntryId}`}
           held={recorded !== null}
@@ -151,20 +159,15 @@ export function TonightFeatured({
                 }
           }
         />
-      </div>
     </PickCard>
   );
 }
 
-/** A film's card: its name, its line, and the same *Mark watched* (#766). */
+/** A film's card: its name, *Film* and its year, its length, and the same *Mark watched*
+ *  (#766). */
 export function TonightFeaturedFilm({ film }: { film: TonightFilm }) {
   const mark = useFilmMark(film);
   const recorded = mark.held || mark.leaving;
-  const meta = titleMetaLine({
-    kind: "film",
-    releaseYear: film.releaseYear,
-    runtimeMins: film.runtimeMins,
-  });
 
   return (
     <PickCard
@@ -173,28 +176,30 @@ export function TonightFeaturedFilm({ film }: { film: TonightFilm }) {
       titleName={film.titleName}
       posterPath={film.posterPath}
       posterColour={film.posterColour}
-      picture={cardPicture(film)}
-      line={meta ?? "Film"}
+      backdropPath={film.backdropPath}
+      kind={film.kind}
+      tmdbId={film.tmdbId}
+      line={film.releaseYear === null ? "Film" : `Film · ${film.releaseYear}`}
       finish={false}
+      length={lengthInWords(film.runtimeMins)}
       count={null}
+      bar={null}
     >
-      <div className="mt-4">
-        <FeaturedMark
-          shape={`featured-mark-${film.libraryEntryId}`}
-          held={recorded}
-          onUndo={mark.held ? mark.undo : null}
-          undoLabel={`Undo marking ${film.titleName} watched`}
-          press={
-            recorded
-              ? null
-              : {
-                  run: mark.press,
-                  disabled: mark.pending || mark.watched,
-                  label: `Mark ${film.titleName} watched`,
-                }
-          }
-        />
-      </div>
+      <FeaturedMark
+        shape={`featured-mark-${film.libraryEntryId}`}
+        held={recorded}
+        onUndo={mark.held ? mark.undo : null}
+        undoLabel={`Undo marking ${film.titleName} watched`}
+        press={
+          recorded
+            ? null
+            : {
+                run: mark.press,
+                disabled: mark.pending || mark.watched,
+                label: `Mark ${film.titleName} watched`,
+              }
+        }
+      />
     </PickCard>
   );
 }
@@ -206,11 +211,15 @@ function PickCard({
   titleName,
   posterPath,
   posterColour,
-  picture,
+  backdropPath,
+  kind,
+  tmdbId,
   linkLabel,
   line,
   finish,
+  length,
   count,
+  bar,
   children,
 }: {
   libraryEntryId: string;
@@ -218,19 +227,30 @@ function PickCard({
   titleName: string;
   posterPath: string | null;
   posterColour: string | null;
-  picture: CardPicture;
+  backdropPath: string | null;
+  kind: TitleKind;
+  tmdbId: number;
   /** The name's link says more than the name: a show's episode. */
   linkLabel?: string;
   line: string;
   /** The line is a season's finish line, set larger. */
   finish: boolean;
-  /** A show's season count, at the line's end. */
+  /** How long it is, in words, where that is known. */
+  length: string | null;
+  /** A show's season count. */
   count: SeasonProgress | null;
+  /** A show's season bar. */
+  bar: React.ReactNode;
+  /** What is in the row at the foot. */
   children: React.ReactNode;
 }) {
   const [card, focus] = useKeptFocus<HTMLElement>(cardControl);
   const [rises, setRises] = useState(() => risesFromToss(libraryEntryId));
   useLayoutEffect(() => cardArrived(libraryEntryId), [libraryEntryId]);
+
+  const facts = [length, count === null ? null : `${count.watched} of ${count.released}`]
+    .filter((part) => part !== null)
+    .join(" · ");
 
   return (
     <section
@@ -241,24 +261,46 @@ function PickCard({
       }}
       data-featured={libraryEntryId}
       aria-labelledby="tonight-featured-title"
-      className={`relative isolate flex min-h-[344px] flex-col justify-end overflow-hidden lg:min-h-[480px] lg:rounded-[var(--radius-6)] ${TONIGHT_SCRIM_LAYOUT}${rises ? " toss-rise" : ""}`}
-      style={{ ...tonightScrimVars(), ...posterBandStyle(posterColour) }}
+      className={`dark-colours relative isolate overflow-hidden ${PICK_CARD_SHAPE}${rises ? " toss-rise" : ""}`}
+      style={posterBandStyle(posterColour)}
     >
-      <FeaturedArtwork picture={picture} />
+      {/* Behind everything: the band, which also shows while the picture loads or when there
+          is none, the picture, and from `lg:` the shade over it. Decoration, all of it. */}
+      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[var(--band,var(--color-sunk))]">
+        {backdropPath === null ? null : (
+          <HeroBackdrop key={backdropPath} path={backdropPath} first />
+        )}
+        <div
+          data-pick-shade=""
+          className="absolute inset-0 hidden lg:block"
+          style={{ backgroundImage: tonightShadeGradient() }}
+        />
+      </div>
 
+      {/* From `lg:` the words' box ends at 60% of the card and has no padding of its own there,
+          so a card `652px` wide gives the words their `350px`. */}
       <div
         data-tonight-text=""
-        className="relative px-gutter pt-[var(--tonight-fade)] pb-5 xl:px-8 xl:pb-8"
-        style={{ backgroundImage: tonightScrimGradient() }}
+        className="@container relative px-5 pb-5 max-lg:pt-[var(--tonight-fade)] max-lg:[background-image:var(--tonight-scrim)] lg:w-[60%] lg:pr-0 lg:pl-8 lg:pt-6 lg:pb-8"
+        style={tonightScrimVars()}
       >
-        <p className="label-line text-text">{label}</p>
+        <p className="text-item leading-5 text-text">{label}</p>
 
         {/* The clamp cuts off whatever is drawn outside the box, so padding makes room for an
             *Ü*'s dots and a *g*'s foot, and the margins take the room back
-            (`tests/e2e/type.spec.ts`). */}
+            (`tests/e2e/type.spec.ts`). Not balanced: under a clamp that can split a word which
+            would fit (`title-hero.tsx`). */}
         <h2
           id="tonight-featured-title"
-          className="bill-title mt-[calc(0.375rem-0.1em)] -mb-[0.08em] line-clamp-2 pt-[0.1em] pb-[0.08em] break-words text-display leading-none text-text"
+          className={`bill-title mt-[calc(0.375rem-0.1em)] -mb-[0.08em] line-clamp-2 pt-[0.1em] pb-[0.08em] break-words text-[length:var(--name-size)] leading-none text-wrap! hyphens-manual text-text [line-break:strict] lg:text-[length:var(--name-size-wide)] ${
+            /\p{Script=Hangul}/u.test(titleName) ? "break-keep" : ""
+          }`}
+          style={
+            {
+              "--name-size": nameSize(titleName, PICK_NAME_SIZES.below),
+              "--name-size-wide": nameSize(titleName, PICK_NAME_SIZES.wide),
+            } as CSSProperties
+          }
         >
           <Link
             href={`/titles/${libraryEntryId}`}
@@ -272,10 +314,10 @@ function PickCard({
 
         {/* One fixed line box, so the finish line's larger size never moves what is
             under it. */}
-        <div className="mt-2 flex h-6 items-baseline justify-between gap-3">
-          {/* Only this line rolls when the hold ends: the episode just recorded lifts out and
-              the next one rises in. A season's finish rolls in the same way, in its place. */}
-          <Roll rollKey={line} className="min-w-0">
+        <div className="mt-2 flex h-6 items-baseline">
+          {/* The episode just recorded lifts out and the next one rises in. A season's finish
+              rolls in the same way, in its place. */}
+          <Roll rollKey={line}>
             <p
               className={`truncate leading-6 font-medium ${
                 finish ? "finish-line text-bill-md text-text" : "text-row text-text"
@@ -284,16 +326,34 @@ function PickCard({
               {line}
             </p>
           </Roll>
-          {count === null ? null : (
-            <Roll rollKey={`${count.watched}/${count.released}`} className="shrink-0">
-              <p className="text-meta text-dim" data-numeric>
-                {count.watched} of {count.released}
+        </div>
+
+        {/* Never wraps, and only what is in the service's place is ever cut. *this season*
+            follows the count where the words have `350px`. */}
+        <div data-pick-line="" className="mt-2 flex h-8 items-center gap-3">
+          {facts === "" ? null : (
+            <Roll rollKey={facts} className="shrink-0">
+              <p className="text-meta whitespace-nowrap text-dim" data-numeric>
+                {facts}
+                {count === null ? null : (
+                  <span className="hidden @min-[350px]:inline"> this season</span>
+                )}
               </p>
             </Roll>
           )}
+          <TonightPickService kind={kind} tmdbId={tmdbId} />
         </div>
 
-        {children}
+        {bar}
+
+        {/* *Mark watched* takes one half and the other is free; the held tick takes both.
+            The row is here with nothing in it, so nothing above it ever moves. */}
+        <div
+          data-pick-actions=""
+          className="mt-4 grid h-12 grid-cols-[minmax(max-content,1fr)_minmax(0,1fr)] gap-2.5 lg:grid-cols-[repeat(2,minmax(max-content,176px))]"
+        >
+          {children}
+        </div>
       </div>
     </section>
   );
@@ -304,7 +364,7 @@ function PickCard({
  * pick (handoff §11.2, issue #407).
  *
  * The button and the held tick are one shape to Motion (`layoutId`), so a mark is the
- * button narrowing from its full width to a `56px` circle at its left edge, and the end of
+ * button narrowing from its half of the row to a `48px` circle at its left edge, and the end of
  * the hold is the circle widening back. The tick is drawn, not offered, as on a row: a
  * `span`, since the next episode is not on show yet. *Watched* (Row size) and *Undo* fade in
  * beside it on a token; the ring drains round it while *Undo* is offered.
@@ -331,13 +391,13 @@ function FeaturedMark({
 
   if (held) {
     return (
-      <div className="flex h-14 items-center gap-4">
+      <div className="col-span-2 flex h-12 items-center gap-4">
         <m.span
           layoutId={shape}
           transition={smooth}
           aria-hidden="true"
           data-held-tick=""
-          className="relative flex size-14 shrink-0 items-center justify-center bg-text text-ground"
+          className="relative flex size-12 shrink-0 items-center justify-center bg-text text-ground"
           style={{ borderRadius: FEATURED_TICK_RADIUS }}
         >
           <m.span layout transition={smooth} className="flex">
@@ -372,7 +432,8 @@ function FeaturedMark({
       onClick={press.run}
       disabled={press.disabled}
       aria-label={press.label}
-      className={`${PRIMARY_BUTTON_LARGE} w-full overflow-hidden sm:w-auto sm:min-w-[280px]`}
+      /* Narrow sides: at 360px half the row is `139px`, and the words need most of it. */
+      className={`${PRIMARY_BUTTON} overflow-hidden px-1!`}
       style={{ borderRadius: FEATURED_BUTTON_RADIUS }}
     >
       <m.span layout transition={smooth} className="flex items-center gap-2 whitespace-nowrap">
@@ -391,55 +452,8 @@ function cardControl(card: HTMLElement): HTMLElement | null {
   return action.disabled ? null : action;
 }
 
-/** `PRIMARY_BUTTON_LARGE`'s own corner, `--radius-5`, as Motion needs it: a number. */
+/** `PRIMARY_BUTTON`'s own corner, `--radius-5`, as Motion needs it: a number. */
 const FEATURED_BUTTON_RADIUS = 16;
 
-/** Half the `56px` circle. */
-const FEATURED_TICK_RADIUS = 28;
-
-/**
- * The artwork, behind everything: the band (handoff §10), which also shows while the
- * picture loads or when there is none, and over it the picture `featuredPicture` chooses —
- * the episode's still, then the title's poster — cropped to the area.
- *
- * **A picture that fails to load is taken away**, so the band shows rather than the
- * browser's broken-image box: TMDB does drop paths. `failed` remembers *which* source
- * failed, so the next episode's still is tried afresh. The ref catches a failure that
- * happened before hydration, which `onError` — attached by React only once it has
- * hydrated — never hears about.
- */
-function FeaturedArtwork({ picture }: { picture: CardPicture }) {
-  const src =
-    picture.kind === "still"
-      ? stillSrc(picture.path, ARTWORK_WIDTH)
-      : picture.kind === "poster"
-        ? posterSrc(picture.path, ARTWORK_WIDTH)
-        : null;
-  const [failed, setFailed] = useState<string | null>(null);
-
-  return (
-    <div
-      aria-hidden="true"
-      className="absolute inset-0 -z-10 bg-[var(--band,var(--color-sunk))]"
-    >
-      {src === null || failed === src ? null : (
-        // eslint-disable-next-line @next/next/no-img-element -- the TMDB CDN, read with a plain <img> for `poster.tsx`'s stated reasons; cropped to the area, which `Poster`'s 2/3 box cannot do
-        <img
-          src={src}
-          alt=""
-          onError={() => setFailed(src)}
-          ref={(image) => {
-            if (image !== null && image.complete && image.naturalWidth === 0) setFailed(src);
-          }}
-          decoding="async"
-          // The first thing on the landing screen: never lazy.
-          fetchPriority="high"
-          className="h-full w-full object-cover"
-        />
-      )}
-    </div>
-  );
-}
-
-/** Wide enough for the desktop's left column, which both CDN ladders bucket to `w780`. */
-const ARTWORK_WIDTH = 780;
+/** Half the `48px` circle. */
+const FEATURED_TICK_RADIUS = 24;

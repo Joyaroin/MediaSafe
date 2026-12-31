@@ -86,11 +86,11 @@ const DAY = 24 * 60 * 60 * 1000;
 /** Library's: titles not started. The second in the row has no artwork. */
 let library: SeededTitle[];
 let bare: SeededTitle;
-/** Tonight's featured show, a show in a row under it, and a film in a row. */
+/** Tonight's featured show, a show in a row under it, and a film on the shelf. */
 let featured: SeededTitle;
 let row: SeededTitle;
 let readyFilm: SeededTitle;
-/** A film that goes to Library's tab when it is marked. */
+/** A show one episode from its end, whose row flies to a tab when it is marked. */
 let finishing: SeededTitle;
 let watchedFilm: SeededTitle;
 /** Coming up's: a show with an episode on the way, and a film. */
@@ -126,7 +126,11 @@ test.beforeAll(async () => {
   });
   featured = await seedShowWithSeason(user, { episodes: 3, watched: [1] });
   readyFilm = await seedFilm(user);
-  finishing = await seedFilm(user);
+  finishing = await seedShowWithSeason(user, {
+    episodes: 2,
+    watched: [1],
+    watchedAt: new Date(Date.now() - 4 * DAY),
+  });
   watchedFilm = await seedFilm(user, { watched: true });
   awaitedFilm = await seedFilm(user, { released: false });
   bareFilm = await seedFilm(user, { watched: true });
@@ -255,6 +259,9 @@ async function countPosters(page: Page, title: SeededTitle): Promise<void> {
       window.__shown!.push(
         [...document.querySelectorAll(".poster")].filter(
           (poster) =>
+            /* Coming up draws a title's poster again in its day of the 7: that one never
+               travels, and goes with the screen (#775). */
+            poster.closest('ol[aria-label="The next 7 days"]') === null &&
             poster.querySelector(`img[src$="${file}"]`) !== null &&
             getComputedStyle(poster).visibility === "visible" &&
             poster.getClientRects().length > 0,
@@ -515,7 +522,7 @@ const PLACES: readonly {
   { name: "Coming up, a show's row", url: "/coming-up", title: () => awaitedShow, press: linkTo },
   { name: "Coming up, a film", url: "/coming-up", title: () => awaitedFilm, press: linkTo },
   { name: "Tonight, a show's row", url: "/up-next", title: () => row, press: linkTo },
-  { name: "Tonight, a film's row", url: "/up-next", title: () => readyFilm, press: linkTo },
+  { name: "Tonight, a film on the shelf", url: "/up-next", title: () => readyFilm, press: linkTo },
 ];
 
 for (const [width, device] of [
@@ -905,7 +912,7 @@ test.describe("the arriving page fades in under the poster, not over it", () => 
 });
 
 test.describe("on a phone, one movement: the copy's, to one place", () => {
-  /** An account of its own: a title of each shape, on Tonight's rows and in Library. */
+  /** An account of its own: a title of each shape, on Tonight and in Library. */
   let short: SeededTitle;
   let long: SeededTitle;
   let watching: SeededTitle;
@@ -1480,7 +1487,9 @@ test.describe("however it ends, the page's poster shows and no copy is left", ()
       }).observe(document.body, { childList: true });
     });
     const tabFlight = page.locator("body > .poster-flight:not(.poster-grow)");
-    await page.getByRole("button", { name: `Mark ${finishing.titleName} watched` }).tap();
+    await page
+      .getByRole("button", { name: new RegExp(`^Mark ${finishing.titleName}, .* watched$`) })
+      .tap();
     await expect(tabFlight).toHaveCount(1, PATIENCE);
 
     await linkTo(page, row).tap();

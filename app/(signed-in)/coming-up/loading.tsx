@@ -1,11 +1,12 @@
 import { Block, PosterBlock, SkeletonRegion } from "@/app/skeleton";
 import { ComingUpHeading } from "./coming-up-heading";
+import { WeekDaysLoading } from "./week-days";
 import { NavTransition } from "../nav-transition";
 
 /**
- * Coming up, reading — its heading, one list heading and a screen of rows in the shape
- * `ComingUpRow` draws, so the wait is the page it becomes (`app/skeleton.tsx` has the
- * reasoning). Six rows whatever the reader holds: the layout's count, never the data's.
+ * Coming up, reading — its heading, the 7 days' frames, one list heading and a screen of rows
+ * in the shape `ComingUpRow` draws, so the wait is the page it becomes (`app/skeleton.tsx` has
+ * the reasoning). Six rows whatever the reader holds: the layout's count, never the data's.
  */
 export default function ComingUpLoading() {
   return (
@@ -13,7 +14,7 @@ export default function ComingUpLoading() {
       <main className="flex w-full flex-1 flex-col">
         <ComingUpHeading />
         {/* The calendar buttons' shape goes here (#777). */}
-        {/* The next 7 days' shape goes here (#775). */}
+        <WeekDaysLoading />
         <div className="w-full lg:max-w-6xl">
           <SkeletonRegion className="gap-0 px-gutter lg:max-w-3xl">
             <div className="pt-3.5 pb-1.5">
