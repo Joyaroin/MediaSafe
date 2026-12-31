@@ -98,7 +98,8 @@ async function objectIn(request: Request): Promise<Body | null> {
 
 /**
  * The body as text, or `null` once more than `LONGEST_BODY` of it has come, whatever length
- * it was said to have. The rest is left unread.
+ * it was said to have. The rest is then read and thrown away, with nobody waiting for it:
+ * left unread, it would hold up the next request on its connection.
  */
 async function textIn(request: Request): Promise<string | null> {
   const reader = request.clone().body?.getReader();
@@ -111,7 +112,12 @@ async function textIn(request: Request): Promise<string | null> {
     const { done, value } = await reader.read();
     if (done) return text + decoder.decode();
     bytes += value.byteLength;
-    if (bytes > LONGEST_BODY) return null;
+    if (bytes > LONGEST_BODY) {
+      // The copy goes first, or it would keep all that is read here. Either may fail with the
+      // body, which is refused already.
+      void Promise.allSettled([reader.cancel(), request.body?.pipeTo(new WritableStream())]);
+      return null;
+    }
     text += decoder.decode(value, { stream: true });
   }
 }

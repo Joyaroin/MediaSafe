@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { Agent, createServer, request as send } from "node:http";
+import type { AddressInfo } from "node:net";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { answerFor } from "@/lib/auth-requests";
 
@@ -44,6 +49,15 @@ function post(
   if (type !== null) request.headers.set("content-type", type);
   return request;
 }
+
+/** A sign-out whose body is this stream. */
+const sending = (body: ReadableStream) =>
+  new Request(`${APP}/api/auth/sign-out`, {
+    method: "POST",
+    headers: { origin: APP, "content-type": "application/json" },
+    body,
+    duplex: "half",
+  } as RequestInit);
 
 const ask = (request: Request, appURL: string | undefined = APP) => answerFor(request, appURL);
 
@@ -207,13 +221,8 @@ describe.each(POSTS)("400: POST %s %j", (path, body) => {
 
 describe("400: not what the app sends", () => {
   it("a body cut off on its way", async () => {
-    const request = new Request(`${APP}/api/auth/sign-out`, {
-      method: "POST",
-      headers: { origin: APP, "content-type": "application/json" },
-      body: new ReadableStream({ start: (stream) => stream.error(new Error("cut off")) }),
-      duplex: "half",
-    } as RequestInit);
-    expect(await ask(request)).toBe(400);
+    const body = new ReadableStream({ start: (stream) => stream.error(new Error("cut off")) });
+    expect(await ask(sending(body))).toBe(400);
   });
 
   it.each([
@@ -266,12 +275,7 @@ describe("how long a body may be", () => {
       },
       { highWaterMark: 0 },
     );
-    const request = new Request(`${APP}/api/auth/sign-out`, {
-      method: "POST",
-      headers: { origin: APP, "content-type": "application/json" },
-      body,
-      duplex: "half",
-    } as RequestInit);
+    const request = sending(body);
     if (length !== undefined) request.headers.set("content-length", length);
     return { request, count };
   }
@@ -324,13 +328,75 @@ describe("how long a body may be", () => {
   it.each([
     ["no length", undefined],
     ["a length that says less", "2"],
-  ])("stops reading at the cap, with %s", async (_, length) => {
+  ])("answers at the cap, then reads the rest and drops it, with %s", async (_, length) => {
     const { request, count } = streamed(kilobytes(100 * 1024), length);
     expect(await ask(request)).toBe(400);
-    await settled();
-    // The fifth goes over. The copy asks for one more before it is wanted.
+    // The fifth goes over. A few more may be asked for before the answer is seen.
     expect(count.asked).toBeGreaterThanOrEqual(5);
-    expect(count.asked).toBeLessThanOrEqual(6);
+    expect(count.asked).toBeLessThan(20);
+    await settled();
+    // Every piece, and the one that isn't there.
+    expect(count.asked).toBe(101);
+  });
+
+  it("answers at the cap when the rest never comes", async () => {
+    const body = new ReadableStream({ start: (stream) => stream.enqueue(blanks(LONGEST + 1)) });
+    expect(await ask(sending(body))).toBe(400);
+  });
+
+  it("keeps none of what it drops, while more is still to come", async () => {
+    setFlagsFromString("--expose-gc");
+    const collect: () => void = runInNewContext("gc");
+    const kept = () => {
+      collect();
+      return process.memoryUsage().arrayBuffers / 1024 ** 2;
+    };
+
+    let sent = 0;
+    const body = new ReadableStream({
+      pull(stream) {
+        if (sent < 64) stream.enqueue(new Uint8Array(1024 ** 2));
+        // The last one is waited for, and never comes.
+        else return new Promise(() => {});
+        sent += 1;
+      },
+    });
+    const request = sending(body);
+    const before = kept();
+    expect(await ask(request)).toBe(400);
+    await settled();
+    expect(sent).toBe(64);
+    expect(kept() - before).toBeLessThan(8);
+    expect(request.bodyUsed).toBe(true);
+  });
+
+  // It is refused by then, so its failing has nobody to tell.
+  it.each([
+    ["with the piece that goes over", (fail: () => void) => fail()],
+    ["later", (fail: () => void) => void setTimeout(fail, 5)],
+  ])("a body that fails past the cap, %s, is nobody's error", async (_, when) => {
+    const unhandled: unknown[] = [];
+    const note = (error: unknown) => unhandled.push(error);
+    process.on("unhandledRejection", note);
+    try {
+      let pulled = false;
+      const body = new ReadableStream(
+        {
+          pull(stream) {
+            if (pulled) return;
+            pulled = true;
+            stream.enqueue(blanks(LONGEST + 1));
+            when(() => stream.error(new Error("cut off")));
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      expect(await ask(sending(body))).toBe(400);
+      await settled();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", note);
+    }
   });
 
   it("counts bytes, not letters", async () => {
@@ -358,5 +424,81 @@ describe("how long a body may be", () => {
     request.headers.set("content-length", String(byteLength));
     expect(await ask(request)).toBe("yes");
     expect(await request.json()).toEqual({ name, timezone });
+  });
+});
+
+describe("over one kept-open connection", () => {
+  const server = createServer(async (incoming, outgoing) => {
+    const request = new Request(`${APP}${incoming.url}`, {
+      method: "POST",
+      headers: incoming.headers as Record<string, string>,
+      // As Next hands it over: read only once it is asked for.
+      body: incoming,
+      duplex: "half",
+    } as unknown as RequestInit);
+    const answer = await ask(request);
+    outgoing.writeHead(answer === "yes" ? 200 : answer).end("answered");
+  });
+  let agent: Agent;
+
+  beforeEach(async () => {
+    agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  });
+
+  afterEach(async () => {
+    agent.destroy();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  /** The answer, and the port it was asked from, which tells one connection from another. */
+  function over(path: string, body: string, headers: Record<string, string> = {}) {
+    return new Promise<{ status?: number; from?: number }>((resolve, reject) => {
+      const sent = send(
+        {
+          agent,
+          port: (server.address() as AddressInfo).port,
+          path: `/api/auth${path}`,
+          method: "POST",
+          headers: { origin: APP, "content-type": "application/json", ...headers },
+        },
+        (answer) => {
+          const from = answer.socket.localPort;
+          answer.resume().on("end", () => resolve({ status: answer.statusCode, from }));
+        },
+      );
+      sent.on("error", reject);
+      // Written before it is ended, a body with no length goes in chunks.
+      sent.write(body);
+      sent.end();
+    });
+  }
+
+  // More than the connection's own buffers hold: a small one passes either way.
+  const LARGE = "{}".padEnd(4_000_000);
+  const length = { "content-length": String(LARGE.length) };
+  const elsewhere = { origin: "https://elsewhere.example.test" };
+  const text = { "content-type": "text/plain" };
+
+  it.each<[string, number, string, Record<string, string>]>([
+    ["goes over the cap", 400, "/sign-out", {}],
+    ["says it is too long", 400, "/sign-out", length],
+    ["is on a path not in the table", 404, "/get-session", {}],
+    ["is on a path not in the table, with its length", 404, "/get-session", length],
+    ["is from another address", 403, "/sign-out", elsewhere],
+    ["is from another address, with its length", 403, "/sign-out", { ...elsewhere, ...length }],
+    ["is of another type", 403, "/sign-out", text],
+    ["is of another type, with its length", 403, "/sign-out", { ...text, ...length }],
+  ])("a large body that %s doesn't hold up the next request", async (_, status, path, headers) => {
+    const refused = await over(path, LARGE, headers);
+    expect(refused.status).toBe(status);
+
+    // Held up, it is reset once the server gives up on the connection, seconds later.
+    const next = await Promise.race([
+      over("/sign-out", "{}"),
+      new Promise((resolve) => setTimeout(resolve, 2000, "no answer")),
+    ]);
+    expect(next).toEqual({ status: 200, from: refused.from });
   });
 });
