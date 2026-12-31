@@ -31,10 +31,12 @@ const WIDTHS = [342, 500, 780];
 
 /**
  * About how wide the poster is drawn, for the browser to pick a size by, with its own pixel
- * density: the card's width below `lg:`, and from there what the card's height needs, or on
- * a very wide window the 40% of the card that the words leave.
+ * density. Below `lg:` it is the card's width. From there it is what the card's height
+ * needs, or the 40% of the card that the words leave where that is wider, which it is only
+ * below 80rem: from there up the card is no wider than 652px.
  */
-const DRAWN = "(min-width: 96rem) 460px, (min-width: 64rem) 320px, 100vw";
+const DRAWN =
+  "(min-width: 80rem) 320px, (min-width: 64rem) max(320px, calc(40vw - 110px)), 100vw";
 
 /**
  * The poster in the wide picture's place, its top at the card's top. Below `lg:` it fills the

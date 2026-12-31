@@ -924,6 +924,135 @@ test("a wide picture still on its way is not taken for a failed one", async ({ p
   }
 });
 
+/** The window crosses `lg:`, once and more, while the wide picture is on its way. */
+async function crossesLg(page: Page, who: Account) {
+  const drawn = () =>
+    pickImage(page).evaluate((image: HTMLImageElement) => ({
+      wide: image.parentElement!.tagName === "PICTURE",
+      opacity: getComputedStyle(image).opacity,
+      width: image.naturalWidth > 0,
+    }));
+  const crossTo = async (width: number) => {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+    /* Two frames, for the page to be told and to have looked again. */
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+  };
+  const start = async () => {
+    await page.goto("about:blank");
+    await page.setViewportSize({ width: 390, height: 844 });
+    return standInPictures(page);
+  };
+  const posterAsked = (asked: readonly string[]) =>
+    asked.filter((path) => path.endsWith(who.posterPath)).length;
+
+  for (const widths of [[1360], [1360, 390], [1360, 390, 1360]]) {
+    for (const fails of [false, true]) {
+      const at = `390 to ${widths.join(" to ")}, ${fails ? "fails" : "loads"}`;
+      const pictures = await start();
+      if (fails) pictures.failing.add(WIDE);
+      const answer = pictures.hold(WIDE);
+      await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+      await expect.poll(() => heard(page)).toBe(true);
+      for (const width of widths) await crossTo(width);
+      expect(await drawn(), at).toEqual({ wide: true, opacity: "0", width: false });
+      expect(posterAsked(pictures.asked), at).toBe(0);
+      answer();
+      await expect.poll(drawn, at).toEqual({ wide: !fails, opacity: "1", width: true });
+      expect(posterAsked(pictures.asked), at).toBe(fails ? 1 : 0);
+    }
+  }
+
+  /* One that had loaded, whose other file fails. */
+  const pictures = await start();
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await expect.poll(drawn).toEqual({ wide: true, opacity: "1", width: true });
+  await expect.poll(() => heard(page)).toBe(true);
+  pictures.failing.add(WIDE);
+  await crossTo(1360);
+  await expect.poll(drawn, "loaded, then fails").toEqual({ wide: false, opacity: "1", width: true });
+}
+
+for (const complete of ["its own", "Firefox's"]) {
+  test(`crossing lg: while the wide picture loads still tells slow from failed, with ${complete} complete`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const who = await seedAccount("show", 1);
+    await change(who.libraryEntryId, { backdropPath: WIDE });
+    await signedIn(page, who);
+    if (complete === "Firefox's") await page.addInitScript(completeAsFirefox);
+    await crossesLg(page, who);
+  });
+}
+
+test("in WebKit, crossing lg: while the wide picture loads still tells slow from failed", async ({
+  baseURL,
+}) => {
+  test.skip(
+    !existsSync(webkit.executablePath()),
+    "WebKit isn't installed here: `npx playwright install webkit` installs it.",
+  );
+  test.setTimeout(90_000);
+  const who = await seedAccount("show", 1);
+  await change(who.libraryEntryId, { backdropPath: WIDE });
+  const browser = await webkit.launch();
+  try {
+    const context = await browser.newContext({ ...devices["Desktop Safari"], baseURL, storageState: who.state });
+    const page = await context.newPage();
+    await page.route("**/api/where-to-watch/**", (route) => route.abort());
+    await crossesLg(page, who);
+  } finally {
+    await browser.close();
+  }
+});
+
+for (const density of [1, 2] as const) {
+  test(`at a density of ${density} the poster asked for is the smallest that is sharp, at every width`, async ({
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(90_000);
+    const who = await seedAccount("show", 1);
+    const context = await browser.newContext({ baseURL, storageState: who.state, deviceScaleFactor: density });
+    try {
+      const page = await context.newPage();
+      await page.route("**/api/where-to-watch/**", (route) => route.abort());
+      const pictures = await standInPictures(page);
+      for (const [width, size] of [
+        [390, 500],
+        [1024, 342],
+        [1132, 500],
+        [1199, 500],
+        [1279, 500],
+        [1280, 342],
+        [1536, 342],
+        [1800, 342],
+      ] as const) {
+        await page.goto("about:blank");
+        pictures.asked.length = 0;
+        /* Tall enough for the card's full height, which the poster's width comes from. */
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto("/up-next");
+        const at = await posterStands(page, who.posterPath);
+        const needs = Math.max(at.width, (at.height * 2) / 3) * density;
+        expect(
+          pictures.asked.filter((path) => path.endsWith(who.posterPath) && !path.startsWith("/t/p/w92/")),
+          `${width}, drawn ${needs / density} wide`,
+        ).toEqual([`/t/p/w${density === 1 ? size : 780}${who.posterPath}`]);
+        /* 780 is the widest there is. */
+        expect([342, 500, 780].find((file) => file >= needs) ?? 780, `${width}`).toBe(
+          density === 1 ? size : 780,
+        );
+      }
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test("in WebKit at three pixels to one, the poster asked for is the largest sized one", async ({
   baseURL,
 }) => {
