@@ -57,6 +57,9 @@ export function finishPulse(): void {
  * Solid is `WATCHED_TICK`, and that is exactly what it says here: a watch now exists because
  * of a press on this row. Its stroke draws as the hold begins (`DrawnTick`, issue #645),
  * unless the hold was already running when the row appeared.
+ *
+ * **The tick never moves**, so a second tap in the same place meets this and records
+ * nothing (#769).
  */
 export function HeldTick({
   label,
