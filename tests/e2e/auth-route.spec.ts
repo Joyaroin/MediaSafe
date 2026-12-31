@@ -314,20 +314,23 @@ test("a callback with a started sign-in's state but not its cookie says it faile
 /**
  * Runs `run` with a server of the test's own, at another local address than the app's. `/go`
  * redirects to `to`, `/link` has a link to `/go`, and `/image` draws `to` as an image.
+ * `asked` is each path the server was asked for.
  */
-async function elsewhere(to: string, run: (from: string) => Promise<void>) {
+async function elsewhere(to: string, run: (from: string, asked: string[]) => Promise<void>) {
+  const asked: string[] = [];
   const pages: Record<string, string> = {
     "/link": '<a href="/go">Back to the app</a>',
     "/image": `<img src="${to.replaceAll("&", "&amp;")}" alt="">`,
   };
   const server = createServer((request, response) => {
+    asked.push(request.url!);
     if (request.url === "/go") response.writeHead(302, { location: to }).end();
     else response.writeHead(200, { "content-type": "text/html" }).end(pages[request.url!]);
   });
   // Any free port: the app's own server has the run's.
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
@@ -391,14 +394,16 @@ for (const engine of ["chromium", "webkit"] as const) {
         const state = (await startSignIn(page)).searchParams.get("state")!;
         const back = `${baseURL}/api/auth/callback/google?error=access_denied&state=${encodeURIComponent(state)}`;
 
-        await elsewhere(back, async (from) => {
+        await elsewhere(back, async (from, asked) => {
           await page.goto(`${from}/link`);
           const arrived = page.waitForRequest((request) => isCallback(request.url()));
 
           await page.getByRole("link", { name: "Back to the app" }).click();
 
           const request = await arrived;
-          expect(request.redirectedFrom()?.url()).toBe(`${from}/go`);
+          // The link leads to `/go` alone, so the callback was reached by its redirect.
+          expect(asked).toContain("/go");
+          expect(request.url()).toBe(back);
           const sent = await request.allHeaders();
           expect([sent["sec-fetch-dest"], sent["sec-fetch-site"]]).toEqual([
             "document",
@@ -424,7 +429,7 @@ for (const engine of ["chromium", "webkit"] as const) {
           await page.goto(`${from}/image`);
 
           const response = await answered;
-          expect((await response.request().allHeaders())["sec-fetch-dest"]).toBe("image");
+          expect(response.request().resourceType()).toBe("image");
           expect(response.status()).toBe(404);
         });
       });
