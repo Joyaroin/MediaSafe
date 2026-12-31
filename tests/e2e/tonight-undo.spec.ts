@@ -521,8 +521,9 @@ test("the message goes under the offline message, stays put on a scroll, and lea
 
   await markCard(page).click();
   await expect(bar(page)).toHaveCount(1);
+  /* Once it has slid in: until then its button is above the screen. */
+  expect(await clearNow(page, "marked")).toBe("top");
   const up = await drawn(page);
-  expect(up).toMatchObject({ ...CLEAR, at: "top" });
 
   /* A scroll is not a change of screen: it stays where the reader is aiming. */
   await page.mouse.wheel(0, 200);
