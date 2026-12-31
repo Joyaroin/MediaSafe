@@ -99,7 +99,7 @@ export function TonightSurface({
     target?.focus({ preventScroll: true });
   }, [screen]);
 
-  function putPickAway(id: string, title: string) {
+  function putPickAway(id: string, title: string, posterPath: string | null) {
     if (putAwayStore.get()?.some((entry) => entry.id === id)) return;
     focusAfter.current = { screen, target: "pick" };
     if (heldMarks(data, watchMarks, screen, beenAWhileOpen) === 0) tossPick(id);
@@ -107,7 +107,7 @@ export function TonightSurface({
     offerPutAwayUndo(title, () => {
       if (focusAfter.current?.target === "pick") focusAfter.current = null;
       putAwayStore.edit({ remove: [id] });
-    });
+    }, posterPath);
   }
 
   function showAnyLength() {
@@ -184,14 +184,14 @@ export function TonightSurface({
               key={pickedShow.libraryEntryId}
               entry={pickedShow}
               kind={screen.pick.kind}
-              putAway={() => putPickAway(pickedShow.libraryEntryId, pickedShow.titleName)}
+              putAway={() => putPickAway(pickedShow.libraryEntryId, pickedShow.titleName, pickedShow.posterPath)}
               puttingAway={putAway.has(pickedShow.libraryEntryId)}
             />
           ) : pickedFilm !== undefined ? (
             <TonightFeaturedFilm
               key={pickedFilm.libraryEntryId}
               film={pickedFilm}
-              putAway={() => putPickAway(pickedFilm.libraryEntryId, pickedFilm.titleName)}
+              putAway={() => putPickAway(pickedFilm.libraryEntryId, pickedFilm.titleName, pickedFilm.posterPath)}
               puttingAway={putAway.has(pickedFilm.libraryEntryId)}
             />
           ) : nothingFits !== null ? (

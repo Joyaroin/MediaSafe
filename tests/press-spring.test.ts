@@ -831,15 +831,21 @@ describe("the press has a trigger, and there is one of it", () => {
    * thing `costs no client boundary` above exists to prevent, arriving from the other
    * side.
    */
-  it("adds one delegated pointerdown listener in the whole application", () => {
+  it("adds one delegated pointerdown listener for the press in the whole application", () => {
     const listening = appSourceFiles().filter((file) =>
       /addEventListener\(\s*"pointerdown"/.test(codeOf(file)),
     );
 
-    // The other one marks no press: it is on only after a hold has opened something, to
-    // hear the next press start (`refuseThisPress`, issue #731).
+    // The other two mark no press and sit on no tile or row. One is on only after a hold has
+    // opened something, to hear the next press start (`refuseThisPress`, issue #731). The other
+    // is mounted once, with the messages, and only remembers which button of *Undo*'s message a
+    // press began on (`keepPressesToTheirButton`, issue #857).
     expect(listening.sort()).toEqual(
-      [ROOT_CLIENT_COMPONENT, "app/(signed-in)/library/use-hold-to-select.ts"].sort(),
+      [
+        ROOT_CLIENT_COMPONENT,
+        "app/(signed-in)/library/undo-presses.ts",
+        "app/(signed-in)/library/use-hold-to-select.ts",
+      ].sort(),
     );
   });
 

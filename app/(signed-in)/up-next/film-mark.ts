@@ -8,7 +8,7 @@ import { filmSubject } from "./tonight-screen";
 import { finishPulse, useHold } from "./up-next-card";
 import { offerUndo } from "./up-next-mark";
 
-type MarkedFilm = Pick<TonightFilm, "libraryEntryId" | "titleName">;
+type MarkedFilm = Pick<TonightFilm, "libraryEntryId" | "titleName" | "posterPath">;
 
 /** Record a watch of a film from Tonight's card, with *Undo* in the shared message. */
 export function markFilmFromCard(marks: WatchMarks, film: MarkedFilm): Promise<void> {
@@ -20,6 +20,7 @@ export function markFilmFromCard(marks: WatchMarks, film: MarkedFilm): Promise<v
       naming,
       offerUndo({
         ...naming,
+        posterPath: film.posterPath,
         undoLabel: `Undo marking ${film.titleName} watched`,
         undo: () => void holdOverWhile(marks.undo(subject, naming)),
         canRun: () => !marks.painting(),
@@ -39,6 +40,7 @@ export function useFilmMark(film: MarkedFilm) {
     libraryEntryId: film.libraryEntryId,
     episodeId: null,
     titleName: film.titleName,
+    posterPath: film.posterPath,
   });
 
   /* The same hold as an episode card: the film stays for `HOLD_MS`. */

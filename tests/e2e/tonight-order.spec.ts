@@ -415,13 +415,13 @@ for (const seed of SEEDS) {
       if (kind === 12 && await notTonight.count() && await notTonight.isEnabled()) {
         log.push(`not tonight ${before.card}`);
         await notTonight.press("Enter");
-        await expect(message).toContainText("Put away until tomorrow.");
+        await expect(message).toContainText("Put away until tomorrow");
         putAway += 1;
       } else if (kind === 13 && await bringBack.count()) {
         log.push("bring back");
         await bringBack.press("Enter");
         broughtBack += 1;
-        await expect(message.filter({ hasText: "Put away until tomorrow." })).toHaveCount(0);
+        await expect(message.filter({ hasText: "Put away until tomorrow" })).toHaveCount(0);
       } else if (kind === 10) {
         chosen = CHOICES[draw(CHOICES.length)]!;
         log.push(`choose ${chosen}`);
@@ -437,7 +437,7 @@ for (const seed of SEEDS) {
       } else if (kind === 4 || kind === 8) {
         if ((await undos.count()) === 0) continue;
         log.push("undo");
-        if (await message.textContent().then((text) => text?.includes("Put away until tomorrow."))) {
+        if (await message.textContent().then((text) => text?.includes("Put away until tomorrow"))) {
           undidPutAway += 1;
         }
         undone += 1;

@@ -61,6 +61,7 @@ const episodes = (list: EpisodeDetail[], kind: "film" | "show" = "show") =>
       episodesPending: false,
       libraryEntryId: "entry-1",
       titleName: "Game of Thrones",
+      posterPath: null,
       today: "2026-09-23",
     }),
   );

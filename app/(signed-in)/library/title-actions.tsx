@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 
 import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
 import { MENU_ITEM, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/app/buttons";
+import { episodeCode } from "@/app/(signed-in)/up-next/episode-card-line";
 import type { EpisodeDetail, LibraryState, WatchTarget } from "@/db/access";
 import type { TitleKind } from "@/tmdb/mirror";
 import { AddToListControl } from "./add-to-list-control";
@@ -26,6 +27,7 @@ export function TitleActions({
   libraryEntryId,
   titleId,
   titleName,
+  posterPath,
   kind,
   state,
   nextEpisode,
@@ -35,6 +37,7 @@ export function TitleActions({
   libraryEntryId: string;
   titleId: string;
   titleName: string;
+  posterPath: string | null;
   kind: TitleKind;
   state: LibraryState;
   /** The episode the main button offers, read live from the season list's marks. */
@@ -54,6 +57,7 @@ export function TitleActions({
           episode={action.episode}
           libraryEntryId={libraryEntryId}
           titleName={titleName}
+          posterPath={posterPath}
         />
       ) : null}
 
@@ -64,6 +68,7 @@ export function TitleActions({
           watchTargets={filmWatchTargets}
           libraryEntryId={libraryEntryId}
           titleName={titleName}
+          posterPath={posterPath}
           saving={saving}
         />
       ) : null}
@@ -78,11 +83,13 @@ function MarkEpisodeButton({
   episode,
   libraryEntryId,
   titleName,
+  posterPath,
 }: {
   label: string;
   episode: EpisodeDetail;
   libraryEntryId: string;
   titleName: string;
+  posterPath: string | null;
 }) {
   const fullName = episodeFullName(episode);
   const { watched, pending, attempt } = useWatchMark({
@@ -92,7 +99,9 @@ function MarkEpisodeButton({
     libraryEntryId,
     episodeId: episode.id,
     titleName,
+    posterPath,
     episodeName: fullName,
+    episodeCode: episodeCode(episode.seasonNo, episode.episodeNo),
   });
 
   return (
@@ -115,6 +124,7 @@ function MarkFilmButton({
   watchTargets,
   libraryEntryId,
   titleName,
+  posterPath,
   saving,
 }: {
   label: string;
@@ -122,6 +132,7 @@ function MarkFilmButton({
   watchTargets?: readonly WatchTarget[];
   libraryEntryId: string;
   titleName: string;
+  posterPath: string | null;
   saving: boolean;
 }) {
   const { pending, attempt } = useWatchMark({
@@ -131,6 +142,7 @@ function MarkFilmButton({
     libraryEntryId,
     episodeId: null,
     titleName,
+    posterPath,
   });
 
   return (

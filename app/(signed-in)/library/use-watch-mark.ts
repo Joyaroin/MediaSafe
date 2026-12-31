@@ -54,6 +54,8 @@ export function useWatchMark({
   episodeId,
   titleName,
   episodeName,
+  episodeCode,
+  posterPath,
   onRecorded,
   also,
 }: {
@@ -66,6 +68,10 @@ export function useWatchMark({
   readonly episodeId: string | null;
   readonly titleName: string;
   readonly episodeName?: string;
+  /** The same episode as the message's screen line writes it, `S2 E2`. */
+  readonly episodeCode?: string;
+  /** The title's poster, for the message. */
+  readonly posterPath: string | null;
   /** Called when this surface’s mark lands, even if another press owns Undo. */
   readonly onRecorded?: () => void;
   /**
@@ -140,6 +146,8 @@ export function useWatchMark({
           press.show({
             title: titleName,
             episode: episodeName,
+            code: episodeCode,
+            posterPath,
             undo: () => void watchMarks.undo(subject, naming),
             also: also?.(),
             canRun: () => !watchMarks.painting(),

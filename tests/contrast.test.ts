@@ -230,6 +230,51 @@ describe("the filled button under a pointer", () => {
 });
 
 /**
+ * **The *Undo* message** (#857) is a card of its own: `--raised` mixed a step towards `--text`
+ * (`undo-card`, `app/globals.css`). Its title is in `text` and its second line in `dim`; *Undo*
+ * is the filled button, so its word and its arrow are `accent-ink` on `accent`. The coral's own
+ * edge against the light card is under 3:1 and is not held: the word and the arrow say what the
+ * button is. Under more contrast `dim` is `text`, the first line's pairing.
+ */
+describe("the Undo message's card", () => {
+  const css = readFileSync(join(__dirname, "../app/globals.css"), "utf8").replace(
+    /\/\*[\s\S]*?\*\//g,
+    "",
+  );
+  const share =
+    Number(
+      css.match(
+        /\.undo-card \{[^}]*?background: color-mix\(in oklab, var\(--color-raised\) (\d+)%, var\(--color-text\)\);/,
+      )?.[1],
+    ) / 100;
+
+  /** The face as a screen paints it: two greys, so only lightness moves. */
+  const card = (scheme: "" | "dark-") => {
+    const [raised] = parseOklch(declaredOnce(`${scheme}raised`));
+    const [text] = parseOklch(declaredOnce(`${scheme}text`));
+    return gammaEncode(oklchToLinearSrgb((raised * share + text * (1 - share)) / 100, 0, 0));
+  };
+
+  it("is a card a step off a card on the page", () => {
+    expect(share).toBeGreaterThan(0.8);
+    expect(share).toBeLessThan(1);
+  });
+
+  it.each(["text", "dim"])("keeps %s at the text floor, in both themes", (colour) => {
+    expect(wcagContrast(resolvedSrgb(colour), card(""))).toBeGreaterThanOrEqual(4.5);
+    expect(Math.abs(apcaLc(resolvedSrgb(`dark-${colour}`), card("dark-")))).toBeGreaterThanOrEqual(
+      APCA_CONTENT_TEXT_FLOOR,
+    );
+  });
+
+  it.each(["", "dark-"] as const)("keeps the %sbutton's word and arrow at 4.5:1", (scheme) => {
+    expect(
+      wcagContrast(resolvedSrgb(`${scheme}accent-ink`), resolvedSrgb(`${scheme}accent`)),
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+/**
  * The solid `text` button under a pointer — an error's *Try again* — is `--text` mixed back
  * towards `--ground` (`solid-pointed`, `app/globals.css`): `text` is at the end of its scale
  * already. Held to what a reader would notice: the change can be seen, by the same 1.2:1 as

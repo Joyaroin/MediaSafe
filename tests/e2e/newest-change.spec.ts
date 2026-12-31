@@ -32,9 +32,13 @@ const row = (userId: string) =>
 const mark = (text: string | null | undefined) =>
   createHash("sha256").update(text ?? "").digest("hex").slice(0, 12);
 
-/** The messages for lost saves. */
+/** The messages for lost saves. One taken away is not counted, though it may still be in the
+ *  page: with no `transitionend`, it stays. */
 const messages = (page: Page) =>
-  page.getByRole("region", { name: "Failed saves" }).getByRole("alert");
+  page
+    .getByRole("region", { name: "Failed saves" })
+    .getByRole("alert")
+    .and(page.locator(":not([data-leaving])"));
 const tryAgain = (page: Page) => messages(page).getByRole("button", { name: "Try again" });
 
 /* Visible only, here and below: while the page streams, React can hold a hidden second copy. */

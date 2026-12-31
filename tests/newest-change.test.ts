@@ -12,6 +12,9 @@ import { createWriteFailureStore } from "@/errors/write-failure";
  * nothing is left unanswered, the screen must say what the server holds, and a message must
  * stand only for a change that was the newest asked of it and was lost.
  *
+ * A list's rename (#850) adds two things: *Cancel*, a new visit of the same screen, and a name
+ * another list has, which the server refuses. A refused change counts as never asked for.
+ *
  * `CHANGE_SEED=<n>` runs one seed; a failure prints its steps.
  */
 
@@ -20,7 +23,7 @@ interface Setting<S, V, C> {
   readonly name: string;
   fresh(): S;
   /** Applies a change and answers what the real action would. */
-  apply(server: S, change: C): { server: S; value: V };
+  apply(server: S, change: C): { server: S; value: V } | { server: S; refused: V };
   /** What a page reads. */
   read(server: S): V;
   /** What the control keeps when told the server holds `value`. */
@@ -35,6 +38,10 @@ interface Setting<S, V, C> {
   press(shown: V, random: () => number, next: () => number): C;
   /** The press that chooses what is shown, where a control has one. */
   again?(shown: V): C;
+  /** What the control shows from the press, where it doesn't wait for the answer. */
+  pressed?(change: C): V;
+  /** Whether the control has a *Cancel*. */
+  cancels?: boolean;
 }
 
 /** A display name or a timezone: one message, and a value that can be chosen again. */
@@ -49,6 +56,20 @@ const NAME: Setting<string, string, string> = {
   message: () => "name",
   press: (_shown, _random, next) => `v${next()}`,
   again: (shown) => shown,
+};
+
+/** The name another list has. */
+const TAKEN = "taken";
+
+/** A list's name: shown as asked from the press, refused where another list has it. */
+const RENAME: Setting<string, string, string> = {
+  ...NAME,
+  name: "list name",
+  apply: (server, change) =>
+    change === TAKEN ? { server, refused: change } : { server: change, value: change },
+  press: (_shown, random, next) => (random() < 0.3 ? TAKEN : `v${next()}`),
+  pressed: (change) => change,
+  cancels: true,
 };
 
 type Watched = "on" | "off" | "renew";
@@ -97,9 +118,18 @@ const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 interface Request<C, V> {
   readonly change: C;
+  /** Its place in the order asked. */
+  readonly number: number;
+  /** Sent by *Try again*. */
+  readonly retried: boolean;
+  /** The visit it was sent from. */
+  readonly visit: unknown;
   lost: boolean;
   answer(answer: Answer<V>): void;
 }
+
+/** Which ways a refusal has reached the browser, so the random orders show they drew each. */
+const refusals = new Set<string>();
 
 function world<S, V, C>(setting: Setting<S, V, C>) {
   const failures = createWriteFailureStore();
@@ -108,15 +138,20 @@ function world<S, V, C>(setting: Setting<S, V, C>) {
   /** Sent, and not yet at the server. */
   const queue: Request<C, V>[] = [];
   /** Answered by the server, and not yet back in the browser. */
-  const answers: (() => void)[] = [];
-  /** By message: the newest change asked of it, or `null` where the saved value was. */
-  const newest = new Map<string, Request<C, V> | null>();
+  const answers: (() => void | (() => void))[] = [];
+  /** By message: the changes asked of it and not refused, the newest last. */
+  const changesAsked = new Map<string, Request<C, V>[]>();
+  const newest = (message: string) => changesAsked.get(message)?.at(-1);
+  let requests = 0;
+  let retrying = false;
   const landings: V[] = [];
 
   interface Screen {
     held: S;
     shown: V;
     saving: readonly string[];
+    /** The name the form says another list has. */
+    refused: V | null;
     visit: Visit<V>;
   }
   let screen: Screen | null = null;
@@ -125,14 +160,58 @@ function world<S, V, C>(setting: Setting<S, V, C>) {
     message: setting.message(asked),
     title: setting.message(asked),
     tells: setting.tells?.(asked),
-    send: () =>
-      new Promise<Answer<V>>((answer) => {
-        const request = { change: asked, lost: false, answer };
-        newest.set(setting.message(asked), request);
+    send: () => {
+      const message = setting.message(asked);
+      const on = screen;
+      if (on && setting.pressed) on.shown = setting.pressed(asked);
+      return new Promise<Answer<V>>((answer) => {
+        const request = {
+          change: asked,
+          number: (requests += 1),
+          retried: retrying,
+          visit: on?.visit,
+          lost: false,
+          answer,
+        };
+        changesAsked.set(message, [...(changesAsked.get(message) ?? []), request]);
         queue.push(request);
-      }),
+      });
+    },
     landed: (value: V) => void landings.push(value),
   });
+
+  /** A visit of the screen that is there: its first, or the one after *Cancel*. */
+  function visit(on: Screen): Visit<V> {
+    return changes.arrive<V>(setting.name, {
+      saving: (messages) => void (on.saving = messages),
+      holds: (value, news) => {
+        on.held = setting.holds(on.held, value, news);
+      },
+      draw: () => void (on.shown = setting.shows(on.held)),
+      answered: (answer) => {
+        if (!answer.ok && "refused" in answer) on.refused = answer.refused;
+      },
+    });
+  }
+
+  /** A refusal reaches the browser. It is said where it answers the newest change. */
+  function refused(request: Request<C, V>) {
+    const message = setting.message(request.change);
+    const isNewest = request.number === requests;
+    const on = screen;
+    if (on) on.refused = null;
+    // A press is told on the visit it was made on, *Try again* on whichever is there.
+    const told = isNewest && on !== null && (request.retried || request.visit === on.visit);
+    refusals.add(`${request.retried ? "try again" : "press"}, ${told ? "said" : "not said"}`);
+    return () => {
+      if (on) expect(on.refused, "the words for a name another list has").toBe(told ? request.change : null);
+      changesAsked.set(
+        message,
+        // The answer to *Try again* takes the message's job: nothing older comes back.
+        request.retried && told ? [] : changesAsked.get(message)!.filter((one) => one !== request),
+      );
+    };
+  }
 
   return {
     failures,
@@ -149,15 +228,16 @@ function world<S, V, C>(setting: Setting<S, V, C>) {
         held: setting.from(read),
         shown: read,
         saving: [],
+        refused: null,
       } as Omit<Screen, "visit"> as Screen;
-      arrived.visit = changes.arrive<V>(setting.name, {
-        saving: (messages) => void (arrived.saving = messages),
-        holds: (value, news) => {
-          arrived.held = setting.holds(arrived.held, value, news);
-        },
-        draw: () => void (arrived.shown = setting.shows(arrived.held)),
-      });
+      arrived.visit = visit(arrived);
       screen = arrived;
+    },
+
+    cancel() {
+      screen!.visit.leave();
+      screen!.saving = [];
+      screen!.visit = visit(screen!);
     },
 
     leave() {
@@ -171,7 +251,7 @@ function world<S, V, C>(setting: Setting<S, V, C>) {
 
     chooseSaved() {
       const asked = setting.again!(screen!.shown);
-      if (screen!.visit.unchanged(setting.message(asked))) newest.set(setting.message(asked), null);
+      if (screen!.visit.unchanged(setting.message(asked))) changesAsked.set(setting.message(asked), []);
       else void screen!.visit.ask(change(asked));
     },
 
@@ -184,16 +264,27 @@ function world<S, V, C>(setting: Setting<S, V, C>) {
       }
       const applied = setting.apply(server, request.change);
       server = applied.server;
+      if ("refused" in applied) {
+        answers.push(() => {
+          const settled = refused(request);
+          request.answer({ ok: false, refused: applied.refused });
+          return settled;
+        });
+        return;
+      }
       answers.push(() => request.answer({ ok: true, value: applied.value }));
     },
 
     async deliver(index = 0) {
-      answers.splice(index, 1)[0]!();
+      const settled = answers.splice(index, 1)[0]!();
       await settle();
+      settled?.();
     },
 
     async tryAgain(title: string) {
+      retrying = true;
       failures.get().find((failure) => failure.title === title)!.retry!();
+      retrying = false;
       await settle();
     },
 
@@ -207,7 +298,7 @@ function world<S, V, C>(setting: Setting<S, V, C>) {
         expect(screen.shown, "the screen says what the server holds").toEqual(setting.read(server));
         expect(screen.saving, "nothing is shown as saving").toEqual([]);
       }
-      const lost = [...newest].filter(([, request]) => request?.lost).map(([message]) => message);
+      const lost = [...changesAsked.keys()].filter((message) => newest(message)?.lost);
       expect(
         failures.get().map((failure) => failure.title).sort(),
         "one message for each newest change that was lost, and no other",
@@ -237,6 +328,7 @@ async function randomOrder<S, V, C>(setting: Setting<S, V, C>, seed: number, ste
     if (w.answers.length > 0) {
       moves.push([5, "answer", () => w.deliver(Math.floor(random() * w.answers.length))]);
     }
+    if (screen && setting.cancels) moves.push([1, "cancel", () => w.cancel()]);
     if (screen) moves.push([1, "leave", () => w.leave()]);
     else moves.push([4, "return", () => w.arrive()]);
     for (const failure of w.failures.get()) {
@@ -258,7 +350,7 @@ async function randomOrder<S, V, C>(setting: Setting<S, V, C>, seed: number, ste
 
   // Each message left sends the newest value asked of it, and goes when that lands.
   for (const failure of [...w.failures.get()]) {
-    const wanted = w.newest.get(failure.title)!.change;
+    const wanted = w.newest(failure.title)!.change;
     steps.push(`at the end, try again: ${failure.title}`);
     await w.tryAgain(failure.title);
     expect(w.queue.map((request) => request.change)).toEqual([wanted]);
@@ -273,8 +365,9 @@ const SEEDS = process.env.CHANGE_SEED
   : Array.from({ length: 1500 }, (_, index) => index + 1);
 
 describe("random orders", () => {
-  for (const setting of [NAME, LAST_WATCHED] as Setting<unknown, unknown, unknown>[]) {
+  for (const setting of [NAME, RENAME, LAST_WATCHED] as Setting<unknown, unknown, unknown>[]) {
     it(`${setting.name}: seeds ${SEEDS[0]} to ${SEEDS.at(-1)}`, async () => {
+      refusals.clear();
       for (const seed of SEEDS) {
         const steps: string[] = [];
         try {
@@ -285,8 +378,218 @@ describe("random orders", () => {
           );
         }
       }
+      if (setting.cancels && !process.env.CHANGE_SEED) {
+        expect([...refusals].sort()).toEqual([
+          "press, not said",
+          "press, said",
+          "try again, not said",
+          "try again, said",
+        ]);
+      }
     }, 60_000);
   }
+});
+
+/**
+ * A title on a list (#850): *Take off*, *Undo* and *Try again*, with a leave and a return
+ * between. One visit's answers come in the order asked. Two visits' come in any order.
+ */
+async function titleInAnyOrder(seed: number, steps: string[], reached: Record<string, number>) {
+  const random = seeded(seed);
+  const failures = createWriteFailureStore();
+  const changes = createNewestChanges(failures);
+  type Does = "take off" | "put back";
+  interface Press {
+    readonly number: number;
+    readonly does: Does;
+    readonly lost: boolean;
+    readonly message: ReturnType<typeof changes.inOrder>;
+  }
+  /** What the server holds once it has taken every press so far, in the order asked. */
+  let onList = true;
+  let asked: Press | null = null;
+  let presses = 0;
+  /** The presses not yet answered, by the visit they were made in. */
+  const visits: Press[][] = [[]];
+  let newestAnswered: Press | null = null;
+  let dismissed = false;
+
+  function press(does: Does) {
+    const lost = random() < 0.5;
+    asked = { number: (presses += 1), does, lost, message: changes.inOrder("list-title:list:heat") };
+    if (!lost) onList = does === "put back";
+    visits.at(-1)!.push(asked);
+  }
+
+  function answer(visit: Press[]) {
+    const one = visit.shift()!;
+    const late = one.number < (newestAnswered?.number ?? 0);
+    if (late) reached[one.lost ? "late loss" : "late landing"]! += 1;
+    else {
+      newestAnswered = one;
+      dismissed = false;
+    }
+    if (one.lost) {
+      one.message.lost(one.does, {
+        title: "Heat",
+        reference: `${one.number}`,
+        retry: () => press(one.does),
+      });
+    } else {
+      one.message.landed();
+    }
+  }
+
+  function check() {
+    const stands = newestAnswered?.lost === true && !dismissed;
+    expect(failures.get(), "one message, for the newest press answered, where it was lost").toHaveLength(
+      stands ? 1 : 0,
+    );
+  }
+
+  for (let step = 0; step < 40; step += 1) {
+    const out = visits.filter((visit) => visit.length > 0);
+    const moves: [number, string, () => unknown][] = [
+      [3, "take off", () => press("take off")],
+      [3, "put back", () => press("put back")],
+      [2, "leave and return", () => visits.push([])],
+    ];
+    if (out.length > 0) {
+      moves.push([8, "answer", () => answer(out[Math.floor(random() * out.length)]!)]);
+    }
+    if (failures.get().length > 0) {
+      moves.push([2, "try again", () => failures.get()[0]!.retry!()]);
+      moves.push([
+        1,
+        "dismiss",
+        () => {
+          failures.dismiss(failures.get()[0]!.id);
+          dismissed = true;
+        },
+      ]);
+    }
+    let pick = random() * moves.reduce((total, [weight]) => total + weight, 0);
+    const [, label, move] = moves.find(([weight]) => (pick -= weight) < 0)!;
+    steps.push(label);
+    move();
+    check();
+  }
+
+  steps.push("answer the rest");
+  for (;;) {
+    const out = visits.filter((visit) => visit.length > 0);
+    if (out.length === 0) break;
+    answer(out[Math.floor(random() * out.length)]!);
+    check();
+  }
+  if (failures.get().length === 0) return;
+
+  // What stands sends the newest press again, and no older one.
+  const newest = asked! as Press;
+  failures.get()[0]!.retry!();
+  expect((asked! as Press).number).toBe(newest.number + 1);
+  expect((asked! as Press).does).toBe(newest.does);
+  if (!(asked! as Press).lost) expect(onList).toBe(newest.does === "put back");
+  reached["tried again"]! += 1;
+}
+
+it(`a title on a list, answered in any order: seeds ${SEEDS[0]} to ${SEEDS.at(-1)}`, async () => {
+  const reached = { "late loss": 0, "late landing": 0, "tried again": 0 };
+  for (const seed of SEEDS) {
+    const steps: string[] = [];
+    try {
+      await titleInAnyOrder(seed, steps, reached);
+    } catch (error) {
+      throw new Error(`CHANGE_SEED=${seed}\n${steps.join("\n")}\n${(error as Error).message}`);
+    }
+  }
+  if (!process.env.CHANGE_SEED) {
+    for (const [what, times] of Object.entries(reached)) expect(times, what).toBeGreaterThan(100);
+  }
+});
+
+describe("a title's message, one press at a time", () => {
+  const sent: string[] = [];
+  const write = (change: string) => ({
+    title: "Heat",
+    reference: change,
+    retry: () => void sent.push(change),
+  });
+  const start = () => {
+    sent.length = 0;
+    const failures = createWriteFailureStore();
+    const changes = createNewestChanges(failures);
+    /** A press on the title, sent now. */
+    const press = () => changes.inOrder("list-title:list:heat");
+    return { failures, press };
+  };
+
+  it("keeps one message for the same loss again, which sends the newer one", () => {
+    const { failures, press } = start();
+    press().lost("take off", write("older"));
+    press().lost("take off", write("newer"));
+    expect(failures.get().map((failure) => failure.reference)).toEqual(["older"]);
+    failures.get()[0]!.retry!();
+    expect(sent).toEqual(["newer"]);
+  });
+
+  it("raises a loss that leaves something else undone afresh, and a landing takes it away", () => {
+    const { failures, press } = start();
+    press().lost("take off", write("older"));
+    press().lost("put back", write("newer"));
+    expect(failures.get().map((failure) => failure.reference)).toEqual(["newer"]);
+    press().landed();
+    expect(failures.get()).toEqual([]);
+  });
+
+  it("raises again for a loss after the reader dismissed the message", () => {
+    const { failures, press } = start();
+    press().lost("take off", write("older"));
+    failures.dismiss(failures.get()[0]!.id);
+    press().lost("take off", write("newer"));
+    expect(failures.get().map((failure) => failure.reference)).toEqual(["newer"]);
+  });
+
+  it("keeps a newer press's message when an older press lands late", () => {
+    const { failures, press } = start();
+    const takeOff = press();
+    press().landed();
+    press().lost("put back", write("undo"));
+    takeOff.landed();
+    expect(failures.get().map((failure) => failure.reference)).toEqual(["undo"]);
+    failures.get()[0]!.retry!();
+    expect(sent).toEqual(["undo"]);
+  });
+
+  for (const leaves of ["take off", "put back"]) {
+    it(`keeps a newer press's message when an older press that leaves "${leaves}" is lost late`, () => {
+      const { failures, press } = start();
+      const older = press();
+      press().lost("put back", write("newer"));
+      older.lost(leaves, write("older"));
+      expect(failures.get().map((failure) => failure.reference)).toEqual(["newer"]);
+      failures.get()[0]!.retry!();
+      expect(sent).toEqual(["newer"]);
+    });
+  }
+
+  it("says nothing of an older loss that comes after a newer landing", () => {
+    const { failures, press } = start();
+    const older = press();
+    press().landed();
+    older.lost("take off", write("older"));
+    expect(failures.get()).toEqual([]);
+  });
+
+  it("says an older loss while the newer press is still out", () => {
+    const { failures, press } = start();
+    const older = press();
+    const newer = press();
+    older.lost("take off", write("older"));
+    expect(failures.get().map((failure) => failure.reference)).toEqual(["older"]);
+    newer.landed();
+    expect(failures.get()).toEqual([]);
+  });
 });
 
 describe("named orders", () => {
@@ -439,6 +742,84 @@ describe("named orders", () => {
     w.chooseSaved();
     expect(w.queue.map((request) => request.change)).toEqual(["Older", "start"]);
   });
+
+  /** A rename of "Older" lost, and its message standing. */
+  async function lostRename() {
+    const w = world(RENAME);
+    w.arrive();
+    w.press("Older");
+    await w.process(true);
+    await w.deliver();
+    return w;
+  }
+
+  it("leaves an older message standing over a name another list has, and sends the older name", async () => {
+    const w = await lostRename();
+    w.press(TAKEN);
+    await w.drain();
+    expect(w.screen()!.refused).toBe(TAKEN);
+    expect(w.screen()!.shown).toBe("start");
+    await w.tryAgain("name");
+    expect(w.queue.map((request) => request.change)).toEqual(["Older"]);
+  });
+
+  it("takes the message away once Try again is told the name is another list's", async () => {
+    const w = world(RENAME);
+    w.arrive();
+    w.press(TAKEN);
+    await w.process(true);
+    await w.deliver();
+    expect(titles(w)).toEqual(["name"]);
+    await w.tryAgain("name");
+    await w.drain();
+    expect(titles(w)).toEqual([]);
+    expect(w.screen()!.refused).toBe(TAKEN);
+  });
+
+  it("keeps the message where Try again is refused with no screen to say it", async () => {
+    const w = world(RENAME);
+    w.arrive();
+    w.press(TAKEN);
+    await w.process(true);
+    await w.deliver();
+    w.leave();
+    await w.tryAgain("name");
+    await w.drain();
+    expect(titles(w)).toEqual(["name"]);
+  });
+
+  it("raises for a cancelled rename that was lost, once the newer name is refused", async () => {
+    const w = world(RENAME);
+    w.arrive();
+    w.press("Older");
+    w.cancel();
+    w.press(TAKEN);
+    await w.process(true);
+    await w.process(false);
+    await w.deliver();
+    expect(titles(w), "nothing until the newer one is answered").toEqual([]);
+    await w.deliver();
+    expect(titles(w)).toEqual(["name"]);
+    await w.tryAgain("name");
+    expect(w.queue.map((request) => request.change)).toEqual(["Older"]);
+  });
+
+  for (const lost of [false, true]) {
+    it(`a cancelled rename, ${lost ? "lost" : "landed"}, changes nothing while the newer one is out`, async () => {
+      const w = world(RENAME);
+      w.arrive();
+      w.press("Older");
+      w.cancel();
+      w.press("Newer");
+      await w.process(lost);
+      await w.deliver();
+      expect(w.screen()!.shown).toBe("Newer");
+      expect(titles(w)).toEqual([]);
+      await w.drain();
+      expect(w.screen()!.shown).toBe("Newer");
+      expect(titles(w)).toEqual([]);
+    });
+  }
 
   it("raises again for a loss after the reader dismissed the message", async () => {
     const w = world(NAME);
