@@ -240,6 +240,31 @@ test("a new time zone shows on Tonight's date, also on a press made before the s
   await expect(date).toHaveText(after);
 });
 
+test("the refresh after a save leaves the screen up while it is on its way, and says so if it fails", async ({
+  page,
+  context,
+  slowRead,
+}) => {
+  const one = await openSettings(page, context);
+  const save = await holdSaves(page);
+  await page.getByLabel("Display name").fill("Renamed Reader");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect.poll(save.held).toBe(1);
+  await tab(page, "/you").click();
+  await expect(heading(page, "Playwright Fixture")).toBeVisible();
+
+  const read = slowRead(one.userId, "/you");
+  save.answer();
+  await read.reached();
+  await expect(heading(page, "Playwright Fixture")).toBeVisible();
+  await expect(loading(page)).toHaveCount(0);
+
+  await read.fail();
+  await expect(page.getByText("This did not load")).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(heading(page, "Renamed Reader")).toBeVisible();
+});
+
 for (const [ending, answer] of [
   ["refused", { status: 500, contentType: "application/json", body: "{}" }],
   ["never reaches the server", null],

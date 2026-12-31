@@ -52,13 +52,36 @@
   Playwright's JSX isn't React's. `tests/e2e/support/season-rows.tsx` renders the season bar's
   server markup under `tsx`, and `up-next-season-progress.spec.ts` puts it into the running app's
   page, under its stylesheet.
+- **A tab's slow or failed read.** A browser route can't show a tab's loading screen: the server
+  sends it, so holding the request at the browser holds the loading screen back too. Hold the
+  server's read, with `test` from `tests/e2e/support/slow-read.ts` and its `slowRead` fixture:
+
+  ```ts
+  const read = slowRead(userId, "/library");   // that account, that tab, no other
+  await libraryLink.click();                   // or goto(url, { waitUntil: "commit" })
+  await expect(loading).toBeVisible();
+  await read.release();                        // or read.fail(), for *This did not load*
+  ```
+
+  - `release` and `fail` wait until the server is holding the read; `read.reached()` waits for
+    that alone. Each hold is used once.
+  - `tests/e2e/support/slow-read.mjs`, preloaded beside the TMDB stand-in, keeps the first
+    query of a GET of that tab that carries the account's id from reaching Postgres, and makes
+    the account's cache lookups miss. So a tab visited before is held all the same.
+  - The session's read (`from "user"`) is let through, or the layout would wait and send no
+    loading screen. A tab whose page reads nothing of its own before it draws, as Search's
+    doesn't, can't be given its loading screen this way.
+  - A held read takes one of the server's 10 database connections.
+  - The test's end lets everything go. A test that passed with a hold that never held anything
+    is failed.
+  - Make the hold just before the press or `goto` it is for, after any other visit to that tab.
 - **TMDB's live facts in a browser.** The server asks TMDB for a title page's synopsis, cast and
   watch providers, so a browser route never sees the request. `playwright.config.ts` preloads
-  `tests/e2e/support/fake-tmdb.mjs` into the server it starts. It answers where to watch for
+  `tests/e2e/support/fake-tmdb.mjs` into the server it starts, and `slow-read.mjs` above. It answers where to watch for
   every film and show, and everything about one whose id is 1,900,000,000 or more, and passes
   every other request on. So a real title in a test keeps its name, synopsis and cast from TMDB,
-  and is streamed nowhere. A server started by hand, which Playwright then reuses, needs the same
-  `NODE_OPTIONS`, or tests that depend on the stand-in's answers fail.
+  and is streamed nowhere. A server started by hand, which Playwright then reuses, needs both, as
+  `playwright.config.ts` writes its `NODE_OPTIONS`, or tests that depend on either fail.
   - **It answers** the details (name, year, synopsis, genres, poster and wide picture), the
     credits, and where to watch with services, rent and buy. It has no episodes.
   - **A test asks** with `test` from `tests/e2e/support/fake-title.ts` and its `tmdb` fixture.
@@ -200,7 +223,7 @@
 | State | What it caught in #638 | Already set up in `tests/e2e/` |
 |---|---|---|
 | A scrolled page, on both sides of a change | The app's back button made the screen jump (#685) | `navigation-motion.spec.ts`, *…leaves a scrolled screen where it was* |
-| A slow read, and a slow save | A blank loading screen (#685); a heading that faded in twice (#684) | Read: `holdComingUp` in `navigation-motion.spec.ts`; a title page's TMDB reads, `tmdb-stand-in.spec.ts`. Save: `holdWrites` in `tonight-toss.spec.ts` |
+| A slow read, and a slow save | A blank loading screen (#685); a heading that faded in twice (#684) | Read: a tab's, `slowRead` (above); a title page's TMDB reads, `tmdb-stand-in.spec.ts`. Save: `holdWrites` in `tonight-toss.spec.ts` |
 | Keyboard focus, not only the mouse | A moving fill hid the words of other options (#672) | `selection-and-focus.spec.ts`, *the fill passes under the words of the options between* |
 | 1024 and 1280 wide, as well as 390 and 1360 | Coming up scrolled sideways by 2px (#677) | `selection-and-focus.spec.ts`, *Coming up's list never makes the page scroll sideways* |
 | A title whose text is taller than its poster, on a phone | The loading screen drew the poster 29px above the page, and a growing poster jumped (#699) | `poster-grow.spec.ts`, *…one place, and the copy never goes back* |
