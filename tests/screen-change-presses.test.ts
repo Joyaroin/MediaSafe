@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { handlePress } from "@/app/screen-change-presses";
+import { takeOwnPopstate } from "@/app/screen-change";
+import { handlePopState, handlePress } from "@/app/screen-change-presses";
 
 /**
- * A press made while a screen is changing (issue #649): every way the press handler can end.
- * That a real browser lands such a press where this expects it is
- * `tests/e2e/navigation-motion.spec.ts`'s to show.
+ * A press made while a screen is changing (issue #649): every way the press handler can end,
+ * and the browser's back and forward (#824). That a real browser lands them where this expects
+ * is `tests/e2e/navigation-motion.spec.ts`'s to show.
  */
+
+vi.mock("@/app/screen-change", async (importActual) => ({
+  ...(await importActual<object>()),
+  takeOwnPopstate: vi.fn(() => false),
+}));
 
 /**
  * A page holding one bar link, drawn from 0 to 40 both ways, with a screen change under way.
@@ -40,6 +46,11 @@ function page({
     contains: (other: unknown) => holds.includes(other),
   });
   return { link, screen, click, skip, element };
+}
+
+/** Lets every microtask run, as a browser does between two listeners of one event. */
+async function betweenListeners(): Promise<void> {
+  for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
 }
 
 /** Lets what waits on a settled promise run. */
@@ -176,5 +187,81 @@ describe("a press while a screen is changing", () => {
     handlePress(press(element(link)));
 
     expect(click).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the browser's back or forward while a screen is changing", () => {
+  it("ends the change only once every listener has heard it", async () => {
+    const { skip } = page();
+    handlePopState();
+    await betweenListeners();
+
+    expect(skip).not.toHaveBeenCalled();
+    await settled();
+    expect(skip).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends the change it was pressed over, not one that started after", async () => {
+    const { skip } = page();
+    handlePopState();
+    const after = vi.fn();
+    Object.assign(document, {
+      activeViewTransition: { ready: Promise.resolve(), skipTransition: after },
+    });
+    await settled();
+
+    expect(skip).toHaveBeenCalledTimes(1);
+    expect(after).not.toHaveBeenCalled();
+  });
+
+  it("ends a change that isn't ready yet once it is, and not before", async () => {
+    let drawn!: () => void;
+    const ready = new Promise<void>((resolve) => (drawn = resolve));
+    const { skip } = page({ ready });
+    handlePopState();
+    await settled();
+
+    expect(skip).not.toHaveBeenCalled();
+    drawn();
+    await settled();
+    expect(skip).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a change that was skipped or that failed, which is over", async () => {
+    const ready = Promise.reject<void>(new Error("skipped"));
+    ready.catch(() => {});
+    const { skip } = page({ ready });
+    handlePopState();
+    await settled();
+
+    expect(skip).not.toHaveBeenCalled();
+  });
+
+  it("does nothing with no change running", async () => {
+    const { skip } = page({ saidBy: "nobody" });
+    handlePopState();
+    await settled();
+
+    expect(skip).not.toHaveBeenCalled();
+  });
+
+  it("ends one change for two quick presses, with each", async () => {
+    const { skip } = page();
+    handlePopState();
+    handlePopState();
+    await settled();
+
+    // Skipping a transition that is already skipped does nothing.
+    expect(skip).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the walk of the app's own back button its transition", async () => {
+    vi.mocked(takeOwnPopstate).mockReturnValueOnce(true);
+    const { skip } = page();
+    handlePopState();
+    await settled();
+
+    expect(takeOwnPopstate).toHaveBeenCalled();
+    expect(skip).not.toHaveBeenCalled();
   });
 });
