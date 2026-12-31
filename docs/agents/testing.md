@@ -146,6 +146,12 @@
   and counts after each step. The same file plays every short
   order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode. It plays longer
   ones after a lost mark that was pressed again and undone.
+- **A setting's message at random** (#848). `tests/newest-change.test.ts` presses
+  `errors/newest-change.ts` against a server in memory whose answers come back late and in any
+  order, with no database or browser. It compares what a screen shows, and which messages
+  stand, with what the server holds. `CHANGE_SEED=<n>` runs one seed, and a failure prints its
+  steps. `tests/e2e/newest-change.spec.ts` holds Settings' saves at the browser, and keeps to
+  digests of the two secret links.
 - **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store over
   `tonight-screen.ts`, using individual watches from the same fake server, with no database
   or browser. It opens and closes *Been a while* too, and makes time choices over episodes of

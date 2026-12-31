@@ -111,17 +111,35 @@ describe("the pick's card", () => {
     expect(markup).not.toMatch(/this season|role="img"/);
   });
 
-  it("asks for the wide picture alone, one file for each width, and never a still or poster", () => {
-    const markup = drawFilm(film(139));
-    const files = [...markup.matchAll(/https:\/\/image\.tmdb\.org\/t\/p\/[^"\s]+/g)].map(
-      ([url]) => url,
-    );
+  const files = (markup: string) => [
+    ...new Set(
+      [...markup.matchAll(/https:\/\/image\.tmdb\.org\/t\/p\/[^"\s]+/g)].map(([url]) => url),
+    ),
+  ];
+  const tmdb = (file: string) => `https://image.tmdb.org/t/p/${file}`;
 
-    expect(files).toEqual([
-      "https://image.tmdb.org/t/p/w1280/wide.jpg",
-      "https://image.tmdb.org/t/p/w780/wide.jpg",
+  it("asks for the wide picture alone, one file for each width, and never the poster beside it", () => {
+    const markup = drawFilm({ ...film(139), posterPath: "/poster.jpg" });
+
+    expect(files(markup)).toEqual([tmdb("w1280/wide.jpg"), tmdb("w780/wide.jpg")]);
+    expect(markup).not.toContain('loading="lazy"');
+  });
+
+  it("offers the poster's sizes with no wide picture, and never a still", () => {
+    const markup = drawShow(show([episode], 54));
+
+    expect(files(markup)).toEqual([
+      tmdb("w342/poster.jpg"),
+      tmdb("w500/poster.jpg"),
+      tmdb("w780/poster.jpg"),
     ]);
     expect(markup).not.toContain('loading="lazy"');
-    expect(drawShow(show([episode], 54))).not.toContain("image.tmdb.org");
+  });
+
+  it("draws no picture with neither", () => {
+    const markup = drawShow({ ...show([episode], 54), posterPath: null });
+
+    expect(files(markup)).toEqual([]);
+    expect(markup).not.toContain("<img");
   });
 });
