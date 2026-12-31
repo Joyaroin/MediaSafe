@@ -883,13 +883,19 @@ test.describe("the arriving page fades in under the poster, not over it", () => 
       await page.setViewportSize(DESKTOP.viewport);
       const titles = await openOnLoadingScreen(page, watchedFilm);
       expect(await page.evaluate(() => "activeViewTransition" in document)).toBe(hasApi);
-      await stopThePageFadingIn(page, watchedFilm, titles);
-
+      /* Not `stopThePageFadingIn`: a copy taken away early takes the fade with it, and that
+         would fail there, before the copy was looked at. This one finishes the flight. */
+      await freezeTransition(page, { atMs: 150, arriving: watchedFilm.titleName });
+      await titles.answer();
+      await waitForFrozen(page);
+      await nextFrames(page);
+      await nextFrames(page);
+      expect(await flying(page).count(), "the copy went before the screen's fade was over").toBe(1);
       /* The setup: the flight is over, and only the screen's fade is left. */
       expect(await page.evaluate(() => window.__grow!.at(-1)!.playState)).toBe("finished");
-      await nextFrames(page);
-      await nextFrames(page);
-      await expect(flying(page)).toHaveCount(1);
+      expect(await runningTransition(page)).toContain(
+        `nav-rise:${await duration(page, "--dur-quick")}`,
+      );
 
       await end(page);
       await expect(flying(page)).toHaveCount(0, PATIENCE);
