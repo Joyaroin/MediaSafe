@@ -1609,9 +1609,8 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
 
     /* While a hold is on, everything stays where it was: through every step taken under one,
        and through the press that starts one. It leaves out the other steps that begin with
-       nothing held and end with a hold on. One does in seeds 1 to 3000 (335): a lost save puts
-       back an older mark still in its hold. The screen was free to move until then, and the
-       show comes back to its row. */
+       nothing held and end with a hold on: a lost save can put back an older mark still in its
+       hold. The screen was free to move until then, and the show comes back to its row. */
     if (holding().length > 0 && (held.length > 0 || kind === 0)) {
       expect(places(app.screen), why()).toEqual(places(before));
       expect(app.screen.time, why()).toBe(before.time);
