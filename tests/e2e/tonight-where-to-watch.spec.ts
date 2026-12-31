@@ -14,7 +14,9 @@ import { seedShowWithSeason } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
 import {
+  BROKEN_LOGO,
   NETFLIX,
+  NO_LOGO,
   NOWHERE,
   RENT_ONLY,
   standInForPictures,
@@ -153,6 +155,19 @@ test("the pick says its service, rent or buy, not streaming, or that services di
   }
   /* Every request was made, and for this title. */
   expect(route.asked).toEqual(cases.map(() => only.key));
+
+  /* A service with no logo, or one that doesn't load, has its name all the same. */
+  for (const becomes of [NO_LOGO, BROKEN_LOGO]) {
+    fate = becomes;
+    const broken =
+      becomes === BROKEN_LOGO
+        ? page.waitForResponse((response) => response.url().includes("e2e-404-netflix"))
+        : null;
+    await page.goto("/up-next");
+    await expect(pickWords(page)).toHaveText("Netflix");
+    await broken;
+    await expect(pickLogo(page)).toHaveCount(0);
+  }
 
   /* With no session cookie at all the app redirects to sign-in. The page is handed the app's
      own answer to such a request, and doesn't follow it. The reader is not signed out. */
@@ -381,13 +396,23 @@ test("a row's service is heard once, and Been a while and a title still arriving
   const titles = await shows(who, 14);
   const coming = await arriving(who);
   await signIn(page, who);
-  const route = await standInForWhereToWatch(page, () => NETFLIX);
+  /* Two rows have a service with nothing to draw: no logo, and one that doesn't load. */
+  const [bare, broken] = [titles[2]!, titles[3]!];
+  const route = await standInForWhereToWatch(page, (key) =>
+    key === bare.key ? NO_LOGO : key === broken.key ? BROKEN_LOGO : NETFLIX,
+  );
   /* The pick and the eleven other rows of the twelve. */
   const onScreen = titles.slice(0, 12);
 
+  const missing = page.waitForResponse((response) => response.url().includes("e2e-404-netflix"));
   await page.goto("/up-next");
   await expect.poll(() => route.asked.length).toBe(12);
-  for (const title of onScreen.slice(1)) await expect(logoOf(page, title)).toHaveCount(1);
+  await missing;
+  for (const title of onScreen.slice(1)) {
+    const drawn = title === bare || title === broken ? 0 : 1;
+    await expect(logoOf(page, title)).toHaveCount(drawn);
+    await expect(rowOf(page, title).getByRole("link")).toHaveAccessibleName(/, on Netflix$/);
+  }
   expect([...route.asked].sort()).toEqual(onScreen.map((title) => title.key).sort());
   expect(route.asked[0]).toBe(titles[0]!.key);
 

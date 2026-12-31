@@ -66,10 +66,22 @@ export async function standInForWhereToWatch(page: Page, fateOf: (title: string)
   };
 }
 
-/** Every TMDB picture, answered here: a square with the file's first letter after `e2e-`. */
+/** Netflix with a logo that doesn't load (`standInForPictures`), and with none. */
+export const BROKEN_LOGO: TitleWhereToWatch = {
+  services: [{ name: "Netflix", logoPath: "/e2e-404-netflix.jpg" }],
+  rentOrBuy: false,
+};
+export const NO_LOGO: TitleWhereToWatch = {
+  services: [{ name: "Netflix", logoPath: null }],
+  rentOrBuy: false,
+};
+
+/** Every TMDB picture, answered here: a square with the file's first letter after `e2e-`, or a
+ *  404 for a file named for one. */
 export async function standInForPictures(page: Page): Promise<void> {
   await page.route("https://image.tmdb.org/**", (route) => {
     const file = new URL(route.request().url()).pathname.split("/").at(-1)!;
+    if (file.startsWith("e2e-404")) return route.fulfill({ status: 404 });
     const letter = (file.replace(/^e2e-(fixture-)?/, "")[0] ?? "?").toUpperCase();
     return route.fulfill({
       contentType: "image/svg+xml",
