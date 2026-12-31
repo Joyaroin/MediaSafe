@@ -429,7 +429,7 @@ test("pictures of the rows", async ({ page, slowRead }) => {
       const { read } = await holdTonight(page, slowRead);
       dropping = false;
       // The skeleton is held unpainted for `--dur-pending-hold`.
-      await expect(page.locator("main .route-pending-hold")).toHaveCSS("opacity", "1");
+      await expect(page.locator('main [role="status"].route-pending-hold')).toHaveCSS("opacity", "1");
       // Below `lg:` the screens slide, so the picture waits for the slide to be over.
       await page.waitForFunction(() =>
         document
