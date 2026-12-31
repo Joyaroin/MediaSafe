@@ -11,7 +11,8 @@ of it is there.
   artwork, with no black scrim.
 - **The pick:** one rule (`tonight-pick.ts`), a film included, not listed again below. A Not started
   show is the pick as soon as nothing is being watched, not on the next load.
-- **The pick's card:** the title's wide picture, never an episode's still or the poster; dark in both
+- **The pick's card:** the title's wide picture, or its poster where there is none or it fails to
+  load (#852), never an episode's still; dark in both
   themes; its own shade, name sizes and height (spec sections 3 and 9).
 - **The lists:** *Keep watching* shows every one of its titles, and *Been a while* has a heading of
   its own, which opens and closes it. *Also ready* and its *See all N* are gone.
@@ -423,7 +424,7 @@ Each entry gives the reference files, the structure from top to bottom, where th
 Reference: `tonight.dark`, `tonight.light`, `desktop-tonight.dark`, `desktop-tonight.light`.
 
 - **Featured.** An artwork area at least 344px high. Over it, top left, the screen title "Tonight" in white serif at Heading size. Anchored to its foot: the "Up next" label, the title at Display size, a line with the episode ("S1 E2 · Hands", Row size at weight 500) and the season count ("1 of 8", Meta), the progress segments, and one 56px filled button, "Mark watched".
-- **Artwork** is the title's wide picture (`hero-backdrop.tsx`), over the title's band colour (section 10), which also shows while the image loads or when there is none.
+- **Artwork** is the title's wide picture (`hero-backdrop.tsx`), over the title's band colour (section 10), which also shows while the image loads or when there is none. The pick's card draws the poster where there is no wide picture or it fails (#852, `pick-picture.tsx`).
 - **Also ready.** Heading with "See all N" on the right, then rows: poster, title, episode line, tick. The episode line ends with the season count in the featured slot's unit ("S1 E2 · Primm · 1 of 10 this season"; a new season's first episode reads "0 of 8 this season"), never "+N remaining", which only Coming up's rows carry. The first five show; the rest are behind "See all" (open question 1).
 - **Not started.** A group under Also ready, headed "Not started": up to three shows in the library with no watches, that aren't Dropped and have an aired episode to start from (the earliest aired episode: of the aired episodes in seasons above 0, the lowest season number, then the lowest episode number; for most shows S1 E1), newest added first (`cachedNotStartedShows()`). Rows are Also ready's rows with the mark ring, and read "Start with S1 E1 · {episode name}" (the code is the starting episode's own, so a show starting at episode 2 reads "Start with S1 E2 · {episode name}") with no season count. Also ready's first five and "See all N" don't count them. Marking a row records its starting episode and closes the row in place with the existing close motion; the show is in Also ready on the next read. (Its own "See all" opens `/library?section=not-started`, wired with Library's sections.)
 - **Nothing in Continue watching** (no episode entry on load): the first Not started show's starting episode takes the featured slot, with "Mark watched", and is left out of the group. It behaves as any featured entry for the visit: marking that episode moves it on to the next. Marking the last Continue watching show away during a visit doesn't swap a Not started show in until the next load.
