@@ -70,6 +70,8 @@
   - `tests/e2e/support/slow-read.mjs`, preloaded beside the TMDB stand-in, keeps the first
     query of a GET of that tab that carries the account's id from reaching Postgres, and makes
     the account's cache lookups miss. So a tab visited before is held all the same.
+  - While a hold is on, the test server answers page requests one at a time, until the one
+    running is held: a queued query doesn't say which request it is for.
   - The session's read (`from "user"`) is let through, or the layout would wait and send no
     loading screen. A tab whose page reads nothing of its own before it draws, as Search's
     doesn't, can't be given its loading screen this way.

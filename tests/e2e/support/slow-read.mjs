@@ -9,6 +9,10 @@
  * loading screen too. A query without the account's id is never held, so another account's
  * read can't be.
  *
+ * The database driver sends a queued query from whichever request freed a connection, so a
+ * query does not say whose it is. While a hold is on, page requests are therefore answered
+ * one at a time, until the one running is held.
+ *
  * The **cache** is in front of those reads, so while an account has a hold, its cache
  * lookups answer *nothing there* and the read goes on to the database. What it stores
  * meanwhile is never found again.
@@ -16,7 +20,6 @@
  * Both are done at the socket (`net.Socket#write`): the app's database client is bundled
  * into the server's chunks, where no preload reaches it.
  */
-import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import http from "node:http";
@@ -26,15 +29,30 @@ import { fileURLToPath } from "node:url";
 /** `slow-read.ts` has the same one. */
 const DIRECTORY = fileURLToPath(new URL("../.holds/", import.meta.url));
 
-/** The request being answered. */
-const requests = new AsyncLocalStorage();
+/** The page requests being answered and not held, and those waiting their turn. */
+const running = new Set();
+const turns = [];
+
+function next() {
+  while (turns.length > 0 && (running.size === 0 || holds().length === 0)) turns.shift()();
+}
 
 const emit = http.Server.prototype.emit;
 http.Server.prototype.emit = function (event, ...args) {
   if (event !== "request") return emit.call(this, event, ...args);
-  const [{ method, url }] = args;
-  const request = { method, path: new URL(url, "http://localhost").pathname, held: false };
-  return requests.run(request, () => emit.call(this, event, ...args));
+  const [{ method, url }, response] = args;
+  const request = { method, path: new URL(url, "http://localhost").pathname };
+  if (request.path.startsWith("/_next/")) return emit.call(this, event, ...args);
+  turns.push(() => {
+    running.add(request);
+    response.once("close", () => {
+      running.delete(request);
+      next();
+    });
+    emit.call(this, event, ...args);
+  });
+  next();
+  return true;
 };
 
 /** `null` where the file or the directory has gone: the test is over, or let go. */
@@ -149,8 +167,8 @@ net.Socket.prototype.write = function (...args) {
   if (!state) decoding.set(this, (state = { left: Buffer.alloc(0) }));
   const sent = messages(state, chunk);
 
-  const request = requests.getStore();
-  if (!request || request.method !== "GET" || request.held || sent.length === 0) {
+  const [request, another] = running;
+  if (!request || another || request.method !== "GET" || sent.length === 0) {
     return write.apply(this, args);
   }
   /* One frame carries a query's text and its values. */
@@ -162,7 +180,8 @@ net.Socket.prototype.write = function (...args) {
   if (!hold) return write.apply(this, args);
 
   // One query of a request is enough to keep its page waiting, and takes one connection.
-  request.held = true;
+  running.delete(request);
+  setImmediate(next);
   waiting.set(this, [args]);
   appendFileSync(hold.file.replace(/\.json$/, ".reached"), "held\n");
   wait(this, hold.file);
