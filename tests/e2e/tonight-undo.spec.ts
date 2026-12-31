@@ -411,6 +411,28 @@ test("with no resize, the pick's buttons moving down the page send Undo to the t
   expect((await drawn(page)).rowBottom! - shared.rowBottom!).toBeCloseTo(extra, 1);
 });
 
+/** Counts what changes in the page's body from here on, which would have *Undo* placed again:
+ *  once the mark's save and its render are in, nothing does. */
+async function watchBody(page: Page) {
+  await page.evaluate(() => {
+    const seen = window as unknown as { changes: string[] };
+    seen.changes = [];
+    new MutationObserver((all) => {
+      for (const { target } of all) seen.changes.push((target as Element).outerHTML?.slice(0, 200));
+    }).observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("resize", () => seen.changes.push("resize"));
+  });
+  const changes = () =>
+    page.evaluate(() => (window as unknown as { changes: string[] }).changes.splice(0));
+  /* Quiet for a second: the page's own clock is stopped, so what is left is what is on its way. */
+  await expect(async () => {
+    await changes();
+    await page.waitForTimeout(1_000);
+    expect(await changes()).toEqual([]);
+  }).toPass();
+  return changes;
+}
+
 /* WebKit can say *resize* before the card and the stack take their new heights, and says nothing
    after: about 1 resize in 400. A style of the page's head changes both with no event at all. */
 test("with no resize event, a card that grows late sends Undo to the top", async ({
@@ -424,10 +446,12 @@ test("with no resize event, a card that grows late sends Undo to the top", async
   await expect(bar(page)).toHaveCount(1);
   expect(await clearNow(page, "before")).toBe("shared");
   const shared = await drawn(page);
+  const changes = await watchBody(page);
   const grown = (await featured(page).boundingBox())!.height + shared.top - shared.rowBottom! + 16;
 
   await page.addStyleTag({ content: `[data-featured] { min-height: ${grown}px !important; }` });
   expect(await clearNow(page, "the card grew")).toBe("top");
+  expect(await changes()).toEqual([]);
   expect((await drawn(page)).rowBottom).toBeGreaterThan(shared.top);
 });
 
@@ -455,8 +479,10 @@ test("with no resize event, failed saves given more room late don't push Undo on
   expect(await clearNow(page, "before")).toBe("shared");
 
   /* With the room to come, the shared place is over the buttons. */
+  const changes = await watchBody(page);
   await stack.evaluate((style, to) => void (style.textContent = to), roomIs(under + 24));
   await clearNow(page, "the failed saves grew");
+  expect(await changes()).toEqual([]);
 });
 
 test("a window that only gets shorter, as when a browser's bar shows, sends Undo to the top", async ({
