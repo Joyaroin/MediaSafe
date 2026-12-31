@@ -129,8 +129,10 @@ export function Poster({
 }) {
   const src = posterPath === null ? null : posterSrc(posterPath, width);
   /* Asked for as the server's render reaches it, which an eager `<img>` drawn here would do
-     by itself and one inside a client component doesn't. */
-  if (src !== null && aboveFold) preload(src, { as: "image", fetchPriority: "high" });
+     by itself and one inside `EagerImage` doesn't. */
+  if (src !== null && aboveFold && !holdsScreenChange) {
+    preload(src, { as: "image", fetchPriority: "high" });
+  }
   const Image = holdsScreenChange ? FallibleImage : EagerImage;
 
   return (

@@ -163,7 +163,8 @@ async function expectColourAlone(page: Page, one: Reader, screen: string) {
     await expect(poster.locator("img")).toHaveCount(0);
   }
   if (screen !== "you") return;
-  const circle = page.locator("main h1").locator("xpath=preceding-sibling::*[1]");
+  /* Not the hidden copy a page can hold while it streams. */
+  const circle = page.locator("main h1").filter({ visible: true }).locator("xpath=preceding-sibling::*[1]");
   await expect(circle).toHaveCSS("background-color", colour);
   const box = (await circle.boundingBox())!;
   expect([box.width, box.height]).toEqual([64, 64]);
@@ -350,17 +351,6 @@ test("a new address in a failed picture's place is asked for and drawn", async (
   expect(asked.filter((url) => url.endsWith(old))).toHaveLength(failedSoFar);
 });
 
-test("the server's render still preloads the title page's and a list's posters", async ({ context }) => {
-  const one = await reader();
-  await context.clearCookies();
-  await context.addCookies(toStorageState(one.session).cookies as never);
-  for (const url of [one.screens.title, one.screens.list]) {
-    const payload = await (await context.request.get(url, { headers: { RSC: "1" } })).text();
-    const preloaded = [...payload.matchAll(/:HL\["([^"]+)","image"/g)].map((found) => found[1]);
-    expect(preloaded.join(), url).toContain(one.shows[0]!.posterPath);
-  }
-});
-
 /* ── A poster growing into its title page, with one of the two pictures not loading ── */
 
 declare global {
@@ -437,9 +427,14 @@ test("a poster grows into the title page when the title's one doesn't load", asy
   await cell(page, one).click();
   await expect(copy(page)).toHaveCount(1);
   await expect(copy(page).locator("img")).toHaveCount(1);
-  await expect(titlePoster(page, one).locator("img")).toHaveCount(0);
-  expect(asked.some((url) => url.includes(TITLE_SIZE))).toBe(true);
+  /* Asked for and gone, while the flight still hides the title's poster. */
+  await expect(page.getByRole("heading", { level: 1, name: one.shows[0]!.titleName })).toBeVisible();
+  await expect.poll(() => asked.some((url) => url.includes(TITLE_SIZE))).toBe(true);
+  const hidden = page.locator(`[data-title-poster="${one.shows[0]!.libraryEntryId}"] .poster`);
+  await expect(hidden.first()).toBeAttached();
+  await expect(hidden.locator("img")).toHaveCount(0);
   await land(page, one);
+  await expect(titlePoster(page, one).locator("img")).toHaveCount(0);
 });
 
 test("a poster that fails on the way to the title page leaves the copy its colour", async ({ page }) => {
