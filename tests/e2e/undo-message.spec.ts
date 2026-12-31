@@ -384,17 +384,17 @@ for (const width of [320, 390, 720, 1360]) {
     await episode(page, 6).press("Enter");
     await expect(bar(page).getByRole("button", { name: "Also mark 4 earlier" })).toBeVisible();
     const marked = await measured(page);
-    expect(marked.lines).toEqual([1, 1]);
+    expect.soft(marked.lines).toEqual([1, 1]);
     /* The setup: the title is longer than its line. */
-    expect(marked.cut[0]).toBe(true);
-    expect(marked.undo.whole).toBe(true);
-    expect(marked.undo.high).toBeGreaterThanOrEqual(44);
-    expect(marked.undo.high).toBeLessThan(48);
-    expect(marked.also).toMatchObject({ under: true });
-    expect(marked.also!.high).toBeLessThan(48);
-    expect(marked.words).toBeGreaterThan(100);
-    expect(marked.picture).toBe(width >= 390);
-    expect(marked.sideways).toEqual([0, 0]);
+    expect.soft(marked.cut[0]).toBe(true);
+    expect.soft(marked.undo.whole).toBe(true);
+    expect.soft(marked.undo.high).toBeGreaterThanOrEqual(44);
+    expect.soft(marked.undo.high).toBeLessThan(48);
+    expect.soft(marked.also).toMatchObject({ under: true });
+    expect.soft(marked.also!.high).toBeLessThan(48);
+    expect.soft(marked.words).toBeGreaterThan(100);
+    expect.soft(marked.picture).toBe(width >= 390);
+    expect.soft(marked.sideways).toEqual([0, 0]);
 
     await open(page, list);
     await page.getByRole("button", { name: `Take ${long.titleName} off this list` }).press("Enter");
@@ -489,6 +489,10 @@ test("the keyboard's ring shows round the coral, and focus goes to the page when
   await show(userId, "The Bear", 1);
   await show(userId, "Severance", 2);
   await openStopped(page, "/up-next");
+  /* Held on its way out, so that the focus is looked at while it is leaving. */
+  await page.addStyleTag({
+    content: ".undo-bar[data-leaving] .undo-card { animation-play-state: paused !important; }",
+  });
 
   for (const leaves of ["pressed", "timed out"] as const) {
     await markCard(page).press("Enter");
@@ -515,7 +519,8 @@ test("the keyboard's ring shows round the coral, and focus goes to the page when
 
     if (leaves === "pressed") await page.keyboard.press("Enter");
     else await page.clock.runFor(6_000);
-    await expect(page.locator("[data-undo-bar]")).toHaveCount(0);
+    /* The setup: it is still there, leaving. */
+    await expect(leaving(page)).toHaveCount(1);
     await expect(page.getByRole("main")).toBeFocused();
     await page.clock.runFor(2_000);
     await page.waitForLoadState("networkidle");

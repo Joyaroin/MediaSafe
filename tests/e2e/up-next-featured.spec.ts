@@ -82,7 +82,8 @@ test("when the featured show leaves, the next show is featured", async ({ page }
   await expect(card.getByText("Season 1 done")).toBeVisible();
 
   await expect(featured(page)).toContainText(older.titleName, { timeout: 10_000 });
-  await expect(page.getByText(latest.titleName)).toHaveCount(0);
+  /* In the page: the *Undo* message beside it names the show for as long as it is up. */
+  await expect(page.getByRole("main").getByText(latest.titleName)).toHaveCount(0);
 });
 
 /**

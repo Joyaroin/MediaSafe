@@ -1161,8 +1161,8 @@
   --undo-to: -8px;
 }
 
-/* A step lighter than a card on the page (`tests/contrast.test.ts`). The `hair` line is a shadow,
-   as the poster lies over it. */
+/* `--raised` a step towards `--text` (`tests/contrast.test.ts`). The `hair` line is an inset
+   shadow, so the poster lies over it. */
 .undo-card {
   background: color-mix(in oklab, var(--color-raised) 92%, var(--color-text));
   box-shadow: inset 0 0 0 1px var(--color-hair), 0 16px 40px rgb(0 0 0 / 0.25);

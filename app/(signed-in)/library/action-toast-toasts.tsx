@@ -75,7 +75,7 @@ function UndoBar({
   }, []);
 
   /* While the card slides in, *Undo* is not yet where it lands. A press there is *Undo*'s all the
-     same: the box round the card never moves, so nothing behind it can be pressed. */
+     same: the box round the card doesn't slide, so nothing behind it can be pressed. */
   function pressOnTheWay(event: MouseEvent<HTMLDivElement>) {
     const button = undo.current;
     if (!button || !card.current || (event.target as Element).closest("button")) return;
