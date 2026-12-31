@@ -289,7 +289,6 @@ describe("random orders", () => {
   }
 });
 
-/** The orders the ticket names, each red where a control keeps its own message. */
 describe("named orders", () => {
   const titles = (w: ReturnType<typeof world>) => w.failures.get().map((failure) => failure.title);
 

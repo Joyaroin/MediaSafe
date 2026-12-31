@@ -5,11 +5,12 @@
  * the newest change asked for — issue #848. With no React in it.
  *
  * For each setting this keeps which change was asked for last, which are on their way, how
- * new the server's word is known to be, and the one message for each. It lasts as long as
- * the page does, so it outlives the control that asked.
+ * new the server's word is known to be, and each message with its newest change. It lasts as
+ * long as the page does, so it outlives the control that asked.
  *
- * **It keeps no value the server answers with.** Two of them are secret links. A landed
- * value is handed to the control on screen, which holds it until `draw` says to show it.
+ * **It keeps no link.** Two settings' answers are secret links. A landed value is handed to
+ * the control on screen, which holds it until `draw` says to show it. It stays here only for
+ * a change with a `landed`, until that has run.
  *
  * `"use client"` for `write-failure.ts`'s reason: module state on the server is shared by
  * every account.
