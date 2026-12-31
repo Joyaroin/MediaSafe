@@ -28,6 +28,8 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 /** `HOLD_MS`, `up-next-card.tsx`. */
 const HOLD_MS = 1_200;
+/** `--dur-travel`: how long the next card takes to rise. */
+const RISE_MS = 420;
 const DAY = 24 * 60 * 60 * 1000;
 
 interface Size {
@@ -299,6 +301,9 @@ async function sweep(page: Page, context: BrowserContext, sizes: readonly Size[]
   for (const show of [longPick, shortPick]) {
     const skip = featured(page).getByRole("button", { name: "Not tonight", exact: true });
     await expect(featured(page)).toContainText(show.titleName);
+    /* It ignores a press for as long as the last one's card takes to rise. */
+    await page.clock.runFor(RISE_MS);
+    await expect(skip).toBeEnabled();
     await skip.press("Enter");
     await expect(bar(page)).toContainText(show.titleName);
     await expect(bar(page)).toContainText("Put away until tomorrow.");

@@ -14,7 +14,9 @@ import {
   tossesPick,
   type TonightData,
 } from "@/app/(signed-in)/up-next/tonight-screen";
+import { changePutAway, readPutAway, writePutAway } from "@/app/(signed-in)/up-next/put-away-cookie";
 import { dismissPutAwayUndo, offerPutAwayUndo } from "@/app/(signed-in)/up-next/put-away-message";
+import { createPutAwayStore } from "@/app/(signed-in)/up-next/put-away-store";
 import { createAsking } from "@/app/(signed-in)/up-next/where-to-watch-asking";
 import { markFilmFromCard } from "@/app/(signed-in)/up-next/film-mark";
 import {
@@ -30,6 +32,13 @@ import {
   readUpNextMark,
 } from "@/app/(signed-in)/up-next/up-next-mark";
 import type { TonightFilm, TonightNotStartedShow } from "@/db/access";
+import {
+  keepBeenAWhile,
+  keepTimeChoice,
+  rememberedBeenAWhile,
+  rememberedTimeChoice,
+  startUpNextOver,
+} from "@/app/restoration-memory";
 import { createWriteFailureStore } from "@/errors/write-failure";
 import * as fake from "./support/fake-watch-server";
 
@@ -206,15 +215,71 @@ function harness(server: ReturnType<typeof library>) {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** The cookie holds ids of the database's shape, and the titles here are named. */
+const entryIds = new Map<string, string>();
+const titleNames = new Map<string, string>();
+function entryIdOf(title: string): string {
+  const known = entryIds.get(title);
+  if (known !== undefined) return known;
+  const id = `fa15b0a0-0000-4000-8000-${String(entryIds.size).padStart(12, "0")}`;
+  entryIds.set(title, id);
+  titleNames.set(id, title);
+  return id;
+}
+
+/** What is put away, in the app's own store, over one browser's cookie. With `refuses`, that
+ *  browser takes no cookie. */
+function putAwayIn(titles: Iterable<string>, refuses: boolean) {
+  const now = new Date("2026-12-31T02:00:00Z");
+  const zone = "America/Toronto";
+  const initial = [...titles].reduce(
+    (entries, title) => changePutAway(entries, { add: entryIdOf(title) }, now, zone),
+    readPutAway(null, now),
+  );
+  const cookieOf = (entries: typeof initial) => writePutAway(entries, now, false).split(";")[0]!;
+  let cookie = cookieOf(initial);
+  const store = createPutAwayStore({
+    now: () => now,
+    zone: () => zone,
+    secure: () => false,
+    readCookies: () => cookie,
+    writeCookie: (next) => {
+      if (!refuses) cookie = next.split(";")[0]!;
+    },
+  });
+  const named = (entries: typeof initial) => new Set(entries.map(({ id }) => titleNames.get(id)!));
+  /** Tonight is opened: the server draws from the cookie, then the page reads it. */
+  const open = () => store.open(readPutAway(cookie, now));
+  open();
+  return {
+    open,
+    add: (title: string) => store.edit({ add: entryIdOf(title) }),
+    remove: (gone: readonly string[]) => store.edit({ remove: gone.map(entryIdOf) }),
+    get titles(): ReadonlySet<string> {
+      return named([...store.get()!]);
+    },
+    /** What a reload would draw. */
+    get saved(): ReadonlySet<string> {
+      return named(readPutAway(cookie, now));
+    },
+  };
+}
+
 /** The page: the last render's data and the screen drawn from it. */
-function page(server: ReturnType<typeof library>, initialPutAway: Iterable<string> = []) {
+function page(
+  server: ReturnType<typeof library>,
+  initialPutAway: Iterable<string> = [],
+  refusesCookies = false,
+) {
   const { marks, sent, failures } = harness(server);
+  /* A load, so nothing is remembered from the page before. */
+  startUpNextOver();
   let data = server.read();
   /* Been a while, open unless a test folds it, so that every row is drawn. */
   let open = true;
   let time: TimeChoice = "any";
-  const putAway = new Set(initialPutAway);
-  let screen = tonightScreen(data, marks, null, open, time, putAway);
+  const away = putAwayIn(initialPutAway, refusesCookies);
+  let screen = tonightScreen(data, marks, null, open, time, away.titles);
   /* What `use-tonight-screen.ts` keeps: how many holds were on, whether the card had one, and
      whether the last hold's end tossed it. */
   let held = 0;
@@ -231,13 +296,13 @@ function page(server: ReturnType<typeof library>, initialPutAway: Iterable<strin
     held = now;
   };
   const effect = () => {
-    endUndrawnHolds(data, marks, screen, open, putAway);
-    screen = tonightScreen(data, marks, screen, open, time, putAway);
+    endUndrawnHolds(data, marks, screen, open, away.titles);
+    screen = tonightScreen(data, marks, screen, open, time, away.titles);
     held = heldMarks(data, marks, screen, open);
   };
   const draw = () => {
     look();
-    screen = tonightScreen(data, marks, screen, open, time, putAway);
+    screen = tonightScreen(data, marks, screen, open, time, away.titles);
     /* The hook's effect. Under *Any length* it is a closed *Been a while*'s alone, which the
        tests of that do by hand. */
     if (screen.time !== "any") effect();
@@ -250,15 +315,22 @@ function page(server: ReturnType<typeof library>, initialPutAway: Iterable<strin
     marks,
     sent,
     failures,
-    putAway,
+    get putAway() {
+      return away.titles;
+    },
+    get savedPutAway() {
+      return away.saved;
+    },
     notTonight(id: string) {
-      putAway.add(id);
-      offerPutAwayUndo(id, () => { putAway.delete(id); });
+      away.add(id);
+      offerPutAwayUndo(id, () => away.remove([id]));
       draw();
     },
     bringBack() {
-      putAway.clear();
+      const here = new Set([...data.ongoing, ...data.oldFriends, ...data.notStarted, ...data.films]
+        .map(({ libraryEntryId }) => libraryEntryId));
       dismissPutAwayUndo();
+      away.remove([...away.titles].filter((id) => here.has(id)));
       draw();
     },
     get screen() {
@@ -278,6 +350,7 @@ function page(server: ReturnType<typeof library>, initialPutAway: Iterable<strin
     /** A press of one of *How long have you got?*'s four. */
     choose(next: TimeChoice) {
       time = next;
+      keepTimeChoice(next);
       draw();
     },
     /** The title whose card was tossed since this was last asked, or `null`. */
@@ -319,13 +392,18 @@ function page(server: ReturnType<typeof library>, initialPutAway: Iterable<strin
       await tick();
       draw();
     },
-    /** Away to another screen and back: a new render, and a screen with nothing before it. */
+    /** Away to another screen and back: a new render, and a screen with nothing before it. All
+     *  it knows of the last one is what the app keeps outside the screen. */
     comeBack() {
+      keepBeenAWhile(open);
       data = server.read();
       held = 0;
       cardHeld = false;
-      screen = tonightScreen(data, marks, null, open, time, putAway);
-      endUndrawnHolds(data, marks, screen, open, putAway);
+      open = rememberedBeenAWhile();
+      time = rememberedTimeChoice();
+      away.open();
+      screen = tonightScreen(data, marks, null, open, time, away.titles);
+      endUndrawnHolds(data, marks, screen, open, away.titles);
     },
     /** The hold's 1200 ms are up. */
     endHold(id: string) {
@@ -1231,7 +1309,9 @@ const RANDOM: [string, number, number, number][] = [
 async function run(seed: number, seen: Set<string>): Promise<void> {
   const draw = drawFrom(seed);
   const server = library(RANDOM, randomLength);
-  const app = page(server);
+  /* Every third browser refuses the cookie: what is put away there lasts until a reload. */
+  const refuses = seed % 3 === 0;
+  const app = page(server, [], refuses);
   /* The app has one message, so each seed starts with none. */
   const earlier = actionToasts.get().offer;
   if (earlier !== null) actionToasts.dismiss(earlier.id);
@@ -1290,11 +1370,13 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
       const { id } = newest!;
       note(`undo ${id}`);
       if (!held.includes(id)) seen.add("undo after the hold");
-      if (offer.message === "Put away until tomorrow.") seen.add("undo of put away");
+      const wasPutAway = offer.message === "Put away until tomorrow.";
+      if (wasPutAway) seen.add("undo of put away");
       if (!drawn(app.screen).includes(id)) seen.add("undo of a title gone");
       /* Pressed again, as by a double click: the message is no longer there to press. */
       await app.pressUndo();
       expect(actionToasts.dismiss(offer.id), why()).toBe(false);
+      if (wasPutAway) expect(app.putAway.has(id), why()).toBe(false);
     } else if (kind === 2) {
       if (held.length === 0) return;
       const id = held[draw(held.length)];
@@ -1356,7 +1438,14 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
          is the store's and not this test's to say. */
       if (holding().length > 0 || app.sent.length > 0) return;
       note("come back");
+      const away = [...app.putAway];
+      const choice = app.time;
+      if (actionToasts.get().offer?.message === "Put away until tomorrow.") {
+        seen.add(refuses ? "came back under Undo, cookies refused" : "came back under Undo");
+      }
       app.comeBack();
+      expect([...app.putAway], why()).toEqual(away);
+      expect(app.time, why()).toBe(choice);
     }
 
     app.effect();
@@ -1409,6 +1498,7 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
   }
   app.land();
 
+  expect(app.savedPutAway, why()).toEqual(refuses ? new Set() : app.putAway);
   const reloaded = page(server, app.putAway);
   reloaded.choose(app.time);
   expect(places(app.screen), why()).toEqual(places(reloaded.screen));
@@ -1435,6 +1525,8 @@ describe("Tonight pressed at random", () => {
     if (only === undefined) {
       expect([...seen].sort()).toEqual([
         "brought back under a hold",
+        "came back under Undo",
+        "came back under Undo, cookies refused",
         "chose under a hold",
         "folded a hold",
         "lost under two holds",

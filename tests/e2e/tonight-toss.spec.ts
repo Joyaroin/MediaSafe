@@ -20,6 +20,8 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 /** `HOLD_MS`, `up-next-card.tsx`. */
 const HOLD_MS = 1_200;
+/** `--dur-travel`: how long the next card takes to rise. */
+const RISE_MS = 420;
 
 interface Show {
   /** Episodes in its one season; the first is watched. Two leaves one press to finish it. */
@@ -850,39 +852,94 @@ test("a title opened from the card by keyboard owes no focus on the way back", a
   await expect(mark(featured(page), first)).not.toBeFocused();
 });
 
-test("Not tonight ignores a second press until the next card finishes its rise", async ({
+/**
+ * *Not tonight* pressed twice, 100 ms apart, where the pointer already is. One title is put
+ * away, and the wait is over once a rise's time is up, whatever became of the rise itself.
+ */
+for (const how of [
+  "as the next card rises",
+  "with the rise held back, as in a hidden tab",
+  "with the rise cancelled",
+  "with reduced motion",
+  "with a poster in flight",
+] as const) {
+  test(`Not tonight ignores a second press ${how}, and takes one after the wait`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (how === "with reduced motion") await page.emulateMedia({ reducedMotion: "reduce" });
+    const [first, second, third, , leaving] = await tonight(page, context, [
+      MORE,
+      MORE,
+      MORE,
+      MORE,
+      LAST_ONE,
+    ]);
+    const moves = how !== "with reduced motion" && how !== "with a poster in flight";
+    const skip = featured(page).getByRole("button", { name: "Not tonight", exact: true });
+    const message = page.locator("[data-undo-bar]");
+    if (how === "with a poster in flight") {
+      await written(page, () => mark(row(page, leaving), leaving).press("Enter"));
+      await endHold(page);
+      await expect(page.locator(".poster-flight")).toHaveCount(1);
+      /* The mark's own message goes first. It was placed while the page was scrolled. */
+      await page.clock.runFor(6_000);
+      await expect(message).toHaveCount(0);
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    }
+    await expect(skip).toBeEnabled();
+    const box = (await skip.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.click(x, y);
+    await expect(message).toContainText(first.titleName);
+    await expect(featured(page)).toContainText(second.titleName);
+    await expect(tossed(page)).toHaveCount(moves ? 1 : 0);
+    expect(await movements(featured(page))).toEqual(moves ? ["toss-rise"] : []);
+    if (how === "with the rise cancelled") {
+      await featured(page).evaluate((node) => {
+        for (const movement of node.getAnimations()) movement.cancel();
+      });
+    }
+    if (how === "as the next card rises") await seek(featured(page), 0.25);
+
+    await page.clock.runFor(100);
+    expect(
+      await page.evaluate(
+        ({ x, y }) => document.elementFromPoint(x, y)?.closest("button")?.textContent,
+        { x, y },
+      ),
+    ).toBe("Not tonight");
+    await page.mouse.click(x, y);
+    await expect(page.getByText("1 put away until tomorrow")).toBeVisible();
+    await expect(featured(page)).toContainText(second.titleName);
+    await expect(message).toContainText(first.titleName);
+
+    /* Every movement here is stopped, and the page's clock alone goes on. */
+    await page.clock.runFor(RISE_MS - 100);
+    await expect(skip).toBeEnabled();
+    await pressByKeyboard(skip);
+    await expect(message).toContainText(second.titleName);
+    await expect(featured(page)).toContainText(third.titleName);
+    await expect(page.getByText("2 put away until tomorrow")).toBeVisible();
+  });
+}
+
+test("the last title put away and brought straight back can be put away again", async ({
   page,
   context,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const [first, second, third] = await tonight(page, context, [MORE, MORE, MORE]);
+  const [only] = await tonight(page, context, [MORE]);
   const skip = featured(page).getByRole("button", { name: "Not tonight", exact: true });
-  const message = page.locator("[data-undo-bar]");
+  await skip.press("Enter");
+  await expect(page.getByRole("heading", { name: "That's everything for tonight" })).toBeAttached();
+  await page.getByRole("button", { name: "Bring back", exact: true }).press("Enter");
+  await expect(featured(page)).toContainText(only.titleName);
+  await page.clock.runFor(RISE_MS);
   await expect(skip).toBeEnabled();
-  const box = (await skip.boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.click(x, y);
-  await expect(tossed(page)).toContainText(first.titleName);
-  await expect(message).toContainText(first.titleName);
-  await expect(featured(page)).toContainText(second.titleName);
-  expect(await movements(featured(page))).toEqual(["toss-rise"]);
-  expect(await tossed(page).evaluate((node) => (node as HTMLElement).inert)).toBe(true);
-  await seek(featured(page), 0.25);
-  await page.clock.runFor(100);
-  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("button")?.textContent, { x, y }))
-    .toBe("Not tonight");
-  await page.mouse.click(x, y);
-  await expect(featured(page)).toContainText(second.titleName);
-  await expect(message).toContainText(first.titleName);
-  await expect(page.getByText("1 put away until tomorrow")).toBeVisible();
-
-  await finish(featured(page));
-  await expect(skip).toBeEnabled();
-  await pressByKeyboard(skip);
-  await expect(message).toContainText(second.titleName);
-  await expect(featured(page)).toContainText(third.titleName);
-  await expect(page.getByText("2 put away until tomorrow")).toBeVisible();
+  await skip.press("Enter");
+  await expect(page.getByText("1 put away until tomorrow")).toBeAttached();
 });
 
 test("a pending save can be lost after the title on the next episode is put away", async ({

@@ -2,7 +2,7 @@
 
 import * as m from "motion/react-m";
 import Link from "next/link";
-import { useLayoutEffect, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
 
 import { CheckmarkIcon } from "@/app/(signed-in)/library/checkmark-icon";
 import { HeroBackdrop } from "@/app/(signed-in)/library/hero-backdrop";
@@ -16,7 +16,7 @@ import { smooth } from "@/app/motion";
 import { Roll } from "@/app/roll";
 import type { TonightFilm, TonightShow } from "@/db/access";
 import type { TitleKind } from "@/tmdb/mirror";
-import { cardArrived, risesFromToss } from "./card-toss";
+import { cardArrived, followsToss, risesFromToss, riseTime } from "./card-toss";
 import { episodeCode } from "./episode-card-line";
 import { useFilmMark } from "./film-mark";
 import { finishFactsFor, finishLine, WATCHED } from "./finish-line";
@@ -265,6 +265,14 @@ function PickCard({
       .then(() => { if (live) setRises(false); });
     return () => { live = false; };
   }, [card, rises]);
+  /* *Not tonight* is where the last card's was, so the second of two presses would put this
+     title away too. */
+  const [waits, setWaits] = useState(() => followsToss(libraryEntryId));
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setTimeout(() => setWaits(false), riseTime());
+    return () => clearTimeout(timer);
+  }, [waits]);
 
   const facts = [length, count === null ? null : `${count.watched} of ${count.released}`]
     .filter((part) => part !== null)
@@ -361,8 +369,8 @@ function PickCard({
 
         {bar}
 
-        {/* *Mark watched* takes one half and the other is free; the held tick takes both.
-            The row is here with nothing in it, so nothing above it ever moves. */}
+        {/* *Mark watched* takes one half and *Not tonight* the other; the held tick takes both.
+            The row has its height whatever is in it, so nothing above it ever moves. */}
         <div
           data-pick-actions=""
           className="mt-4 grid h-12 grid-cols-[minmax(max-content,1fr)_minmax(0,1fr)] gap-2.5 lg:grid-cols-[repeat(2,minmax(max-content,176px))]"
@@ -372,7 +380,7 @@ function PickCard({
             <button
               type="button"
               onClick={putAway}
-              disabled={rises || puttingAway}
+              disabled={waits || puttingAway}
               className={`${SECONDARY_BUTTON} col-start-2 whitespace-nowrap px-1!`}
             >
               Not tonight

@@ -11,7 +11,11 @@
  *
  * The times and the movements are `app/globals.css`'s (`toss-away`, `toss-rise`,
  * `toss-fade`), so nothing here types a duration.
+ *
+ * A pick that leaves so is also what *Not tonight* waits on (`followsToss`), moved or not.
  */
+
+import { milliseconds } from "@/app/poster-flight";
 
 interface Toss {
   /** The library entry whose card was tossed. */
@@ -28,7 +32,11 @@ let tossing: Toss | null = null;
  *  owes nothing. */
 let emptyOwed: HTMLElement | null = null;
 
+/** The last pick to leave, and until when the next card has a rise's time to itself. */
+let left: { readonly entryId: string; readonly until: number } | null = null;
+
 export function tossPick(entryId: string): void {
+  left = { entryId, until: performance.now() + riseTime() };
   const card = document.querySelector<HTMLElement>(`[data-featured="${entryId}"]`);
   if (card !== null) tossCard(card, entryId);
 }
@@ -85,6 +93,21 @@ function tossCard(card: HTMLElement, entryId: string): void {
   /* Read off the animation rather than `animationend`, which one that is cancelled or never
      starts does not send (`settleWhenDrawn` has the same reason). */
   void Promise.allSettled(copy.getAnimations().map((animation) => animation.finished)).then(gone);
+}
+
+/** How long a card takes to rise. */
+export function riseTime(): number {
+  return milliseconds(getComputedStyle(document.documentElement).getPropertyValue("--dur-travel"));
+}
+
+/**
+ * Whether a card mounting now has just taken another pick's place, so that *Not tonight* on it
+ * ignores presses for `riseTime()`: it stands where the last card's was, and the press may be
+ * the second of two. It goes by the clock and not by the rise, which reduced motion and a
+ * poster in flight do without, and which a hidden tab holds back.
+ */
+export function followsToss(entryId: string): boolean {
+  return left !== null && left.entryId !== entryId && performance.now() < left.until;
 }
 
 /** Whether a card mounting now takes a tossed card's place, and so rises from behind it. */

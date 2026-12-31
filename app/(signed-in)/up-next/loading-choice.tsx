@@ -4,8 +4,7 @@ import { Block } from "@/app/skeleton";
  *  and on the loading screen, so nothing moves when the one becomes the other. */
 export const CHOICE_QUESTION = "How long have you got?";
 export const CHOICE_BOX = "pb-4";
-/* A whole-pixel line, so the card under it stands on a whole pixel: `keep-off-the-pick.ts`
-   measures the card's buttons in whole pixels. */
+/* A whole-pixel line, so it adds no fraction of a pixel to where the card stands. */
 export const CHOICE_WORDS = "px-gutter text-meta leading-5 text-dim lg:px-0";
 /** The track's place: as wide as its column, inside the gutter on a phone. */
 export const CHOICE_TRACK = "px-gutter lg:px-0";

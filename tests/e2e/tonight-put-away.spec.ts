@@ -18,6 +18,8 @@ import { toStorageState } from "./support/storage-state";
 test.use({ storageState: { cookies: [], origins: [] }, timezoneId: "UTC" });
 
 const DAY = 86_400_000;
+/** `--dur-travel`: how long *Not tonight* ignores a press after the last one. */
+const RISE_MS = 420;
 const featured = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
 const mark = (page: Page) => featured(page).getByRole("button", { name: /^Mark / });
 const notTonight = (page: Page) => featured(page).getByRole("button", { name: "Not tonight", exact: true });
@@ -89,10 +91,28 @@ async function namedFilm(userId: string, name: string, tmdbId?: number) {
   return { ...film, titleName: name };
 }
 
-async function saved(context: BrowserContext): Promise<string[]> {
+/** The ids the cookie holds, read as at `now`: a page with a clock of its own hands it in. */
+async function saved(context: BrowserContext, now = new Date()): Promise<string[]> {
   const stored = (await context.cookies()).find(({ name }) => name === PUT_AWAY_COOKIE);
   const header = stored === undefined ? null : `${stored.name}=${stored.value}`;
-  return readPutAway(header, new Date()).map(({ id }) => id);
+  return readPutAway(header, now).map(({ id }) => id);
+}
+
+/** Off Tonight and back again, with no reload: by the tabs, or by opening the pick's title. */
+async function leaveAndComeBack(page: Page, by: "the tabs" | "the next pick's title") {
+  if (by === "the tabs") {
+    const tab = (name: string) =>
+      page.getByRole("link", { name, exact: true }).filter({ visible: true });
+    await tab("Library").click();
+    await expect(page).toHaveURL(/\/library/);
+    await tab("Tonight").click();
+  } else {
+    await featured(page).getByRole("heading").getByRole("link").click();
+    await expect(page).toHaveURL(/\/titles\//);
+    await page.getByRole("link", { name: "Back to Tonight" }).filter({ visible: true }).click();
+  }
+  await expect(page).toHaveURL(/\/up-next$/);
+  await expect(featured(page)).toBeVisible();
 }
 
 test("the first HTML keeps a put-away pick out of Tonight and leaves the dated and library screens alone", async ({
@@ -174,17 +194,44 @@ test.describe("on a device in Toronto, with the reader's account in UTC", () => 
     await notTonight(page).press("Enter");
     await expect(featured(page)).toContainText(next.titleName);
     await expect(mark(page)).toBeFocused();
-    await expect.poll(() => saved(context)).toEqual([first.libraryEntryId]);
+    const before = new Date(+morning - 60_000);
+    await expect.poll(() => saved(context, before)).toEqual([first.libraryEntryId]);
 
     await page.clock.setFixedTime(morning);
+    await expect(notTonight(page)).toBeEnabled();
     await notTonight(page).press("Enter");
     await expect(featured(page)).toContainText(first.titleName);
     await expect(countLine(page, 1)).toBeVisible();
-    await expect.poll(() => saved(context)).toEqual([next.libraryEntryId]);
+    await expect.poll(() => saved(context, morning)).toEqual([next.libraryEntryId]);
     await page.reload();
     await expect(featured(page)).toContainText(first.titleName);
   });
 });
+
+for (const by of ["the tabs", "the next pick's title"] as const) {
+  test(`Undo brings the title back after leaving Tonight by ${by} and returning`, async ({
+    page,
+    context,
+  }) => {
+    const userId = await signIn(context);
+    const first = await show(userId, "Lighthouse", 1);
+    const next = await show(userId, "Tidal Pool", 2);
+    await open(page);
+    await expect(featured(page)).toContainText(first.titleName);
+    await notTonight(page).click();
+    await expect(featured(page)).toContainText(next.titleName);
+    await expect(message(page)).toContainText(first.titleName);
+
+    await leaveAndComeBack(page, by);
+    await expect(featured(page)).toContainText(next.titleName);
+    await expect(countLine(page, 1)).toBeVisible();
+    await message(page).getByRole("button", { name: "Undo", exact: true }).click();
+
+    await expect(featured(page)).toContainText(first.titleName);
+    await expect(bringBack(page)).toHaveCount(0);
+    await expect.poll(() => saved(context)).toEqual([]);
+  });
+}
 
 for (const refusal of ["rejects", "silently drops"] as const) {
   test(`when the browser ${refusal} the cookie, Not tonight works until reload`, async ({ page, context }) => {
@@ -216,6 +263,10 @@ for (const refusal of ["rejects", "silently drops"] as const) {
     await expect(message(page)).toContainText(first.titleName);
     await expect.poll(() => page.evaluate(() => Reflect.get(document, "putAwayCookieAttempts"))).toBe(1);
     expect(await saved(context)).toEqual([]);
+    /* Only a load forgets it: a title opened and closed is not one. */
+    await leaveAndComeBack(page, "the next pick's title");
+    await expect(featured(page)).toContainText(next.titleName);
+    await expect(countLine(page, 1)).toBeVisible();
     await page.reload();
     await expect(featured(page)).toContainText(first.titleName);
     await expect(bringBack(page)).toHaveCount(0);
@@ -232,6 +283,7 @@ test("Undo takes back just the last title when it is too long for the time choic
   await expect(featured(page)).toContainText(first.titleName);
   await notTonight(page).press("Enter");
   await expect(featured(page)).toContainText(long.titleName);
+  await page.clock.runFor(RISE_MS);
   await notTonight(page).press("Enter");
   await expect(countLine(page, 2)).toBeVisible();
   await choice(page, "Half an hour").press("Enter");
@@ -343,6 +395,7 @@ test("pictures of the put-away states", async ({ page, context }) => {
       await expect(message(page)).toContainText("Lighthouse");
       await capture("put-away-message");
       await choice(page, "A film").press("Enter");
+      await page.clock.runFor(RISE_MS);
       await notTonight(page).press("Enter");
       await expect(page.getByRole("heading", { name: "No more films tonight" })).toBeVisible();
       await capture("no-more-films");
@@ -350,6 +403,7 @@ test("pictures of the put-away states", async ({ page, context }) => {
       await choice(page, "Any length").press("Enter");
       await expect(countLine(page, 2)).toBeVisible();
       await capture("two-put-away");
+      await page.clock.runFor(RISE_MS);
       await notTonight(page).press("Enter");
       await expect(page.getByRole("heading", { name: "That's everything for tonight" })).toBeVisible();
       await capture("all-put-away");

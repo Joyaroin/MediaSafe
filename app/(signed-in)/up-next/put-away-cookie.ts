@@ -10,6 +10,9 @@ export type PutAwayChange =
   | { readonly remove: readonly string[] };
 
 const LIMIT = 60;
+/** An entry that ends later than this from now is ignored. A real one is at most 25 hours ahead:
+ *  the next 05:00, on the day the clocks go back. The rest is room for clocks that differ. */
+const FURTHEST_END_MS = 48 * 3_600_000;
 const ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 function validId(id: string): boolean {
@@ -19,7 +22,8 @@ function validId(id: string): boolean {
 function current(entries: Iterable<PutAwayEntry>, now: Date): PutAwayEntry[] {
   const newest = new Map<string, PutAwayEntry>();
   for (const { id, until } of entries) {
-    if (!validId(id) || !Number.isInteger(until) || until <= +now || until > 8.64e15) continue;
+    if (!validId(id) || !Number.isInteger(until) || until <= +now) continue;
+    if (until > +now + FURTHEST_END_MS) continue;
     const key = id.toLowerCase();
     newest.delete(key);
     newest.set(key, { id: key, until });

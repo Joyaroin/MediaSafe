@@ -324,7 +324,7 @@ function cornerOf(element: Element): number {
 }
 
 /** A duration token in milliseconds: the built stylesheet may write `420ms` as `.42s`. */
-function milliseconds(token: string): number {
+export function milliseconds(token: string): number {
   const value = token.trim();
   const amount = Number.parseFloat(value) || 0;
   return value.endsWith("ms") ? amount : amount * 1000;

@@ -177,11 +177,22 @@ describe("the lists are made from the read's two orderings", () => {
       "<TonightBeenAWhile",
       "<TonightShelf",
       "{comingUp}",
-      "<TonightPutAway",
+      "{allPutAway ? null : putAwayLine}",
       "<TonightCredit",
     ].map((tag) => surface.indexOf(tag));
     expect(at.every((one) => one > -1)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  /** With everything put away the line leaves the foot, and is under the words that say so. */
+  it("draws the put-away line once, under That's everything for tonight when there is no pick", () => {
+    const surface = codeOf(sourceAt(EPISODE_RAIL));
+    expect(surface).toMatch(/const putAwayLine = <TonightPutAway count=\{screen\.putAwayCount\}/);
+    expect(surface).toMatch(
+      /\) : allPutAway \? \(\s*<TonightEmptied>\s*<section[^>]*>\s*<h2[^>]*>\{ALL_PUT_AWAY_TITLE\}<\/h2>[\s\S]*?<\/section>\s*\{putAwayLine\}\s*<\/TonightEmptied>/,
+    );
+    /* Made, under the panel, and at the foot. */
+    expect(surface.match(/\bputAwayLine\b/g)).toHaveLength(3);
   });
 
   /**

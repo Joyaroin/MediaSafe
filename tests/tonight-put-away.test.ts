@@ -1,10 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   changePutAway,
   readPutAway,
   writePutAway,
 } from "@/app/(signed-in)/up-next/put-away-cookie";
+import { createPutAwayStore, putAwayStore } from "@/app/(signed-in)/up-next/put-away-store";
+import { usePutAway } from "@/app/(signed-in)/up-next/use-put-away";
 
 const id = (n: number) => `fa15b0a0-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const at = (text: string) => new Date(text);
@@ -54,6 +58,19 @@ describe("what is read and written", () => {
       .toEqual([...ids.slice(3), id(2), id(62)]);
   });
 
+  it("ignores an entry that ends more than 48 hours from now, and keeps one that ends then", () => {
+    const hours = (count: number) => new Date(+five + count * 3_600_000);
+    const holding = (until: Date) =>
+      `mediasafe.put_away=~${(Number(until) / 1000).toString(36)}.${id(1)}`;
+    expect(readPutAway(holding(hours(48)), five).map((entry) => entry.id)).toEqual([id(1)]);
+    expect(readPutAway(holding(new Date(+hours(48) + 1000)), five)).toEqual([]);
+
+    /* The furthest a real one ends: pressed at 05:00 on the day before the clocks go back. */
+    const pressed = at("2026-10-31T05:00:00-04:00");
+    const [real] = changePutAway([], add(1), pressed, toronto);
+    expect(real.until - +pressed).toBe(25 * 3_600_000);
+  });
+
   it("only adds ids and removes only the titles passed by the caller", () => {
     const putAway = [1, 2, 3].reduce(
       (entries, n) => changePutAway(entries, add(n), beforeFive, toronto),
@@ -97,5 +114,123 @@ describe("what is read and written", () => {
     const cookie = writePutAway(moved, beforeFive, true);
     expect(readPutAway(cookie, beforeFive).map((entry) => entry.id)).toEqual([id(1), id(2)]);
     expect(readPutAway(cookie, five).map((entry) => entry.id)).toEqual([id(2)]);
+  });
+});
+
+/** A browser's cookies as `document.cookie` keeps them, for one name. */
+function browser(takes: "every write" | "no write" | "throws" = "every write") {
+  let jar = "";
+  let now = beforeFive;
+  const device = {
+    now: () => now,
+    zone: () => toronto,
+    secure: () => false,
+    readCookies: () => jar,
+    writeCookie(cookie: string) {
+      if (device.takes === "throws") throw new Error("Refused");
+      if (device.takes === "every write") jar = cookie.split(";")[0]!;
+    },
+    takes,
+    /** Another tab's press, straight into the cookie. */
+    elsewhere(change: Parameters<typeof changePutAway>[1]) {
+      jar = writePutAway(changePutAway(readPutAway(jar, now), change, now, toronto), now, false)
+        .split(";")[0]!;
+    },
+    saved: () => readPutAway(jar, now).map((entry) => entry.id),
+    at: (next: Date) => void (now = next),
+  };
+  return device;
+}
+
+describe("the one list of what is put away", () => {
+  const ids = (store: ReturnType<typeof createPutAwayStore>) => store.get()?.map((entry) => entry.id);
+
+  it("tells the screen that is open when an Undo from an earlier one lands", () => {
+    const store = createPutAwayStore(browser());
+    const leave = store.subscribe(() => {});
+    store.open([]);
+    store.edit(add(1));
+    const undo = () => store.edit({ remove: [id(1)] });
+    leave();
+
+    let heard = 0;
+    store.subscribe(() => (heard += 1));
+    store.open([]);
+    expect(ids(store)).toEqual([id(1)]);
+    undo();
+    expect(heard).toBe(1);
+    expect(ids(store)).toEqual([]);
+  });
+
+  it("takes in what another tab put away as Tonight opens, and never writes over it", () => {
+    const device = browser();
+    const store = createPutAwayStore(device);
+    store.open([]);
+    store.edit(add(1));
+    device.elsewhere(add(2));
+    store.edit(add(3));
+    expect(ids(store)).toEqual([id(1), id(3)]);
+    expect(device.saved()).toEqual([id(1), id(2), id(3)]);
+    store.open([]);
+    expect(ids(store)).toEqual([id(1), id(2), id(3)]);
+  });
+
+  it.each(["no write", "throws"] as const)("keeps its own list when the cookie takes %s", (takes) => {
+    const device = browser(takes);
+    const store = createPutAwayStore(device);
+    store.open([]);
+    store.edit(add(1));
+    store.open([]);
+    expect(ids(store)).toEqual([id(1)]);
+
+    /* Written later, a title doesn't push out the ones the cookie never took. */
+    device.takes = "every write";
+    store.edit(add(2));
+    store.open([]);
+    expect(ids(store)).toEqual([id(1), id(2)]);
+
+    /* And still not past its own 05:00. */
+    device.at(five);
+    store.open([]);
+    expect(ids(store)).toEqual([]);
+  });
+
+  it("keeps what the server drew when the cookies can't be read", () => {
+    const store = createPutAwayStore({
+      ...browser(),
+      readCookies: () => {
+        throw new Error("Refused");
+      },
+    });
+    const drawn = changePutAway([], add(1), beforeFive, toronto);
+    store.open(drawn);
+    expect(store.get()).toEqual(drawn);
+  });
+
+  describe("on the server", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    function Listed({ initial }: { initial: ReturnType<typeof readPutAway> }) {
+      return createElement("p", null, usePutAway(initial).map((entry) => entry.id).join(" "));
+    }
+    const drawnFor = (n: number) =>
+      renderToStaticMarkup(
+        createElement(Listed, { initial: changePutAway([], add(n), beforeFive, toronto) }),
+      );
+
+    it("draws each request's own cookie and keeps none of it", () => {
+      expect(drawnFor(1)).toBe(`<p>${id(1)}</p>`);
+      expect(putAwayStore.get()).toBeNull();
+      expect(drawnFor(2)).toBe(`<p>${id(2)}</p>`);
+      expect(putAwayStore.get()).toBeNull();
+    });
+
+    it("draws the request's own cookie whatever the store holds", () => {
+      vi.stubGlobal("document", { cookie: "" });
+      vi.stubGlobal("location", { protocol: "https:" });
+      putAwayStore.edit(add(9));
+      expect(putAwayStore.get()).toHaveLength(1);
+      expect(drawnFor(1)).toBe(`<p>${id(1)}</p>`);
+    });
   });
 });

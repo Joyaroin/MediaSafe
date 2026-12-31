@@ -8,6 +8,7 @@ import type { TonightFilm, TonightNotStartedShow, TonightShow, UpNextPendingEntr
 import { tossPick } from "./card-toss";
 import { dismissPutAwayUndo, offerPutAwayUndo } from "./put-away-message";
 import type { PutAwayEntry } from "./put-away-cookie";
+import { putAwayStore } from "./put-away-store";
 import { TonightEmptied, TonightHeading, TonightNoPick } from "./tonight-arrivals";
 import { TonightBeenAWhile } from "./tonight-been-a-while";
 import { BESIDE_DATES } from "./tonight-coming-up";
@@ -75,7 +76,7 @@ export function TonightSurface({
   );
   const [beenAWhileOpen, setBeenAWhileOpen] = useBeenAWhileOpen();
   const [time, chooseTime] = useTimeChoice();
-  const { entries, current, edit } = usePutAway(initialPutAway);
+  const entries = usePutAway(initialPutAway);
   const putAway = useMemo(() => new Set(entries.map(({ id }) => id)), [entries]);
   const screen = useTonightScreen(data, beenAWhileOpen, time, putAway);
   const surface = useRef<HTMLDivElement>(null);
@@ -98,17 +99,15 @@ export function TonightSurface({
   }, [screen]);
 
   function putPickAway(id: string, title: string) {
-    if (current.current.some((entry) => entry.id === id)) return;
+    if (putAwayStore.get()?.some((entry) => entry.id === id)) return;
     focusAfter.current = { screen, target: "pick" };
     if (heldMarks(data, watchMarks, screen, beenAWhileOpen) === 0) tossPick(id);
-    edit({ add: id });
+    putAwayStore.edit({ add: id });
     offerPutAwayUndo(title, () => {
       if (focusAfter.current?.target === "pick") focusAfter.current = null;
-      edit({ remove: [id] });
+      putAwayStore.edit({ remove: [id] });
     });
   }
-
-
 
   function toggleBeenAWhile() {
     /* Before the rows go: a hold that ends here ends as any other does. */
@@ -130,11 +129,11 @@ export function TonightSurface({
     [data.films],
   );
   function bringBack() {
-    const ids = current.current.flatMap(({ id }) => rows.has(id) || filmsById.has(id) ? [id] : []);
+    const ids = entries.flatMap(({ id }) => rows.has(id) || filmsById.has(id) ? [id] : []);
     if (ids.length === 0) return;
     focusAfter.current = { screen, target: "heading" };
     dismissPutAwayUndo();
-    edit({ remove: ids });
+    putAwayStore.edit({ remove: ids });
   }
 
   const shelf = useMemo(() => shelfTitles(data.notStarted, data.films), [data.notStarted, data.films]);
