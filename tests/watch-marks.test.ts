@@ -947,6 +947,130 @@ describe("a surface arriving with its own server read", () => {
 
     expect(row.view()).toMatchObject({ phase: "marking", pending: true });
   });
+
+  /* Tonight's reads don't name their watches, and a title page's do. These subscribe directly:
+     `surface()` names every watch. */
+  describe("without the watches' names, after one that had them", () => {
+    const read = (watches: number): WatchMarkView => ({
+      watched: watches > 0, watches, phase: watches > 0 ? "settled" : "unwatched", pending: false,
+    });
+
+    function afterTitlePage(watches: number) {
+      const h = harness();
+      const close = h.marks.subscribe(
+        EPISODE, { ...read(2), watchTargets: ["id:older", "id:newest"] }, () => {},
+      );
+      close();
+      let told = 0;
+      h.marks.subscribe(EPISODE, read(watches), () => { told += 1; });
+      return { ...h, told: () => told };
+    }
+
+    it.each([0, 1, 3])("shows the newer read's %i watches in place of two", (watches) => {
+      const { marks, undoTargets, failures, told } = afterTitlePage(watches);
+
+      expect(marks.read(EPISODE)).toEqual(read(watches));
+      expect(told()).toBe(1);
+      // The names were the old read's watches, so *Undo* sends neither.
+      void marks.undo(EPISODE, NAMING);
+      expect(undoTargets).toEqual([]);
+      expect(failures.get()).toHaveLength(watches > 0 ? 1 : 0);
+    });
+
+    it("keeps the names when the count is the same, so Undo still sends the newest", () => {
+      const { marks, undoTargets, failures } = afterTitlePage(2);
+
+      expect(marks.read(EPISODE)).toEqual(read(2));
+      void marks.undo(EPISODE, NAMING);
+      expect(undoTargets).toEqual(["id:newest"]);
+      expect(failures.get()).toEqual([]);
+    });
+  });
+});
+
+/** An answer from the version before *Undo* named its watch has `appKeys` and no `watchTargets`,
+ *  so an import's watch in it has no name. */
+describe("an Undo of a watch the page can't name", () => {
+  const answer = (...appKeys: (string | null)[]) => ({
+    ...SAVED, episodeWatches: [{ episodeId: "episode-1", watches: appKeys.length, appKeys }],
+  });
+
+  async function onAnImportedWatch() {
+    const h = harness();
+    const row = h.surface(EPISODE);
+    const marking = h.marks.mark(EPISODE, NAMING);
+    h.answerRecord[0](answer(null));
+    await marking;
+    h.marks.settle(EPISODE);
+    return { ...h, row };
+  }
+
+  it("sends nothing, keeps the watch, and says once that the change was lost", async () => {
+    const { marks, failures, undoTargets, row } = await onAnImportedWatch();
+
+    await marks.undo(EPISODE, NAMING);
+    await marks.undo(EPISODE, NAMING);
+
+    expect(undoTargets).toEqual([]);
+    expect(row.view()).toEqual(WATCHED);
+    expect(failures.get()).toHaveLength(1);
+    expect(onlyToast(failures)).toMatchObject({ ...NAMING, reference: null });
+    expect(onlyToast(failures)!.retry).toBeUndefined();
+    expect(marks.saving("entry-1")).toBe(false);
+
+    failures.dismiss(onlyToast(failures)!.id);
+    await marks.undo(EPISODE, NAMING);
+    expect(failures.get()).toHaveLength(1);
+  });
+
+  it("takes the alert down when the watch is gone, and not for a Rewatch taken back", async () => {
+    const { marks, failures, undoTargets, answerRecord, answerRemove, answerRemoveOne } = await onAnImportedWatch();
+    await marks.undo(EPISODE, NAMING);
+
+    const rewatch = marks.rewatch(EPISODE, NAMING);
+    answerRecord[1](answer(null, "key-2"));
+    await rewatch;
+    expect(failures.get()).toHaveLength(1);
+
+    const undoing = marks.undo(EPISODE, NAMING);
+    expect(undoTargets).toEqual(["app:key-2"]);
+    answerRemoveOne[0](answer(null));
+    await undoing;
+    expect(failures.get()).toHaveLength(1);
+
+    const unwatching = marks.unwatch(EPISODE, NAMING);
+    answerRemove[0](answer());
+    await unwatching;
+    expect(failures.get()).toEqual([]);
+  });
+
+  it("leaves a lost Undo's alert up when an answer counts its watch without naming it", async () => {
+    const { marks, failures, undoTargets, answerRecord, answerRemoveOne, surface } = harness();
+    surface(EPISODE, { ...WATCHED, watchTargets: ["id:imported"] });
+    const undoing = marks.undo(EPISODE, NAMING);
+    answerRemoveOne[0]({ ok: false, reference: "ref-1" });
+    await undoing;
+
+    const rewatch = marks.rewatch(EPISODE, NAMING);
+    answerRecord[0](answer(null, "key-1"));
+    await rewatch;
+
+    expect(failures.get()).toHaveLength(1);
+    onlyToast(failures)!.retry!();
+    expect(undoTargets).toEqual(["id:imported", "id:imported"]);
+    answerRemoveOne[1](answer("key-1"));
+    await expect.poll(() => failures.get()).toEqual([]);
+  });
+
+  it("does nothing, and says nothing, with no watch on screen", async () => {
+    const { marks, failures, undoTargets, surface } = harness();
+    surface(EPISODE);
+
+    await marks.undo(EPISODE, NAMING);
+
+    expect(undoTargets).toEqual([]);
+    expect(failures.get()).toEqual([]);
+  });
 });
 
 describe("settling", () => {

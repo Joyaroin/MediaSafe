@@ -356,6 +356,48 @@ describe("what is where", () => {
   });
 });
 
+/* A title page names the watches it reads. Tonight seeds every episode and film it lists as
+   unwatched, with no names (`use-tonight-screen.ts`, `up-next-mark.ts`, `film-mark.ts`). */
+describe("Tonight after a title page showed a watch since taken back elsewhere", () => {
+  function titlePage(marks: WatchMarks, libraryEntryId: string, episodeId: string | null) {
+    marks.subscribe(
+      { libraryEntryId, episodeId },
+      { watched: true, watches: 1, phase: "settled", pending: false, watchTargets: ["id:taken-back"] },
+      () => {},
+    )();
+  }
+  function tonight(marks: WatchMarks, libraryEntryId: string, episodeId: string | null) {
+    marks.subscribe(
+      { libraryEntryId, episodeId },
+      { watched: false, watches: 0, phase: "unwatched", pending: false },
+      () => {},
+    );
+  }
+
+  it("offers that episode again, and not the one after it", () => {
+    const app = page(library(SHAPE));
+    const { queue } = showsOf(app.data).get("mid")!;
+    titlePage(app.marks, "mid", "mid-e2");
+    expect(readUpNextMark(app.marks, "mid", queue).episode?.episodeId).toBe("mid-e3");
+
+    for (const { episodeId } of queue.episodes) tonight(app.marks, "mid", episodeId);
+
+    expect(readUpNextMark(app.marks, "mid", queue).episode?.episodeId).toBe("mid-e2");
+  });
+
+  it("lists that film again", () => {
+    const app = page(library(SHAPE));
+    titlePage(app.marks, "film", null);
+    app.draw();
+    expect(app.screen.filmRows).toEqual([]);
+
+    tonight(app.marks, "film", null);
+    app.draw();
+
+    expect(app.screen.filmRows).toEqual(["film"]);
+  });
+});
+
 describe("a film marked from the card", () => {
   const TWO: [string, number, number, number][] = [["film", 0, 0, 0], ["other", 0, 0, 0]];
 

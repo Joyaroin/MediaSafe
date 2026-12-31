@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { TitleWriteOutcome } from "@/app/(signed-in)/library/watch-action";
 import { createWatchMarks, inTurn } from "@/app/(signed-in)/library/watch-marks";
-import type { LibraryState, TitleStateReading } from "@/db/access";
+import type { LibraryState, TitleStateReading, WatchTarget } from "@/db/access";
 import { createWriteFailureStore } from "@/errors/write-failure";
 
 const entry = "show";
@@ -42,7 +42,7 @@ function harness({ ordered = false, recoverState }: {
   const writer = {
     record: () => wait("mark"),
     recordUpTo: () => wait("mark through"),
-    undo: () => wait("undo"),
+    undo: ({ target }: { target: WatchTarget }) => wait(`undo ${target}`),
     undoUpTo: () => wait("undo through"),
     remove: () => wait("unwatch"),
     setStopped: ({ stopped }: { stopped: boolean }) => wait(stopped ? "stop" : "pick up"),
@@ -57,7 +57,13 @@ function harness({ ordered = false, recoverState }: {
   const states: LibraryState[] = [];
   const read = (initial = seed as TitleStateReading) => marks.readTitleState(entry, initial);
   const unsubscribe = marks.subscribeTitle(entry, () => states.push(read()));
-  return { calls, failures, marks, read, states, unsubscribe };
+  /** The episode as its title page seeds it, watched once. */
+  const showWatched = () => marks.subscribe(
+    episode,
+    { watched: true, watches: 1, phase: "settled", pending: false, watchTargets: ["id:watch"] },
+    () => {},
+  );
+  return { calls, failures, marks, read, showWatched, states, unsubscribe };
 }
 
 describe("the title state follows the watch saves", () => {
@@ -91,14 +97,15 @@ describe("reading a title after an answer", () => {
     ["mark", "finished", (marks: ReturnType<typeof createWatchMarks>) => marks.mark(episode, naming)],
     ["mark through", "caught_up", (marks: ReturnType<typeof createWatchMarks>) =>
       marks.markUpTo(episode, [episode], naming)],
-    ["undo", "watchlist", (marks: ReturnType<typeof createWatchMarks>) => marks.undo(episode, naming)],
+    ["undo id:watch", "watchlist", (marks: ReturnType<typeof createWatchMarks>) => marks.undo(episode, naming)],
     ["undo through", "watchlist", (marks: ReturnType<typeof createWatchMarks>) =>
       marks.undoUpTo({ libraryEntryId: entry, sourceKey: "mark-key", covered: [] }, naming)],
     ["unwatch", "watchlist", (marks: ReturnType<typeof createWatchMarks>) => marks.unwatch(episode, naming)],
     ["stop", "abandoned", (marks: ReturnType<typeof createWatchMarks>) => marks.setStopped(entry, naming, true)],
     ["pick up", "watching", (marks: ReturnType<typeof createWatchMarks>) => marks.setStopped(entry, naming, false)],
   ] as const)("uses the server's %s answer for an attached or reopened page", async (name, state, press) => {
-    const { calls, marks, read, unsubscribe } = harness();
+    const { calls, marks, read, showWatched, unsubscribe } = harness();
+    if (name === "undo id:watch") showWatched();
     const initial = reading(name === "pick up" ? "abandoned" : "watching", 1);
     const saving = press(marks);
     expect(calls.map(({ name }) => name)).toEqual([name]);
@@ -116,10 +123,11 @@ describe("reading a title after an answer", () => {
   });
 
   it.each([lost, saved("abandoned", 2)])("does not let an old answer change a newer state (%j)", async (outcome) => {
-    const { calls, marks, read, states } = harness();
+    const { calls, marks, read, showWatched, states } = harness();
+    showWatched();
     const undo = marks.undo(episode, naming);
     const mark = marks.mark({ ...episode, episodeId: "another episode" }, naming);
-    expect(calls.map(({ name }) => name)).toEqual(["undo", "mark"]);
+    expect(calls.map(({ name }) => name)).toEqual(["undo id:watch", "mark"]);
     expect(read()).toBe("watchlist");
 
     calls[1].resolve(saved("caught_up", 3));
