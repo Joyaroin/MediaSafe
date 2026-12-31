@@ -533,6 +533,28 @@ describe("the message a mark on Tonight raises", () => {
         expect(actionToasts.get().offer).toBeNull();
       });
 
+      /* A row can go with its save still out, its list closed or the screen left: the message
+         is the save's, not the row's. */
+      it("comes from the save when nothing draws the title any more", async () => {
+        const { app } = start();
+        const show = showsOf(app.data).get(id);
+        const subject =
+          show === undefined
+            ? filmSubject(id)
+            : { libraryEntryId: id, episodeId: show.queue.episodes[0].episodeId };
+        const gone = app.marks.subscribe(
+          subject,
+          { watched: false, watches: 0, phase: "unwatched", pending: false },
+          () => {},
+        );
+        await app.mark(id);
+        gone();
+
+        await app.answer(0);
+
+        expect(actionToasts.get().offer?.undoLabel).toBe(`Undo marking ${named} watched`);
+      });
+
       for (const when of ["during the hold", "after the hold"]) {
         it(`takes that watch back ${when}`, async () => {
           const { server, app } = start();

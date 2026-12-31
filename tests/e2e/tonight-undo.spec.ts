@@ -466,6 +466,42 @@ test("a save still on its way, and a lost one, show no Undo", async ({ page, con
   await expect(bar(page)).toHaveCount(0);
 });
 
+test("a save that lands after its row has gone still offers Undo, which takes it back", async ({
+  page,
+  context,
+}) => {
+  const [, row] = await signIn(context, [{ episodes: 4 }, { episodes: 4 }]);
+  await openStopped(page);
+  const before = await places(page);
+  const writes = await holdWrites(page);
+
+  await markRow(page, row).click();
+  await expect.poll(() => writes.held.length).toBe(1);
+  await page
+    .getByRole("navigation", { name: "Primary" })
+    .filter({ visible: true })
+    .getByRole("link", { name: "Library" })
+    .click();
+  /* The setup: the row is gone, and its save still out. */
+  await expect(rowOf(page, row)).toHaveCount(0);
+  await expect(bar(page)).toHaveCount(0);
+
+  await writes.land();
+  await expect(bar(page)).toContainText(row.titleName);
+  await writes.release();
+  const saved = page.waitForResponse((response) => response.request().method() === "POST");
+  await undo(page).press("Enter");
+  await saved;
+
+  await page
+    .getByRole("navigation", { name: "Primary" })
+    .filter({ visible: true })
+    .getByRole("link", { name: "Tonight" })
+    .click();
+  await expect(markRow(page, row)).toBeVisible();
+  expect(await expectAsReloaded(page)).toEqual(before);
+});
+
 // ── Keyboard focus ───────────────────────────────────────────────────────────────────
 
 const focusIsNowhere = (page: Page) =>
