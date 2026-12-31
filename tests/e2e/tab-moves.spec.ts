@@ -1,10 +1,11 @@
-import { expect, type Page, type Route } from "@playwright/test";
+import { existsSync } from "node:fs";
+
+import { expect, webkit, type BrowserContextOptions, type Page, type Request, type Route } from "@playwright/test";
 
 import { seedShowWithSeason } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { test } from "./support/slow-read";
 import { toStorageState } from "./support/storage-state";
-import { settled } from "./support/view-transition";
 import { NOWHERE, standInForPictures, standInForWhereToWatch } from "./support/where-to-watch";
 
 const PHONE = { width: 390, height: 844 };
@@ -23,6 +24,10 @@ const heading = (page: Page, href: Tab) =>
   page.getByRole("heading", { level: 1, name: HEADINGS[href], exact: true });
 const reading = (page: Page) => page.getByRole("status").filter({ hasText: /^Reading/ });
 const address = (href: Tab) => new RegExp(`${href}$`);
+const TABS = Object.keys(HEADINGS) as Tab[];
+
+const pageRequest = (request: Request) =>
+  request.method() === "GET" && (request.headers().rsc === "1" || request.isNavigationRequest());
 
 async function selected(page: Page, href: Tab, check = expect) {
   await check(bar(page).locator('[aria-current="page"]')).toHaveCount(1);
@@ -35,7 +40,13 @@ async function atRest(page: Page, href: Tab) {
   await expect(page).toHaveURL(address(href));
   await expect(heading(page, href)).toBeVisible();
   await expect(reading(page)).toHaveCount(0);
-  await settled(page);
+  await page.waitForFunction(() => {
+    const screen = document as {
+      activeViewTransition?: ViewTransition | null;
+      __reactViewTransition?: ViewTransition | null;
+    };
+    return screen.activeViewTransition == null && screen.__reactViewTransition == null;
+  });
   await selected(page, href);
 }
 
@@ -56,7 +67,7 @@ for (const seed of [835, 4202, 59813]) {
     const show = await seedShowWithSeason(session.userId, { episodes: 4, watched: [1] });
     const context = await browser.newContext({
       baseURL,
-      storageState: toStorageState(session),
+      storageState: toStorageState(session) as BrowserContextOptions["storageState"],
       viewport: PHONE,
     });
 
@@ -155,9 +166,8 @@ for (const seed of [835, 4202, 59813]) {
       });
 
       let current: Tab = "/up-next";
-      const tabs = Object.keys(HEADINGS) as Tab[];
       for (let index = 0; index < 6; index++) {
-        const next = draw(tabs);
+        const next = draw(TABS);
         await test.step(`settled press ${index + 1}: ${next}`, async () => {
           await tab(page, next).click();
           await atRest(page, next);
@@ -171,6 +181,93 @@ for (const seed of [835, 4202, 59813]) {
       await expect(main).toHaveText(before, { useInnerText: true });
     } finally {
       await context.close();
+    }
+  });
+}
+
+declare global {
+  interface Window {
+    tabPress?: { target: string; start: number; arrival: number | null; loading: boolean };
+  }
+}
+
+/** Measures the click-to-content interval in the page and catches short-lived loading screens. */
+async function watchPresses(page: Page) {
+  await page.evaluate(() => {
+    document.addEventListener("click", (event) => {
+      const link = (event.target as Element).closest<HTMLAnchorElement>('nav[aria-label="Primary"] a');
+      if (link) {
+        window.tabPress = {
+          target: link.pathname, start: performance.now(), arrival: null, loading: false,
+        };
+      }
+    }, true);
+    new MutationObserver(() => {
+      const press = window.tabPress;
+      if (!press || press.arrival !== null || location.pathname !== press.target) return;
+      const main = Array.from(document.querySelectorAll("main")).find((node) => !node.closest("[hidden]"));
+      if (!main) return;
+      if (main.querySelector(".route-pending-hold")) press.loading = true;
+      else press.arrival = performance.now() - press.start;
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  });
+}
+
+for (const { engine, size } of [
+  { engine: "Chromium", size: PHONE },
+  { engine: "WebKit", size: PHONE },
+  { engine: "Chromium", size: { width: 1280, height: 800 } },
+] as const) {
+  test(`${engine} at ${size.width}: the five ready tabs draw no loading screen and make no page request`, async ({
+    baseURL, browser,
+  }) => {
+    test.skip(engine === "WebKit" && !existsSync(webkit.executablePath()), "WebKit is not installed");
+    test.setTimeout(120_000);
+    const session = await seedFixtureSession();
+    await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name: "River House" });
+    const own = engine === "WebKit" ? await webkit.launch() : browser;
+    const context = await own.newContext({
+      baseURL, viewport: size,
+      storageState: toStorageState(session) as BrowserContextOptions["storageState"],
+    });
+    const page = await context.newPage();
+    try {
+      await standInForPictures(page);
+      await standInForWhereToWatch(page, () => NOWHERE);
+      const warmed = new Set<string>();
+      const fetched: string[] = [];
+      page.on("request", (request) => {
+        if (pageRequest(request)) fetched.push(new URL(request.url()).pathname);
+      });
+      page.on("requestfinished", (request) => {
+        const headers = request.headers();
+        if (pageRequest(request) && headers.rsc === "1" && !headers["next-router-prefetch"]) {
+          warmed.add(new URL(request.url()).pathname);
+        }
+      });
+
+      await page.goto("/settings", { waitUntil: "domcontentloaded" });
+      await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+      await expect.poll(() => TABS.filter((href) => !warmed.has(href)), { timeout: 25_000 }).toEqual([]);
+      await watchPresses(page);
+
+      const elapsed: number[] = [];
+      for (let pass = 0; pass < 5; pass++) {
+        for (const href of TABS) {
+          const before = fetched.length;
+          await tab(page, href).click();
+          await atRest(page, href);
+          const measurement = await page.evaluate(() => window.tabPress);
+          expect(measurement).toMatchObject({ target: href, arrival: expect.any(Number), loading: false });
+          expect(fetched.slice(before).filter((path) => path === href)).toEqual([]);
+          elapsed.push(measurement!.arrival!);
+        }
+      }
+      elapsed.sort((a, b) => a - b);
+      console.log(`${engine} ${size.width}px: ${elapsed.length} presses, median ${Math.round(elapsed[12])} ms, max ${Math.round(elapsed.at(-1)!)} ms`);
+    } finally {
+      await context.close();
+      if (own !== browser) await own.close();
     }
   });
 }
