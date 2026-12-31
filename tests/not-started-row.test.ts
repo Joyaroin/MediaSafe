@@ -69,7 +69,7 @@ describe("the Not started row", () => {
 
       expect(lineOf(markup)).toContain("Start with S1 E2 · The Second");
       expect(lineOf(markup)).not.toContain("E1");
-      expect(markup).not.toMatch(/this season/);
+      expect(markup).not.toMatch(/this season|data-row-count/);
     });
   });
 });

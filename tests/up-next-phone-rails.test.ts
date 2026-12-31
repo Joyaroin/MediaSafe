@@ -146,7 +146,7 @@ describe("the Up next row's line says the episode and its length, and no air dat
   it("gives a Not started row its own line and no season count", () => {
     const row = codeOf(sourceAt(`${UP_NEXT}/tonight-not-started-row.tsx`));
     expect(row).toMatch(/startWithInWords\(entry\.seasonNo, entry\.episodeNo, episodeName\)/);
-    expect(row).not.toMatch(/seasonCountInWords/);
+    expect(row).not.toMatch(/seasonCountInWords|RowSeasonBar/);
   });
 
   /** Issue #538: Tonight's rows count the season; "+N remaining" is Coming up's alone. */

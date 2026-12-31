@@ -156,7 +156,7 @@ test.describe("with a show in Continue watching", () => {
       await expect(group(page).locator("li").nth(0)).toContainText(
         "Start with S1 E1 · Fixture Episode 1",
       );
-      await expect(group(page)).not.toContainText("this season");
+      await expect(group(page).locator("[data-row-count]")).toHaveCount(0);
       await expect(group(page)).not.toContainText("remaining");
     });
   }
@@ -248,7 +248,7 @@ test.describe("starting a show from the group", () => {
       await expect(featured(page)).not.toContainText(started.titleName);
       await expect(rowIn(keepWatching(page), started)).toBeVisible();
       await expect(rowIn(keepWatching(page), started)).toContainText("S1 E2 · Fixture Episode 2");
-      await expect(rowIn(keepWatching(page), started)).toContainText("1 of 5 this season");
+      await expect(rowIn(keepWatching(page), started).locator("[data-row-count]")).toHaveText("1 of 5");
       await expect(group(page)).not.toContainText(started.titleName);
     });
   });

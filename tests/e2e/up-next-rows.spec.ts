@@ -26,8 +26,6 @@ const LONG_WORD = "Llanfairpwllgwyngyll".repeat(9);
 const LONG = `The ${LONG_WORD} Show`;
 const SHEET = process.env.ROW_SHEET;
 
-test.describe.configure({ mode: "serial" });
-
 let cookie: FixtureSession["cookie"];
 let long: SeededTitle;
 let bare: SeededTitle;
@@ -232,7 +230,13 @@ for (const font of [16, 24]) {
     await keepWatching(page)
       .locator("ul")
       .evaluate((list) =>
-        Promise.all(list.getAnimations({ subtree: true }).map((one) => one.finished)),
+        // The list's entrance, not the arriving row's shimmer, which never ends.
+        Promise.all(
+          list
+            .getAnimations({ subtree: true })
+            .filter((one) => one.effect!.getTiming().iterations !== Infinity)
+            .map((one) => one.finished),
+        ),
       );
     const before = await places();
     const filled = await keepWatching(page).evaluate((list) => {
@@ -295,7 +299,12 @@ for (const font of [12, 16, 24]) {
       await expect(rows).toHaveCount(0);
       const full = await heightOf(rowOf(page, long.titleName));
       expect(full).toBeGreaterThanOrEqual(92);
-      for (const height of loading) expect(height, `${width} wide`).toBeCloseTo(full, 0);
+      for (const height of loading.slice(0, -1)) {
+        expect(height, `${width} wide`).toBeCloseTo(full, 0);
+      }
+      // A list's last row has no hairline under it, on either screen.
+      const last = keepWatching(page).locator("li").last();
+      expect(loading.at(-1), `${width} wide, the last row`).toBeCloseTo(await heightOf(last), 0);
       // A row with parts missing and one still arriving are that height too.
       for (const name of [bare.titleName, arriving]) {
         expect(await heightOf(rowOf(page, name)), `${name} at ${width}`).toBeCloseTo(full, 0);
@@ -310,7 +319,14 @@ test("pictures of the rows", async ({ page }) => {
   test.setTimeout(120_000);
   mkdirSync(SHEET!, { recursive: true });
   await page.clock.install();
-  await page.route("**/*", (route) => (isWrite(route) ? undefined : route.fallback()));
+  // Writes are held for the held pictures, then dropped, so none is ever recorded.
+  const held: Route[] = [];
+  let dropping = false;
+  await page.route("**/*", (route) => {
+    if (!isWrite(route)) return route.fallback();
+    if (dropping) return route.abort();
+    held.push(route);
+  });
   const save = (file: string, target: Locator) =>
     target.screenshot({ path: path.join(SHEET!, `${file}.png`), animations: "disabled" });
   for (const scheme of ["light", "dark"] as const) {
@@ -328,10 +344,21 @@ test("pictures of the rows", async ({ page }) => {
       await expect(rowOf(page, finale.titleName).locator(".finish-line")).toBeVisible();
       await save(`held-${at}`, rowOf(page, named.titleName));
       await save(`finish-${at}`, rowOf(page, finale.titleName));
+      // The second write is queued behind the first, and is sent once that one fails.
+      dropping = true;
+      for (const route of held.splice(0)) await route.abort();
       await page.clock.resume();
+      await expect(page.getByRole("button", { name: /^Mark Finale Night/ })).toBeVisible();
       const { answer } = await holdTonight(page);
+      dropping = false;
       // The skeleton is held unpainted for `--dur-pending-hold`.
       await expect(page.locator("main .route-pending-hold")).toHaveCSS("opacity", "1");
+      // Below `lg:` the screens slide, so the picture waits for the slide to be over.
+      await page.waitForFunction(() =>
+        document
+          .getAnimations()
+          .every((one) => !(one.effect as KeyframeEffect).pseudoElement?.startsWith("::view-transition")),
+      );
       await page.screenshot({ path: path.join(SHEET!, `loading-${at}.png`) });
       answer();
       await page.unroute("**/up-next**");
