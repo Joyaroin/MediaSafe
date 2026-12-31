@@ -454,7 +454,7 @@ describe("named orders", () => {
     expect(titles(w)).toEqual(["name"]);
   });
 
-  it("forgets a save that threw, raising nothing and blocking nothing", async () => {
+  it("raises nothing for a save that threw, and doesn't keep it on its way", async () => {
     const failures = createWriteFailureStore();
     const changes = createNewestChanges(failures);
     let saving: readonly string[] = [];
@@ -469,7 +469,8 @@ describe("named orders", () => {
       visit.ask({ message: "name", title: "name", send: () => Promise.reject(redirect) }),
     ).rejects.toBe(redirect);
 
-    expect(saving).toEqual([]);
+    // The page is on its way to sign-in: the control stays as it was.
+    expect(saving).toEqual(["name"]);
     expect(failures.get()).toEqual([]);
     expect(visit.unchanged("name")).toBe(true);
   });

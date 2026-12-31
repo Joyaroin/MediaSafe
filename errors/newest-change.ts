@@ -135,13 +135,14 @@ export function createNewestChanges(failures: WriteFailureStore = writeFailures)
     try {
       answer = await change.send();
     } finally {
-      // A thrown save is a redirect on its way to sign-in: nothing to raise, and it must
-      // not stay on its way.
+      // A thrown save is a redirect to sign-in. It raises nothing and doesn't stay on its
+      // way, and the control it was sent from is left saving while sign-in loads.
       setting.onItsWay.delete(number);
-      if (here && here === setting.here) {
-        here.saving.delete(change.message);
-        here.screen.saving([...here.saving]);
-      }
+    }
+
+    if (here && here === setting.here) {
+      here.saving.delete(change.message);
+      here.screen.saving([...here.saving]);
     }
 
     let news: readonly string[] = [];
