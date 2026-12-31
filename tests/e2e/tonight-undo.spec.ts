@@ -158,6 +158,7 @@ function drawn(page: Page) {
         document.elementFromPoint(press.x + press.width / 2, press.y + press.height / 2),
       ),
       coversButtons: shares(row),
+      rowBottom: row?.getBoundingClientRect().bottom,
       coversSaves: shares(saves),
       coversBanner: shares(banner),
       banner: banner.offsetHeight,
@@ -508,17 +509,22 @@ test("a quarter pixel of overlap with both buttons moves Undo to the top", async
   expect(await clearNow(page, "before")).toBe("shared");
   const row = featured(page).locator("[data-pick-actions]");
   await expect(row.getByRole("button")).toHaveCount(2);
-  const overlap = await row.evaluate((element: HTMLElement) => {
-    const messageTop = document.querySelector("[data-undo-bar]")!.getBoundingClientRect().top;
+  const measured = await row.evaluate((element: HTMLElement) => {
+    const bar = document.querySelector<HTMLElement>("[data-undo-bar]")!;
+    const before = bar.getBoundingClientRect().top;
+    const padding = Number.parseFloat(getComputedStyle(bar).paddingTop);
+    bar.style.paddingTop = `${padding + before - Math.floor(before) + 1.875}px`;
+    const messageTop = bar.getBoundingClientRect().top;
     element.style.position = "relative";
     element.style.top = `${messageTop - element.getBoundingClientRect().bottom + 0.25}px`;
-    const sharedOverlap = element.getBoundingClientRect().bottom - messageTop;
-    // The same screen-change signal exercised by the neighboring test.
+    const actualOverlap = element.getBoundingClientRect().bottom - messageTop;
+    // The screen has changed, as when a different pick is drawn.
     element.append(document.createElement("span"));
-    return sharedOverlap;
+    return { messageTop, actualOverlap };
   });
-  expect(overlap).toBeCloseTo(0.25, 2);
-  expect(await clearNow(page, `shared place overlaps by ${overlap}px`)).toBe("top");
+  expect(measured.actualOverlap).toBeCloseTo(0.25, 2);
+  expect(measured.messageTop % 1).toBeCloseTo(0.125, 2);
+  expect(await clearNow(page, `shared place overlaps by ${measured.actualOverlap}px`)).toBe("top");
 });
 
 // ── Undo ─────────────────────────────────────────────────────────────────────────────

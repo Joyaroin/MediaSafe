@@ -24,6 +24,8 @@ const notTonight = (page: Page) => featured(page).getByRole("button", { name: "N
 const bringBack = (page: Page) => page.getByRole("button", { name: "Bring back", exact: true });
 const message = (page: Page) => page.locator("[data-undo-bar]");
 const tonight = (page: Page) => page.getByRole("heading", { level: 1, name: "Tonight" });
+const countLine = (page: Page, count: number) =>
+  page.getByRole("main").getByText(`${count} put away until tomorrow`, { exact: true });
 const choice = (page: Page, name: string) => page
   .getByRole("group", { name: "How long have you got?" })
   .getByRole("button", { name, exact: true });
@@ -39,6 +41,12 @@ async function open(page: Page) {
   await page.goto("/up-next");
   await expect(tonight(page)).toBeVisible();
   await page.waitForLoadState("networkidle");
+}
+
+async function openStopped(page: Page) {
+  await page.clock.install();
+  await open(page);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
 }
 
 async function show(userId: string, name: string, daysAgo: number, runtimeMins?: number) {
@@ -115,6 +123,7 @@ test("the first HTML keeps a put-away pick out of Tonight and leaves the dated a
   await page.goto("/coming-up");
   await expect(page.getByRole("main").getByText(released.titleName, { exact: true })).toBeVisible();
   await page.goto("/library");
+  await page.getByRole("group", { name: "What to show" }).getByRole("button", { name: "Films" }).press("Enter");
   await expect(page.getByRole("main").getByText(released.titleName, { exact: true })).toBeVisible();
   await page.goto(`/titles/${released.libraryEntryId}`);
   await expect(page.getByRole("heading", { name: released.titleName, exact: true })).toBeVisible();
@@ -125,7 +134,7 @@ test("two tabs that put away different picks keep one another's changes", async 
   const series = await show(userId, "Lighthouse", 1);
   const film = await namedFilm(userId, "Night Train");
   const other = await context.newPage();
-  await Promise.all([open(page), open(other)]);
+  await Promise.all([openStopped(page), openStopped(other)]);
   await choice(other, "A film").press("Enter");
   await expect(featured(page)).toContainText(series.titleName);
   await expect(featured(other)).toContainText(film.titleName);
@@ -140,83 +149,94 @@ test("two tabs that put away different picks keep one another's changes", async 
   await expect(tonight(page)).toBeFocused();
   await expect(message(page)).toHaveCount(0);
   await expect.poll(() => saved(context)).toEqual([film.libraryEntryId]);
+  await other.clock.resume();
   await other.reload();
   await expect(featured(other)).toContainText(series.titleName);
-  await expect(other.getByText("1 put away until tomorrow")).toBeVisible();
+  await expect(countLine(other, 1)).toBeVisible();
 });
 
-test("putting away a title after 05:00 brings yesterday's pick back without saving it again", async ({
-  page, context,
-}) => {
-  const userId = await signIn(context);
-  const first = await show(userId, "Lighthouse", 1);
-  const next = await show(userId, "Tidal Pool", 2);
-  const morning = new Date(Date.now() + DAY);
-  morning.setUTCHours(5, 0, 0, 0);
-  await page.clock.setFixedTime(new Date(+morning - 60_000));
-  await open(page);
-  await expect(featured(page)).toContainText(first.titleName);
-  await notTonight(page).press("Enter");
-  await expect(featured(page)).toContainText(next.titleName);
-  await expect(mark(page)).toBeFocused();
-  await expect.poll(() => saved(context)).toEqual([first.libraryEntryId]);
+test.describe("on a device in Toronto, with the reader's account in UTC", () => {
+  test.use({ timezoneId: "America/Toronto" });
 
-  await page.clock.setFixedTime(morning);
-  await notTonight(page).press("Enter");
-  await expect(featured(page)).toContainText(first.titleName);
-  await expect(page.getByText("1 put away until tomorrow")).toBeVisible();
-  await expect.poll(() => saved(context)).toEqual([next.libraryEntryId]);
-  await page.reload();
-  await expect(featured(page)).toContainText(first.titleName);
+  test("putting away a title after 05:00 brings yesterday's pick back without saving it again", async ({
+    page, context,
+  }) => {
+    const userId = await signIn(context);
+    const first = await show(userId, "Lighthouse", 1);
+    const next = await show(userId, "Tidal Pool", 2);
+    const morning = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 0, 15, 10));
+    await page.clock.setFixedTime(new Date(+morning - 60_000));
+    await open(page);
+    await expect(featured(page)).toContainText(first.titleName);
+    await notTonight(page).press("Enter");
+    await expect(featured(page)).toContainText(next.titleName);
+    await expect(mark(page)).toBeFocused();
+    await expect.poll(() => saved(context)).toEqual([first.libraryEntryId]);
+
+    await page.clock.setFixedTime(morning);
+    await notTonight(page).press("Enter");
+    await expect(featured(page)).toContainText(first.titleName);
+    await expect(countLine(page, 1)).toBeVisible();
+    await expect.poll(() => saved(context)).toEqual([next.libraryEntryId]);
+    await page.reload();
+    await expect(featured(page)).toContainText(first.titleName);
+  });
 });
 
-test("when the browser refuses the cookie, Not tonight works until reload", async ({ page, context }) => {
-  const userId = await signIn(context);
-  const first = await show(userId, "Lighthouse", 1);
-  const next = await show(userId, "Tidal Pool", 2);
-  await page.addInitScript((name) => {
-    const cookie = Object.getOwnPropertyDescriptor(Document.prototype, "cookie")!;
-    Object.defineProperty(document, "cookie", {
-      get: () => cookie.get!.call(document),
-      set: (value: string) => {
-        if (value.startsWith(`${name}=`)) throw new DOMException("Refused", "SecurityError");
-        cookie.set!.call(document, value);
-      },
-    });
-  }, PUT_AWAY_COOKIE);
-  const errors: Error[] = [];
-  page.on("pageerror", (error) => errors.push(error));
-  await open(page);
-  await expect(featured(page)).toContainText(first.titleName);
-  await notTonight(page).press("Enter");
-  await expect(featured(page)).toContainText(next.titleName);
-  await expect(message(page)).toContainText(first.titleName);
-  // Wait for the attempted write, including when the browser offers Web Locks.
-  await page.evaluate((name) => navigator.locks.request(name, () => undefined), PUT_AWAY_COOKIE);
-  expect(await saved(context)).toEqual([]);
-  await page.reload();
-  await expect(featured(page)).toContainText(first.titleName);
-  await expect(bringBack(page)).toHaveCount(0);
-  expect(errors).toEqual([]);
-});
+for (const refusal of ["rejects", "silently drops"] as const) {
+  test(`when the browser ${refusal} the cookie, Not tonight works until reload`, async ({ page, context }) => {
+    const userId = await signIn(context);
+    const first = await show(userId, "Lighthouse", 1);
+    const next = await show(userId, "Tidal Pool", 2);
+    await page.addInitScript(({ name, refusal }) => {
+      let attempts = 0;
+      Object.defineProperty(document, "putAwayCookieAttempts", { get: () => attempts });
+      const cookie = Object.getOwnPropertyDescriptor(Document.prototype, "cookie")!;
+      Object.defineProperty(document, "cookie", {
+        get: () => cookie.get!.call(document),
+        set: (value: string) => {
+          if (value.startsWith(`${name}=`)) {
+            attempts += 1;
+            if (refusal === "rejects") throw new DOMException("Refused", "SecurityError");
+            return;
+          }
+          cookie.set!.call(document, value);
+        },
+      });
+    }, { name: PUT_AWAY_COOKIE, refusal });
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await open(page);
+    await expect(featured(page)).toContainText(first.titleName);
+    await notTonight(page).press("Enter");
+    await expect(featured(page)).toContainText(next.titleName);
+    await expect(message(page)).toContainText(first.titleName);
+    await expect.poll(() => page.evaluate(() => Reflect.get(document, "putAwayCookieAttempts"))).toBe(1);
+    expect(await saved(context)).toEqual([]);
+    await page.reload();
+    await expect(featured(page)).toContainText(first.titleName);
+    await expect(bringBack(page)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
 
 test("Undo takes back just the last title when it is too long for the time choice", async ({ page, context }) => {
   const userId = await signIn(context);
   const first = await show(userId, "Tidal Pool", 1, 20);
   const long = await show(userId, "Lighthouse", 2, 90);
   const short = await show(userId, "The Cove", 3, 25);
-  await open(page);
+  await openStopped(page);
   await expect(featured(page)).toContainText(first.titleName);
   await notTonight(page).press("Enter");
   await expect(featured(page)).toContainText(long.titleName);
   await notTonight(page).press("Enter");
-  await expect(page.getByText("2 put away until tomorrow")).toBeVisible();
+  await expect(countLine(page, 2)).toBeVisible();
   await choice(page, "Half an hour").press("Enter");
   await expect(featured(page)).toContainText(short.titleName);
 
   await expect(message(page)).toContainText(long.titleName);
   await message(page).getByRole("button", { name: "Undo", exact: true }).press("Enter");
-  await expect(page.getByText("1 put away until tomorrow")).toBeVisible();
+  await expect(countLine(page, 1)).toBeVisible();
   await expect(featured(page)).toContainText(short.titleName);
   await expect.poll(() => saved(context)).toEqual([first.libraryEntryId]);
   await choice(page, "Any length").press("Enter");
@@ -248,7 +268,7 @@ test("Bring back returns the 13 films that fit the screen and ignores an id from
     .split(";")[0].slice(PUT_AWAY_COOKIE.length + 1);
   await context.addCookies([{ name: PUT_AWAY_COOKIE, value, url: baseURL! }]);
   await open(page);
-  await expect(page.getByText("14 put away until tomorrow")).toBeVisible();
+  await expect(countLine(page, 14)).toBeVisible();
   await choice(page, "A film").press("Enter");
   await expect(page.getByRole("heading", { name: "No more films tonight" })).toBeVisible();
   await bringBack(page).press("Enter");
@@ -275,7 +295,7 @@ test("pictures of the put-away states", async ({ page, context }) => {
       await namedFilm(userId, "Night Train");
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       await page.emulateMedia({ colorScheme });
-      await open(page);
+      await openStopped(page);
       await page.evaluate(() => document.fonts.ready);
       const capture = (name: string) => page.screenshot({
         path: path.join(SHEET!, `${name}-${width}-${colorScheme}.png`),
@@ -295,11 +315,12 @@ test("pictures of the put-away states", async ({ page, context }) => {
       await capture("no-more-films");
 
       await choice(page, "Any length").press("Enter");
-      await expect(page.getByText("2 put away until tomorrow")).toBeVisible();
+      await expect(countLine(page, 2)).toBeVisible();
       await capture("two-put-away");
       await notTonight(page).press("Enter");
       await expect(page.getByRole("heading", { name: "That's everything for tonight" })).toBeVisible();
       await capture("all-put-away");
+      await page.clock.resume();
     }
   }
 });
