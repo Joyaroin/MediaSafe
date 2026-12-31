@@ -12,22 +12,34 @@ import type { TonightShow } from "@/db/access";
  * to say that it no longer asks.
  *
  * There is no browser here, so the row is drawn as a browser first draws it, by two of React's
- * hooks: a store is read as it stands, and effects are kept for the test to run.
+ * hooks: a store is read as it stands, and effects are kept for the test to run, again only
+ * when their dependencies change.
  */
-const effects: (() => unknown)[] = [];
+interface Effect {
+  readonly run: () => unknown;
+  readonly deps?: readonly unknown[];
+}
+const effects: Effect[] = [];
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
-  useEffect: (run: () => unknown) => void effects.push(run),
+  useEffect: (run: () => unknown, deps?: readonly unknown[]) => void effects.push({ run, deps }),
   useSyncExternalStore: (_: unknown, read: () => unknown) => read(),
 }));
 
 const asked: string[] = [];
+/** While `holding`, a request waits in `waiting` for the test to answer it. */
+let holding = false;
+const waiting: { readonly signal: AbortSignal; readonly answer: () => void }[] = [];
 beforeEach(() => {
   effects.length = 0;
   asked.length = 0;
-  vi.stubGlobal("fetch", async (path: string) => {
+  holding = false;
+  waiting.length = 0;
+  vi.stubGlobal("fetch", (path: string, { signal }: { signal: AbortSignal }) => {
     asked.push(path);
-    return { status: 200, json: async () => ({ services: [{ name: "Netflix", logoPath: "/n.jpg" }], rentOrBuy: false }) };
+    const response = { status: 200, json: async () => ({ services: [{ name: "Netflix", logoPath: "/n.jpg" }], rentOrBuy: false }) };
+    if (!holding) return Promise.resolve(response);
+    return new Promise((done) => waiting.push({ signal, answer: () => done(response) }));
   });
 });
 
@@ -55,22 +67,43 @@ const show = (tmdbId: number): TonightShow => ({
   queue: { episodes: [], more: true },
 });
 
-/** The row drawn once, with its effects run. What comes back leaves the screen. */
-async function draw(tmdbId: number, isPresent: boolean) {
-  effects.length = 0;
-  const presence = { id: "row", isPresent, initial: false as const, register: () => () => {} };
-  const markup = renderToStaticMarkup(
-    createElement(PresenceContext.Provider, { value: presence },
-      createElement(UpNextEpisodeRow, { entry: show(tmdbId), service: true }) as ReactNode),
-  );
-  const offs = effects.splice(0).map((run) => run());
-  await new Promise((done) => setImmediate(done));
+const turn = () => new Promise((done) => setImmediate(done));
+
+/** One row on the screen, which can be drawn again. */
+function row(tmdbId: number) {
+  const ran: (Effect & { readonly off: unknown })[] = [];
+  const clean = (effect: { readonly off: unknown } | undefined) => {
+    if (typeof effect?.off === "function") effect.off();
+  };
   return {
-    markup,
+    async draw(isPresent: boolean) {
+      effects.length = 0;
+      const presence = { id: "row", isPresent, initial: false as const, register: () => () => {} };
+      const markup = renderToStaticMarkup(
+        createElement(PresenceContext.Provider, { value: presence },
+          createElement(UpNextEpisodeRow, { entry: show(tmdbId), service: true }) as ReactNode),
+      );
+      effects.splice(0).forEach((effect, at) => {
+        const last = ran[at];
+        const same = effect.deps !== undefined && last?.deps !== undefined &&
+          effect.deps.every((dep, i) => Object.is(dep, last.deps![i]));
+        if (same) return;
+        clean(last);
+        ran[at] = { ...effect, off: effect.run() };
+      });
+      await turn();
+      return markup;
+    },
     leave() {
-      for (const off of offs) if (typeof off === "function") off();
+      for (const effect of ran.splice(0)) clean(effect);
     },
   };
+}
+
+/** The row drawn once. What comes back leaves the screen. */
+async function draw(tmdbId: number, isPresent: boolean) {
+  const one = row(tmdbId);
+  return { markup: await one.draw(isPresent), leave: one.leave };
 }
 
 describe("a Keep watching row", () => {
@@ -90,5 +123,27 @@ describe("a Keep watching row", () => {
     expect(closing.markup).toContain("/n.jpg");
     expect(closing.markup).toContain("on Netflix");
     closing.leave();
+  });
+
+  it("is never asked about if it starts to close while it waits its turn", async () => {
+    holding = true;
+    const path = (tmdbId: number) => `/api/where-to-watch/show/${tmdbId}`;
+    /* Four requests are out, so the fifth row and the sixth wait. */
+    const rows = [11, 12, 13, 14, 15, 16].map(row);
+    for (const one of rows) await one.draw(true);
+    expect(asked).toEqual([11, 12, 13, 14].map(path));
+
+    /* The first, already asked about, and the fifth start to close, and stay drawn. */
+    await rows[0].draw(false);
+    await rows[4].draw(false);
+    expect(waiting[0].signal.aborted).toBe(false);
+    for (const request of waiting.slice(0, 4)) request.answer();
+    await turn();
+
+    expect(asked).toEqual([11, 12, 13, 14, 16].map(path));
+    expect(await rows[0].draw(false)).toContain("on Netflix");
+    waiting[4].answer();
+    await turn();
+    for (const one of rows) one.leave();
   });
 });

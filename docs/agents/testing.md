@@ -154,6 +154,8 @@
   `tests/e2e/tonight-order.spec.ts` presses the screen itself, with saves held and lost and the
   page's clock stopped. Both press *Not tonight*, *Bring back* and the shared message's *Undo*.
   `TONIGHT_SEED=<n>` runs one seed of either, and a failure prints its presses.
+  `tests/tonight-screen.test.ts` also plays every short order of mark, hold's end, save and time
+  choice over one row and the pick.
 - **A stroke retried from its alert.** With `UNDO_SCREENSHOTS` set to an external directory,
   `tests/e2e/gestures.spec.ts` saves the failure, pending retry, returned Undo, result after Undo,
   and a newer press's bar at phone and desktop widths.
@@ -185,9 +187,11 @@
   390 and 1280 wide, light and dark.
 - **The time choice.** `tests/e2e/tonight-time-choice.spec.ts` chooses, holds saves with the
   page's clock stopped, and checks the toss, the closing row, what stands when nothing fits, the
-  keyboard and the loading screen. With `TIME_SHEET` set to an external directory, it saves
-  pictures of each choice and of nothing fitting, at 320, 390 and 1280 wide, light and dark, and
-  of the loading screen at 390 and 1280.
+  keyboard and the loading screen. It checks each choice's focus ring in Chromium and WebKit,
+  where a press by mouse or finger scrolls nothing. With `TIME_SHEET` set to an external
+  directory, it saves pictures of each choice and of nothing fitting, at 320, 390 and 1280 wide,
+  light and dark, of the loading screen at 390 and 1280, and of the focused choices at 320, 360
+  and 1280.
 - **Tonight's dates.** `tests/e2e/tonight-coming-up.spec.ts` checks where *Coming up* stands on
   Tonight, its keyboard order and a long name. With `TONIGHT_DATES_SHEET` set to an external
   directory, it saves pictures of it with five rows, one row and a long name, on the empty

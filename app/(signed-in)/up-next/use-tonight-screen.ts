@@ -42,9 +42,8 @@ const UNSEEN = { read: () => null };
  * `time` is the newest choice pressed; the screen's own `time` is the one it was worked out
  * under, which waits for the last hold.
  *
- * A closed *Been a while* draws no rows and a choice or *Not tonight* can leave titles out, so a mark on
- * one of those that is in its hold, or starts one (the alert's *Try again*), has its hold
- * ended here (`endUndrawnHolds`).
+ * A mark in its hold on a title that is neither the pick nor a row has its hold ended here
+ * (`endUndrawnHolds`).
  */
 export function useTonightScreen(
   data: TonightData,
@@ -102,10 +101,10 @@ export function useTonightScreen(
   }, [data]);
 
   useEffect(() => {
-    const end = () => endUndrawnHolds(data, watchMarks, drawn.current, beenAWhileOpen, putAway);
+    const end = () => endUndrawnHolds(data, watchMarks, drawn.current, beenAWhileOpen);
     end();
     return subscribeAll(data, end);
-  }, [data, screen, beenAWhileOpen, putAway]);
+  }, [data, screen, beenAWhileOpen]);
 
   return screen;
 }
