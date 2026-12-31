@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
 import { createPool, requireDatabaseUrl } from "@/db/driver";
 import * as schema from "@/db/schema";
 
+import { test } from "./support/fake-title";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
@@ -287,9 +288,16 @@ for (const { width, height } of [
   { width: 390, height: 844 },
   { width: 1360, height: 900 },
 ]) {
-  test(`the page reads in the spec's order, ${width} wide`, async ({ page }) => {
+  test(`the page reads in the spec's order, ${width} wide`, async ({ page, tmdb }) => {
     await page.setViewportSize({ width, height });
-    const show: SeededTitle = await seedShowWithSeason(userId, { episodes: 3, watched: [1] });
+    /* Each failed read leaves a *Try again*, so Tab stops in where to watch, the synopsis and
+       the cast. */
+    const { tmdbId } = tmdb({ details: "fails", credits: "fails", providers: "fails" });
+    const show: SeededTitle = await seedShowWithSeason(userId, {
+      episodes: 3,
+      watched: [1],
+      tmdbId,
+    });
     await page.goto(`/titles/${show.libraryEntryId}`);
     /* While the page streams in, a hidden copy of it is in the document too. */
     await expect(page.locator("main h1")).toHaveCount(1, PATIENCE);
@@ -330,6 +338,7 @@ for (const { width, height } of [
     const order = ["state", "buttons", "where", "synopsis", "episodes", "other"];
     expect(regions[0]).toBe("state");
     expect(regions.length).toBeGreaterThan(1);
+    expect(regions).toContain("where");
     expect(regions, "Tab follows the order").toEqual(
       [...regions].sort((a, b) => order.indexOf(a) - order.indexOf(b)),
     );
