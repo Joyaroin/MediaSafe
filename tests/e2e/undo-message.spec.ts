@@ -608,7 +608,7 @@ test("it slides in from the edge it stands at, once, and fades out", async ({ pa
   await expect(bar(page)).toContainText(second.titleName);
   await expect(page.locator("[data-undo-bar]")).toHaveCount(1);
 
-  await held.evaluate((style) => style.remove());
+  await held.evaluate((style) => (style as HTMLStyleElement).remove());
   await undo(page).press("Enter");
   await expect(page.locator("[data-undo-bar]")).toHaveCount(0);
 });
