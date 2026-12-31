@@ -7,16 +7,26 @@ import type { DestinationHref } from "./destinations";
 import { isCurrentRoute, isTabRepress } from "./nav-route";
 import { useUpNextRepress } from "./use-up-next-repress";
 
+/** One press's move to a tab: a new object each time, so that one press is told from the last. */
+export interface TabMove {
+  readonly href: DestinationHref;
+}
+
 interface TabMoves {
   isShown: (href: DestinationHref) => boolean;
   navigate: (href: DestinationHref, event: { preventDefault: () => void }) => void;
+  /** The move under way to a screen the reader isn't on, or `null`. */
+  going: TabMove | null;
 }
 
 const TabMovesContext = createContext<TabMoves | null>(null);
 
 export function TabMovesProvider({ children }: { readonly children: React.ReactNode }) {
   const pathname = usePathname();
-  const [shown, setShown] = useOptimistic(pathname);
+  /* Set inside the move, so React takes it back to `null` when the move ends, whichever way. */
+  const [pressed, setPressed] = useOptimistic<TabMove | null>(null);
+  const shown = pressed?.href ?? pathname;
+  const going = pressed !== null && pressed.href !== pathname ? pressed : null;
   const startTonightOver = useUpNextRepress();
 
   function isShown(href: DestinationHref): boolean {
@@ -39,11 +49,11 @@ export function TabMovesProvider({ children }: { readonly children: React.ReactN
     if (shown === href) return;
 
     // Link calls onNavigate before starting its own transition in the same event.
-    startTransition(() => setShown(href));
+    startTransition(() => setPressed({ href }));
   }
 
   return (
-    <TabMovesContext value={{ isShown, navigate }}>
+    <TabMovesContext value={{ isShown, navigate, going }}>
       {children}
     </TabMovesContext>
   );
@@ -51,6 +61,6 @@ export function TabMovesProvider({ children }: { readonly children: React.ReactN
 
 export function useTabMoves(): TabMoves {
   const moves = use(TabMovesContext);
-  if (moves === null) throw new Error("The navigation bars need TabMovesProvider.");
+  if (moves === null) throw new Error("The bars and the screen need TabMovesProvider.");
   return moves;
 }

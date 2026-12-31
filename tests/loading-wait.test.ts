@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-import { loadingWaitFor, startLoadingWait } from "@/app/loading-wait";
+import { awaitOwnLoading, loadingWaitFor, startLoadingWait } from "@/app/loading-wait";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -65,4 +65,82 @@ it.each([
   expect(schedule).not.toHaveBeenCalled();
   expect(loadingWaitFor("/library")).toBeNull();
   expect(loadingWaitFor("/search")).toBeNull();
+});
+
+it.each(
+  (["page", "router's loading screen"] as const).flatMap((answer) =>
+    ([299, 301, 399, 401, null] as const).map((at) => ({ answer, at })),
+  ),
+)("draws one loading screen at most: the $answer at $at ms", async ({ answer, at }) => {
+  vi.useFakeTimers();
+  const drawn: string[] = [];
+  let over = false;
+  startLoadingWait("/up-next", "/library", "push", setTimeout);
+  const end = awaitOwnLoading("/library", () => drawn.push("the app's"), setTimeout);
+  /** The router draws something, so the move is over. */
+  const routerDraws = (what: string) => {
+    if (over) return;
+    over = true;
+    drawn.push(what);
+    end();
+  };
+  if (at !== null) {
+    setTimeout(() => {
+      if (answer === "page") return routerDraws("the page");
+      // The router renders the loading screen it was sent, which waits as `HeldLoading` does.
+      void loadingWaitFor("/library")!.then(() => routerDraws("the router's"));
+    }, at);
+  }
+
+  await vi.advanceTimersByTimeAsync(2_000);
+
+  const appDraws = at === null || at > 400;
+  const expected = [
+    ...(appDraws ? ["the app's"] : []),
+    ...(at === null ? [] : answer === "page" ? ["the page"] : appDraws ? [] : ["the router's"]),
+  ];
+  expect(drawn).toEqual(expected);
+});
+
+it("the router's loading screen waits from 300 ms, and the app's from 400", async () => {
+  vi.useFakeTimers();
+  const drawn: string[] = [];
+  startLoadingWait("/up-next", "/library", "push", setTimeout);
+  awaitOwnLoading("/library", () => drawn.push("the app's"), setTimeout);
+  void loadingWaitFor("/library")!.then(() => drawn.push("the router's may"));
+
+  await vi.advanceTimersByTimeAsync(299);
+  expect(drawn).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(drawn).toEqual(["the router's may"]);
+  await vi.advanceTimersByTimeAsync(99);
+  expect(drawn).toEqual(["the router's may"]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(drawn).toEqual(["the router's may", "the app's"]);
+});
+
+it("a move that ends first draws nothing, and leaves the next one its own wait", async () => {
+  vi.useFakeTimers();
+  const draw = vi.fn();
+  startLoadingWait("/up-next", "/library", "push", setTimeout);
+  const end = awaitOwnLoading("/library", draw, setTimeout);
+  await vi.advanceTimersByTimeAsync(350);
+  end();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(draw).not.toHaveBeenCalled();
+});
+
+it("once the app's screen is up and the move ends, the router waits for nothing", async () => {
+  vi.useFakeTimers();
+  startLoadingWait("/up-next", "/library", "push", setTimeout);
+  const end = awaitOwnLoading("/library", () => {}, setTimeout);
+  await vi.advanceTimersByTimeAsync(400);
+  const held = loadingWaitFor("/library");
+  const drawn = vi.fn();
+  void held!.then(drawn);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(drawn).not.toHaveBeenCalled();
+
+  end();
+  expect(loadingWaitFor("/library")).toBeNull();
 });
