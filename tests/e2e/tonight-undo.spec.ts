@@ -197,6 +197,20 @@ async function picture(page: Page, name: string) {
   await page.screenshot({ path: path.join(folder, `${name}.png`) });
 }
 
+/** Back to Tonight by the tab bar. React shows a streamed screen on a timer, which this
+ *  page's stopped clock holds. */
+async function backToTonight(page: Page) {
+  await page
+    .getByRole("navigation", { name: "Primary" })
+    .filter({ visible: true })
+    .getByRole("link", { name: "Tonight" })
+    .press("Enter");
+  await expect(async () => {
+    await page.clock.runFor(100);
+    await expect(featured(page)).toBeVisible({ timeout: 100 });
+  }).toPass();
+}
+
 // ── Its place ────────────────────────────────────────────────────────────────────────
 
 const PHONES: readonly Size[] = [
@@ -234,12 +248,7 @@ async function sweep(page: Page, context: BrowserContext, sizes: readonly Size[]
         .first()
         .press("Enter");
       await expect(bar(page)).toContainText(rest[0].titleName);
-      await page
-        .getByRole("navigation", { name: "Primary" })
-        .filter({ visible: true })
-        .getByRole("link", { name: "Tonight" })
-        .press("Enter");
-      await expect(featured(page)).toBeVisible();
+      await backToTonight(page);
     } else if (when === "during the hold") {
       await markCard(page).press("Enter");
       await expect(bar(page)).toContainText(pick.titleName);
@@ -400,13 +409,7 @@ for (const where of ["the card was tossed", "the row closed", "the reader left"]
     await expect(bar(page)).toHaveCount(0);
     await expect(page.getByRole("main")).toBeFocused();
     expect(sent).toHaveLength(1);
-    if (where === "the reader left") {
-      await page
-        .getByRole("navigation", { name: "Primary" })
-        .filter({ visible: true })
-        .getByRole("link", { name: "Tonight" })
-        .click();
-    }
+    if (where === "the reader left") await backToTonight(page);
 
     await expect(page.getByRole("link", { name: new RegExp(finished.titleName) })).toHaveCount(1);
     expect(await expectAsReloaded(page)).toEqual(before);
@@ -493,11 +496,7 @@ test("a save that lands after its row has gone still offers Undo, which takes it
   await undo(page).press("Enter");
   await saved;
 
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .filter({ visible: true })
-    .getByRole("link", { name: "Tonight" })
-    .click();
+  await backToTonight(page);
   await expect(markRow(page, row)).toBeVisible();
   expect(await expectAsReloaded(page)).toEqual(before);
 });
