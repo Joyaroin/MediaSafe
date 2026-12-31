@@ -18,6 +18,8 @@
  * lookups answer *nothing there* and the read goes on to the database. What it stores
  * meanwhile is never found again.
  *
+ * A held account's requests are also answered uncompressed while its hold is on.
+ *
  * Both are done at the socket (`net.Socket#write`): the app's database client is bundled
  * into the server's chunks, where no preload reaches it.
  */
@@ -32,10 +34,12 @@ const DIRECTORY = fileURLToPath(new URL("../.holds/", import.meta.url));
 
 const reached = ({ file }) => existsSync(file.replace(/\.json$/, ".reached"));
 
-/** Whether this cookie's account has a hold that has caught nothing yet. A fixture session's
- *  token starts with the end of its account's id (`fixture-session.ts`). */
-const waitedFor = (cookie) =>
-  holds().some((hold) => cookie.includes(hold.userId.slice(-36)) && !reached(hold));
+/** Whether this cookie is the held account's. A fixture session's token starts with the end
+ *  of its account's id (`fixture-session.ts`). */
+const ofAccount = (cookie, hold) => cookie.includes(hold.userId.slice(-36));
+
+/** Whether this cookie's account has a hold that has caught nothing yet. */
+const waitedFor = (cookie) => holds().some((hold) => ofAccount(cookie, hold) && !reached(hold));
 
 /** The page requests taking turns: the one running, and those waiting. */
 const running = new Set();
@@ -53,6 +57,9 @@ http.Server.prototype.emit = function (event, ...args) {
   const [{ method, url, headers }, response] = args;
   const request = { method, path: new URL(url, "http://localhost").pathname };
   const cookie = headers.cookie ?? "";
+  // Uncompressed: WebKit keeps back part of a gzip answer that hasn't ended, the loading
+  // screen with it.
+  if (holds().some((hold) => ofAccount(cookie, hold))) delete headers["accept-encoding"];
   if (request.path.startsWith("/_next/") || !waitedFor(cookie)) {
     return emit.call(this, event, ...args);
   }

@@ -84,6 +84,12 @@
     for the loading screen before releasing the read.
   - A first opening or reload can be held by making the hold before `goto` or `reload`,
     then waiting for the loading screen before releasing it.
+  - While a fetch ahead is held the page never goes `networkidle`. Its own fade in from its
+    loading screen may still be running at `domcontentloaded`, and a transition frozen or a
+    press made then meets that fade: wait for it with `settled`, as `navigation-motion.spec.ts`
+    does.
+  - A held account's requests are answered uncompressed. WebKit keeps back part of a gzip
+    answer that hasn't ended, and a loading screen with it.
 - **Tab moves at random.** `tests/e2e/tab-moves.spec.ts` checks the address, visible screen,
   coral icon and `aria-current` through overlapping tab presses, a watch, browser Back and
   reload. Run a single order with `-g 'seed 835'`. The ready-tab sweep waits for each full
