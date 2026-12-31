@@ -17,6 +17,10 @@
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
   ports, or one tests the other's build. For a browser run against shared local Valkey, set
   `VALKEY_CACHE_PREFIX` to a run-specific prefix for the Next server.
+- **WebKit.** `playwright.config.ts` has no WebKit project. A test that needs it launches
+  `webkit` itself and gives its context the `baseURL`, the account and the viewport, as
+  `tests/e2e/coming-up-week.spec.ts`'s Back tests do. It uses the WebKit already in Playwright's
+  cache; `npx playwright install` is not run for it.
 - **Screen changes in a browser.** `tests/e2e/support/view-transition.ts` stops a view
   transition's own clock at a chosen millisecond, so a slide or a fade is looked at without
   racing it. Screens slide below `lg:` alone, so a test of a slide sets a phone's viewport;
