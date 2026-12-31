@@ -143,6 +143,19 @@ test("each choice shows what it takes, by keyboard too, and says the new pick on
   await expect(shelf(page).getByRole("listitem")).toHaveCount(2);
   await expect(said(page)).toHaveText("");
 
+  /* A choice on a scrolled page moves it nowhere. */
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => window.scrollTo({ top: 40, behavior: "instant" }));
+  const scrollY = () => page.evaluate(() => window.scrollY);
+  await expect.poll(scrollY).toBe(40);
+  await choice(page, "An hour").focus();
+  await page.keyboard.press("Enter");
+  await expect(choice(page, "An hour")).toHaveAttribute("aria-pressed", "true");
+  expect(await scrollY()).toBe(40);
+  await choice(page, "Any length").focus();
+  await page.keyboard.press("Enter");
+  expect(await scrollY()).toBe(40);
+
   /* By keyboard: Tab reaches each, Enter and Space pick, and focus stays. */
   await choice(page, "Any length").focus();
   await page.keyboard.press("Tab");
@@ -301,6 +314,29 @@ test("a row whose next episode is too long closes, with no flight and no finish 
   expect(await movement()).toEqual({ flights: 0, tosses: 0 });
 });
 
+test("a row the choice has taken takes no press while it fades out", async ({ page, context }) => {
+  const titles = await signIn(context);
+  await pictures(page);
+  const writes = await holdWrites(page);
+  await page.clock.install();
+  await page.goto("/up-next");
+  await stopClock(page);
+  await expect(rowOf(page, titles.falls)).toBeVisible();
+
+  /* The clock is stopped, so the row stays on its way out. */
+  await choice(page, "Half an hour").click();
+  const closing = page.locator("li[data-closing]", { hasText: titles.falls.titleName });
+  await expect(closing).toHaveCount(1);
+  await closing.getByRole("button", { name: /^Mark / }).press("Enter");
+
+  /* A press on a row that stays, sent after it: its write is the only one. */
+  await rowOf(page, titles.short).getByRole("button", { name: /^Mark / }).press("Enter");
+  await expect.poll(() => writes.length).toBeGreaterThan(0);
+  await expect(closing.locator('[role="img"][data-row-action]')).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]!.request().postData()).toContain(titles.short.libraryEntryId);
+});
+
 test("when nothing fits it says so, and Show any length hands the keyboard to the pick", async ({
   page,
   context,
@@ -387,6 +423,10 @@ for (const font of [12, 16, 24]) {
       });
       const where = `${width} wide`;
       expect(measured.lines, where).toBe(1);
+      /* At the left end of its scroller the track starts where the card does. */
+      await group(page).evaluate((track) => (track.closest("[data-time-choice]")!.scrollLeft = 0));
+      const left = async (of: ReturnType<typeof group>) => Math.round((await of.boundingBox())!.x);
+      expect(await left(group(page)), where).toBe(await left(card(page)));
       expect(Math.min(...measured.heights), where).toBeGreaterThanOrEqual((44 / 16) * font - 0.5);
       expect(measured.page, where).toBe(0);
       if (width >= 390 && font <= 16) expect(measured.scrolls, where).toBe(0);
@@ -420,13 +460,21 @@ test("the loading screen holds the choices' place, so the card arrives where its
     const loading = page.locator("main .pending-card").filter({ visible: true });
     await expect(loading).toHaveCount(1);
     const top = () =>
-      loading.or(card(page)).first().evaluate((box) => (box as HTMLElement).offsetTop);
+      loading
+        .or(card(page))
+        .first()
+        .evaluate((box) => Math.round(box.getBoundingClientRect().top + window.scrollY));
     const place = await top();
-    if (SHEET) await picture(page, `loading-${width}`);
+    if (SHEET) {
+      /* The screen's own fade over, so the picture is of the loading screen. */
+      await page.waitForTimeout(800);
+      await picture(page, `loading-${width}`);
+    }
     answer();
     await expect(loading).toHaveCount(0);
     await expect(card(page)).toHaveCount(1);
-    expect(await top(), `${width} wide`).toBe(place);
+    /* The page arrives with a fade that moves nothing by more than this. */
+    await expect.poll(top, { message: `${width} wide` }).toBe(place);
     await page.unroute("**/up-next**");
   }
 });
@@ -450,6 +498,7 @@ test("pictures of each choice", async ({ page, context }) => {
         await expect(choice(page, name)).toHaveAttribute("aria-pressed", "true");
         await page.mouse.move(0, 0);
         await page.waitForTimeout(500);
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
         await picture(page, `${name.replaceAll(" ", "-")}-${width}-${theme}`);
       }
     }
