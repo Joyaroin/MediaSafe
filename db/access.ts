@@ -5365,7 +5365,7 @@ export interface EpisodeDetail {
    * already selects four from the same table and returns the same rows.
    *
    * `stillPath` is TMDB's `still_path` — a CDN path and never a URL, because the schema
-   * stores no image blobs and `episode-still.tsx` is what turns one into a URL. `null`
+   * stores no image blobs. `null`
    * is TMDB having no frame for this episode: not an error, and not a missing read.
    *
    * `airDate` is the ISO `YYYY-MM-DD` string Postgres hands back for a `date` column,

@@ -11,11 +11,13 @@ of it is there.
   artwork, with no black scrim.
 - **The pick:** one rule (`tonight-pick.ts`), a film included, not listed again below. A Not started
   show is the pick as soon as nothing is being watched, not on the next load.
+- **The pick's card:** the title's wide picture, never an episode's still or the poster; dark in both
+  themes; its own shade, name sizes and height (spec sections 3 and 9).
 - **The lists:** *Keep watching* shows every one of its titles, and *Been a while* has a heading of
   its own. *Also ready* and its *See all N* are gone.
 - **Desktop:** from `xl:` the right column holds *Coming up* alone, and the lists are under the card.
 - **Coming up:** one list of episodes and films by date.
-- **Still to come from the spec:** the time choice, the card's new look, the rows' new look, the
+- **Still to come from the spec:** the time choice, the rows' new look, the
   shelf, *Not tonight*, Undo's place, where to watch, the next dates, and on Coming up the next 7
   days and the calendar buttons.
 
