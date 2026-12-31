@@ -2,7 +2,7 @@
 
 import { useIsPresent } from "motion/react";
 import * as m from "motion/react-m";
-import { useEffect, useRef, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 
 import { PosterLink } from "@/app/(signed-in)/library/poster-link";
 import { lengthInWords } from "@/app/(signed-in)/library/title-meta-line";
@@ -36,7 +36,8 @@ import {
   leavesFor,
   WATCHED,
 } from "./finish-line";
-import { finishPulse, HeldControl, useHold } from "./up-next-card";
+import { useKeptFocus } from "./kept-focus";
+import { finishPulse, HeldTick, useHold } from "./up-next-card";
 import { RowSeasonBar } from "./row-season-bar";
 import { RowService } from "./row-service";
 import {
@@ -75,7 +76,7 @@ import {
  *
  * A press records the episode at once (`watch-marks.ts`, optimistic as ever), and the row
  * then **holds** on the episode it just recorded for `HOLD_MS`: washed, the tick filled and
- * drawn, *Undo* beside it with the ring draining round the tick. The bar and its count move
+ * drawn. *Undo* is in the app's shared message. The bar and its count move
  * at the press. When the hold ends
  * the episode line rolls to the next episode, or — if that was the last aired episode — the
  * row leaves. `useUpNextMark`'s `held` is the episode being held, and the store's own
@@ -85,7 +86,7 @@ import {
  *
  * - **The line rolls** (`Roll`), on `--dur-roll`: at the end of the hold, and into the
  *   finish line when the press finished a season. A plain mark leaves the
- *   line as it is through the hold; the tick and the ring are the confirmation.
+ *   line as it is through the hold; the tick is the confirmation.
  * - **A lost write rewinds**: the tick empties on `--dur-travel` while the toast arrives
  *   (`lost`, `tick-rewind`), its stroke carrying on from where the drawing had got to.
  * - **A finished row leaves for its tab**: it closes (the rows below take its place by
@@ -98,6 +99,11 @@ import {
  * Until Charcoal it was this component drawn wide (#362). It is `TonightFeatured` now, a
  * block of its own over its artwork, reading the same store through the same hook — so a
  * mark, a hold, an Undo and an advance behave there exactly as here, by construction.
+ *
+ * ── Focus ──────────────────────────────────────────────────────────────────────────
+ *
+ * The keyboard stays on the row's tick through a press and its hold (`kept-focus.ts`). When
+ * the row closes it goes to the next row's tick, or the list's heading (`afterRow`).
  */
 export function UpNextEpisodeRow({
   entry,
@@ -240,14 +246,11 @@ function MarkableRow({
       leavesFor={leaving ? leavesFor(entry, showing) : null}
       swipe={swipe}
       control={
-        mark.held !== null || leaving ? (
-          <HeldControl
+        recorded !== null ? (
+          <HeldTick
             draws={draws}
             stoppedAt={stoppedAt}
-            onUndo={mark.undoable === null || leaving ? null : mark.undo}
-            undoLabel={
-              recorded === null ? "" : `Undo marking ${queuedEpisodeFullName(recorded)} watched`
-            }
+            label={`${queuedEpisodeFullName(recorded)} watched`}
           />
         ) : (
           <MarkControl
@@ -321,13 +324,24 @@ function RowBody({
     .join(", ");
   const link = useRef<HTMLAnchorElement>(null);
   useFlightOnLeave(link, leavesFor);
+  const present = useIsPresent();
+  const [row, { onPointerDown, ...focus }] = useKeptFocus<HTMLLIElement>(rowControl, {
+    now: !present,
+    to: afterRow,
+  });
+  /* The row's element is `AnimatePresence`'s too, to measure as it closes. */
+  useImperativeHandle(ref, () => row.current!, [row]);
 
   return (
     /* `layout`, so the rows below take a leaving row's place on `smooth`; `exit`, so the
        one leaving fades as they close over it (`tonight-list.tsx`'s `AnimatePresence`
        lifts it out of the flow). */
     <m.li
-      ref={ref}
+      ref={row}
+      {...focus}
+      /* Captured, so that the swipe's own handler keeps the plain one. */
+      onPointerDownCapture={onPointerDown}
+      data-closing={present ? undefined : ""}
       layout="position"
       transition={smooth}
       exit={{ opacity: 0, transition: exit }}
@@ -401,6 +415,29 @@ function RowBody({
 }
 
 type SwipeBinding = ReturnType<typeof useSwipeToMark>;
+
+/** A row's tick, or the held tick in its place. */
+const ROW_ACTION = "[data-row-action]:not(:disabled)";
+
+function rowControl(row: HTMLElement): HTMLElement | null {
+  return row.querySelector(ROW_ACTION);
+}
+
+/**
+ * Where the keyboard goes from a row that closes: the next row's tick, or the list's
+ * heading, or, when the list goes with its last row, the screen's.
+ */
+function afterRow(row: HTMLElement): HTMLElement | null {
+  for (let next = row.nextElementSibling; next; next = next.nextElementSibling) {
+    const tick = next.matches("[data-closing]") ? null : rowControl(next as HTMLElement);
+    if (tick !== null) return tick;
+  }
+  const stays = row.parentElement?.querySelector(":scope > li:not([data-closing])");
+  const heading = (stays ? row.closest("section")?.querySelector("h2") : null)
+    ?? document.querySelector<HTMLElement>("main h1");
+  if (heading && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+  return heading;
+}
 
 /**
  * Where a row's swipe is read: horizontal movement is the row's, vertical movement still
@@ -479,6 +516,7 @@ function MarkControl({
   return (
     <button
       type="button"
+      data-row-action=""
       onClick={mark.mark}
       disabled={pending}
       aria-label={markLabel(titleName, episode)}

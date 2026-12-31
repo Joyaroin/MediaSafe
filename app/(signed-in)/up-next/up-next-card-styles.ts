@@ -9,16 +9,12 @@
  * title, the episode's line and the season's bar. It grows with the browser's font. A
  * hairline between rows.
  *
- * A row under `16rem` wide, which a phone's is with a large font, stacks *Undo* over the
- * tick while it holds, so the line beside them keeps room for its length. The control is
- * the row's one `div` child.
- *
  * `relative overflow-hidden` is the hold's: `watch-hold` washes the row itself and its
  * `::before` wash must not escape it. The hairline is a `border-b` in `hair`, the rule
  * between rows, not a frame — the last row has none.
  */
 export const ROW =
-  "@container relative flex min-h-[92px] items-center gap-3 overflow-hidden border-b border-hair py-2.5 last:border-b-0 @max-[16rem]:[&>div]:flex-col";
+  "@container relative flex min-h-[92px] items-center gap-3 overflow-hidden border-b border-hair py-2.5 last:border-b-0";
 
 /** The list the rows sit in. */
 export const ROW_LIST = "stagger-rise flex flex-col";

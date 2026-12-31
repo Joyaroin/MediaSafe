@@ -491,6 +491,67 @@ describe("two holds that overlap", () => {
   }
 });
 
+/* #770: a mark on Tonight offers *Undo* in the app's shared message. */
+describe("the message a mark on Tonight raises", () => {
+  const TITLES: [string, number, number, number][] = [["show", 4, 1, 10], ["film", 0, 0, 0]];
+
+  function start() {
+    const earlier = actionToasts.get().offer;
+    if (earlier !== null) actionToasts.dismiss(earlier.id);
+    const server = library(TITLES);
+    return { server, app: page(server) };
+  }
+
+  for (const [id, episode] of [
+    ["show", "Season 1, Episode 2 — Episode 2"],
+    ["film", undefined],
+  ] as const) {
+    describe(`from ${id === "show" ? "an episode" : "a film"}`, () => {
+      const named = episode ?? id;
+
+      it("comes once the save lands, and not before", async () => {
+        const { app } = start();
+        await app.mark(id);
+        expect(app.sent).toHaveLength(1);
+        expect(actionToasts.get().offer).toBeNull();
+
+        await app.answer(0);
+
+        expect(actionToasts.get().offer).toMatchObject({
+          title: id,
+          undoLabel: `Undo marking ${named} watched`,
+        });
+        expect(actionToasts.get().offer?.episode).toBe(episode);
+      });
+
+      it("never comes for a lost save", async () => {
+        const { app } = start();
+        await app.mark(id);
+
+        await app.answer(0, false);
+
+        expect(actionToasts.get().offer).toBeNull();
+      });
+
+      for (const when of ["during the hold", "after the hold"]) {
+        it(`takes that watch back ${when}`, async () => {
+          const { server, app } = start();
+          await app.mark(id);
+          await app.answer(0);
+          if (when === "after the hold") app.endHold(id);
+
+          await app.pressUndo();
+          await app.answer(0);
+          app.land();
+
+          expect(places(app.screen)).toEqual(places(page(library(TITLES)).screen));
+          expect(server.read()).toEqual(library(TITLES).read());
+        });
+      }
+    });
+  }
+});
+
 // ── Pressed at random ────────────────────────────────────────────────────────────────
 
 const SEEDS = 300;

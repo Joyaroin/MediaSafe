@@ -9,7 +9,7 @@ import { HeroBackdrop } from "@/app/(signed-in)/library/hero-backdrop";
 import { nameSize, PICK_NAME_SIZES } from "@/app/(signed-in)/library/name-size";
 import { lengthInWords } from "@/app/(signed-in)/library/title-meta-line";
 import { DrawnTick, useDrawsMark } from "@/app/(signed-in)/library/watch-mark-motion";
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/app/buttons";
+import { PRIMARY_BUTTON } from "@/app/buttons";
 import { carryPoster } from "@/app/poster-handoff-memory";
 import { posterBandStyle, tonightScrimVars, tonightShadeGradient } from "@/app/poster-tint";
 import { smooth } from "@/app/motion";
@@ -25,7 +25,7 @@ import { PICK_CARD_SHAPE } from "./loading-card";
 import { SeasonBar } from "./season-bar";
 import type { TonightPick } from "./tonight-pick";
 import { TonightPickService } from "./tonight-service";
-import { UndoRing, useHold } from "./up-next-card";
+import { useHold } from "./up-next-card";
 import { markLabel, pressWithPulse, shownFor } from "./up-next-episode-row";
 import {
   queuedEpisodeFullName,
@@ -46,10 +46,9 @@ import {
  * ── One store, so it marks exactly as a row does ─────────────────────────────────────
  *
  * A show's card reads `useUpNextMark` and `shownFor` like `UpNextEpisodeRow`, and a film's
- * `useFilmMark` like its row, so a mark here holds, takes an Undo, advances to the next
- * episode, and finishes, exactly as it does there. A card whose title has just finished
- * stands on its tick, without *Undo*, while another mark is still held
- * (`tonight-screen.ts`).
+ * card `useFilmMark`, so a mark here holds, raises *Undo* in the shared message, advances to
+ * the next episode, and finishes. A card whose title has just finished stands on its tick
+ * while another mark is still held (`tonight-screen.ts`).
  *
  * ── Dark in both themes, and shaded ──────────────────────────────────────────────────
  *
@@ -68,8 +67,7 @@ import {
  * ── Nothing teleports — issue #407 (handoff §11.2) ───────────────────────────────────
  *
  * A mark narrows *Mark watched* into a `48px` filled tick at its left edge, with *Watched*
- * beside it and a quiet *Undo* at the right end, and the ring draining round the tick for
- * as long as *Undo* is offered (`FeaturedMark`). In the same beat the season's progress moves
+ * beside it (`FeaturedMark`). In the same beat the season's progress moves
  * and the count rolls. When the hold ends the tick widens back into the button, for the next
  * episode, and only the episode line rolls; the title and the artwork stay still. A press
  * that finishes a season rolls the line into the finish line, and the
@@ -145,10 +143,7 @@ export function TonightFeatured({
         <FeaturedMark
           shape={`featured-mark-${entry.libraryEntryId}`}
           held={recorded !== null}
-          onUndo={mark.held === null || mark.undoable === null ? null : mark.undo}
-          undoLabel={
-            recorded === null ? "" : `Undo marking ${queuedEpisodeFullName(recorded)} watched`
-          }
+          heldLabel={recorded === null ? "" : `${queuedEpisodeFullName(recorded)} watched`}
           press={
             next === null
               ? null
@@ -188,8 +183,7 @@ export function TonightFeaturedFilm({ film }: { film: TonightFilm }) {
       <FeaturedMark
         shape={`featured-mark-${film.libraryEntryId}`}
         held={recorded}
-        onUndo={mark.held ? mark.undo : null}
-        undoLabel={`Undo marking ${film.titleName} watched`}
+        heldLabel={`${film.titleName} watched`}
         press={
           recorded
             ? null
@@ -360,14 +354,14 @@ function PickCard({
 }
 
 /**
- * *Mark watched*, and the held control it narrows into — `HeldControl`, redrawn for the
- * pick (handoff §11.2, issue #407).
+ * *Mark watched*, and the held tick it narrows into (handoff §11.2, issue #407).
  *
  * The button and the held tick are one shape to Motion (`layoutId`), so a mark is the
  * button narrowing from its half of the row to a `48px` circle at its left edge, and the end of
  * the hold is the circle widening back. The tick is drawn, not offered, as on a row: a
- * `span`, since the next episode is not on show yet. *Watched* (Row size) and *Undo* fade in
- * beside it on a token; the ring drains round it while *Undo* is offered.
+ * `span`, since the next episode is not on show yet. *Watched* (Row size) fades in beside it
+ * on a token. *Undo* is in the app's shared message, which never covers this row
+ * (`undo-place.ts`).
  *
  * `borderRadius` is in `style` so Motion keeps the corners round through the scale, and the
  * content is `layout` too, so the check and the label are never stretched.
@@ -375,15 +369,14 @@ function PickCard({
 function FeaturedMark({
   shape,
   held,
-  onUndo,
-  undoLabel,
+  heldLabel,
   press,
 }: {
   shape: string;
   /** The tick stands where the button was. */
   held: boolean;
-  onUndo: (() => void) | null;
-  undoLabel: string;
+  /** What a screen reader is told the held tick is. */
+  heldLabel: string;
   /** `null` with nothing to record. */
   press: { run(): void; disabled: boolean; label: string } | null;
 }) {
@@ -395,7 +388,10 @@ function FeaturedMark({
         <m.span
           layoutId={shape}
           transition={smooth}
-          aria-hidden="true"
+          tabIndex={-1}
+          role="img"
+          aria-label={heldLabel}
+          data-card-action=""
           data-held-tick=""
           className="relative flex size-12 shrink-0 items-center justify-center bg-text text-ground"
           style={{ borderRadius: FEATURED_TICK_RADIUS }}
@@ -403,20 +399,8 @@ function FeaturedMark({
           <m.span layout transition={smooth} className="flex">
             <DrawnTick className="h-6 w-6" draw={draws} />
           </m.span>
-          {onUndo === null ? null : <UndoRing outset={5} />}
         </m.span>
         <p className="held-reveal text-row font-semibold text-text">Watched</p>
-        {onUndo === null ? null : (
-          <button
-            type="button"
-            data-card-action=""
-            onClick={onUndo}
-            aria-label={undoLabel}
-            className={`held-reveal ml-auto ${SECONDARY_BUTTON}`}
-          >
-            Undo
-          </button>
-        )}
       </div>
     );
   }
@@ -444,12 +428,13 @@ function FeaturedMark({
   );
 }
 
-/** What keyboard focus goes to on the card: *Undo* during the hold, *Mark watched* otherwise,
- *  and the title on a card with neither. Nothing while the button is still disabled. */
+/** What keyboard focus goes to on the card: the held tick during the hold, *Mark watched*
+ *  otherwise, and the title on a card with neither. Nothing while the button is still
+ *  disabled. */
 function cardControl(card: HTMLElement): HTMLElement | null {
-  const action = card.querySelector<HTMLButtonElement>("[data-card-action]");
+  const action = card.querySelector<HTMLElement>("[data-card-action]");
   if (action === null) return card.querySelector("h2 a");
-  return action.disabled ? null : action;
+  return action.matches(":disabled") ? null : action;
 }
 
 /** `PRIMARY_BUTTON`'s own corner, `--radius-5`, as Motion needs it: a number. */

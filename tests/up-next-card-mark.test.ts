@@ -575,8 +575,8 @@ describe("the picture a next-episodes surface draws", () => {
     void markFromCard(marks, entry, entry.queue.episodes[0]);
     await settle();
 
-    // `more` is true, so the card stays on the rail drawing the last episode it recorded
-    // (`up-next-episode-card.tsx`) — and it keeps a picture while it does.
+    // `more` is true, so the title stays on the rail (`stillOnRail` in `up-next-mark.ts`) —
+    // and it keeps a picture while it does.
     expect(readUpNextMark(marks, entry.libraryEntryId, entry.queue).episode).toBeNull();
     expect(cardPicture(entry)).toEqual({ kind: "poster", path: "/bcs.jpg" });
   });

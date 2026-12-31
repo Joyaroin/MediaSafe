@@ -6,10 +6,14 @@ import { focusMain } from "@/app/focus-main";
 
 import type { RaisedAction } from "./action-toast";
 import { actionToasts } from "./action-toast-store";
+import { keepOffThePick } from "./keep-off-the-pick";
 
-function restoreFocusWhenRemoved(bar: HTMLDivElement | null) {
+/** The bar, while it is up: kept off the pick's buttons, and its focus kept when it goes. */
+function whileShown(bar: HTMLDivElement | null) {
   if (!bar) return;
+  const stop = keepOffThePick(bar);
   return () => {
+    stop();
     if (bar.contains(document.activeElement)) focusMain();
   };
 }
@@ -40,7 +44,7 @@ function UndoBar({ offer }: { readonly offer: RaisedAction }) {
 
   return (
     <div
-      ref={restoreFocusWhenRemoved}
+      ref={whileShown}
       data-undo-bar=""
       className="undo-bar pointer-events-auto flex shrink-0 flex-col rounded-[var(--radius-5)] bg-text px-4 pt-3 pb-1 text-ground shadow-[0_16px_40px_rgb(0_0_0/0.25)]"
     >

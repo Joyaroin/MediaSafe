@@ -182,4 +182,29 @@ describe("where Undo stands on Tonight", () => {
 
     expect(place).toMatchObject({ at: "top", box: { top: 12, height: 158 } });
   });
+
+  /* The browser's `DOMRect` keeps its sides on its prototype, so a spread of one is empty. */
+  it("reads a box measured in the browser, whose sides are not its own properties", () => {
+    class Measured {
+      get top() { return 500; }
+      get left() { return 12; }
+      get width() { return 366; }
+      get height() { return 120; }
+    }
+    const screen = { width: 390, height: 844 };
+
+    const place = undoPlace({
+      message: new Measured(),
+      buttons: row(screen, 520),
+      offline: null,
+      saves: null,
+      screen,
+    });
+
+    expect(place).toEqual({
+      at: "top",
+      box: { top: 12, left: 12, width: 366, height: 120 },
+      savesFrom: 144,
+    });
+  });
 });

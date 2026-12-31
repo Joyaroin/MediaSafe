@@ -63,13 +63,15 @@ export function undoPlace({
   if (!covers(message)) return SHARED;
 
   const top = (offline === null ? 0 : offline.top + offline.height) + EDGE;
+  /* Side by side as in the shared place, named one by one: a `DOMRect` spreads to nothing. */
+  const atTop = (height: number) => ({ top, left: message.left, width: message.width, height });
   let height = Math.min(message.height, screen.height - EDGE - top);
   /* Too tall for the room over the row: it ends where the row begins, and its words scroll. */
-  if (overlaps({ ...message, top, height }, buttons)) height = buttons.top - top;
+  if (overlaps(atTop(height), buttons)) height = buttons.top - top;
   if (saves !== null) {
     height = Math.min(height, saves.top + saves.height - SAVES_LEAST - EDGE - top);
   }
   if (height < Math.min(LEAST, message.height)) return SHARED;
 
-  return { at: "top", box: { ...message, top, height }, savesFrom: top + height + EDGE };
+  return { at: "top", box: atTop(height), savesFrom: top + height + EDGE };
 }

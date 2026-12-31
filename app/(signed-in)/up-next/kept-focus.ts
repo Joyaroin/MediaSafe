@@ -4,9 +4,9 @@ import { useLayoutEffect, useMemo, useRef, type FocusEvent, type KeyboardEvent }
 
 /**
  * Keyboard focus on a control that Tonight takes away is handed to what took its place
- * (#648): a press on the card swaps its button for *Undo*, the hold swaps *Undo* back, and a
- * finished title swaps the whole card. Without this the reader is dropped at the top of the
- * page each time.
+ * (#648): a press on the card or a row swaps its button for the held tick, the hold swaps
+ * the tick back, a finished title swaps the whole card, and a finished row closes. Without
+ * this the reader is dropped at the top of the page each time.
  *
  * Only the keyboard's focus is carried. A pointer's press moves nothing.
  */
@@ -17,6 +17,9 @@ let owed = false;
 export function useKeptFocus<T extends HTMLElement>(
   /** What takes the focus here, or `null` while it cannot yet: a button still disabled. */
   pick: (root: T) => HTMLElement | null,
+  /** For a root that closes while still drawn: whether it is closing, and where its focus
+   *  goes then. */
+  closing?: { readonly now: boolean; to(root: T): HTMLElement | null },
 ) {
   const root = useRef<T>(null);
   /** What the keyboard has focused in here, until focus leaves it of its own accord. */
@@ -42,7 +45,15 @@ export function useKeptFocus<T extends HTMLElement>(
 
   useLayoutEffect(() => {
     const active = document.activeElement;
-    if (held.current === null || held.current === active || root.current === null) return;
+    if (held.current === null || root.current === null) return;
+    if (closing?.now) {
+      if (active === document.body || root.current.contains(active)) {
+        closing.to(root.current)?.focus({ preventScroll: true });
+      }
+      held.current = null;
+      return;
+    }
+    if (held.current === active) return;
     /* The reader is somewhere else by now. */
     if (active !== null && active !== document.body) {
       held.current = null;

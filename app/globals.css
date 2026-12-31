@@ -1128,7 +1128,8 @@
 
 /* The flex column spends space on Undo first, and the failure list shrinks and scrolls in what
    is left. Undo itself stops at the room there is: with large text its words scroll inside it,
-   and its buttons stay whole. */
+   and its buttons stay whole. Where it would cover the pick's buttons on Tonight, it is taken
+   out of the column to the top of the screen (`keep-off-the-pick.ts`). */
 .message-stack {
   --message-gap: 12px;
   --message-bottom: var(--tab-bar-height);
@@ -1404,31 +1405,6 @@
   }
 }
 
-/* ── The Undo ring — issue #407 ──────────────────────────────────────────────────────
-   Drains around the filled tick for exactly as long as *Undo* is on screen. The time is
-   not a token: it is the mark hold itself, `HOLD_MS`, handed down as `--undo-shown` by
-   `undo-ring.tsx`, so the ring and the hold cannot disagree. Linear, because it is a
-   timer made visible and not a movement. `pathLength="1"` makes the stroke one unit long
-   whatever the ring's size. Under reduced motion there is no ring at all — *Undo* stays
-   for the same time. */
-@utility undo-ring {
-  pointer-events: none;
-  transform: rotate(-90deg);
-  & circle {
-    stroke-dasharray: 1;
-    animation: undo-drain var(--undo-shown) linear forwards;
-  }
-}
-
-@keyframes undo-drain {
-  from {
-    stroke-dashoffset: 0;
-  }
-  to {
-    stroke-dashoffset: 1;
-  }
-}
-
 /* ── The paint hold's ring — issue #408 ──────────────────────────────────────────────
    Closes around the Up next tick over the long-press time while the finger stays down
    (`use-paint-to-mark.ts`), so the wait reads as a wait. The time is `HOLD_MS` from
@@ -1512,10 +1488,6 @@
   .tick-rewind,
   .tab-nod {
     animation-duration: 1ms;
-  }
-
-  .undo-ring {
-    display: none;
   }
 
   .held-reveal {
