@@ -152,6 +152,8 @@ async function expectLengthWhole(page: Page, where: string) {
       lengthWidth: box("[data-row-length]").width,
       ownWidth: length.scrollWidth,
       wordsRight: row.querySelector("a")!.getBoundingClientRect().right,
+      below: box("[data-row-length]").bottom - row.getBoundingClientRect().bottom,
+      countRight: box("[data-row-count]").right,
       cut: episode.scrollWidth - episode.clientWidth,
       height: row.getBoundingClientRect().height,
       root: parseFloat(getComputedStyle(document.documentElement).fontSize),
@@ -164,6 +166,10 @@ async function expectLengthWhole(page: Page, where: string) {
     drawn.ownWidth,
   );
   expect(drawn.lengthRight, `${where}: the length ends inside the words`).toBeLessThanOrEqual(
+    drawn.wordsRight + 0.5,
+  );
+  expect(drawn.below, `${where}: the length ends inside the row`).toBeLessThanOrEqual(0.5);
+  expect(drawn.countRight, `${where}: the count is whole`).toBeLessThanOrEqual(
     drawn.wordsRight + 0.5,
   );
   expect(drawn.height, where).toBeGreaterThanOrEqual(92);
