@@ -1,5 +1,6 @@
 import { Block, PosterBlock, SkeletonRegion } from "@/app/skeleton";
 import { YOU_HEADING_ID, YouHeading } from "./you-heading";
+import { HeldLoading } from "../held-loading";
 import { NavTransition } from "../nav-transition";
 
 /**
@@ -14,48 +15,50 @@ import { NavTransition } from "../nav-transition";
  */
 export default function YouLoading() {
   return (
-    <NavTransition>
-      <main className="flex w-full flex-1 flex-col">
-        <YouHeading>
-          <Block className="h-16 w-16 shrink-0 [--poster-radius:var(--radius-full)]" />
-          <h1 id={YOU_HEADING_ID} className="sr-only">
-            You
-          </h1>
-          <span className="min-w-0 flex-1">
-            <Block className="h-8 w-40 max-w-full" />
-          </span>
-        </YouHeading>
+    <HeldLoading tab="/you">
+      <NavTransition>
+        <main className="flex w-full flex-1 flex-col">
+          <YouHeading>
+            <Block className="h-16 w-16 shrink-0 [--poster-radius:var(--radius-full)]" />
+            <h1 id={YOU_HEADING_ID} className="sr-only">
+              You
+            </h1>
+            <span className="min-w-0 flex-1">
+              <Block className="h-8 w-40 max-w-full" />
+            </span>
+          </YouHeading>
 
-        <SkeletonRegion className="gap-0 pb-8">
-          <div className="px-gutter pt-4 pb-2 lg:px-10">
-            <Block className="h-6 w-36" />
-            <Block className="mt-2 h-[106px] w-full [--poster-radius:var(--radius-5)]" />
-          </div>
+          <SkeletonRegion className="gap-0 pb-8">
+            <div className="px-gutter pt-4 pb-2 lg:px-10">
+              <Block className="h-6 w-36" />
+              <Block className="mt-2 h-[106px] w-full [--poster-radius:var(--radius-5)]" />
+            </div>
 
-          <div className="px-gutter pt-4 pb-2 lg:px-10">
-            <Block className="h-6 w-56" />
-            <div className="mt-2 grid grid-cols-4 gap-3">
-              {["a", "b", "c", "d"].map((key) => (
-                <Block key={key} className="h-[68px] w-full" />
-              ))}
+            <div className="px-gutter pt-4 pb-2 lg:px-10">
+              <Block className="h-6 w-56" />
+              <div className="mt-2 grid grid-cols-4 gap-3">
+                {["a", "b", "c", "d"].map((key) => (
+                  <Block key={key} className="h-[68px] w-full" />
+                ))}
+              </div>
             </div>
-          </div>
 
-          <div className="pt-4">
-            <div className="px-gutter pb-2.5 lg:px-10">
-              <Block className="h-6 w-28" />
+            <div className="pt-4">
+              <div className="px-gutter pb-2.5 lg:px-10">
+                <Block className="h-6 w-28" />
+              </div>
+              <div className="flex gap-3 overflow-hidden px-gutter lg:px-10">
+                {["a", "b", "c", "d", "e", "f"].map((key) => (
+                  <span key={key} className="flex w-[132px] shrink-0 flex-col gap-2">
+                    <PosterBlock className="w-full" />
+                    <Block className="h-2.5 w-[80%]" />
+                  </span>
+                ))}
+              </div>
             </div>
-            <div className="flex gap-3 overflow-hidden px-gutter lg:px-10">
-              {["a", "b", "c", "d", "e", "f"].map((key) => (
-                <span key={key} className="flex w-[132px] shrink-0 flex-col gap-2">
-                  <PosterBlock className="w-full" />
-                  <Block className="h-2.5 w-[80%]" />
-                </span>
-              ))}
-            </div>
-          </div>
-        </SkeletonRegion>
-      </main>
-    </NavTransition>
+          </SkeletonRegion>
+        </main>
+      </NavTransition>
+    </HeldLoading>
   );
 }

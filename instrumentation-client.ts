@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 
+import { startLoadingWait } from "./app/loading-wait";
 import { announceScreenChange } from "./app/screen-change";
 import { sentryFilter } from "./errors/sentry-filter";
 
@@ -30,5 +31,7 @@ Sentry.init({
  *  for a link or the router (`app/screen-change.ts`). */
 export function onRouterTransitionStart(url: string, type: "push" | "replace" | "traverse"): void {
   Sentry.captureRouterTransitionStart(url, type);
+  const destination = new URL(url, window.location.href);
+  startLoadingWait(window.location.pathname, destination.pathname, type);
   announceScreenChange(url, type);
 }

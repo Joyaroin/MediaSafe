@@ -1,14 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 
 import { WHERE_YOU_ARE_ICON } from "./accent-meaning";
 import { OVER_MARKER, SELECTED, SELECTED_MARKER, UNSELECTED } from "./selection";
 import { DESTINATIONS } from "./destinations";
 import { DESTINATION_ICONS } from "./nav-icons";
-import { isCurrentRoute } from "./nav-route";
-import { useUpNextRepress } from "./use-up-next-repress";
+import { useTabMoves } from "./tab-moves";
 
 /**
  * The sidebar's destinations, and the one thing about them that needs the browser —
@@ -84,25 +82,21 @@ function CurrentMarker() {
 }
 
 export function SidebarNav() {
-  const pathname = usePathname();
-  const isCurrent = (href: string) => isCurrentRoute(pathname, href);
-  const onUpNextLinkClick = useUpNextRepress();
+  const { isShown, navigate } = useTabMoves();
 
   return (
     <>
       <nav aria-label="Primary" className="isolate flex flex-col gap-1 px-2 py-2">
         {PRIMARY.map(({ href, label, Icon }) => {
-          const current = isCurrent(href);
+          const current = isShown(href);
 
           return (
             <Link
               key={href}
               href={href}
+              prefetch={true}
+              onNavigate={(event) => navigate(href, event)}
               aria-current={current ? "page" : undefined}
-              // Only Tonight (`/up-next`) carries a handler at all — issue #323's one
-              // gesture. Every other tab's `<Link>` is exactly what it was before this
-              // ticket.
-              onClick={href === "/up-next" ? onUpNextLinkClick : undefined}
               className={current ? CURRENT : NOT_CURRENT}
             >
               {current ? <CurrentMarker /> : null}

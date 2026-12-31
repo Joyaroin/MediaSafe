@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
+import path from "node:path";
 
 import { expect, webkit, type BrowserContextOptions, type Page, type Request, type Route } from "@playwright/test";
 
@@ -9,6 +10,13 @@ import { toStorageState } from "./support/storage-state";
 import { NOWHERE, standInForPictures, standInForWhereToWatch } from "./support/where-to-watch";
 
 const PHONE = { width: 390, height: 844 };
+const SHEET = process.env.TAB_MOVES_SHEET;
+
+async function capture(page: Page, name: string) {
+  if (!SHEET) return;
+  mkdirSync(SHEET, { recursive: true });
+  await page.screenshot({ path: path.join(SHEET, `${name}.png`) });
+}
 const HEADINGS = {
   "/up-next": "Tonight",
   "/coming-up": "Coming up",
@@ -79,7 +87,6 @@ for (const seed of [835, 4202, 59813]) {
       const readTabs = ["/library", "/coming-up", "/you"] as const;
       const lateTab = draw(readTabs);
       const failedTab = draw(readTabs.filter((href) => href !== lateTab));
-      const lateRead = slowRead(session.userId, lateTab);
       const failedRead = slowRead(session.userId, failedTab);
       // Withhold the router's answer too, so its loading screen cannot have moved the bar.
       let letRequestThrough!: () => void;
@@ -102,15 +109,13 @@ for (const seed of [835, 4202, 59813]) {
         await expect(heading(page, "/up-next")).toBeVisible();
         await selected(page, lateTab, expect.configure({ soft: true, timeout: 1_500 }));
         await tab(page, lateTab).click();
+        await tab(page, "/search").click();
+        await atRest(page, "/search");
         const response = page.waitForEvent("requestfinished", {
           predicate: (request) =>
             new URL(request.url()).pathname === lateTab && request.headers().rsc === "1",
         });
         letRequestThrough();
-        await lateRead.reached();
-        await tab(page, "/search").click();
-        await atRest(page, "/search");
-        await lateRead.release();
         await response;
         await atRest(page, "/search");
       });
@@ -256,8 +261,12 @@ for (const { engine, size } of [
       for (let pass = 0; pass < 5; pass++) {
         for (const href of TABS) {
           const before = fetched.length;
+          const screenshot = pass === 0 && href === "/library" &&
+            engine === "Chromium" && size.width === PHONE.width;
+          if (screenshot) await capture(page, "ready-1-before");
           await tab(page, href).click();
           await atRest(page, href);
+          if (screenshot) await capture(page, "ready-2-library");
           const measurement = await page.evaluate(() => window.tabPress);
           expect(measurement).toMatchObject({ target: href, arrival: expect.any(Number), loading: false });
           expect(fetched.slice(before).filter((path) => path === href)).toEqual([]);
@@ -272,3 +281,130 @@ for (const { engine, size } of [
     }
   });
 }
+
+test("You shows an answered mark even when an older fetch ahead lands later", async ({
+  page, context,
+}) => {
+  test.setTimeout(90_000);
+  const session = await seedFixtureSession();
+  const show = await seedShowWithSeason(session.userId, {
+    episodes: 4, watched: [1], name: "River House",
+  });
+  await context.addCookies(toStorageState(session).cookies as never);
+  await page.setViewportSize(PHONE);
+  await standInForPictures(page);
+  await standInForWhereToWatch(page, () => NOWHERE);
+
+  let oldCopy: { route: Route; response: Awaited<ReturnType<Route["fetch"]>> } | undefined;
+  let capturing = true;
+  await page.route((url) => url.pathname === "/you", async (route) => {
+    const headers = route.request().headers();
+    if (!capturing || headers.rsc !== "1" || headers["next-router-prefetch"]) {
+      await route.fallback();
+      return;
+    }
+    capturing = false;
+    const response = await route.fetch();
+    await response.body();
+    oldCopy = { route, response };
+  });
+
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await atRest(page, "/up-next");
+  await expect.poll(() => oldCopy?.response.ok(), { timeout: 20_000 }).toBe(true);
+  const saved = page.waitForResponse((response) =>
+    response.request().method() === "POST" &&
+    !!response.request().headers()["next-action"] &&
+    !!response.request().postData()?.includes(show.libraryEntryId),
+  );
+  await page.getByRole("button", { name: /^Mark River House, Season 1, Episode 2/ }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(page.getByRole("button", { name: /^Undo marking River House/ })).toBeVisible();
+  await oldCopy!.route.fulfill({ response: oldCopy!.response });
+
+  await tab(page, "/you").click();
+  await atRest(page, "/you");
+  const episodes = page.locator("dt", { hasText: "Episodes watched" }).locator("+ dd .sr-only");
+  await expect(episodes).toHaveText("2");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await atRest(page, "/you");
+  await expect(episodes).toHaveText("2");
+});
+
+test("a server-side wait draws the tab's blocks, then the page", async ({
+  page, context, slowRead,
+}) => {
+  const session = await seedFixtureSession();
+  await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name: "River House" });
+  await context.addCookies(toStorageState(session).cookies as never);
+  await page.setViewportSize(PHONE);
+  await standInForPictures(page);
+  await standInForWhereToWatch(page, () => NOWHERE);
+
+  const read = slowRead(session.userId, "/library");
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await atRest(page, "/up-next");
+  await read.reached();
+  await capture(page, "slow-1-before");
+
+  await tab(page, "/library").click();
+  await expect(reading(page)).toHaveCSS("opacity", "1");
+  await expect(reading(page).locator(".pending-bar").first()).toBeVisible();
+  await expect(page.getByRole("main").getByText("River House", { exact: true })).toHaveCount(0);
+  await selected(page, "/library");
+  await capture(page, "slow-2-reading");
+
+  await read.release();
+  await atRest(page, "/library");
+  await expect(page.getByRole("main").getByText("River House", { exact: true }).first()).toBeVisible();
+  await capture(page, "slow-3-library");
+});
+
+test("pressing an arriving Tonight again keeps Library's scroll until Tonight is drawn", async ({
+  page, context, slowRead,
+}) => {
+  const session = await seedFixtureSession();
+  for (const name of ["River House", "Second Avenue", "Winter Garden", "Cedar Falls", "Low Tide", "Wren Street", "Cypress Bay", "Spring Market", "Fog Hill", "June Station"]) {
+    await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name });
+  }
+  await context.addCookies(toStorageState(session).cookies as never);
+  await page.setViewportSize(PHONE);
+  await standInForPictures(page);
+  await standInForWhereToWatch(page, () => NOWHERE);
+
+  const read = slowRead(session.userId, "/up-next");
+  let calls = 0;
+  page.on("request", (request) => {
+    const headers = request.headers();
+    if (pageRequest(request) && !headers["next-router-prefetch"] &&
+        new URL(request.url()).pathname === "/up-next") calls += 1;
+  });
+  await page.goto("/library", { waitUntil: "domcontentloaded" });
+  await atRest(page, "/library");
+  await read.reached();
+  await page.evaluate(() => window.scrollTo(0, 260));
+  const scroll = () => page.evaluate(() => window.scrollY);
+  await expect.poll(scroll).toBe(260);
+  // Freeze the router's wait while both presses happen.
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1_000);
+
+  await tab(page, "/up-next").click();
+  await selected(page, "/up-next");
+  await expect(heading(page, "/library")).toBeVisible();
+  await expect.poll(() => calls).toBeGreaterThan(0);
+  const asked = calls;
+  await tab(page, "/up-next").click();
+  expect(await scroll()).toBe(260);
+  await expect(heading(page, "/library")).toBeVisible();
+  expect(calls).toBe(asked);
+
+  await read.release();
+  await page.clock.resume();
+  await atRest(page, "/up-next");
+  await page.evaluate(() => window.scrollTo(0, 260));
+  await expect.poll(scroll).toBe(260);
+  await tab(page, "/up-next").press("Enter");
+  await expect.poll(scroll).toBe(0);
+  await atRest(page, "/up-next");
+});
