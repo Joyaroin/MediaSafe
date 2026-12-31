@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { PLAIN_BUTTON, SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
 import { IN_FLIGHT_FOCUSABLE } from "@/app/button-states";
-import { newestChanges, type Answer, type Visit } from "@/errors/newest-change";
+import { newestChanges, type Answer, type Change, type Visit } from "@/errors/newest-change";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
 import {
@@ -14,12 +14,12 @@ import {
 } from "./last-watched-actions";
 import { SETTING, SETTING_HELP, SETTING_LABEL } from "./settings-group";
 
-type Change = "on" | "off" | "renew";
+type What = "on" | "off" | "renew";
 
 /** On and off undo each other, so they share a toast; a new link has its own. */
 type Slot = "switch" | "renew";
 
-const slotOf = (what: Change): Slot => (what === "renew" ? "renew" : "switch");
+const slotOf = (what: What): Slot => (what === "renew" ? "renew" : "switch");
 
 const TOAST_TITLE: Record<Slot, string> = {
   switch: "Last watched link",
@@ -27,7 +27,7 @@ const TOAST_TITLE: Record<Slot, string> = {
 };
 
 /** What each change's answer tells: whether sharing is on, and which link. */
-const TELLS: Record<Change, readonly ("switch" | "link")[]> = {
+const TELLS: Record<What, readonly ("switch" | "link")[]> = {
   on: ["switch", "link"],
   off: ["switch"],
   renew: ["link"],
@@ -73,7 +73,8 @@ export function LastWatchedControl({ url: initialUrl }: { readonly url: string |
   const [url, setUrl] = useState(initialUrl);
   // Which messages' changes are running, so a label can name the one that is.
   const [saving, setSaving] = useState<readonly string[]>([]);
-  const [copy, setCopy] = useState<"idle" | "copied" | "refused">("idle");
+  // How a copy went, and of which link: it says nothing about the one that replaces it.
+  const [copied, setCopied] = useState<{ link: string; how: "copied" | "refused" } | null>(null);
   const [renewed, setRenewed] = useState(false);
   // What the server is known to hold, and whether a new link is still to be said.
   const server = useRef({ on: initialUrl !== null, link: initialUrl });
@@ -85,7 +86,7 @@ export function LastWatchedControl({ url: initialUrl }: { readonly url: string |
       saving: (messages) => {
         setSaving(messages);
         if (messages.length === 0) return;
-        setCopy("idle");
+        setCopied(null);
         setRenewed(false);
       },
       holds: (link, news) => {
@@ -109,25 +110,20 @@ export function LastWatchedControl({ url: initialUrl }: { readonly url: string |
 
   const on = url !== null;
   const busy = saving.length > 0;
+  const copy = copied !== null && copied.link === url ? copied.how : "idle";
 
-  function change(what: Change): void {
-    const slot = slotOf(what);
-    void visit.current?.ask({
-      message: slot,
-      title: TOAST_TITLE[slot],
-      tells: TELLS[what],
-      send: () => write(what),
-    });
+  function change(what: What): void {
+    void visit.current?.ask(changeOf(what));
   }
 
   async function copyLink(link: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(link);
-      setCopy("copied");
+      setCopied({ link, how: "copied" });
     } catch {
       // Not a lost write: the link is on screen, selectable, and the sentence below says
       // to copy it by hand.
-      setCopy("refused");
+      setCopied({ link, how: "refused" });
     }
   }
 
@@ -204,7 +200,18 @@ export function LastWatchedControl({ url: initialUrl }: { readonly url: string |
   );
 }
 
-async function write(what: Change): Promise<Answer<string | null>> {
+/** Made outside the control, as `errors/newest-change.ts` asks. */
+function changeOf(what: What): Change<string | null> {
+  const slot = slotOf(what);
+  return {
+    message: slot,
+    title: TOAST_TITLE[slot],
+    tells: TELLS[what],
+    send: () => write(what),
+  };
+}
+
+async function write(what: What): Promise<Answer<string | null>> {
   const asked =
     what === "on"
       ? switchOnLastWatchedAction()

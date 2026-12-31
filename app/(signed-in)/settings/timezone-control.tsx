@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { PLAIN_BUTTON, SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
-import { newestChanges, type Answer, type Visit } from "@/errors/newest-change";
+import { newestChanges, type Answer, type Change, type Visit } from "@/errors/newest-change";
 import { referenceFor } from "@/errors/reference";
 import { askAuth } from "@/lib/auth-client";
 import { readDeviceTimezone } from "@/lib/timezone";
@@ -100,12 +100,7 @@ export function TimezoneControl({ timezone }: { readonly timezone: string }) {
     // The saved zone chosen again sends nothing, unless another may still be saved.
     if (zone === committed.current && visit.current?.unchanged("timezone")) return;
     setDisplayed(zone);
-    void visit.current?.ask({
-      message: "timezone",
-      title: "Timezone",
-      send: () => write(zone),
-      landed: () => router.refresh(),
-    });
+    void visit.current?.ask(changeTo(zone, router));
   }
 
   return (
@@ -197,6 +192,16 @@ export function TimezoneControl({ timezone }: { readonly timezone: string }) {
 function zoneOptions(current: string): string[] {
   const zones = Intl.supportedValuesOf("timeZone");
   return zones.includes(current) ? zones : [current, ...zones];
+}
+
+/** Made outside the control, as `errors/newest-change.ts` asks. */
+function changeTo(zone: string, router: ReturnType<typeof useRouter>): Change<string> {
+  return {
+    message: "timezone",
+    title: "Timezone",
+    send: () => write(zone),
+    landed: () => router.refresh(),
+  };
 }
 
 async function write(nextZone: string): Promise<Answer<string>> {

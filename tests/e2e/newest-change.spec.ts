@@ -40,6 +40,10 @@ const tryAgain = (page: Page) => messages(page).getByRole("button", { name: "Try
 /* Visible only, here and below: while the page streams, React can hold a hidden second copy. */
 const nameField = (page: Page) => page.getByLabel("Display name").filter({ visible: true });
 const save = (page: Page) => page.getByRole("button", { name: /^(Save|Saving)$/ });
+const shellName = (page: Page, name: string) =>
+  page.locator("aside").getByText(name, { exact: true }).filter({ visible: true });
+const zoneShown = (page: Page, zone: string) =>
+  page.locator("p[data-numeric]").filter({ hasText: zone, visible: true });
 const zoneList = (page: Page) => page.getByLabel("Choose a timezone from the full list");
 const deviceZone = (page: Page) =>
   page.getByRole("button", { name: /^(Use this device's timezone|Saving)$/ });
@@ -157,7 +161,7 @@ const NAME: Value = {
   saved: async (userId) => (await row(userId)).name,
   async shows(page, value) {
     await expect(nameField(page)).toHaveValue(value);
-    await expect(page.locator("aside").getByText(value, { exact: true })).toBeVisible();
+    await expect(shellName(page, value)).toBeVisible();
   },
   busy: (page) => page.getByRole("button", { name: "Saving", exact: true }),
 };
@@ -172,7 +176,7 @@ const ZONE: Value = {
   },
   saved: async (userId) => (await row(userId)).timezone,
   async shows(page, value) {
-    await expect(page.locator("p[data-numeric]").filter({ hasText: value })).toBeVisible();
+    await expect(zoneShown(page, value)).toBeVisible();
   },
   busy: (page) => page.getByRole("button", { name: "Saving", exact: true }),
 };
@@ -270,6 +274,34 @@ test("an earlier visit's unanswered save doesn't stop a new press, and its loss 
   await expect(messages(page)).toHaveCount(0);
   expect((await row(userId)).name).toBe("Newer");
 });
+
+for (const fate of ["landed", "lost"] as const) {
+  test(`Display name: an earlier visit's save, ${fate}, leaves what is being typed`, async ({ page }) => {
+    const userId = await onSettings(page);
+    const saves = await holdSaves(page);
+    const start = (await row(userId)).name;
+
+    await NAME.set(page, "older");
+    const first = await saves.next();
+    await leaveAndBack(page);
+    await nameField(page).fill("Half typed");
+    if (fate === "landed") {
+      await land(first);
+      await expect(shellName(page, "Older")).toBeVisible();
+    } else {
+      await lose(first);
+      await expect(messages(page)).toHaveCount(1);
+    }
+    await expect(nameField(page)).toHaveValue("Half typed");
+    await expect(save(page)).toBeEnabled();
+
+    // Sent and lost, it is no longer being typed: the saved name comes back.
+    await save(page).click();
+    await lose(await saves.next());
+    await expect(messages(page)).toHaveCount(1);
+    await NAME.shows(page, fate === "landed" ? "Older" : start);
+  });
+}
 
 test("Try again sends nothing while a newer save is on its way", async ({ page }) => {
   const userId = await onSettings(page);
@@ -456,6 +488,58 @@ for (const link of LINKS) {
     await expect(messages(page)).toHaveCount(0);
     expect(await linkMark(link.shown(page))).toBe(newer);
   });
+}
+
+/** The clipboard, which takes a link once the test says so, and keeps none. */
+const holdClipboard = (page: Page) =>
+  page.evaluate(() => {
+    const clipboard = {
+      writeText: () => new Promise<void>((resolve) => Object.assign(window, { takeLink: resolve })),
+    };
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
+  });
+const takeLink = (page: Page) =>
+  page.evaluate(() => (window as unknown as { takeLink: () => void }).takeLink());
+
+for (const link of LINKS) {
+  for (const copied of ["before", "after"] as const) {
+    test(`${link.name}: a link copied ${copied} an earlier visit's new one lands is not said to be the new one`, async ({
+      page,
+    }) => {
+      await onSettings(page);
+      const saves = await holdSaves(page);
+      await link.make(page, saves);
+      await link.renew(page).click();
+      const first = await saves.next();
+      await leaveAndBack(page);
+      await expect(link.shown(page)).toBeVisible();
+      const older = await linkMark(link.shown(page));
+
+      const row = page.locator("div").filter({ has: link.shown(page) }).last();
+      const copy = row.getByRole("button", { name: /^(Copy link|Copied)$/ });
+      await holdClipboard(page);
+      await copy.click();
+      if (copied === "before") {
+        await takeLink(page);
+        await expect(copy).toHaveText("Copied");
+      }
+      await land(first);
+      await expect.poll(() => linkMark(link.shown(page))).not.toBe(older);
+      if (copied === "after") {
+        await takeLink(page);
+        // Two frames, for a *Copied* to be drawn in.
+        await page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        );
+      }
+      await expect(copy).toHaveText("Copy link");
+
+      // The new one, copied, is.
+      await copy.click();
+      await takeLink(page);
+      await expect(copy).toHaveText("Copied");
+    });
+  }
 }
 
 test("Calendar: Try again from an earlier visit shows the first link on the control that is there", async ({

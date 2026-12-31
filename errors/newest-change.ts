@@ -31,7 +31,10 @@ export type Answer<V> =
   | { readonly ok: true; readonly value: V }
   | { readonly ok: false; readonly reference: string | null };
 
-/** One change the reader asked for. */
+/**
+ * One change the reader asked for. It stays here after its control has gone, so it is made by
+ * a function outside the component and holds nothing of that control.
+ */
 export interface Change<V> {
   /** Which of the setting's messages it shares: changes that replace or undo each other. */
   readonly message: string;

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { displayName } from "@/app/display-name";
 import { SECONDARY_BUTTON } from "@/app/buttons";
 import { IN_FLIGHT, NOT_YET_ARMED } from "@/errors/recovery-buttons";
-import { newestChanges, type Answer, type Visit } from "@/errors/newest-change";
+import { newestChanges, type Answer, type Change, type Visit } from "@/errors/newest-change";
 import { referenceFor } from "@/errors/reference";
 import { askAuth } from "@/lib/auth-client";
 import { SETTING, SETTING_LABEL } from "./settings-group";
@@ -47,6 +47,9 @@ import { SETTING, SETTING_LABEL } from "./settings-group";
  * which goes stale the moment one save succeeds. `title: "Display name"` and no `episode`,
  * matching the acceptance criterion exactly.
  *
+ * What is typed stays the reader's until they press *Save* or *Try again*. The answer to an
+ * earlier visit's save changes what the field is compared with, and not the words in it.
+ *
  * ── The shell hears the name at once — issue #179 ────────────────────────────────────
  *
  * `displayName.set(nextName)` publishes it to the cell in the shell that subscribes to it.
@@ -68,17 +71,23 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
   const [value, setValue] = useState(name);
   const [inFlight, setInFlight] = useState(false);
   const held = useRef(name);
+  // What is typed since the last press, where it differs from the saved name.
+  const draft = useRef<string | null>(null);
   const visit = useRef<Visit<string> | null>(null);
 
   useEffect(() => {
     const arrived = newestChanges.arrive<string>("display-name", {
-      saving: (messages) => setInFlight(messages.length > 0),
+      saving: (messages) => {
+        setInFlight(messages.length > 0);
+        if (messages.length > 0) draft.current = null;
+      },
       holds: (saved) => {
         held.current = saved;
       },
       draw: () => {
         setCommitted(held.current);
-        setValue(held.current);
+        if (draft.current === held.current) draft.current = null;
+        if (draft.current === null) setValue(held.current);
       },
     });
     visit.current = arrived;
@@ -88,18 +97,14 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
   const trimmed = value.trim();
   const disabled = inFlight || trimmed.length === 0 || trimmed === committed;
 
+  function edit(text: string): void {
+    draft.current = text.trim() === committed ? null : text.trim();
+    setValue(text);
+  }
+
   function save(): void {
     if (disabled) return;
-    const nextName = trimmed;
-    void visit.current?.ask({
-      message: "display-name",
-      title: "Display name",
-      send: () => write(nextName),
-      landed: () => {
-        displayName.set(nextName);
-        router.refresh();
-      },
-    });
+    void visit.current?.ask(changeTo(trimmed, router));
   }
 
   return (
@@ -113,7 +118,7 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
           id="display-name"
           type="text"
           value={value}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => edit(event.target.value)}
           maxLength={DISPLAY_NAME_MAX_LENGTH}
           disabled={inFlight}
           autoComplete="off"
@@ -137,6 +142,19 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
       </p>
     </div>
   );
+}
+
+/** Made outside the control, as `errors/newest-change.ts` asks. */
+function changeTo(nextName: string, router: ReturnType<typeof useRouter>): Change<string> {
+  return {
+    message: "display-name",
+    title: "Display name",
+    send: () => write(nextName),
+    landed: () => {
+      displayName.set(nextName);
+      router.refresh();
+    },
+  };
 }
 
 async function write(nextName: string): Promise<Answer<string>> {

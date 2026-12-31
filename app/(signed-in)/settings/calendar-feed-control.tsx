@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { PLAIN_BUTTON, SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
 import { IN_FLIGHT_FOCUSABLE } from "@/app/button-states";
-import { newestChanges, type Answer, type Visit } from "@/errors/newest-change";
+import { newestChanges, type Answer, type Change, type Visit } from "@/errors/newest-change";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
 import { calendarFeedLinkAction, renewCalendarFeedAction } from "./calendar-feed-actions";
@@ -39,7 +39,8 @@ import { SETTING, SETTING_HELP, SETTING_LABEL } from "./settings-group";
 export function CalendarFeedControl({ url: initialUrl }: { readonly url: string | null }) {
   const [url, setUrl] = useState(initialUrl);
   const [inFlight, setInFlight] = useState(false);
-  const [copy, setCopy] = useState<"idle" | "copied" | "refused">("idle");
+  // How a copy went, and of which link: it says nothing about the one that replaces it.
+  const [copied, setCopied] = useState<{ link: string; how: "copied" | "refused" } | null>(null);
   const [renewed, setRenewed] = useState(false);
   const makeRef = useRef<HTMLButtonElement | null>(null);
   const copyRef = useRef<HTMLButtonElement | null>(null);
@@ -54,7 +55,7 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
       saving: (messages) => {
         setInFlight(messages.length > 0);
         if (messages.length === 0) return;
-        setCopy("idle");
+        setCopied(null);
         setRenewed(false);
       },
       holds: (link) => {
@@ -82,24 +83,20 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
     }
   }, [url]);
 
-  /** `ask` is *Make a calendar link*'s action, which keeps a link that stands, or *Make a new
-   *  link*'s, which replaces it. A retry asks the newest one asked. */
+  const copy = copied !== null && copied.link === url ? copied.how : "idle";
+
   function change(ask: typeof renewCalendarFeedAction): void {
-    void visit.current?.ask({
-      message: "calendar-feed",
-      title: "Calendar link",
-      send: () => write(ask),
-    });
+    void visit.current?.ask(changeOf(ask));
   }
 
   async function copyLink(link: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(link);
-      setCopy("copied");
+      setCopied({ link, how: "copied" });
     } catch {
       // Not a lost write and not a failed read: the link is on screen, selectable, and the
       // sentence below says to copy it by hand.
-      setCopy("refused");
+      setCopied({ link, how: "refused" });
     }
   }
 
@@ -178,6 +175,19 @@ export function CalendarFeedControl({ url: initialUrl }: { readonly url: string 
       )}
     </div>
   );
+}
+
+/**
+ * `ask` is *Make a calendar link*'s action, which keeps a link that stands, or *Make a new
+ * link*'s, which replaces it. A retry asks the newest one asked. Made outside the control, as
+ * `errors/newest-change.ts` asks.
+ */
+function changeOf(ask: typeof renewCalendarFeedAction): Change<string> {
+  return {
+    message: "calendar-feed",
+    title: "Calendar link",
+    send: () => write(ask),
+  };
 }
 
 async function write(ask: typeof renewCalendarFeedAction): Promise<Answer<string>> {
