@@ -327,7 +327,7 @@ test("You shows an answered mark even when an older fetch ahead lands later", as
 
   await tab(page, "/you").click();
   await atRest(page, "/you");
-  const episodes = page.locator("dt", { hasText: "Episodes watched" }).locator("+ dd .sr-only");
+  const episodes = page.getByRole("main").locator("dt", { hasText: "Episodes watched" }).locator("+ dd .sr-only");
   const onPress = await episodes.innerText();
   await page.reload({ waitUntil: "domcontentloaded" });
   await atRest(page, "/you");
@@ -427,18 +427,26 @@ test("two opposite presses take the last tab and fade in the same change", async
   await standInForPictures(page);
   await standInForWhereToWatch(page, () => NOWHERE);
   await recordTransitions(page);
-  const library = slowRead(session.userId, "/library");
+  let releaseLibrary!: () => void;
+  const library = new Promise<void>((resolve) => { releaseLibrary = resolve; });
+  let libraryAsked = false;
+  await page.route((url) => url.pathname === "/library", async (route) => {
+    if (route.request().headers().rsc === "1") {
+      libraryAsked = true;
+      await library;
+    }
+    await route.fallback();
+  });
   const tonight = slowRead(session.userId, "/up-next");
 
   await page.goto("/coming-up", { waitUntil: "domcontentloaded" });
   await atRest(page, "/coming-up");
-  await library.reached();
-  await tonight.reached();
   await page.clock.install();
   await page.clock.pauseAt(Date.now() + 1_000);
   const before = (await transitions(page)).length;
 
   await tab(page, "/library").click();
+  await expect.poll(() => libraryAsked).toBe(true);
   await selected(page, "/library");
   await expect(heading(page, "/coming-up")).toBeVisible();
   await capture(page, "quick-1-library-selected");
@@ -447,6 +455,7 @@ test("two opposite presses take the last tab and fade in the same change", async
   await expect(heading(page, "/coming-up")).toBeVisible();
   await capture(page, "quick-2-tonight-selected");
 
+  await tonight.reached();
   await page.clock.resume();
   await expect(heading(page, "/up-next")).toBeVisible();
   await expect(reading(page)).toHaveCSS("opacity", "1");
@@ -455,7 +464,7 @@ test("two opposite presses take the last tab and fade in the same change", async
   expect(change).toContain("nav-fade");
   expect(change).not.toContain("slide-");
 
-  await library.release();
+  releaseLibrary();
   await expect(heading(page, "/up-next")).toBeVisible();
   await tonight.release();
   await atRest(page, "/up-next");
@@ -500,7 +509,7 @@ test("Undo, Stop watching, adding a title and making a list are on the next tab"
   await page.setViewportSize(PHONE);
   await standInForPictures(page);
   await standInForWhereToWatch(page, () => NOWHERE);
-  const episodes = page.locator("dt", { hasText: "Episodes watched" }).locator("+ dd .sr-only");
+  const episodes = page.getByRole("main").locator("dt", { hasText: "Episodes watched" }).locator("+ dd .sr-only");
 
   await test.step("Undo is reflected in You's count", async () => {
     await page.goto("/up-next", { waitUntil: "domcontentloaded" });
@@ -646,23 +655,21 @@ test.describe("on a phone in Toronto", () => {
     await expect(page.getByRole("heading", { name: "That's everything for tonight" })).toBeVisible();
 
     let tonightReads = 0;
-    const copy = page.waitForRequest((request) =>
-      new URL(request.url()).pathname === "/up-next" &&
-      request.headers().rsc === "1" && !request.headers()["next-router-prefetch"],
-    );
-    page.on("request", (request) => {
-      if (pageRequest(request) && !request.headers()["next-router-prefetch"] &&
-          new URL(request.url()).pathname === "/up-next") tonightReads += 1;
+    let delivered = false;
+    await page.route((url) => url.pathname === "/up-next", async (route) => {
+      const headers = route.request().headers();
+      if (headers.rsc !== "1" || headers["next-router-prefetch"]) return route.fallback();
+      tonightReads += 1;
+      const response = await route.fetch();
+      await response.body();
+      await route.fulfill({ response });
+      delivered = response.ok();
     });
     // A fresh document fetches Tonight ahead while the title is still put away.
     await page.goto("/library", { waitUntil: "domcontentloaded" });
     await atRest(page, "/library");
-    await page.waitForFunction((url) =>
-      performance.getEntriesByName(url, "resource").length > 0,
-      (await copy).url(),
-    );
+    await expect.poll(() => delivered, { timeout: 20_000 }).toBe(true);
     const before = tonightReads;
-    expect(before).toBeGreaterThan(0);
 
     await page.clock.setFixedTime(morning);
     await tab(page, "/up-next").click();
