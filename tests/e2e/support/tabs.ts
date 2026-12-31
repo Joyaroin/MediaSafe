@@ -78,10 +78,12 @@ export async function expectNothingLeft(page: Page) {
  * nothing of it, its loading screen included.
  */
 export async function holdTabs(page: Page) {
-  type Go = (ending?: "dropped" | 500) => void;
+  type Ending = "dropped" | 500 | undefined;
+  type Go = ((ending?: Ending) => void) & { tree?: boolean };
   const waiting = new Map<string, Go[]>();
   const through = new Set<string>();
-  const ended = new Map<string, Parameters<Go>[0]>();
+  const ended = new Map<string, Ending>();
+  const treesThrough = new Set<string>();
 
   await page.route(
     (url) => TABS.includes(url.pathname as Tab),
@@ -89,11 +91,15 @@ export async function holdTabs(page: Page) {
       const request = route.request();
       if (request.headers().rsc !== "1") return route.fallback();
       const href = new URL(request.url()).pathname;
+      // A route's tree, asked for alone: it reads nothing of the account's.
+      const tree = request.headers()["next-router-segment-prefetch"] !== undefined;
       let ending = ended.get(href);
-      if (ending === undefined && !through.has(href)) {
-        ending = await new Promise<Parameters<Go>[0]>((go) =>
-          waiting.set(href, [...(waiting.get(href) ?? []), go]),
-        );
+      if (ending === undefined && !through.has(href) && !(tree && treesThrough.has(href))) {
+        ending = await new Promise<Ending>((resolve) => {
+          const go: Go = (with_) => resolve(with_);
+          go.tree = tree;
+          waiting.set(href, [...(waiting.get(href) ?? []), go]);
+        });
       }
       // The page may have given the request up while it waited.
       if (ending === "dropped") await route.abort().catch(() => {});
@@ -102,7 +108,7 @@ export async function holdTabs(page: Page) {
     },
   );
 
-  const end = (href: string, ending?: Parameters<Go>[0]) => {
+  const end = (href: string, ending?: Ending) => {
     for (const go of waiting.get(href)?.splice(0) ?? []) go(ending);
   };
 
@@ -115,8 +121,21 @@ export async function holdTabs(page: Page) {
       through.add(href);
       end(href);
     },
+    /**
+     * Lets the tab's route-tree requests through, and the oldest of the others alone. After
+     * `forget` and a press that is the press's own (a fetch ahead follows it), so a read the
+     * server is to hold or fail is the one the screen waits for.
+     */
+    async releaseOwn(href: Tab) {
+      treesThrough.add(href);
+      const queue = () => waiting.get(href) ?? [];
+      for (const go of queue().filter((each) => each.tree)) go();
+      waiting.set(href, queue().filter((each) => !each.tree));
+      await expect.poll(() => queue().length).toBeGreaterThan(0);
+      queue().shift()!();
+    },
     /** Ends the tab's requests with no answer, or with a server's error, later ones too. */
-    drop(href: Tab, ending: NonNullable<Parameters<Go>[0]> = "dropped") {
+    drop(href: Tab, ending: NonNullable<Ending> = "dropped") {
       ended.set(href, ending);
       end(href, ending);
     },
@@ -124,6 +143,7 @@ export async function holdTabs(page: Page) {
     hold() {
       ended.clear();
       through.clear();
+      treesThrough.clear();
     },
   };
 }

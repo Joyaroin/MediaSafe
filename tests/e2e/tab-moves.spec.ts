@@ -88,7 +88,8 @@ for (const seed of [835, 4202, 59813]) {
     await test.step(`${lateTab} twice, then Search before its answer`, async () => {
       await tab(page, lateTab).click();
       await expect.poll(() => asked).toBeGreaterThan(0);
-      await expect(heading(page, "/up-next")).toBeVisible();
+      // Nothing comes from the server, so the app draws the tab's loading screen.
+      await expectOwnLoading(page, lateTab);
       await selected(page, lateTab);
       await tab(page, lateTab).click();
       await tab(page, "/search").click();
@@ -289,7 +290,7 @@ for (const seed of [835, 4202, 59813]) {
       await expect(ownLoading(page)).toHaveCount(0);
       await page.clock.runFor(1);
       await expectOwnLoading(page, href);
-      await expect(heading(page, current)).toHaveCount(0);
+      await expect(page.locator("[inert]")).toHaveCount(1);
     }
     async function ends(href: Tab) {
       await page.clock.resume();
@@ -404,7 +405,7 @@ for (const seed of [835, 4202, 59813]) {
         } else if (order === "a read that fails") {
           await pressAndWait(target);
           const read = slowRead(session.userId, target);
-          requests.release(target);
+          await requests.releaseOwn(target);
           await read.reached();
           await expectOwnLoading(page, target);
           await read.fail();
@@ -413,6 +414,7 @@ for (const seed of [835, 4202, 59813]) {
           await selected(page, target);
           await expect(page).toHaveURL(address(target));
           await page.clock.resume();
+          requests.release(target);
           await page.getByRole("button", { name: "Try again" }).click();
           await ends(target);
         } else {
@@ -420,7 +422,7 @@ for (const seed of [835, 4202, 59813]) {
           await press(target);
           await expect.poll(() => requests.held(target)).toBeGreaterThan(0);
           await page.evaluate(() => (window.sentTabs = []));
-          requests.release(target);
+          await requests.releaseOwn(target);
           await read.reached();
           await expect.poll(() => page.evaluate(() => window.sentTabs)).toContain(target);
           await watchForOwn(page);
@@ -430,6 +432,7 @@ for (const seed of [835, 4202, 59813]) {
           await expect(reading(page)).toHaveCount(1);
           expect(await page.evaluate(() => window.drewOwn)).toBe(false);
           await read.release();
+          requests.release(target);
           await ends(target);
         }
       });

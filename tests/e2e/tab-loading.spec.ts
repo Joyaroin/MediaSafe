@@ -113,7 +113,8 @@ for (const engine of ["Chromium", "WebKit"] as const) {
     const count = () =>
       page.evaluate(() => {
         window.screensDrawn = 0;
-        new MutationObserver((records) => {
+        window.screenCounter?.disconnect();
+        window.screenCounter = new MutationObserver((records) => {
           for (const node of records.flatMap((record) => [...record.addedNodes])) {
             if (!(node instanceof Element)) continue;
             for (const marker of [node, ...node.querySelectorAll("[data-tab-loading]")]) {
@@ -122,7 +123,8 @@ for (const engine of ["Chromium", "WebKit"] as const) {
               }
             }
           }
-        }).observe(document.body, { childList: true, subtree: true });
+        });
+        window.screenCounter.observe(document.body, { childList: true, subtree: true });
       });
 
     async function drawnOnce(href: Tab) {
@@ -348,7 +350,7 @@ withSlowRead("the keyboard and a screen reader get the loading screen and the ba
     await page.clock.runFor(400);
     await expectOwnLoading(page, "/library");
     const read = slowRead(userId, "/library");
-    requests.release("/library");
+    await requests.releaseOwn("/library");
     await read.fail();
     await expect(page.getByRole("heading", { name: "This did not load" })).toBeVisible();
     await expect(ownLoading(page)).toHaveCount(0);
@@ -411,6 +413,11 @@ test("it shows on Settings while the refresh after a saved name is unanswered", 
 test("a press on the bar while it is still sliding in goes there", async ({ baseURL, browser }) => {
   const { page, context, requests } = await signedIn(browser, baseURL, { touch: true });
   await open(page, requests, "/up-next");
+  const box = (await tab(page, "/coming-up").boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await tab(page, "/library").click();
+  await selected(page, "/library");
+  // The next change of screen is the loading screen's: its animations are paused as they start.
   await page.evaluate(() => {
     const start = document.startViewTransition;
     document.startViewTransition = function (this: Document, ...args: Parameters<typeof start>) {
@@ -427,9 +434,7 @@ test("a press on the bar while it is still sliding in goes there", async ({ base
       return change;
     } as typeof start;
   });
-  const box = (await tab(page, "/coming-up").boundingBox())!;
-  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  await pressAndWait(page, "/library");
+  await page.clock.runFor(400);
   await page.waitForFunction(() => window.sliding);
   // Mid-slide the named bar can't be hit: the press falls through it.
   expect(
@@ -474,6 +479,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, {
 declare global {
   interface Window {
     screensDrawn?: number;
+    screenCounter?: MutationObserver;
     wheeled?: boolean;
     sliding?: boolean;
   }
