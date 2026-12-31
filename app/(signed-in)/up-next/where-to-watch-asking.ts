@@ -188,7 +188,7 @@ export function createAsking({
 
     forReader(next) {
       if (next === reader) return;
-      /* Silent: it is called as Tonight renders, before anything has read an answer. */
+      /* Silent: it is called as Tonight renders, ahead of its places. */
       if (reader !== null) {
         for (const giveUp of out.values()) giveUp();
         out.clear();
