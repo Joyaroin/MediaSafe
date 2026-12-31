@@ -116,7 +116,7 @@ test("the feed serves ICS without a session, and a new link kills the old one", 
   expect((await app.get(first, { maxRedirects: 0 })).status()).toBe(404);
   expect((await app.get(second, { maxRedirects: 0 })).status()).toBe(200);
 
-  // And the link survives a reload: Settings reads the token back off the session.
+  // And the link survives a reload.
   await page.reload();
   expect(mark(await feedPath(page))).toBe(mark(second));
 

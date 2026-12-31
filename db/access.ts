@@ -5222,6 +5222,34 @@ export async function lastWatchedOwner(
 }
 
 /**
+ * ── Both links, for Settings — issue #825 ────────────────────────────────────────────
+ *
+ * The session holds neither token (`returned: false`, `lib/auth.ts`), so this reads them off
+ * the account's own row, with whether sharing is on: one row, so the switch and its link
+ * are from the same moment. `null` is no such account; a failed query throws.
+ */
+export async function readAccountLinks(
+  userId: UserId,
+  executor: Executor = getDb(),
+): Promise<{
+  readonly calendarFeedToken: string | null;
+  readonly lastWatchedToken: string | null;
+  readonly sharesLastWatched: boolean;
+} | null> {
+  const [row] = await executor
+    .select({
+      calendarFeedToken: user.calendarFeedToken,
+      lastWatchedToken: user.lastWatchedToken,
+      sharesLastWatched: user.sharesLastWatched,
+    })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+
+  return row ?? null;
+}
+
+/**
  * The name of the title this reader last watched, or `null` when they have no dated watch.
  *
  * - The greatest `watched_at`; equal watched times go to the later `created_at`, then to

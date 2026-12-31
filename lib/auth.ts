@@ -196,11 +196,14 @@ export const authOptions = {
        * own token would be choosing a guessable one.
        * `unique` so the feed's lookup by token is an index read and two accounts can never
        * answer to one URL.
+       * `returned: false` because only Settings and the feed's route read it: the session
+       * doesn't hold it, and Settings reads it through `db/access.ts`.
        */
       calendarFeedToken: {
         type: "string",
         required: false,
         input: false,
+        returned: false,
         unique: true,
       },
 
@@ -215,12 +218,13 @@ export const authOptions = {
        * what lets switching it back on bring the same link back; "New link" replaces it.
        * `input: false` and `unique` for `calendarFeedToken`'s reasons: the server mints it
        * (`switchOnLastWatchedSharing`, `renewLastWatchedToken` in `db/access.ts`), and the
-       * lookup by token is one index read.
+       * lookup by token is one index read. `returned: false` for `calendarFeedToken`'s reason.
        */
       lastWatchedToken: {
         type: "string",
         required: false,
         input: false,
+        returned: false,
         unique: true,
       },
 

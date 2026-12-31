@@ -74,7 +74,7 @@ test("off by default; on, off, on again and a new link each do what the row says
   await expect(toggle(page)).toHaveAttribute("aria-checked", "false");
   expect((await ask(first)).status()).toBe(404);
 
-  // The off survives a reload: Settings reads it back off the session.
+  // The off survives a reload.
   await page.reload();
   await expect(toggle(page)).toHaveAttribute("aria-checked", "false");
 
