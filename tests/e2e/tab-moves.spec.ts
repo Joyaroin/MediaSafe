@@ -384,8 +384,10 @@ test("pressing an arriving Tonight again keeps Library's scroll until Tonight is
     if (pageRequest(request) && !headers["next-router-prefetch"] &&
         new URL(request.url()).pathname === "/up-next") calls += 1;
   });
-  await page.goto("/library", { waitUntil: "domcontentloaded" });
-  await atRest(page, "/library");
+  await page.goto("/library?view=show&section=watching", { waitUntil: "domcontentloaded" });
+  const watching = page.getByRole("heading", { name: "Watching", level: 1, exact: true });
+  await expect(watching).toBeVisible();
+  await selected(page, "/library");
   await read.reached();
   await page.evaluate(() => window.scrollTo(0, 260));
   const scroll = () => page.evaluate(() => window.scrollY);
@@ -396,12 +398,12 @@ test("pressing an arriving Tonight again keeps Library's scroll until Tonight is
 
   await tab(page, "/up-next").click();
   await selected(page, "/up-next");
-  await expect(heading(page, "/library")).toBeVisible();
+  await expect(watching).toBeVisible();
   await expect.poll(() => calls).toBeGreaterThan(0);
   const asked = calls;
   await tab(page, "/up-next").click();
   expect(await scroll()).toBe(260);
-  await expect(heading(page, "/library")).toBeVisible();
+  await expect(watching).toBeVisible();
   expect(calls).toBe(asked);
 
   await read.release();
@@ -519,9 +521,7 @@ test("Undo, Stop watching, adding a title and making a list are on the next tab"
     const picker = page.getByRole("dialog");
     await picker.getByRole("textbox", { name: "List name" }).fill("For the weekend");
     await picker.getByRole("button", { name: "New list", exact: true }).click();
-    await expect(picker.getByRole("button", { name: /Take off For the weekend|Remove from For the weekend/ }).or(
-      picker.getByText("For the weekend", { exact: true }),
-    )).toBeVisible();
+    await expect(picker.getByRole("button", { name: "For the weekend, added" })).toBeVisible();
     await page.keyboard.press("Escape");
     await tab(page, "/library").click();
     await atRest(page, "/library");
