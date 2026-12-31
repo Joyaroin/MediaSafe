@@ -487,15 +487,8 @@ test("Start again, on You", async ({ page }) => {
   await pressSignedOut(page, userId, () => again.click());
 });
 
-/*
- * Signs out from Settings. The request is answered here: Better Auth takes it from its own
- * configured origin alone, which is not this run's port. The cookie goes, as it would.
- */
+/* Signs out from Settings. */
 async function signOut(page: Page) {
-  await page.route("**/api/auth/sign-out", async (route) => {
-    await page.context().clearCookies();
-    await route.fulfill({ contentType: "application/json", body: '{"success":true}' });
-  });
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expectSignIn(page);
 }

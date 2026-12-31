@@ -17,7 +17,7 @@ import { toStorageState } from "./support/storage-state";
  * watch, and the shared account must stay empty. `seedWatchingShow` writes one.
  *
  * The link is fetched by **path** against this suite's own server, never by the URL's
- * origin: Settings writes the URL against `BETTER_AUTH_URL`, which is not this server.
+ * origin.
  */
 
 let showName: string;
