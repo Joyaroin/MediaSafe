@@ -21,6 +21,7 @@ import {
   duration,
   freezeTransition,
   recordTransitions,
+  releaseTransition,
   runningTransition,
   settled,
   transitions,
@@ -856,6 +857,55 @@ test.describe("the arriving page fades in under the poster, not over it", () => 
     const box = (await titlePoster(page, watchedFilm).boundingBox())!;
     expect(await offMagenta(page, box)).toBeLessThanOrEqual(3);
   });
+
+  /* Issue #813: the flight asks which change is running, of the browser or of React. */
+  for (const { browser, hasApi, end } of [
+    {
+      browser: "",
+      hasApi: true,
+      end: releaseTransition,
+    },
+    {
+      browser: ", in a browser with no `activeViewTransition`, where the fade is skipped",
+      hasApi: false,
+      end: (page: Page) =>
+        page.evaluate(() =>
+          (
+            document as { __reactViewTransition?: ViewTransition }
+          ).__reactViewTransition!.skipTransition(),
+        ),
+    },
+  ]) {
+    test(`from \`lg:\`, a landed copy waits for the screen's fade to be over${browser}`, async ({
+      page,
+    }) => {
+      if (!hasApi) {
+        await page.addInitScript(() => {
+          delete (Document.prototype as { activeViewTransition?: unknown }).activeViewTransition;
+        });
+      }
+      await page.setViewportSize(DESKTOP.viewport);
+      const titles = await openOnLoadingScreen(page, watchedFilm);
+      expect(await page.evaluate(() => "activeViewTransition" in document)).toBe(hasApi);
+      /* Not `stopThePageFadingIn`: a copy taken away early takes the fade with it, and that
+         would fail there, before the copy was looked at. This one finishes the flight. */
+      await freezeTransition(page, { atMs: 150, arriving: watchedFilm.titleName });
+      await titles.answer();
+      await waitForFrozen(page);
+      await nextFrames(page);
+      await nextFrames(page);
+      expect(await flying(page).count(), "the copy went before the screen's fade was over").toBe(1);
+      /* The setup: the flight is over, and only the screen's fade is left. */
+      expect(await page.evaluate(() => window.__grow!.at(-1)!.playState)).toBe("finished");
+      expect(await runningTransition(page)).toContain(
+        `nav-rise:${await duration(page, "--dur-quick")}`,
+      );
+
+      await end(page);
+      await expect(flying(page)).toHaveCount(0, PATIENCE);
+      await nothingLeft(page);
+    });
+  }
 });
 
 test.describe("on a phone, one movement: the copy's, to one place", () => {

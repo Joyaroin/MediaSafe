@@ -25,6 +25,12 @@
   signed-in session with it. Skip the test, saying why, where `webkit.executablePath()` isn't
   there. The last test of `tests/e2e/dark-colours.spec.ts` is one to copy:
   `npx playwright test tests/e2e/dark-colours.spec.ts -g WebKit`.
+- **The crash in WebKit** (#813). `tests/e2e/webkit-crash.spec.ts` opens a title, on a phone, in
+  12 fresh WebKit browsers from each of three screens, and presses a tab or back once it is
+  drawn: the first press of a browser often passes. Run it after a change to the flight or to
+  how a screen change is seen or ended. `document.getAnimations()` is what crashed, so lint
+  refuses it in `app/`; `runningScreenChange` (`app/screen-change.ts`) says whether a screen is
+  changing.
 - **Screen changes in a browser.** `tests/e2e/support/view-transition.ts` stops a view
   transition's own clock at a chosen millisecond, so a slide or a fade is looked at without
   racing it. Screens slide below `lg:` alone, so a test of a slide sets a phone's viewport;
