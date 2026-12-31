@@ -76,3 +76,39 @@ export function useKeptFocus<T extends HTMLElement>(
 
   return [root, handlers] as const;
 }
+
+/**
+ * The same for a part that goes altogether, with nothing mounting in its place (#778): when
+ * it is `gone`, keyboard focus that was in it is handed to what `next` finds. The component
+ * that calls this stays, so a page left for another moves nothing.
+ */
+export function useFocusHandedOn(gone: boolean, next: () => HTMLElement | null) {
+  /** The keyboard was last in here. */
+  const held = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!gone || !held.current) return;
+    held.current = false;
+    /* The reader is somewhere else by now. */
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    next()?.focus({ preventScroll: true });
+  });
+
+  return useMemo(
+    () => ({
+      onFocus(event: FocusEvent) {
+        held.current = event.target.matches(":focus-visible");
+      },
+      onBlur() {
+        held.current = false;
+      },
+      onKeyDown() {
+        held.current = true;
+      },
+      onPointerDown() {
+        held.current = false;
+      },
+    }),
+    [],
+  );
+}

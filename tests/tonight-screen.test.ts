@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { TitleWriteOutcome } from "@/app/(signed-in)/library/watch-action";
 import { createWatchMarks, inTurn, type WatchMarks, type WatchWriter } from "@/app/(signed-in)/library/watch-marks";
 import {
+  endHolds,
   filmSubject,
   heldMarks,
   showsOf,
@@ -180,8 +181,10 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 function page(server: ReturnType<typeof library>) {
   const { marks, sent } = harness(server);
   let data = server.read();
-  let screen = tonightScreen(data, marks, null);
-  const draw = () => (screen = tonightScreen(data, marks, screen));
+  /* Been a while, open unless a test folds it, so that every row is drawn. */
+  let open = true;
+  let screen = tonightScreen(data, marks, null, open);
+  const draw = () => (screen = tonightScreen(data, marks, screen, open));
   const entry = (id: string) => showsOf(data).get(id);
 
   return {
@@ -194,6 +197,19 @@ function page(server: ReturnType<typeof library>) {
       return data;
     },
     draw,
+    get open() {
+      return open;
+    },
+    /** The heading of *Been a while*: closing it ends its rows' holds, then folds them. */
+    fold() {
+      endHolds(data, marks, screen.beenAWhile);
+      open = false;
+      draw();
+    },
+    unfold() {
+      open = true;
+      draw();
+    },
     /** The tick of a card or row. */
     async mark(id: string) {
       const show = entry(id);
@@ -318,7 +334,7 @@ describe("what is where", () => {
     app.endHold("done");
 
     expect(app.screen.pick?.libraryEntryId).toBe("done");
-    expect(heldMarks(app.data, app.marks, app.screen)).toBe(1);
+    expect(heldMarks(app.data, app.marks, app.screen, true)).toBe(1);
   });
 
   it("is not frozen by a mark on a film on the shelf, which has no tick to end it", async () => {
@@ -330,7 +346,7 @@ describe("what is where", () => {
     app.draw();
     expect(markingOn(app.marks, app.data)).toEqual(["film"]);
 
-    expect(heldMarks(app.data, app.marks, app.screen)).toBe(0);
+    expect(heldMarks(app.data, app.marks, app.screen, true)).toBe(0);
     await app.mark("done");
     app.endHold("done");
     expect(app.screen.pick?.libraryEntryId).toBe("film");
@@ -340,10 +356,10 @@ describe("what is where", () => {
     const app = page(library(SHAPE));
     await app.mark("done");
 
-    const mounted = tonightScreen(app.data, app.marks, null);
+    const mounted = tonightScreen(app.data, app.marks, null, false);
 
     expect(mounted.pick?.libraryEntryId).toBe("done");
-    expect(heldMarks(app.data, app.marks, mounted)).toBe(1);
+    expect(heldMarks(app.data, app.marks, mounted, false)).toBe(1);
   });
 });
 
@@ -416,7 +432,7 @@ describe("a film marked from the card", () => {
 
       expect(app.screen.pick?.libraryEntryId).toBe("film");
       expect(app.screen.startSomethingNew).toEqual(["other"]);
-      expect(heldMarks(app.data, app.marks, app.screen)).toBe(0);
+      expect(heldMarks(app.data, app.marks, app.screen, true)).toBe(0);
     });
   }
 
@@ -424,10 +440,10 @@ describe("a film marked from the card", () => {
     const app = page(library(TWO));
     await app.mark("film");
 
-    const mounted = tonightScreen(app.data, app.marks, null);
+    const mounted = tonightScreen(app.data, app.marks, null, true);
 
     expect(mounted.pick?.libraryEntryId).toBe("film");
-    expect(heldMarks(app.data, app.marks, mounted)).toBe(1);
+    expect(heldMarks(app.data, app.marks, mounted, true)).toBe(1);
   });
 });
 
@@ -475,6 +491,112 @@ describe("two holds that overlap", () => {
   }
 });
 
+/* A row of a closed *Been a while* isn't drawn, so nothing would end its hold (#778). */
+describe("a closed Been a while", () => {
+  /** `old` has one episode left, so a mark finishes it. */
+  const LAST: [string, number, number, number][] = [
+    ["done", 4, 1, 40],
+    ["mid", 4, 1, 30],
+    ["last", 2, 1, 20],
+    ["old", 2, 1, 10],
+  ];
+  const watchedEpisodes = (app: Page, id: string) =>
+    showsOf(app.data)
+      .get(id)!
+      .queue.episodes.filter(({ episodeId }) => app.marks.read({ libraryEntryId: id, episodeId })?.watched)
+      .map(({ episodeId }) => episodeId);
+
+  it("never counts a folded row as held, whatever the store says", async () => {
+    const app = page(library(SHAPE));
+    await app.mark("old");
+
+    expect(markingOn(app.marks, app.data)).toEqual(["old"]);
+    expect(heldMarks(app.data, app.marks, app.screen, true)).toBe(1);
+    expect(heldMarks(app.data, app.marks, app.screen, false)).toBe(0);
+  });
+
+  it("ends the holds of the rows it folds, and loses no mark", async () => {
+    const app = page(library(SHAPE));
+    await app.mark("old");
+    expect(markingOn(app.marks, app.data)).toEqual(["old"]);
+
+    app.fold();
+
+    expect(markingOn(app.marks, app.data)).toEqual([]);
+    expect(watchedEpisodes(app, "old")).toEqual(["old-e2"]);
+    expect(app.sent).toHaveLength(1);
+    await app.answer(0);
+    app.land();
+    expect(app.screen.pick?.libraryEntryId).toBe("old");
+  });
+
+  it("leaves a hold on the card alone", async () => {
+    const app = page(library(SHAPE));
+    await app.mark("done");
+
+    app.fold();
+
+    expect(markingOn(app.marks, app.data)).toEqual(["done"]);
+    expect(app.screen.pick?.libraryEntryId).toBe("done");
+  });
+
+  it("moves at once when only a folded row was holding", async () => {
+    const app = page(library(SHAPE));
+    await app.mark("done");
+    await app.mark("old");
+    app.endHold("done");
+    expect(app.screen.pick?.libraryEntryId).toBe("done");
+
+    app.fold();
+
+    expect(app.screen.pick?.libraryEntryId).toBe("mid");
+  });
+
+  it("puts a show back when its save is lost, and freezes nothing on a retry", async () => {
+    const app = page(library(LAST));
+    await app.mark("old");
+    app.fold();
+    expect(app.screen.beenAWhile).toEqual([]);
+
+    await app.answer(0, false);
+
+    expect(app.screen.beenAWhile).toEqual(["old"]);
+    expect(watchedEpisodes(app, "old")).toEqual([]);
+
+    /* The alert's *Try again*: the same mark, with the row still folded. */
+    await app.mark("old");
+    expect(markingOn(app.marks, app.data)).toEqual(["old"]);
+    expect(heldMarks(app.data, app.marks, app.screen, false)).toBe(0);
+    await app.mark("done");
+    app.endHold("done");
+    expect(places(app.screen).pick).toBe("done");
+    endHolds(app.data, app.marks, ["old"]);
+    app.draw();
+    expect(app.screen.beenAWhile).toEqual([]);
+  });
+
+  it("is rid of its last row once that row is finished and folded", async () => {
+    const app = page(library(LAST));
+    await app.mark("old");
+    expect(app.screen.beenAWhile).toEqual(["old"]);
+
+    app.fold();
+
+    expect(app.screen.beenAWhile).toEqual([]);
+  });
+
+  it("keeps an unmarked row as it was when it is folded and unfolded", async () => {
+    const app = page(library(SHAPE));
+    const before = places(app.screen);
+
+    app.fold();
+    app.unfold();
+
+    expect(places(app.screen)).toEqual(before);
+    expect(app.sent).toEqual([]);
+  });
+});
+
 // ── Pressed at random ────────────────────────────────────────────────────────────────
 
 const SEEDS = 300;
@@ -505,12 +627,17 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
   const note = (step: string) => log.push(step);
   const why = () => `seed ${seed}: ${log.join(", ")}`;
 
-  /** The card and the rows, which have ticks. */
+  /** The card and the rows, which have ticks. A closed *Been a while* draws none. */
   const ticked = (screen: TonightAnswer) =>
-    [screen.pick?.libraryEntryId, ...screen.keepWatching, ...screen.beenAWhile].filter(
+    [screen.pick?.libraryEntryId, ...screen.keepWatching, ...(app.open ? screen.beenAWhile : [])].filter(
       (id): id is string => id !== undefined,
     );
-  const drawn = (screen: TonightAnswer) => [...ticked(screen), ...screen.startSomethingNew];
+  const drawn = (screen: TonightAnswer) => [
+    screen.pick?.libraryEntryId,
+    ...screen.keepWatching,
+    ...screen.beenAWhile,
+    ...screen.startSomethingNew,
+  ].filter((id) => id !== undefined);
   const holding = () => markingOn(app.marks, app.data);
   /** A title whose tick is there to press: drawn, not held, not spent, not saving. */
   const pressable = (current: Page) =>
@@ -552,19 +679,27 @@ async function run(seed: number, seen: Set<string>): Promise<void> {
       note(`${landed ? "answer" : "lose"} ${app.sent[at].id}`);
       if (!landed && held.length > 1) seen.add("lost under two holds");
       await app.answer(at, landed);
+    } else if (kind === 4) {
+      note(app.open ? "fold" : "unfold");
+      if (app.open && held.some((id) => app.screen.beenAWhile.includes(id))) seen.add("folded a hold");
+      if (app.open) app.fold();
+      else app.unfold();
     } else if (holding().length === 0 && app.sent.length === 0) {
       note("land");
       app.land();
     }
 
-    /* While a hold is on, everything stays where it was. */
-    if (holding().length > 0) expect(places(app.screen), why()).toEqual(places(before));
+    /* While a hold is on, everything stays where it was. A lost save can put back an older
+       mark still in its hold while nothing was held: that one starts here. */
+    if (holding().length > 0 && (held.length > 0 || kind === 0)) {
+      expect(places(app.screen), why()).toEqual(places(before));
+    }
     /* Nothing is held that nothing draws, or the screen would never move again. */
-    expect(heldMarks(app.data, app.marks, app.screen), why()).toBe(holding().length);
+    expect(heldMarks(app.data, app.marks, app.screen, app.open), why()).toBe(holding().length);
     expect(new Set(drawn(app.screen)).size, why()).toBe(drawn(app.screen).length);
   };
 
-  for (let at = 0; at < STEPS; at += 1) await step(draw(5));
+  for (let at = 0; at < STEPS; at += 1) await step(draw(6));
 
   while (holding().length > 0 || app.sent.length > 0) {
     await step(app.sent.length > 0 ? 3 : 2);
@@ -584,7 +719,7 @@ describe("Tonight pressed at random", () => {
     for (const seed of seeds) await run(seed, seen);
 
     if (only === undefined) {
-      expect([...seen].sort()).toEqual(["lost under two holds", "overlap"]);
+      expect([...seen].sort()).toEqual(["folded a hold", "lost under two holds", "overlap"]);
     }
   }, 120_000); // A limit that only stops a hang.
 });

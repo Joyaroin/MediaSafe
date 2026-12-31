@@ -9,6 +9,7 @@ import {
   UP_NEXT_START,
   forgetUpNext,
   railOffset,
+  withBeenAWhile,
   rememberSearch,
   rememberUpNext,
   searchPlace,
@@ -46,6 +47,7 @@ const SEVERANCE: StandInResult = { id: 95396, name: "Severance" };
 
 const WHERE_UP_NEXT_WAS: UpNextPlace = {
   rails: { Ongoing: 482, "Coming back": 0, "Old friends": 1140 },
+  beenAWhileOpen: true,
 };
 
 const WHERE_SEARCH_WAS: SearchPlace<StandInResult> = {
@@ -101,9 +103,9 @@ describe("what is remembered round-trips", () => {
   it("remembers the last place rather than the first", () => {
     const memory = rememberUpNext(
       rememberUpNext(NOTHING_REMEMBERED, WHERE_UP_NEXT_WAS),
-      { rails: { Ongoing: 12 } },
+      { rails: { Ongoing: 12 }, beenAWhileOpen: false },
     );
-    expect(upNextPlace(memory)).toEqual({ rails: { Ongoing: 12 } });
+    expect(upNextPlace(memory)).toEqual({ rails: { Ongoing: 12 }, beenAWhileOpen: false });
   });
 });
 
@@ -179,6 +181,28 @@ describe("one rail changed at a time", () => {
   });
 });
 
+describe("Been a while, open or closed — issue #778", () => {
+  it("is closed for a reader who has not opened it", () => {
+    expect(upNextPlace(NOTHING_REMEMBERED).beenAWhileOpen).toBe(false);
+  });
+
+  it("comes back as it was left, open or closed, with the rails where they were", () => {
+    const opened = withBeenAWhile(UP_NEXT_START, true);
+    expect(upNextPlace(rememberUpNext(NOTHING_REMEMBERED, opened)).beenAWhileOpen).toBe(true);
+    expect(withBeenAWhile(WHERE_UP_NEXT_WAS, false)).toEqual({
+      ...WHERE_UP_NEXT_WAS,
+      beenAWhileOpen: false,
+    });
+    expect(withRailOffset(opened, "Ongoing", 9).beenAWhileOpen).toBe(true);
+    expect(WHERE_UP_NEXT_WAS.beenAWhileOpen).toBe(true);
+  });
+
+  it("is closed by a re-press of the tab", () => {
+    const memory = rememberUpNext(NOTHING_REMEMBERED, withBeenAWhile(UP_NEXT_START, true));
+    expect(upNextPlace(forgetUpNext(memory)).beenAWhileOpen).toBe(false);
+  });
+});
+
 describe("nothing here is changed in place", () => {
   /**
    * State in, state out. The memory is handed around between several rails and a
@@ -196,6 +220,7 @@ describe("nothing here is changed in place", () => {
     withRailOffset(WHERE_UP_NEXT_WAS, "Ongoing", 900);
     expect(WHERE_UP_NEXT_WAS).toEqual({
       rails: { Ongoing: 482, "Coming back": 0, "Old friends": 1140 },
+      beenAWhileOpen: true,
     });
   });
 });
