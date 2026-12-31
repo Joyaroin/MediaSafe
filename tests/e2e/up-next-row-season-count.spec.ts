@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
 import { createPool, requireDatabaseUrl } from "@/db/driver";
@@ -65,7 +65,7 @@ async function lengthsOf(
       await db
         .update(schema.episode)
         .set({ runtimeMins: minutes(one.seasonNo, one.episodeNo) })
-        .where(and(eq(schema.episode.id, one.id)));
+        .where(eq(schema.episode.id, one.id));
     }
   } finally {
     await pool.end();
