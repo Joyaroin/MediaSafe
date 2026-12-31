@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
@@ -197,14 +197,24 @@ test("with every answer held back a mark lands, no more than four are open, and 
   expect(route.asked).toEqual(titles.slice(0, 4).map((title) => title.key));
   await expect(pickWords(page)).toHaveCount(0);
 
-  /* A mark on the card: saved, held and ended. */
-  const saved = page.waitForResponse(isSave);
+  /* A mark on the card. Its save is kept back while the hold runs, so that the hold's own
+     time is all that can end it: a server render would take the tick off too. */
+  let save: Route | undefined;
+  await page.route("**/up-next", (held) => {
+    if (held.request().headers()["next-action"] === undefined) return held.fallback();
+    save = held;
+  });
   await card(page).getByRole("button", { name: /^Mark / }).click();
   await expect(card(page).locator("[data-held-tick]")).toHaveCount(1);
-  expect((await saved).ok()).toBe(true);
+  await expect.poll(() => save !== undefined).toBe(true);
   await page.clock.runFor(2_000);
   await expect(card(page).locator("[data-held-tick]")).toHaveCount(0);
+  await expect(card(page)).toContainText("S1 E5");
   await expect(card(page)).toContainText("4 of 10");
+  await page.unroute("**/up-next");
+  const saved = page.waitForResponse(isSave);
+  await save!.continue();
+  expect((await saved).ok()).toBe(true);
 
   /* A mark on the last row, which has not been asked about: it becomes the pick. */
   const again = page.waitForResponse(isSave);
