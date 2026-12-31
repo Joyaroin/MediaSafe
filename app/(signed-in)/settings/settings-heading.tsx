@@ -4,8 +4,7 @@
  * their own files: `page.tsx` and `loading.tsx` (issue #181) both render it now, and
  * written out twice, the two would drift.
  *
- * There is no `error.tsx` on this route — nothing here reads a database row beyond the
- * session Better Auth already resolved, so a failure lands on the root boundary, which is
+ * There is no `error.tsx` on this route, so a failure lands on the root boundary, which is
  * a decision this ticket does not revisit.
  */
 export function SettingsHeading() {
