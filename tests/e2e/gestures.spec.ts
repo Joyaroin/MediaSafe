@@ -762,7 +762,7 @@ test.describe("paint to mark", () => {
     await page.goto(`/titles/${show.libraryEntryId}`);
     await chooseSeason(page, 2);
     await episodes(page).getByRole("button", { name: /^Mark Season 2, Episode 1 / }).click();
-    await expect(bar(page)).toContainText("S1 E1");
+    await expect(bar(page)).toContainText("S2 E1");
     await expect(earlierOffer(page)).toHaveCount(0);
 
     await chooseSeason(page, 1);
