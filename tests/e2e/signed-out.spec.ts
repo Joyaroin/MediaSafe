@@ -121,6 +121,14 @@ async function holdSignIn(page: Page, { drawn = true } = {}) {
 const readsDrawn = (page: Page) =>
   expect(page.locator("main").getByText("This did not load")).toHaveCount(2);
 
+/** The synopsis's own *Try again*: the cast has one too. */
+const synopsisAgain = (page: Page) =>
+  page
+    .getByRole("main")
+    .getByRole("heading", { name: "Synopsis", exact: true })
+    .locator("xpath=..")
+    .getByRole("button", { name: "Try again" });
+
 async function onTitle(page: Page, { abandoned = false } = {}) {
   const userId = await signIn(page);
   const show = await seedShowWithSeason(userId, { episodes: 2, watched: [1], abandoned });
@@ -178,7 +186,7 @@ test("a removal that lands leaves no note", async ({ page }) => {
 test("a title's details, read again, are a read", async ({ page }) => {
   const { userId } = await onTitle(page);
   // The fixture show's TMDB id is made up, so its details have failed to load already.
-  const again = page.getByRole("button", { name: "Try again" }).first();
+  const again = synopsisAgain(page);
   await expect(again).toBeVisible();
   await pressSignedOut(page, userId, () => again.click(), { lost: false });
 });
@@ -593,7 +601,7 @@ test("two writes lost at once say it once", async ({ page }) => {
 
 test("a read and a write lost at once: the write is still said", async ({ page }) => {
   const { userId } = await onTitle(page);
-  const again = page.getByRole("button", { name: "Try again" }).first();
+  const again = synopsisAgain(page);
   await expect(again).toBeVisible();
   const actions = await holdActions(page);
   await watchPage(page, FAILURES);
@@ -846,7 +854,7 @@ test("two quick presses with no cookie end on one sign-in page", async ({ page }
 
 test("a read, then a write, with no cookie: the write is still said", async ({ page }) => {
   await onTitle(page);
-  const again = page.getByRole("button", { name: "Try again" }).first();
+  const again = synopsisAgain(page);
   await expect(again).toBeVisible();
   const actions = await holdActions(page);
   const signInPage = await holdSignIn(page);
@@ -961,7 +969,7 @@ async function readWithNoCookie(page: Page) {
   await watchPage(page, FAILURES);
   const sent = countActions(page);
   await page.context().clearCookies();
-  await page.locator("main").getByRole("button", { name: "Try again" }).first().click();
+  await synopsisAgain(page).click();
   const read = await actions.next();
   const button = page.getByRole("button", { name: /^Mark .* watched$/ }).first();
   const mark = await pointOn(button);
@@ -1076,7 +1084,7 @@ test("a toast already up can still be read while sign-in loads", async ({ page }
     })()`,
   );
   await page.context().clearCookies();
-  await page.locator("main").getByRole("button", { name: "Try again" }).first().click();
+  await synopsisAgain(page).click();
   await signInPage.asked();
   await page.mouse.click(...retry);
   await settle(page);
@@ -1274,7 +1282,7 @@ test("a load that fails takes the page with it, and the one after takes presses"
   const cookies = await page.context().cookies();
   await page.route("**/sign-in", (route) => route.abort("internetdisconnected"));
   await page.context().clearCookies();
-  await page.getByRole("button", { name: "Try again" }).first().click();
+  await synopsisAgain(page).click();
   // The browser's own error page.
   await expect
     .poll(() => page.evaluate(() => location.protocol).catch(() => ""))
@@ -1294,7 +1302,7 @@ test("sign-in drawn inside the same document takes presses", async ({ page }) =>
   await watchPage(page, FAILURES);
   await page.evaluate(() => Object.assign(window, { sameDocument: true }));
   await endSessions(userId);
-  await page.getByRole("button", { name: "Try again" }).first().click();
+  await synopsisAgain(page).click();
   await expectQuietSignIn(page, { lost: false });
   expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
   await expect.poll(() => page.evaluate(PRESSABLE)).toBe(true);
