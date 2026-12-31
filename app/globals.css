@@ -351,7 +351,7 @@
      the handoff's (§5.3). Spec #638 set Display down to Numeral at
      0.8 of Charcoal's sizes. Numeral lands almost level with Row,
      which is meant. */
-  --text-display: 4rem; /* Tonight's featured title — 6.4rem from `xl:`, below */
+  --text-display: 4rem; /* 6.4rem from `xl:`, below */
   --text-bill-xl: 2.8rem; /* Title: a title's own page          */
   --text-screen: 2.4rem; /* Screen: the destinations' titles    */
   --text-figure: 1.7rem; /* Figure: You's name and counts       */

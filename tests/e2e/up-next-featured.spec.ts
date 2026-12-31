@@ -86,17 +86,18 @@ test("when the featured show leaves, the next show is featured", async ({ page }
 });
 
 /**
- * The scrim is measured from the text — `tests/poster-tint.test.ts` composites it on that
- * assumption, and only a browser can check the layout keeps it: the text block's own top
- * padding is the scrim's fade, at each layout's measure. Since #766 the heading and the date
- * are above the card, over no picture. By the time these run the older show is featured,
- * which is all they need; at a phone width and at the `xl:` card.
+ * Below `lg:` the scrim is measured from the text — `tests/contrast.test.ts` composites it on
+ * that assumption, and only a browser can check the layout keeps it: the words' box's own top
+ * padding is the scrim's fade, and the gradient is its background. From `lg:` the shade is
+ * the card's and the box has neither (#768). Since #766 the heading and the date are above
+ * the card, over no picture. By the time these run the older show is featured, which is all
+ * they need.
  */
 for (const [layout, size] of [
   ["phone", { width: 390, height: 844 }],
   ["desktop", { width: 1440, height: 900 }],
 ] as const) {
-  test(`on a ${layout} the heading and date are above the card, and the scrim is measured from the text`, async ({
+  test(`on a ${layout} the heading and date are above the card, and the shade is that layout's`, async ({
     page,
   }) => {
     await page.setViewportSize(size);
@@ -109,13 +110,22 @@ for (const [layout, size] of [
       const date = document.querySelector("main h1 + p")!;
       return {
         fade: parseFloat(getComputedStyle(text).paddingTop),
+        scrim: getComputedStyle(text).backgroundImage,
+        shade: getComputedStyle(section.querySelector("[data-pick-shade]")!).display,
         date: date.textContent,
         dateBottom: date.getBoundingClientRect().bottom,
         cardTop: section.getBoundingClientRect().top,
       };
     });
 
-    expect(measured.fade).toBe(TONIGHT_SCRIM.ground[layout].fadeAbove);
+    if (layout === "phone") {
+      expect(measured.fade).toBe(TONIGHT_SCRIM.below.fadeAbove);
+      expect(measured.scrim).toContain("linear-gradient");
+      expect(measured.shade).toBe("none");
+    } else {
+      expect(measured.scrim).toBe("none");
+      expect(measured.shade).toBe("block");
+    }
     expect(measured.date).toMatch(/^[A-Z][a-z]+day \d{1,2} [A-Z][a-z]+$/);
     expect(measured.cardTop).toBeGreaterThan(measured.dateBottom);
   });

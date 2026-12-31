@@ -16,6 +16,8 @@ import {
   resolvedSrgb,
   wcagContrast,
 } from "./support/contrast";
+import { PICK_REACH } from "./support/pick-card";
+import { TONIGHT_SCRIM, tonightScrimAlpha, tonightShadeAlpha } from "@/app/poster-tint";
 
 import { WeekDays } from "@/app/(signed-in)/coming-up/week-days";
 import { timelineRows } from "@/app/(signed-in)/up-next/upcoming-grouping";
@@ -305,4 +307,94 @@ describe("the gap between the two standards is real, not asserted past", () => {
     expect(wcagContrast(shippedDarkDim, shippedDarkGround)).toBeGreaterThanOrEqual(4.5);
     expect(Math.abs(apcaLc(shippedDarkDim, shippedDarkGround))).toBeLessThan(APCA_CONTENT_TEXT_FLOOR);
   });
+});
+
+/**
+ * **The pick's card** (spec #722, section 3; #768): its words over the worst pictures there
+ * are, pure white and pure black, under its own shade. The card is `.dark-colours` in both
+ * themes, so its colours are read from that class, and from its rule under more contrast.
+ * The shade is composited as a browser does it, in gamma-encoded sRGB.
+ */
+describe("the pick's card keeps its floors over any picture", () => {
+  const css = readFileSync(join(__dirname, "../app/globals.css"), "utf8").replace(
+    /\/\*[\s\S]*?\*\//g,
+    "",
+  );
+  const mapped = (block: RegExp): Record<string, string> =>
+    Object.fromEntries(
+      [...css.match(block)![1]!.matchAll(/--color-([\w-]+):\s*var\(--([\w-]+)\);/g)].map(
+        ([, name, token]) => [name!, token!],
+      ),
+    );
+  const usual = mapped(/\n\.dark-colours\s*\{([^}]*)\}/);
+  const more = {
+    ...usual,
+    ...mapped(/@media \(prefers-contrast: more\)[\s\S]*?\.dark-colours\s*\{([^}]*)\}/),
+  };
+  const PICTURES: Record<string, [number, number, number]> = { white: [1, 1, 1], black: [0, 0, 0] };
+
+  const cases = Object.entries({ usual, "more contrast": more }).flatMap(([contrast, card]) =>
+    Object.entries(PICTURES).flatMap(([picture, rgb]) =>
+      ([1, 2] as const).map((lines) => ({ contrast, card, picture, rgb, lines })),
+    ),
+  );
+
+  const under = (
+    card: Record<string, string>,
+    alpha: number,
+    picture: [number, number, number],
+  ): [number, number, number] => {
+    const ground = resolvedSrgb(card.ground!);
+    return ground.map((c, i) => alpha * c + (1 - alpha) * picture[i]!) as [number, number, number];
+  };
+
+  it("has its colours from the class, and more contrast changes one", () => {
+    expect([usual.ground, usual.text, usual.dim]).toEqual(["dark-ground", "dark-text", "dark-dim"]);
+    expect(more.dim).toBe("dark-text");
+  });
+
+  it.each(cases)(
+    "below lg:, $contrast, over $picture, a $lines-line name",
+    ({ card, rgb, lines }) => {
+      /* Px from the label's top: the scrim is measured from the words. 2.75rem is the
+         name's largest here, and the finish line's box is the episode line's. */
+      const name = 20 + 6;
+      const episode = name + 44 * lines + 8;
+      for (const [line, at, colour, floor] of [
+        ["the label", 0, "text", 4.5],
+        ["the name", name, "text", 3],
+        ["the episode line", episode, "text", 4.5],
+        ["the length and the count", episode + 24 + 8, "dim", 4.5],
+      ] as const) {
+        const behind = under(card, tonightScrimAlpha(at), rgb);
+        expect(wcagContrast(resolvedSrgb(card[colour]!), behind), line).toBeGreaterThanOrEqual(floor);
+      }
+    },
+  );
+
+  it.each(cases)(
+    "from lg:, $contrast, over $picture, a $lines-line name, cards 560 to 1080 wide",
+    ({ card, rgb, lines }) => {
+      const worst: Record<string, number> = {};
+      for (let width = 560; width <= 1080; width += 10) {
+        for (const [line, reach, colour] of [
+          ["label", PICK_REACH.label, "text"],
+          ["name", PICK_REACH.name, "text"],
+          ["episode", PICK_REACH.episode, "text"],
+          ["facts", PICK_REACH.facts, "dim"],
+        ] as const) {
+          /* The words' right edge is the least shaded point of a line. */
+          const across =
+            line === "label" ? PICK_REACH.labelRight / width : TONIGHT_SCRIM.wide.words;
+          const behind = under(card, tonightShadeAlpha(across, reach[lines]), rgb);
+          const ratio = wcagContrast(resolvedSrgb(card[colour]!), behind);
+          worst[line] = Math.min(worst[line] ?? Infinity, ratio);
+        }
+      }
+      expect(worst.name).toBeGreaterThanOrEqual(3);
+      expect(worst.label).toBeGreaterThanOrEqual(4.5);
+      expect(worst.episode).toBeGreaterThanOrEqual(4.5);
+      expect(worst.facts).toBeGreaterThanOrEqual(4.5);
+    },
+  );
 });

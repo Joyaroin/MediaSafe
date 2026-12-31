@@ -21,7 +21,7 @@ import { IN_FLIGHT } from "./button-states";
  * ── Heights, and the text that goes with each ────────────────────────────────────────
  *
  * Three heights, and the label's size follows the height whatever the variant: `56px`
- * at Row size (`LARGE` — Tonight's featured action, sign in, first run), `48px` at
+ * at Row size (`LARGE` — sign in, first run), `48px` at
  * Control size (the default), `44px` at Body size (`COMPACT` — inside cards, toasts and
  * rows). `44px` is the floor: there is no smaller button, because every control is at
  * least a `44px` target. The old `36px` compact measure is gone for that reason.

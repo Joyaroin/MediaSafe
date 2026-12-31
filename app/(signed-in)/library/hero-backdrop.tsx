@@ -13,8 +13,17 @@ import { backdropSrc } from "@/app/poster";
  *
  * **Invisible until it has loaded**, so a picture that fails or never answers leaves the
  * band's colour and nothing else. It then fades in, or with reduced motion just appears.
+ *
+ * Tonight's pick card draws its picture with this too (#768). There it is the first thing on
+ * the screen, so it is asked for with `first`.
  */
-export function HeroBackdrop({ path }: { readonly path: string }) {
+export function HeroBackdrop({
+  path,
+  first = false,
+}: {
+  readonly path: string;
+  readonly first?: boolean;
+}) {
   const [loaded, setLoaded] = useState(false);
   /* The server's markup can have loaded before React was listening. */
   const look = useCallback((image: HTMLImageElement | null) => {
@@ -29,6 +38,7 @@ export function HeroBackdrop({ path }: { readonly path: string }) {
         ref={look}
         alt=""
         decoding="async"
+        fetchPriority={first ? "high" : undefined}
         onLoad={() => setLoaded(true)}
         className={`h-full w-full object-cover transition-opacity duration-[var(--dur-base)] motion-reduce:transition-none ${
           loaded ? "opacity-100" : "opacity-0"
