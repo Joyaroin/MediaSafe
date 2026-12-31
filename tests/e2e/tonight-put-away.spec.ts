@@ -233,6 +233,22 @@ for (const by of ["the tabs", "the next pick's title"] as const) {
   });
 }
 
+test("with everything put away, Show any length hands the keyboard to Bring back", async ({
+  page,
+  context,
+}) => {
+  const userId = await signIn(context);
+  await show(userId, "Lighthouse", 1, 90);
+  await open(page);
+  await notTonight(page).press("Enter");
+  await choice(page, "Half an hour").press("Enter");
+  const showAny = page.getByRole("button", { name: "Show any length", exact: true });
+  await showAny.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "That's everything for tonight" })).toBeVisible();
+  await expect(bringBack(page)).toBeFocused();
+});
+
 for (const refusal of ["rejects", "silently drops"] as const) {
   test(`when the browser ${refusal} the cookie, Not tonight works until reload`, async ({ page, context }) => {
     const userId = await signIn(context);

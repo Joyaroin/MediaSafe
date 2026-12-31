@@ -109,6 +109,11 @@ export function TonightSurface({
     });
   }
 
+  function showAnyLength() {
+    focusAfter.current = { screen, target: "pick" };
+    chooseTime("any");
+  }
+
   function toggleBeenAWhile() {
     /* Before the rows go: a hold that ends here ends as any other does. */
     if (beenAWhileOpen) endHolds(data, watchMarks, screen.beenAWhile);
@@ -189,7 +194,7 @@ export function TonightSurface({
           ) : nothingFits !== null ? (
             <TonightNothingFits
               message={nothingFits}
-              onShowAny={() => chooseTime("any")}
+              onShowAny={showAnyLength}
             />
           ) : allPutAway ? (
             <TonightEmptied>
