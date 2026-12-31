@@ -111,7 +111,10 @@
 - **A lost page load.** With `context.setOffline(true)`, or a route that aborts the page's own
   request, WebKit stays on the page, where Chromium shows its error page. So what a tab does
   after one is tested in WebKit (`tests/e2e/tab-loading.spec.ts`). Offline, the requests fail
-  at the press, before a route can hold them: listen for `requestfailed` first.
+  at the press, before a route can hold them: listen for `requestfailed` first. A press on a
+  tab still on its way does nothing for the first 5 seconds of the move (`PRESS_AGAIN_WAIT_MS` in
+  `app/loading-wait.ts`), and from then loads the tab as a new page, but not while the browser
+  says it is offline. A test runs the page's clock to either side of it.
 - **TMDB's live facts in a browser.** The server asks TMDB for a title page's synopsis, cast and
   watch providers, so a browser route never sees the request. `playwright.config.ts` preloads
   `tests/e2e/support/fake-tmdb.mjs` into the server it starts, and `slow-read.mjs` above. It answers where to watch for

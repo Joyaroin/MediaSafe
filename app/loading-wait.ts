@@ -10,10 +10,23 @@ export const LOADING_WAIT_MS = 300;
  */
 export const OWN_LOADING_WAIT_MS = LOADING_WAIT_MS + 100;
 
+/**
+ * How long a press on a tab still on its way does nothing. After it the press loads the tab as
+ * a new page: whatever became of the first request, the reader has a way on.
+ */
+export const PRESS_AGAIN_WAIT_MS = 5_000;
+
 type Schedule = (callback: () => void, delay: number) => unknown;
 
 let pending: { tab: string; ready: Promise<void>; again?: () => void } | null = null;
 let stopKeeping = () => {};
+/** When the last move started, by `performance.now()`: at first the page's own opening. */
+let startedAt = 0;
+
+/** Whether the move under way started so long ago that a press on its tab loads it. */
+export function pressAgainLoads(): boolean {
+  return performance.now() - startedAt >= PRESS_AGAIN_WAIT_MS;
+}
 
 export function loadingWaitFor(tab: string): Promise<void> | null {
   return pending?.tab === tab ? pending.ready : null;
@@ -39,6 +52,7 @@ export function startLoadingWait(
   schedule: Schedule = setTimeout,
   keep = () => ({ again: () => {}, stop: () => {} }),
 ): void {
+  startedAt = performance.now();
   pending = null;
   stopKeeping();
   stopKeeping = () => {};

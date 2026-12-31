@@ -502,7 +502,7 @@ test.describe("a tab whose request and page load are both lost, in WebKit", () =
     await givenUp;
     requests.release("/library");
     await expectOwnLoading(page, "/library");
-    return { own, page, context, loseLoads: (on: boolean) => (lose = on) };
+    return { own, page, context, requests, loseLoads: (on: boolean) => (lose = on) };
   }
   const failedLoad = (page: Page) =>
     page.waitForEvent("requestfailed", (request) => request.isNavigationRequest());
@@ -524,6 +524,7 @@ test.describe("a tab whose request and page load are both lost, in WebKit", () =
     await lostToo;
     await expectOwnLoading(page, "/library");
     loseLoads(false);
+    await page.clock.fastForward(5_000);
     await tab(page, "/library").click();
     await atRest(page, "/library");
     await expectNothingLeft(page);
@@ -533,11 +534,74 @@ test.describe("a tab whose request and page load are both lost, in WebKit", () =
   test("pressed again where the browser never said it was offline, it opens", async ({ baseURL }) => {
     const { own, page, loseLoads } = await pressedInVain(baseURL, { offline: false });
     loseLoads(false);
+    await page.clock.fastForward(5_000);
     await tab(page, "/library").click();
     await atRest(page, "/library");
     await expectNothingLeft(page);
     await own.close();
   });
+
+  test("lost a second time on the same page, where the router loads nothing, it opens", async ({ baseURL }) => {
+    const { own, page, requests, loseLoads } = await pressedInVain(baseURL, { offline: false });
+    loseLoads(false);
+    await page.evaluate(() => Object.assign(window, { before: true }));
+    requests.release("/you");
+    await tab(page, "/you").click();
+    await atRest(page, "/you");
+    await forget(page, requests);
+
+    const loads: string[] = [];
+    page.on("request", (request) => {
+      if (request.isNavigationRequest()) loads.push(new URL(request.url()).pathname);
+    });
+    requests.drop("/library");
+    const unanswered = page.waitForEvent("requestfailed", (request) =>
+      new URL(request.url()).pathname === "/library",
+    );
+    await pressAndWait(page, "/library");
+    await unanswered;
+    // A press inside the 5 seconds does nothing, nor does the router load the page.
+    await page.clock.runFor(4_000);
+    await tab(page, "/library").click();
+    await expectOwnLoading(page, "/library");
+    expect(await page.evaluate(() => "before" in window)).toBe(true);
+    expect(loads).toEqual([]);
+
+    for (const href of TABS) requests.release(href);
+    await page.clock.runFor(1_000);
+    await tab(page, "/library").click();
+    await page.clock.resume();
+    await atRest(page, "/library");
+    await expectNothingLeft(page);
+    expect(loads).toEqual(["/library"]);
+    await own.close();
+  });
+});
+
+test("pressed late with no connection, a tab stays in the app, and opens once it is back", async ({
+  baseURL, browser,
+}) => {
+  // In Chromium, which puts its own error page where the app was when a load fails.
+  const { page, context, requests } = await signedIn(browser, baseURL);
+  await open(page, requests, "/up-next");
+  await page.evaluate(() => Object.assign(window, { before: true }));
+  await pressAndWait(page, "/library");
+  await context.setOffline(true);
+  await page.clock.runFor(5_000);
+  const loads: string[] = [];
+  page.on("request", (request) => {
+    if (request.isNavigationRequest()) loads.push(request.url());
+  });
+  await tab(page, "/library").click();
+  await expectOwnLoading(page, "/library");
+  expect(await page.evaluate(() => "before" in window)).toBe(true);
+  expect(loads).toEqual([]);
+
+  await context.setOffline(false);
+  await page.waitForFunction(() => !("before" in window));
+  requests.release("/library");
+  await arrives(page, "/library");
+  await context.close();
 });
 
 test("pressed again while it is only slow, a tab is asked for once", async ({
@@ -555,9 +619,10 @@ test("pressed again while it is only slow, a tab is asked for once", async ({
   await tab(page, "/library").click();
   await page.clock.runFor(400);
   await expectOwnLoading(page, "/library");
+  // Up to 4,900 ms after the first press: from 5 seconds a press loads the tab.
+  await page.clock.runFor(4_500);
   await tab(page, "/library").click();
   await page.clock.runFor(60_000);
-  await tab(page, "/library").click();
   await expectOwnLoading(page, "/library");
   expect(requests.held("/library")).toBe(asked);
   expect(documents).toEqual([]);

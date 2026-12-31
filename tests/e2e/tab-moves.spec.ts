@@ -761,12 +761,19 @@ for (const seed of [835, 4202, 59813]) {
           }
           await letChanges(style);
         } else {
-          await forget(page, requests);
           const lost: string[] = [];
+          const asked = new Set<Request>();
+          page.on("request", (request) => asked.add(request));
           page.on("requestfailed", (request) => {
+            asked.delete(request);
             if (request.isNavigationRequest()) lost.push(new URL(request.url()).pathname);
           });
+          // Offline first, and the fetches ahead that `forget` starts lost before the press. A
+          // press that takes one still on its way, which is then lost, makes the router wait for
+          // good and load no page.
           if (round === "offline") await context.setOffline(true);
+          await forget(page, requests);
+          if (round === "offline") await expect.poll(() => asked.size).toBe(0);
           for (let press = 0; press < presses; press++) {
             await pressAnother();
             await page.clock.runFor(draw([100, 350, 400, 1_000]));
@@ -774,8 +781,9 @@ for (const seed of [835, 4202, 59813]) {
           if (round === "offline") {
             // The router has given up on it, and the browser has stayed on the page.
             await page.clock.resume();
-            releaseAll();
+            for (const href of TABS) requests.drop(href);
             await expect.poll(() => lost).toContain(current);
+            releaseAll();
             const calledOff = current === shown;
             // Pressed again with no connection, it is still the one on its way.
             if (draw([true, false]) && !calledOff) await pressAt(page, current, "finger");

@@ -1,9 +1,10 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { createContext, startTransition, use, useEffect, useOptimistic, useRef } from "react";
+import { createContext, startTransition, use, useEffect, useOptimistic } from "react";
 
 import type { DestinationHref } from "./destinations";
+import { pressAgainLoads } from "./loading-wait";
 import { isCurrentRoute, isTabRepress } from "./nav-route";
 import { useUpNextRepress } from "./use-up-next-repress";
 
@@ -36,25 +37,14 @@ export function TabMovesProvider({ children }: { readonly children: React.ReactN
 
   /* A request with no answer makes the router load the tab's address as a page of its own. Where
      that load fails too and the browser stays on this page, the move never ends, and the router
-     won't load the same address again. So the app does: once the connection is back, and at a
-     press on that tab after the connection was away or the router gave up (`beforeunload`). */
-  const lost = useRef(false);
+     won't load the same address again. Nor does it load a tab whose fetch ahead was on its way at
+     the press and is then lost. So the app does: here once the connection is back, and at a press
+     on that tab once the move is 5 seconds old (`navigate`). */
   useEffect(() => {
     if (going === null) return;
-    lost.current = !navigator.onLine;
-    const onLost = () => {
-      lost.current = true;
-    };
     const onOnline = () => loadTab(going.href);
-    window.addEventListener("offline", onLost);
-    window.addEventListener("beforeunload", onLost);
     window.addEventListener("online", onOnline);
-    return () => {
-      lost.current = false;
-      window.removeEventListener("offline", onLost);
-      window.removeEventListener("beforeunload", onLost);
-      window.removeEventListener("online", onOnline);
-    };
+    return () => window.removeEventListener("online", onOnline);
   }, [going]);
 
   function isShown(href: DestinationHref): boolean {
@@ -66,7 +56,8 @@ export function TabMovesProvider({ children }: { readonly children: React.ReactN
       const loading = document.querySelector(`[data-tab-loading="${href}"]:not([hidden] *)`);
       if (shown !== pathname || loading !== null) {
         event.preventDefault();
-        if (lost.current) loadTab(href);
+        // With no connection the load would leave the app on the browser's own error page.
+        if (navigator.onLine && pressAgainLoads()) loadTab(href);
         return;
       }
       if (href === "/up-next" && isTabRepress(pathname, href)) {
