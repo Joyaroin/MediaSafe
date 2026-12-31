@@ -10,8 +10,9 @@
  * read can't be.
  *
  * The database driver sends a queued query from whichever request freed a connection, so a
- * query does not say whose it is. While a hold is on, page requests are therefore answered
- * one at a time, until the one running is held.
+ * query does not say whose it is. Until a hold has caught its read, the page requests of
+ * that account are therefore answered one at a time. Every other request, and every request
+ * once the read is caught, runs as it comes.
  *
  * The **cache** is in front of those reads, so while an account has a hold, its cache
  * lookups answer *nothing there* and the read goes on to the database. What it stores
@@ -21,7 +22,7 @@
  * into the server's chunks, where no preload reaches it.
  */
 import { randomUUID } from "node:crypto";
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
@@ -29,28 +30,41 @@ import { fileURLToPath } from "node:url";
 /** `slow-read.ts` has the same one. */
 const DIRECTORY = fileURLToPath(new URL("../.holds/", import.meta.url));
 
-/** The page requests being answered and not held, and those waiting their turn. */
+const reached = ({ file }) => existsSync(file.replace(/\.json$/, ".reached"));
+
+/** Whether this cookie's account has a hold that has caught nothing yet. A fixture session's
+ *  token starts with the end of its account's id (`fixture-session.ts`). */
+const waitedFor = (cookie) =>
+  holds().some((hold) => cookie.includes(hold.userId.slice(-36)) && !reached(hold));
+
+/** The page requests taking turns: the one running, and those waiting. */
 const running = new Set();
 const turns = [];
 
 function next() {
-  while (turns.length > 0 && (running.size === 0 || holds().length === 0)) turns.shift()();
+  while (turns.length > 0 && (running.size === 0 || !waitedFor(turns[0].cookie))) {
+    turns.shift().start();
+  }
 }
 
 const emit = http.Server.prototype.emit;
 http.Server.prototype.emit = function (event, ...args) {
   if (event !== "request") return emit.call(this, event, ...args);
-  const [{ method, url }, response] = args;
+  const [{ method, url, headers }, response] = args;
   const request = { method, path: new URL(url, "http://localhost").pathname };
-  if (request.path.startsWith("/_next/")) return emit.call(this, event, ...args);
-  turns.push(() => {
+  const cookie = headers.cookie ?? "";
+  if (request.path.startsWith("/_next/") || !waitedFor(cookie)) {
+    return emit.call(this, event, ...args);
+  }
+  const start = () => {
     running.add(request);
     response.once("close", () => {
       running.delete(request);
       next();
     });
     emit.call(this, event, ...args);
-  });
+  };
+  turns.push({ cookie, start });
   next();
   return true;
 };
@@ -173,9 +187,10 @@ net.Socket.prototype.write = function (...args) {
   }
   /* One frame carries a query's text and its values. */
   const hold = holds().find(
-    ({ userId, tab }) =>
-      tab === request.path &&
-      sent.some((message) => message.includes(userId) && !message.includes(SESSION_READ)),
+    (on) =>
+      on.tab === request.path &&
+      !reached(on) &&
+      sent.some((message) => message.includes(on.userId) && !message.includes(SESSION_READ)),
   );
   if (!hold) return write.apply(this, args);
 
