@@ -36,9 +36,8 @@ export function runningScreenChange(): ViewTransition | null {
   return page.activeViewTransition ?? page.__reactViewTransition ?? walk;
 }
 
-/** Ends the running change, so that its screen is there at once. */
-export function endScreenChange(): void {
-  const change = runningScreenChange();
+/** Ends a change, the running one unless it is given, so that its screen is there at once. */
+export function endScreenChange(change = runningScreenChange()): void {
   /* Once it is ready, and not before: React reports as an error one skipped before its screen
      is drawn. A rejected `ready` is a change already skipped or failed. */
   change?.ready.then(
