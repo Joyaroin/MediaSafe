@@ -1319,13 +1319,12 @@ const ORDER_SHAPE: [string, number, number, number][] = [["lead", 4, 1, 20], ["m
 const orderLength = (id: string, episode: number) => (id === "mid" && episode === 4 ? 90 : 20);
 /** Under *A film* there is nothing here, so no card and no row is drawn. */
 const ORDER_CHOICES: TimeChoice[] = ["any", "half-hour", "film"];
-/** The shortest order known to end wrong takes ten. */
+/** Nine were the fewest that left a title not drawn with a mark in its hold. */
 const ORDER_STEPS = 11;
 
 /**
  * One order of presses on a page of its own, checked after every step. `next` is what can be
- * pressed or answered after it, and `state` all that says how it can go on: two orders with one
- * state go on alike.
+ * pressed or answered after it, and `state` is what two orders are told apart by.
  */
 async function playOrder(order: readonly string[], seen: Set<string> = new Set()) {
   const server = library(ORDER_SHAPE, orderLength);
