@@ -75,7 +75,8 @@ import {
  *
  * A press records the episode at once (`watch-marks.ts`, optimistic as ever), and the row
  * then **holds** on the episode it just recorded for `HOLD_MS`: washed, the tick filled and
- * drawn, *Undo* beside it with the ring draining round the tick. When the hold ends only
+ * drawn, *Undo* beside it with the ring draining round the tick. The bar and its count move
+ * at the press. When the hold ends
  * the episode line rolls to the next episode, or — if that was the last aired episode — the
  * row leaves. `useUpNextMark`'s `held` is the episode being held, and the store's own
  * `marking` phase is the hold: nothing new is stored.

@@ -2,14 +2,14 @@ import { seasonHeading } from "@/app/(signed-in)/library/season-grouping";
 import { lengthInWords } from "@/app/(signed-in)/library/title-meta-line";
 
 /**
- * The two strings an episode card prints beside its still — issue #250, narrowed by #321,
- * and no React in either of them.
+ * The strings Tonight's and Coming up's rows print — issue #250, narrowed by #321, and no
+ * React in any of them.
  *
  * They are here rather than inside the card for `up-next-mark.ts`'s reason, held one file
  * further out: `vitest.config.mts` runs in `node` with no DOM, and a rule that only exists
  * inside a component is a rule nothing can assert. Every one of these is a pure function
  * of facts the read already carries, and `tests/up-next-episode-card-line.test.ts` drives
- * both directly.
+ * them directly.
  *
  * **No air date — issue #321.** A Tonight row says the episode's length again (#769), so
  * that a reader can see what fits the evening; the date stays off it.

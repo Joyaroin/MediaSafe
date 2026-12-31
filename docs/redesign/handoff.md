@@ -15,7 +15,9 @@ of it is there.
   its own. *Also ready* and its *See all N* are gone.
 - **Desktop:** from `xl:` the right column holds *Coming up* alone, and the lists are under the card.
 - **Coming up:** one list of episodes and films by date.
-- **Still to come from the spec:** the time choice, the card's new look, the rows' new look, the
+- **A row:** at least 92px, a 48px poster, the episode's length on its line, and one bar with
+  "1 of 10" for the season in place of the count.
+- **Still to come from the spec:** the time choice, the card's new look, the
   shelf, *Not tonight*, Undo's place, where to watch, the next dates, and on Coming up the next 7
   days and the calendar buttons.
 
