@@ -15,12 +15,14 @@ import {
  *
  * The words are its link's name, read in the order they are drawn. A long name takes two
  * lines, and a word wider than them is split, so no name widens the page.
+ *
+ * `data-day` is how one of the 7 days above finds its first row (`coming-up/day-press.tsx`).
  */
 export function ComingUpRow({ row }: { row: TimelineRow }) {
   const [dayNumber, month] = dayMonthInWords(row.day).split(" ");
 
   return (
-    <li className="not-last:border-b not-last:border-hair">
+    <li data-day={row.day} className="not-last:border-b not-last:border-hair">
       <PosterLink
         libraryEntryId={row.libraryEntryId}
         posterPath={row.posterPath}
