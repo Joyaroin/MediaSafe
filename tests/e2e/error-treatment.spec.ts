@@ -285,7 +285,7 @@ test("the take-off cross turns danger under a pointer, in both list views", asyn
 
   await alert.getByRole("button", { name: "Try again" }).click();
   await expect(takeOff).toHaveCount(0);
-  await expect(bar).toContainText(`Taken off ${listName}.`);
+  await expect(bar).toContainText(`Taken off ${listName}`);
   await expect(alert).toHaveCount(0);
   const responses: string[] = [];
   page.on("response", (response) => {
@@ -339,7 +339,7 @@ test("a title's Try again still takes it off after the reader has left the list"
   await expect(alert).toHaveCount(0);
   const bar = page.locator("[data-undo-bar]");
   await expect(bar).toContainText("First show");
-  await expect(bar).toContainText("Taken off Leaving list.");
+  await expect(bar).toContainText("Taken off Leaving list");
   expect(sent).toBe(1);
 
   await openList(page, "Leaving list");
@@ -890,15 +890,18 @@ test("Undo keeps its room while failed saves scroll", async ({ page }) => {
 
       const box = (await bar.boundingBox())!;
       const button = (await undo.boundingBox())!;
-      expect(button.y).toBe((await also.boundingBox())!.y);
-      // The title and the episode are each cut at two lines, and both are longer than that.
+      expect((await also.boundingBox())!.y).toBeGreaterThanOrEqual(button.y + button.height);
+      // The title and what happened are one line each, and the title is longer than its own.
       expect(
         await bar.locator("p").evaluateAll((names) =>
-          names.slice(0, 2).map((name) =>
+          names.map((name) =>
             Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)),
           ),
         ),
-      ).toEqual([2, 2]);
+      ).toEqual([1, 1]);
+      expect(
+        await bar.locator("p").first().evaluate((name) => name.scrollWidth > name.clientWidth),
+      ).toBe(true);
       const floor = size.width < 1024 ? (await tabs.boundingBox())!.y : size.height;
       expect(box.y + box.height).toBeLessThan(floor);
       if (count > 0) {
@@ -1064,9 +1067,9 @@ for (const [length, name, episodeName] of [
           expect(words).toBeLessThanOrEqual(0);
         }
         const [also, undo] = await Promise.all(buttons.map(async (one) => (await one.boundingBox())!));
-        if (percent === 100) expect(also!.y).toBe(undo!.y);
+        expect(also!.y).toBeGreaterThanOrEqual(undo!.y + undo!.height);
         // The words gave way, and some of them are still there to read.
-        expect((await bar.locator("> div").first().boundingBox())!.height).toBeGreaterThan(40);
+        expect((await bar.locator("p").first().boundingBox())!.width).toBeGreaterThan(40);
       }
     }
   });
@@ -1120,9 +1123,9 @@ test("Undo clears the desktop selection bar and restores keyboard focus on expir
       if (await undo.evaluate((button) => button === document.activeElement)) break;
     }
     await expect(undo).toBeFocused();
-    await expect(undo).toHaveCSS("outline-color", await token(bar, "ground"));
+    await expect(undo).toHaveCSS("outline-color", await token(bar, "text"));
     await expect(undo).toHaveCSS("outline-width", "2px");
-    await expect(bar).toHaveCSS("animation-name", "none");
+    await expect(bar.locator("> div")).toHaveCSS("animation-name", "none");
     if (process.env.UNDO_SCREENSHOTS) {
       const width = colorScheme === "light" ? 1360 : 390;
       await page.setViewportSize({ width, height: 664 });

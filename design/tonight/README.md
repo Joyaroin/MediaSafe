@@ -13,6 +13,8 @@ with public TMDB data. They belong to the first part of spec three of the refine
 
 **It wins over** [`design/refined/`](../refined/), `design/simpler-flows/` and `docs/redesign/` on these two screens.
 
+*Undo*'s look is now [`design/undo/`](../undo/).
+
 **The spec wins over it.** The pictures differ from it in these places, and the spec is right in each:
 
 - **Undo** sits above the tabs in `phone.webp`. In the spec it goes to the top when it would cover the pick's buttons, and it

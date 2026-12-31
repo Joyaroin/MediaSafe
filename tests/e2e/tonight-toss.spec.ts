@@ -961,7 +961,7 @@ test("a pending save can be lost after the title on the next episode is put away
   await writes.lose(first.libraryEntryId);
   await expect(lostToast(page)).toBeVisible();
   await expect(featured(page)).toContainText(second.titleName);
-  await expect(message).toContainText("Put away until tomorrow.");
+  await expect(message).toContainText("Put away until tomorrow");
   await expect(page.getByRole("main").getByRole("link", { name: new RegExp(first.titleName) })).toHaveCount(0);
 });
 
@@ -985,7 +985,7 @@ test("Not tonight and a time choice wait for a row, even after that row's save l
   await writes.land();
   await expect(row(page, other)).toHaveClass(/watch-hold/);
   await expect(featured(page)).toContainText(pick.titleName);
-  await expect(message).toContainText("Put away until tomorrow.");
+  await expect(message).toContainText("Put away until tomorrow");
 
   await endHold(page);
   await expect(tossed(page)).toContainText(pick.titleName);

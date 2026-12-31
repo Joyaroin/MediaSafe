@@ -106,6 +106,7 @@ export function ProgrammeNoteContent({
             titleId={detail.titleId}
             titleName={detail.name}
             kind={detail.kind}
+            posterPath={detail.posterPath}
             state={state}
             nextEpisode={nextEpisode}
             filmWatchTargets={detail.filmWatchTargets}
@@ -139,6 +140,7 @@ export function ProgrammeNoteContent({
               episodesPending={detail.episodesPending}
               libraryEntryId={detail.libraryEntryId}
               titleName={detail.name}
+              posterPath={detail.posterPath}
               today={today}
             />
           </section>
