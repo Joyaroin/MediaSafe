@@ -7,8 +7,8 @@ export const CHOICE_BOX = "pb-4";
 /* A whole-pixel line, so the card under it stands on a whole pixel: `keep-off-the-pick.ts`
    measures the card's buttons in whole pixels. */
 export const CHOICE_WORDS = "px-gutter text-meta leading-5 text-dim lg:px-0";
-/** The track's place: as wide as the screen's words on a phone, `28rem` at most from `lg:`. */
-export const CHOICE_TRACK = "px-gutter lg:max-w-[28rem] lg:px-0";
+/** The track's place: as wide as its column, inside the gutter on a phone. */
+export const CHOICE_TRACK = "px-gutter lg:px-0";
 
 /** The time choice's place on the loading screen: the track is `44px` choices and `4px`
  *  round them (`app/segmented.tsx`). */
