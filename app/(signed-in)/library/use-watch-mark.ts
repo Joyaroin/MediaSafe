@@ -100,9 +100,9 @@ export function useWatchMark({
    */
   const [initial] = useState<WatchMarkSeed>(() => ({
     watched: initialWatched,
-    /* Defaulted from `initialWatched` rather than made required, so the callers that have
-       no count to give — the film row, the show page's own up-next row — keep seeding a
-       coherent view. Where a count matters, it is passed. */
+    /* Defaulted from `initialWatched` rather than made required, so a caller that has
+       no count to give — Tonight's film card (`film-mark.ts`) — keeps seeding a coherent
+       view. Where a count matters, it is passed. */
     watchTargets,
     watches: initialWatches ?? (initialWatched ? 1 : 0),
     phase: initialWatched ? "settled" : "unwatched",
@@ -138,8 +138,8 @@ export function useWatchMark({
      * remember to. Two callers are deliberately not reached the same way: `watch-menu.tsx`'s
      * *Rewatch* calls the store directly rather than through this hook, because it
      * is pressed from inside a menu that already offers *Undo* as one of its three choices;
-     * and `up-next-mark.ts`'s rail cards have carried their own six-second inline *Undo*
-     * since issue #220, which this must not duplicate on top of.
+     * and `up-next-mark.ts`'s card and rows draw their own inline *Undo* while a mark is held,
+     * which this must not duplicate on top of.
      */
     attempt: () =>
       watchMarks.mark(subject, naming, () => {
