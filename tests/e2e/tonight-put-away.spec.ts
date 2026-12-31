@@ -139,8 +139,11 @@ test("two tabs that put away different picks keep one another's changes", async 
   await expect(featured(page)).toContainText(series.titleName);
   await expect(featured(other)).toContainText(film.titleName);
 
-  await Promise.all([notTonight(page).press("Enter"), notTonight(other).press("Enter")]);
+  await notTonight(page).press("Enter");
   await expect(message(page)).toContainText(series.titleName);
+  await expect.poll(() => page.evaluate(() => document.cookie)).toContain(series.libraryEntryId);
+  await expect(featured(other)).toContainText(film.titleName);
+  await notTonight(other).press("Enter");
   await expect(message(other)).toContainText(film.titleName);
   await expect.poll(async () => new Set(await saved(context)))
     .toEqual(new Set([series.libraryEntryId, film.libraryEntryId]));

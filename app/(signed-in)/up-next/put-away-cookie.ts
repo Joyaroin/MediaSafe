@@ -53,13 +53,12 @@ export function changePutAway(
   change: PutAwayChange,
   now: Date,
   zone: string,
-  pressedAt = now,
 ): PutAwayEntry[] {
   if ("remove" in change) {
     const ids = new Set(change.remove);
     return current(entries, now).filter(({ id }) => !ids.has(id));
   }
-  return current([...entries, { id: change.add, until: nextFive(pressedAt, zone) }], now);
+  return current([...entries, { id: change.add, until: nextFive(now, zone) }], now);
 }
 
 export function writePutAway(entries: readonly PutAwayEntry[], now: Date, secure: boolean): string {
