@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
@@ -11,6 +11,7 @@ import * as schema from "@/db/schema";
 
 import { seedFixtureSession, type FixtureSession } from "./support/fixture-session";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
+import { test, type SlowRead } from "./support/slow-read";
 
 /**
  * Tonight's rows, issue #769: how long and how far. The episode's name is what is cut and the
@@ -36,6 +37,9 @@ let old: SeededTitle;
 /** Marked for good, one by each double tap. */
 let tapped: SeededTitle[];
 let arriving: string;
+
+/** The account `beforeAll` seeds. */
+let reader = "";
 
 test.beforeAll(async () => {
   const session = await seedFixtureSession();
@@ -67,6 +71,7 @@ test.beforeAll(async () => {
   await length(old, 49);
   arriving = await seedArriving(session.userId);
   cookie = session.cookie;
+  reader = session.userId;
 });
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -346,32 +351,29 @@ for (const font of [16, 24]) {
 }
 
 /** Tonight's loading screen, held there: Library is open, and Tonight's own answer waits. */
-async function holdTonight(page: Page) {
-  let answer!: () => void;
-  const answered = new Promise<void>((resolve) => (answer = resolve));
-  await page.route("**/up-next**", async (route) => {
-    const headers = route.request().headers();
-    if (headers["rsc"] === "1" && !headers["next-router-prefetch"]) await answered;
-    await route.continue();
-  });
+async function holdTonight(page: Page, slowRead: (userId: string, tab: "/up-next") => SlowRead) {
   await page.goto("/library");
   await page.waitForLoadState("networkidle");
+  const read = slowRead(reader, "/up-next");
   await page.getByRole("link", { name: "Tonight" }).filter({ visible: true }).click();
   // The first list: the shelf's posters are one too.
   const lists = page.locator('main [role="status"] ul').filter({ visible: true });
   const rows = lists.first().locator("li");
   await expect(rows).toHaveCount(5);
-  return { rows, answer };
+  return { rows, read };
 }
 
 for (const font of [12, 16, 24]) {
-  test(`the loading screen's rows are the page's height, at a ${font}px font`, async ({ page }) => {
+  test(`the loading screen's rows are the page's height, at a ${font}px font`, async ({
+    page,
+    slowRead,
+  }) => {
     await setFont(page, font);
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
-      const { rows, answer } = await holdTonight(page);
+      const { rows, read } = await holdTonight(page, slowRead);
       const loading = await Promise.all((await rows.all()).map(heightOf));
-      answer();
+      await read.release();
       await expect(rows).toHaveCount(0);
       const full = await heightOf(rowOf(page, long.titleName));
       expect(full).toBeGreaterThanOrEqual(92);
@@ -385,12 +387,11 @@ for (const font of [12, 16, 24]) {
       for (const name of [bare.titleName, arriving]) {
         expect(await heightOf(rowOf(page, name)), `${name} at ${width}`).toBeCloseTo(full, 0);
       }
-      await page.unroute("**/up-next**");
     }
   });
 }
 
-test("pictures of the rows", async ({ page }) => {
+test("pictures of the rows", async ({ page, slowRead }) => {
   test.skip(SHEET === undefined, "ROW_SHEET is not set");
   test.setTimeout(120_000);
   mkdirSync(SHEET!, { recursive: true });
@@ -425,7 +426,7 @@ test("pictures of the rows", async ({ page }) => {
       for (const route of held.splice(0)) await route.abort();
       await page.clock.resume();
       await expect(page.getByRole("button", { name: /^Mark Finale Night/ })).toBeVisible();
-      const { answer } = await holdTonight(page);
+      const { read } = await holdTonight(page, slowRead);
       dropping = false;
       // The skeleton is held unpainted for `--dur-pending-hold`.
       await expect(page.locator("main .route-pending-hold")).toHaveCSS("opacity", "1");
@@ -436,8 +437,7 @@ test("pictures of the rows", async ({ page }) => {
           .every((one) => !(one.effect as KeyframeEffect).pseudoElement?.startsWith("::view-transition")),
       );
       await page.screenshot({ path: path.join(SHEET!, `loading-${at}.png`) });
-      answer();
-      await page.unroute("**/up-next**");
+      await read.release();
     }
   }
 });

@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 
-import { devices, expect, test, webkit, type Locator, type Page } from "@playwright/test";
+import { devices, expect, webkit, type Locator, type Page } from "@playwright/test";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
 import { readerDay } from "@/app/(signed-in)/up-next/upcoming-grouping";
@@ -11,6 +11,7 @@ import { createPool, requireDatabaseUrl } from "@/db/driver";
 import * as schema from "@/db/schema";
 
 import { seedFixtureSession } from "./support/fixture-session";
+import { test } from "./support/slow-read";
 import { toStorageState } from "./support/storage-state";
 
 /**
@@ -34,9 +35,13 @@ function dayAhead(ahead: number): string {
   return readerDay("UTC", new Date(Date.now() + ahead * 86_400_000));
 }
 
+/** The accounts `seedAccount` makes, by name. */
+const readers = new Map<string, string>();
+
 /** An account with a film on each of the days named, once for each time a day is named. */
 async function seedAccount(name: string, days: readonly number[]): Promise<void> {
   const session = await seedFixtureSession();
+  readers.set(name, session.userId);
   const pool = createPool(requireDatabaseUrl());
   try {
     const db = drizzle(pool, { schema });
@@ -428,6 +433,7 @@ test.describe("a long list", () => {
   ]) {
     test(`the loading screen holds the buttons' and the days' place, so the list does not move, at ${viewport.width}`, async ({
       page,
+      slowRead,
     }) => {
       await page.setViewportSize(viewport);
       const devtools = await page.context().newCDPSession(page);
@@ -435,23 +441,12 @@ test.describe("a long list", () => {
       await devtools.send("Page.setFontSizes", {
         fontSizes: { standard: viewport.font, fixed: viewport.font },
       });
-      let answer!: () => void;
-      const answered = new Promise<void>((resolve) => (answer = resolve));
-      let held = 0;
-      await page.route("**/coming-up**", async (route) => {
-        const headers = route.request().headers();
-        if (headers["rsc"] === "1" && !headers["next-router-prefetch"]) {
-          held += 1;
-          await answered;
-        }
-        await route.continue();
-      });
-
       await page.goto("/up-next");
+      const read = slowRead(readers.get("long")!, "/coming-up");
       await page.locator('a[href="/coming-up"]').filter({ visible: true }).first().click();
       const waiting = page.getByRole("status").filter({ hasText: "Reading" });
       await expect(waiting).toBeVisible(PATIENCE);
-      expect(held).toBeGreaterThan(0);
+      await read.reached();
       await expect(page.locator("[data-week-day]")).toHaveCount(7);
       await atRest(page);
       expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(
@@ -461,7 +456,7 @@ test.describe("a long list", () => {
       const before = await top(waiting);
       const daysBefore = await top(page.locator("[data-week-day]").first());
 
-      answer();
+      await read.release();
       await expect(rows(page).first()).toBeVisible(PATIENCE);
       await expect(waiting).toHaveCount(0);
       await atRest(page);

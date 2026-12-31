@@ -37,12 +37,10 @@ export default defineConfig({
   testMatch: "**/*.spec.ts",
   globalSetup: path.join(__dirname, "tests/e2e/global-setup.ts"),
   /**
-   * One worker, deliberately, small as this suite is today. The slow-navigation case
-   * (`pending-hold.spec.ts`) proves its property by racing a real wall-clock delay
-   * against `--dur-pending-hold`, and a second Chromium instance competing for the same
-   * CPU measurably widens that race — verified directly: flaked under three parallel
-   * workers on a loaded machine, thirty-for-thirty clean at one. A machine dedicated to
-   * this one job, running two tests, has nothing worth parallelising yet.
+   * One worker, deliberately. `pending-hold.spec.ts`'s fast case needs its page to arrive
+   * before `--dur-pending-hold`, and a second Chromium competing for the same CPU
+   * measurably widens that race: it flaked under three parallel workers on a loaded
+   * machine, and was thirty-for-thirty clean at one.
    */
   workers: 1,
   fullyParallel: false,
