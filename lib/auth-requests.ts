@@ -11,8 +11,6 @@ type Body = Record<string, unknown>;
 const GETS = new Set([
   // Google's redirect back.
   "/api/auth/callback/google",
-  // Where Better Auth sends a callback it has no sign-in to match with.
-  "/api/auth/error",
 ]);
 
 /** Each POST, and whether its JSON is what the app sends. */

@@ -298,6 +298,13 @@ export const authOptions = {
     },
   },
 
+  /**
+   * Where a failed sign-in is sent when Better Auth has no address of the app's for it, as
+   * with a callback whose state is missing or matches no sign-in: the sign-in page, which
+   * says it failed. Root-relative, so it is on whichever address the callback was.
+   */
+  onAPIError: { errorURL: "/sign-in" },
+
   databaseHooks: {
     user: {
       create: {

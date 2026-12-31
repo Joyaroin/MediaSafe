@@ -21,7 +21,7 @@ const POSTS: [path: string, body: object][] = [
   ["/update-user", { name: "A Name", timezone: "Africa/Cairo" }],
 ];
 
-const GETS = ["/callback/google", "/error"];
+const GETS = ["/callback/google"];
 
 /** A POST as the app makes one, but for what a test changes. `null` leaves a header out. */
 function post(
@@ -116,6 +116,7 @@ describe("404: not in the table", () => {
     "/",
     "/get-session",
     "/list-sessions",
+    "/error",
     "/sign-up/email",
     "/callback/github",
     "/sign-out/",

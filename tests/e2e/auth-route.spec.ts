@@ -19,7 +19,8 @@ import { signIn, withDb } from "./support/ended-session";
 /**
  * Issue #826: `/api/auth` answers only the requests the app and Google make. Here, that each
  * of the app's own still works in a browser, in Chromium and WebKit, and what a callback
- * ends on. The table itself is `tests/auth-requests.test.ts`.
+ * ends on (a callback that comes back wrong: issue #828). The table itself is
+ * `tests/auth-requests.test.ts`.
  *
  * No test goes to Google: a sign-in is stopped at its address.
  */
@@ -209,9 +210,7 @@ test("a sign-out the route refuses leaves the reader signed in, and told", async
 
 /* Next gives the route a HEAD through its GET. */
 test("a HEAD and the session read are not in the table", async ({ request }) => {
-  for (const path of ["/api/auth/callback/google", "/api/auth/error"]) {
-    expect((await request.head(path)).status(), path).toBe(404);
-  }
+  expect((await request.head("/api/auth/callback/google")).status()).toBe(404);
   const read = await request.get("/api/auth/get-session");
   expect(read.status()).toBe(404);
   expect(await read.text()).toBe("There is nothing here.");
@@ -227,23 +226,84 @@ async function atSignIn(page: Page, query: string) {
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
 }
 
-for (const [what, query] of [
-  ["no state", ""],
-  ["a state nobody started", "?code=a-code&state=nobody-started-this"],
+/** Every address the page is taken to, redirects included, from here on. */
+function addressesOf(page: Page) {
+  const addresses: string[] = [];
+  page.on("request", (request) => {
+    if (!request.isNavigationRequest()) return;
+    const { pathname, search } = new URL(request.url());
+    addresses.push(pathname + search);
+  });
+  return addresses;
+}
+
+for (const [what, query, error] of [
+  ["no state", "", "state_not_found"],
+  ["a state nobody started", "?code=a-code&state=nobody-started-this", "state_mismatch"],
 ] as const) {
-  test(`a callback with ${what} ends on sign-in with no message`, async ({ browser, baseURL }) => {
+  test(`a callback with ${what} says it failed, and Try again starts over`, async ({
+    browser,
+    baseURL,
+  }) => {
     await inEngine("chromium", browser, baseURL!, async (page) => {
-      const paths: string[] = [];
-      page.on("request", (request) => paths.push(new URL(request.url()).pathname));
+      const addresses = addressesOf(page);
 
       await page.goto(`/api/auth/callback/google${query}`);
 
-      await atSignIn(page, "");
-      expect(paths).toContain("/api/auth/error");
+      await atSignIn(page, `?error=${error}`);
+      expect(addresses).toEqual([`/api/auth/callback/google${query}`, `/sign-in?error=${error}`]);
+      await expect(failure(page)).toBeVisible();
+
+      const button = page.getByRole("button", { name: "Continue with Google" });
+      await ready(button);
+      expect(await answerTo(page, "/sign-in/social", () => button.click())).toBe(200);
+      await expect(page).toHaveURL(/^https:\/\/accounts\.google\.com\//);
+    });
+  });
+
+  test(`a signed-in reader whose callback has ${what} sees the app`, async ({
+    browser,
+    baseURL,
+  }) => {
+    await inEngine("chromium", browser, baseURL!, async (page) => {
+      const userId = await signIn(page);
+      const before = await sessionsOf(userId);
+      expect(before).toHaveLength(1);
+      const addresses = addressesOf(page);
+
+      await page.goto(`/api/auth/callback/google${query}`);
+
+      await expect(page).toHaveURL(/\/up-next$/);
+      // By way of sign-in, which is what sends a reader with a session on.
+      expect(addresses).toContain(`/sign-in?error=${error}`);
+      await expect(
+        page.getByRole("link", { name: "Library" }).filter({ visible: true }).first(),
+      ).toBeVisible();
       await expect(failure(page)).toHaveCount(0);
+      expect(await sessionsOf(userId)).toEqual(before);
     });
   });
 }
+
+test("a word in the address that the app doesn't know is not shown", async ({
+  browser,
+  baseURL,
+}) => {
+  await inEngine("chromium", browser, baseURL!, async (page) => {
+    const word = `planted-${randomUUID()}`;
+
+    for (const address of [
+      `/sign-in?error=${word}&error_description=${word}`,
+      `/api/auth/callback/google?error=${word}&error_description=${word}`,
+    ]) {
+      await page.goto(address);
+
+      await expect(failure(page)).toBeVisible();
+      await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+      expect(await page.locator("body").innerText(), address).not.toContain(word);
+    }
+  });
+});
 
 test("a callback with a started sign-in's state but not its cookie says it failed", async ({
   browser,

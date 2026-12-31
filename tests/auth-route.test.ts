@@ -8,7 +8,8 @@ import { database, setUpTestDatabase } from "./support/database";
 /**
  * `/api/auth` with the real Better Auth behind it, on a scratch database (issue #826). What
  * the table takes is `tests/auth-requests.test.ts`; here, what a refused request leaves
- * behind, and that one it takes arrives whole.
+ * behind, that one it takes arrives whole, and where a callback that comes back wrong is sent
+ * (issue #828).
  */
 
 const APP = vi.hoisted(() => {
@@ -163,4 +164,72 @@ describe("/api/auth", () => {
       vi.unstubAllEnvs();
     }
   });
+});
+
+/** Where a callback sent the browser, and the cookies it set on the way. */
+async function callback(query: string, headers: Record<string, string> = {}) {
+  const response = await send("GET", `/callback/google${query}`, { headers });
+  const to = new URL(response.headers.get("location") ?? "none:", APP);
+  return { status: response.status, to, cookies: response.headers.getSetCookie() };
+}
+
+/** Sign-in on the app's own address, with a word that says only that it failed. */
+function expectSignInFailed({ status, to }: Awaited<ReturnType<typeof callback>>) {
+  expect(status).toBe(302);
+  expect([to.origin, to.pathname, [...to.searchParams.keys()]]).toEqual([
+    APP,
+    "/sign-in",
+    ["error"],
+  ]);
+  expect(to.searchParams.get("error")).toBeTruthy();
+}
+
+describe("a callback that comes back wrong", () => {
+  it.each([
+    ["no state", ""],
+    ["no state, and words of its own", "?error=planted-word&error_description=planted-words"],
+    ["a state nobody started", "?code=a-code&state=nobody-started-this"],
+    ["an empty state", "?code=a-code&state="],
+    ["a blank state", "?code=a-code&state=%20%20"],
+    ["a state of markup", "?code=a-code&state=%3C%3E"],
+    ["a state of absurd length", `?code=a-code&state=${"a".repeat(10_000)}`],
+    ["a state the database can't hold", "?code=a-code&state=%00"],
+  ])("with %s is sent to sign-in, which says so", async (_, query) => {
+    const answer = await callback(query);
+
+    expectSignInFailed(answer);
+    expect(answer.to.href).not.toContain("planted");
+  });
+
+  it("a second time, for one that was started, is sent there too", async () => {
+    const started = await send("POST", "/sign-in/social", { body: JSON.stringify(SIGN_IN) });
+    const state = new URL((await started.json()).url).searchParams.get("state")!;
+    const cookie = started.headers
+      .getSetCookie()
+      .map((each) => each.split(";")[0])
+      .join("; ");
+    const query = `?error=access_denied&state=${encodeURIComponent(state)}`;
+
+    const first = await callback(query, { cookie });
+    expect(first.to.searchParams.get("error")).toBe("access_denied");
+    const again = await callback(query, { cookie });
+
+    expectSignInFailed(again);
+    expect(again.to.searchParams.get("error")).toBe("state_mismatch");
+  });
+
+  it.each(["", "?code=a-code&state=nobody-started-this"])(
+    "%j leaves a signed-in reader's session as it was",
+    async (query) => {
+      const { userId, cookie } = await signedIn();
+      const before = (await rows()).session.filter((row) => row.userId === userId);
+      expect(before).toHaveLength(1);
+
+      const answer = await callback(query, { cookie });
+
+      expectSignInFailed(answer);
+      expect(answer.cookies.filter((each) => each.includes("session_token"))).toEqual([]);
+      expect((await rows()).session.filter((row) => row.userId === userId)).toEqual(before);
+    },
+  );
 });

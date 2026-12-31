@@ -83,12 +83,7 @@ export function SignInSurface({
        * at the library.
        */
       callbackURL: "/",
-      /**
-       * And on failure: back here, with `?error=…`, which is what puts the region above
-       * on screen. Without this Better Auth would send them to its own `/api/auth/error`
-       * page — a page in its vocabulary, not ours, and the specific thing #15's
-       * blast-radius rule is written to prevent.
-       */
+      /** And on failure: back here, with `?error=…`, which puts the failure region on screen. */
       errorCallbackURL: "/sign-in",
     });
 
