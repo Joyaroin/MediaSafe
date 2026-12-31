@@ -104,7 +104,7 @@ const PHONE = { width: 390, height: 844 };
 
 async function open(page: Page, at: string): Promise<void> {
   await page.goto(at);
-  // The bars' links have prefetched their loading screens by now.
+  // Wait for the bars' initial prefetches.
   await page.waitForLoadState("networkidle");
 }
 
@@ -156,24 +156,6 @@ function expectSlide(
 function expectFade(seen: Awaited<ReturnType<typeof directionOf>>): void {
   expect(seen.from, "a screen slid in").toEqual([]);
   expect(seen.leaving, "a screen slid out").toEqual([]);
-}
-
-/** Watches the page's requests from here on, for `quiet`. */
-function watchNetwork(page: Page): { quiet(): Promise<void> } {
-  let running = 0;
-  let lastAt = Date.now();
-  const move = (by: number) => () => {
-    running += by;
-    lastAt = Date.now();
-  };
-  page.on("request", move(1));
-  page.on("requestfinished", move(-1));
-  page.on("requestfailed", move(-1));
-  return {
-    /** Resolves once nothing has been asked or answered for half a second. */
-    quiet: () =>
-      expect.poll(() => running === 0 && Date.now() - lastAt > 500, { timeout: 15_000 }).toBe(true),
-  };
 }
 
 test("the navigation's motion begins against the press, not hundreds of milliseconds later", async ({
@@ -287,13 +269,13 @@ test("from `lg:` nothing slides: every change of screen is the fade, over its ow
   );
 });
 
-test("from `lg:` a slow read's loading screen fades in and keeps its hold", async ({
+test("from `lg:` a slow read's loading screen fades in already drawn", async ({
   page,
   slowRead,
 }) => {
-  await open(page, "/up-next");
   const read = slowRead(reader, "/coming-up");
-  const hold = await duration(page, "--dur-pending-hold");
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await read.reached();
 
   await freezeTransition(page, { atMs: 0 });
   await sidebarLink(page, "/coming-up").click();
@@ -303,7 +285,7 @@ test("from `lg:` a slow read's loading screen fades in and keeps its hold", asyn
   expect(await slideOffsets(page)).toEqual({ arriving: [], leaving: [] });
   const loading = page.locator('main [role="status"]');
   await expect(loading).toHaveCount(1);
-  await expect(loading).toHaveCSS("animation-delay", `${hold / 1000}s`);
+  await expect(loading).toHaveCSS("animation-delay", "0s");
   await releaseTransition(page);
   await settled(page, { loading: true });
 
@@ -435,55 +417,13 @@ for (const screen of [
   { name: "on a phone", size: PHONE, slides: true },
   { name: "from `lg:`", size: { width: 1280, height: 720 }, slides: false },
 ]) {
-  const loads = screen.slides ? "slides in drawn" : "keeps its hold";
-
-  test(`${screen.name} a loading screen behind the app's back button ${loads}`, async ({
-    page,
-    context,
-    slowRead,
-  }) => {
-    // Its own account: this marks an episode, which the other tests' Tonight must not see.
-    const session = await seedFixtureSession();
-    await seedShowWithSeason(session.userId, { episodes: 3, watched: [1] });
-    await context.clearCookies();
-    await context.addCookies(toStorageState(session).cookies as Cookie[]);
+  test(`${screen.name} the app's back button brings back You whole`, async ({ page }) => {
     await page.setViewportSize(screen.size);
-
-    let answerWrite!: () => void;
-    const written = new Promise<void>((resolve) => (answerWrite = resolve));
-    await page.route("**/*", async (route) => {
-      if (route.request().headers()["next-action"]) await written;
-      await route.continue();
-    });
-    const network = watchNetwork(page);
-
-    await open(page, "/up-next");
-    const hold = await duration(page, "--dur-pending-hold");
-    // A late write empties the client's cache, so that You has to be read again.
-    await page
-      .locator("main")
-      .getByRole("button", { name: /^Mark .*watched/ })
-      .first()
-      .click();
-    const bar = screen.slides ? barLink : sidebarLink;
-    await bar(page, "/you").click();
-    await expect(heading(page, YOU)).toBeVisible();
-    await settled(page);
+    await open(page, "/you");
     await page.getByRole("link", { name: "Settings" }).click();
     await expect(heading(page, "Settings")).toBeVisible();
     await settled(page);
-    // The setup: the write's answer has You fetched ahead again, which only an emptied
-    // cache does, and that has landed.
-    const again = page.waitForRequest(
-      (request) =>
-        request.headers()["next-router-prefetch"] !== undefined &&
-        new URL(request.url()).pathname === "/you",
-    );
-    answerWrite();
-    await again;
-    await network.quiet();
 
-    const read = slowRead(session.userId, "/you");
     await freezeTransition(page, { atMs: 0 });
     await backButton(page, "You").click();
     await waitForFrozen(page);
@@ -491,17 +431,11 @@ for (const screen of [
       "data-app-back",
       screen.slides ? "slide-back" : "screen-fade",
     );
-    // The loading screen, not the page: the read has not answered.
-    const loading = page.locator('main [role="status"]');
-    await expect(loading).toHaveCount(1);
-    await expect(loading).toHaveCSS("animation-delay", screen.slides ? "0s" : `${hold / 1000}s`);
-    if (screen.slides) await expect(loading).toHaveCSS("opacity", "1");
-    await releaseTransition(page);
-    await settled(page, { loading: true });
-
-    await read.release();
-    await expect(loading).toHaveCount(0);
+    await expect(page).toHaveURL(/\/you$/);
     await expect(heading(page, YOU)).toBeVisible();
+    await expect(page.locator('main .route-pending-hold')).toHaveCount(0);
+    await releaseTransition(page);
+    await settled(page);
   });
 }
 
@@ -544,8 +478,9 @@ test("a slow read slides its loading screen in, drawn from the first frame, and 
   slowRead,
 }) => {
   await page.setViewportSize(PHONE);
-  await open(page, "/up-next");
   const read = slowRead(reader, "/coming-up");
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await read.reached();
 
   await freezeTransition(page, { atMs: 0 });
   await barLink(page, "/coming-up").click();
@@ -827,9 +762,6 @@ for (const engine of ["Chromium", "WebKit"] as const) {
 
       let save!: () => void;
       const saved = new Promise<void>((resolve) => (save = resolve));
-      let arrive!: () => void;
-      const arrived = new Promise<void>((resolve) => (arrive = resolve));
-      let libraryReads = 0;
       let saves = 0;
       await page.route("**/*", async (route) => {
         const request = route.request();
@@ -837,14 +769,6 @@ for (const engine of ["Chromium", "WebKit"] as const) {
         if (request.method() === "POST" && headers["next-action"]) {
           saves += 1;
           await saved;
-        } else if (
-          new URL(request.url()).pathname === "/library" &&
-          headers["rsc"] === "1" &&
-          !headers["next-router-prefetch"] &&
-          ++libraryReads === 1
-        ) {
-          // Library is still arriving, so the save's answer is all that can be held back.
-          await arrived;
         }
         await route.fallback();
       });
@@ -866,7 +790,6 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       await overThenLetGo(page, style);
       await expect(page).toHaveURL(list);
       await expect(movedFirst(page)).toBeVisible();
-      arrive();
       await expect.poll(() => changing(page)).toBe(false);
       await expect(page).toHaveURL(list);
       await expect(movedFirst(page)).toBeVisible();

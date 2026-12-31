@@ -81,21 +81,22 @@ for (const seed of [835, 4202, 59813]) {
       const failedTab = draw(readTabs.filter((href) => href !== lateTab));
       const lateRead = slowRead(session.userId, lateTab);
       const failedRead = slowRead(session.userId, failedTab);
+      // Withhold the router's answer too, so its loading screen cannot have moved the bar.
+      let letRequestThrough!: () => void;
+      const wait = new Promise<void>((resolve) => { letRequestThrough = resolve; });
+      let asked = 0;
+      await page.route((url) => url.pathname === lateTab, async (route) => {
+        if (route.request().headers().rsc === "1") {
+          asked += 1;
+          await wait;
+        }
+        await route.fallback();
+      });
+
       await page.goto("/up-next", { waitUntil: "domcontentloaded" });
       await atRest(page, "/up-next");
 
       await test.step(`${lateTab} twice, then Search before its answer`, async () => {
-        // Withhold the router's answer too, so its loading screen cannot have moved the bar.
-        let letRequestThrough!: () => void;
-        const wait = new Promise<void>((resolve) => { letRequestThrough = resolve; });
-        let asked = 0;
-        await page.route((url) => url.pathname === lateTab, async (route) => {
-          if (route.request().headers().rsc === "1") {
-            asked += 1;
-            await wait;
-          }
-          await route.fallback();
-        });
         await tab(page, lateTab).click();
         await expect.poll(() => asked).toBeGreaterThan(0);
         await expect(heading(page, "/up-next")).toBeVisible();
