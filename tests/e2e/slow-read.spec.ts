@@ -53,6 +53,9 @@ test("one account's read waits under its loading screen, and no other's, until l
   await expect(loading(held.page)).toBeVisible();
 
   await library(other.page).click();
+  /* The address first: the show's name is on Tonight too. */
+  await expect(other.page).toHaveURL(/\/library$/);
+  await expect(loading(other.page)).toHaveCount(0);
   await expect(title(other.page, other.show.titleName)).toBeVisible();
   /* The first is still waiting. */
   await expect(loading(held.page)).toBeVisible();
