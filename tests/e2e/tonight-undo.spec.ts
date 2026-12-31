@@ -411,6 +411,54 @@ test("with no resize, the pick's buttons moving down the page send Undo to the t
   expect((await drawn(page)).rowBottom! - shared.rowBottom!).toBeCloseTo(extra, 1);
 });
 
+/* WebKit can say *resize* before the card and the stack take their new heights, and says nothing
+   after: about 1 resize in 400. A style of the page's head changes both with no event at all. */
+test("with no resize event, a card that grows late sends Undo to the top", async ({
+  page,
+  context,
+}) => {
+  await signIn(context, [{ episodes: 4 }, { episodes: 4 }]);
+  await page.setViewportSize(UNDER);
+  await openStopped(page);
+  await markCard(page).press("Enter");
+  await expect(bar(page)).toHaveCount(1);
+  expect(await clearNow(page, "before")).toBe("shared");
+  const shared = await drawn(page);
+  const grown = (await featured(page).boundingBox())!.height + shared.top - shared.rowBottom! + 16;
+
+  await page.addStyleTag({ content: `[data-featured] { min-height: ${grown}px !important; }` });
+  expect(await clearNow(page, "the card grew")).toBe("top");
+  expect((await drawn(page)).rowBottom).toBeGreaterThan(shared.top);
+});
+
+const roomIs = (px: number) => `.message-stack { --message-room: ${px}px !important; }`;
+
+test("with no resize event, failed saves given more room late don't push Undo onto the buttons", async ({
+  page,
+  context,
+}) => {
+  const [, ...rows] = await signIn(context, Array.from({ length: 7 }, () => ({ episodes: 4 })));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize(UNDER);
+  await openStopped(page);
+  /* The stack as it is before the window's new height reaches it: all of it under the row. */
+  const under = await page.evaluate(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+    const tabs = document.querySelector("nav.phone-tab-bar")!.getBoundingClientRect().top;
+    return tabs - document.querySelector("[data-pick-actions]")!.getBoundingClientRect().bottom;
+  });
+  const stack = await page.addStyleTag({ content: roomIs(under - 8) });
+  await loseSaves(page, rows.slice(0, 5));
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await markCard(page).press("Enter");
+  await expect(bar(page)).toHaveCount(1);
+  expect(await clearNow(page, "before")).toBe("shared");
+
+  /* With the room to come, the shared place is over the buttons. */
+  await stack.evaluate((style, to) => void (style.textContent = to), roomIs(under + 24));
+  await clearNow(page, "the failed saves grew");
+});
+
 test("a window that only gets shorter, as when a browser's bar shows, sends Undo to the top", async ({
   page,
   context,

@@ -86,15 +86,30 @@ export function keepOffThePick(bar: HTMLElement): () => void {
     screen = next;
     if (changed || pushed) place();
     saves = savesHigh();
+    watchCard();
   }
 
   const changes = new MutationObserver(look);
   changes.observe(document.body, { childList: true, subtree: true });
-  /* The offline message stays in the page while it fades out, and leaves with no change to
-     the document: its size is what says so. */
+  /* What changes size with no change to the document. The offline message stays in the page
+     while it fades out. The card and the stack take their heights from the window's, and WebKit
+     can say *resize* while both still have the old ones. */
   const sizes = new ResizeObserver(look);
   const banner = document.querySelector("[data-offline-banner]");
   if (banner) sizes.observe(banner);
+  sizes.observe(stack);
+  let card: Element | null = null;
+  watchCard();
+
+  /** The pick's card as it is now: another pick is another element. */
+  function watchCard(): void {
+    const next = pickRow()?.closest("[data-featured]") ?? null;
+    if (next === card) return;
+    if (card) sizes.unobserve(card);
+    if (next) sizes.observe(next);
+    card = next;
+  }
+
   window.addEventListener("resize", look);
 
   return () => {
