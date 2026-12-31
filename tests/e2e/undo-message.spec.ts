@@ -396,6 +396,13 @@ for (const width of [320, 390, 720, 1360]) {
     expect.soft(marked.picture).toBe(width >= 390);
     expect.soft(marked.sideways).toEqual([0, 0]);
 
+    /* A browser's smaller text shrinks what is measured in it, and not the buttons' floor. */
+    await page.evaluate(() => (document.documentElement.style.fontSize = "75%"));
+    const small = await measured(page);
+    expect.soft(small.undo.high).toBeGreaterThanOrEqual(44);
+    expect.soft(small.also!.high).toBeGreaterThanOrEqual(44);
+    await page.evaluate(() => (document.documentElement.style.fontSize = ""));
+
     await open(page, list);
     await page.getByRole("button", { name: `Take ${long.titleName} off this list` }).press("Enter");
     await expect(bar(page)).toContainText("Taken off");
@@ -471,8 +478,8 @@ for (const [edge, height] of [["foot", 844], ["top", 664]] as const) {
       /* Before it has moved, where it will be; on its way, where it is seen. */
       const spot = at === 0 ? spots.landed : spots.now;
       await page.mouse.click(spot.x, spot.y);
-      await sent;
       await expect(page.locator("[data-undo-bar]")).toHaveCount(0);
+      await sent;
       await expect(page.getByRole("main")).toBeFocused();
       expect(await page.evaluate(() => (window as unknown as { behind: number }).behind)).toBe(0);
       await expect(featured(page)).toContainText(pick.titleName);
