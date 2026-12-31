@@ -29,7 +29,9 @@ of it is there.
   (§11.3) stays.
 - **The next dates:** *Coming up* is the first 5 within 21 days, each show once, films included,
   with *All dates*; after the lists on every size, and from `xl:` a column beside them.
-- **Still to come from the spec:** the time choice, *Not tonight*, where to watch.
+- **Where to watch:** the pick's first service, and each *Keep watching* row's logo, asked for
+  after the screen has painted, with JustWatch's credit at the foot (spec section 9).
+- **Still to come from the spec:** the time choice, *Not tonight*.
 
 ## Replaced by #706
 

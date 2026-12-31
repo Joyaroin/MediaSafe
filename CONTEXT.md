@@ -36,6 +36,7 @@ The services a title can be streamed on in Canada, never the shops that rent or 
 **Tonight**:
 The destination for what the reader can watch right now, under the reader's own date. At the top,
 one **pick**: the first of Keep watching, else of Been a while, else of Start something new.
+The pick says where to watch it, and each Keep watching row shows its first service's logo.
 Under it: Keep watching, Been a while and Start something new, none of them holding the pick. Then
 Coming up's next dates, the first 5 within 21 days, each show once; in a wide computer window they
 stand beside the rest. Nothing changes place while a mark is still held. A Not started show
