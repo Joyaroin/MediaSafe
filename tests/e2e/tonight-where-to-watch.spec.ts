@@ -127,9 +127,11 @@ test("the pick says its service, rent or buy, not streaming, or that services di
   await signIn(page, who);
   let fate: Fate = NETFLIX;
   const route = await standInForWhereToWatch(page, () => fate);
-  const signIns: string[] = [];
+  /* What the browser asked for because a request here redirected it. */
+  const followed: string[] = [];
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/sign-in") signIns.push(request.url());
+    const from = request.redirectedFrom()?.url();
+    if (from?.includes("/api/where-to-watch/")) followed.push(request.url());
   });
 
   const cases: [string, Fate, string][] = [
@@ -152,20 +154,24 @@ test("the pick says its service, rent or buy, not streaming, or that services di
   /* Every request was made, and for this title. */
   expect(route.asked).toEqual(cases.map(() => only.key));
 
-  /* With no session cookie at all the app redirects to sign-in. The request is left to reach
-     it: a followed redirect would come back as a page. The reader is not signed out. */
+  /* With no session cookie at all the app redirects to sign-in. The page is handed the app's
+     own answer to such a request, and doesn't follow it. The reader is not signed out. */
   fate = "held";
   await page.goto("/up-next");
   await expect.poll(() => route.held()).toEqual([only.key]);
+  const held = route.take(only.key);
+  const headers = await held.request().allHeaders();
+  delete headers.cookie;
   await page.context().clearCookies();
-  const answered = page.waitForResponse((response) => response.url().includes("/api/where-to-watch/"));
-  await route.end(only.key, "app");
-  expect((await answered).status()).toBe(307);
+  const redirect = await held.fetch({ headers, maxRedirects: 0 });
+  expect(redirect.status()).toBe(307);
+  expect(redirect.headers().location).toContain("/sign-in");
+  await held.fulfill({ response: redirect });
   await expect(pickWords(page)).toHaveText("Services did not load");
   await expect(main(page)).not.toContainText("streaming");
   await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
   expect(new URL(page.url()).pathname).toBe("/up-next");
-  expect(signIns).toEqual([]);
+  expect(followed).toEqual([]);
 });
 
 /** Whether this request is a Server Action's: a mark's save. */

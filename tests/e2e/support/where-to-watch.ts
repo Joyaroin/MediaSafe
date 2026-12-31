@@ -15,14 +15,13 @@ export const NOWHERE: TitleWhereToWatch = { services: [], rentOrBuy: false };
 
 /**
  * What becomes of one request: the route's answer, an error status, no answer at all
- * (`"lost"`), a 200 that isn't the route's (`"a page"`), on to the app (`"app"`), or nothing
- * until the test says (`"held"`).
+ * (`"lost"`), a 200 that isn't the route's (`"a page"`), or nothing until the test says
+ * (`"held"`).
  */
-export type Fate = TitleWhereToWatch | 401 | 404 | 500 | "lost" | "a page" | "app" | "held";
+export type Fate = TitleWhereToWatch | 401 | 404 | 500 | "lost" | "a page" | "held";
 
 async function send(route: Route, fate: Exclude<Fate, "held">): Promise<void> {
   if (fate === "lost") return route.abort();
-  if (fate === "app") return route.continue();
   if (fate === "a page") return route.fulfill({ contentType: "text/html", body: "<p>Sign in</p>" });
   if (typeof fate === "number") return route.fulfill({ status: fate });
   return route.fulfill({ json: fate });
@@ -57,6 +56,13 @@ export async function standInForWhereToWatch(page: Page, fateOf: (title: string)
       await send(route, fate);
     },
     held: () => [...held.keys()],
+    /** A held request, for a test that answers it its own way. */
+    take(title: string): Route {
+      const route = held.get(title);
+      if (route === undefined) throw new Error(`${title} is not held: ${[...held.keys()]}`);
+      held.delete(title);
+      return route;
+    },
   };
 }
 
