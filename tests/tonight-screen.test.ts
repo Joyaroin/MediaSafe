@@ -136,6 +136,11 @@ function library(shape: readonly [string, number, number, number][]) {
 
   return {
     read,
+    /** The keys of the watches kept for an episode or a film. */
+    watches: (libraryEntryId: string, episodeId: string | null) =>
+      server.rows
+        .filter((row) => row.libraryEntryId === libraryEntryId && row.episodeId === episodeId)
+        .map((row) => row.sourceKey),
     record({ libraryEntryId, episodeId, sourceKey, onlyIfUnwatched }: Parameters<WatchWriter["record"]>[0]) {
       fake.recordWatch(server, libraryEntryId, episodeId, sourceKey, onlyIfUnwatched);
       return fake.episodeReading(server, libraryEntryId, episodeId);
@@ -553,6 +558,21 @@ describe("the message a mark on Tonight raises", () => {
         await app.answer(0);
 
         expect(actionToasts.get().offer?.undoLabel).toBe(`Undo marking ${named} watched`);
+      });
+
+      it("takes back that press only, and leaves a watch saved elsewhere since", async () => {
+        const { server, app } = start();
+        await app.mark(id);
+        await app.answer(0);
+        const episodeId = id === "show" ? "show-e2" : null;
+        const watches = () => server.watches(id, episodeId);
+        server.record({ libraryEntryId: id, episodeId, sourceKey: "another-device" });
+        expect(watches()).toHaveLength(2);
+
+        await app.pressUndo();
+        await app.answer(0);
+
+        expect(watches()).toEqual(["another-device"]);
       });
 
       for (const when of ["during the hold", "after the hold"]) {
