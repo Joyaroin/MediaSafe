@@ -22,3 +22,7 @@ export const LIVE_FACT_FAILURE = "This did not load. The rest of the page is fin
 /** The same, on the *Where to watch* line, which has room for a few words. It never reads as
  *  *not streaming*: that is an answer, and there was none. */
 export const WHERE_TO_WATCH_FAILURE = "Where to watch did not load.";
+
+/** Tonight's own, on the pick's line (spec #722 §9, `up-next/tonight-service.tsx`). The title
+ *  page keeps the sentence above. */
+export const SERVICES_FAILURE = "Services did not load";

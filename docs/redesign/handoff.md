@@ -33,7 +33,8 @@ of it is there.
   restored on a fresh load or after pressing Tonight's own tab.
 - **Not tonight:** the pick is put away until 05:00 in the device's time zone. *Undo* takes back
   that press and *Bring back* returns the titles put away on Tonight.
-- **Still to come from the spec:** where to watch.
+- **Where to watch:** the pick's first service, and each *Keep watching* row's logo, asked for
+  after the screen has painted, with JustWatch's credit at the foot (spec section 9).
 
 ## Replaced by #706
 

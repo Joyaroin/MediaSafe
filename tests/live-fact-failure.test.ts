@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   LIVE_FACT_FAILURE,
+  SERVICES_FAILURE,
   WHERE_TO_WATCH_FAILURE,
 } from "@/app/(signed-in)/library/live-fact-copy";
 import type { Outcome } from "@/app/(signed-in)/library/live-facts";
@@ -71,6 +72,14 @@ describe("the where-to-watch line's sentence", () => {
   it("says a read failed, never that nothing streams it", () => {
     expect(WHERE_TO_WATCH_FAILURE).toContain("did not load");
     expect(WHERE_TO_WATCH_FAILURE).not.toMatch(/streaming|TMDB|\d/);
+  });
+});
+
+/** Issue #773: the same rule for Tonight's own sentence on the pick's line. */
+describe("Tonight's where-to-watch sentence", () => {
+  it("says a read failed, never that nothing streams it", () => {
+    expect(SERVICES_FAILURE).toContain("did not load");
+    expect(SERVICES_FAILURE).not.toMatch(/streaming|TMDB|\d/);
   });
 });
 

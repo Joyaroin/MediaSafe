@@ -83,18 +83,25 @@
     the page streams, React can hold a hidden second copy of a section, with a `<main>` of its
     own. So find a part by its role, inside `getByRole("main")` or not, which leaves the hidden
     copy out, or add `.filter({ visible: true })`. `locator("main …")` and `getByText` find both.
-- **Where to watch, at the browser.** `GET /api/where-to-watch/<film|show>/<tmdbId>` is there, but
-  no screen asks it yet: #773 is its first caller. From then the browser itself asks, so a browser
-  route sees that request and can stand in for the app's answer, with no TMDB behind it. On
+- **Where to watch, at the browser.** Tonight asks `GET /api/where-to-watch/<film|show>/<tmdbId>`
+  from the browser, so a browser route sees that request and can stand in for the app's answer,
+  with no TMDB behind it. `tests/e2e/support/where-to-watch.ts` does: `standInForWhereToWatch`
+  answers, holds back or fails each title's request and counts how many are held at once, and
+  `standInForPictures` draws every TMDB picture. By hand, on
   `page.route("**/api/where-to-watch/**", …)`:
   - **answers:** `route.fulfill({ json: { services: [{ name, logoPath }], rentOrBuy } })`;
   - **holds back:** keep the `Route` the handler is given, and `fulfill` it later. The page's
-    `fetch` stays pending until then;
+    `fetch` stays pending for up to the app's own 10 s, so a test that looks while it is held
+    stops the page's clock (`page.clock`);
   - **fails:** `route.fulfill({ status: 500 })` for an error answer, or `route.abort()` for a
     request that gets none.
 
   A request no route catches reaches the app, which reads TMDB, so for a made-up title in the
   reader's library the stand-in above answers it and its `providers` fates apply.
+  The order of the requests and the 10 s are `tests/where-to-watch-asking.test.ts`'s, with a
+  fetch and a clock handed in. With `WHERE_SHEET` set to an external directory,
+  `tests/e2e/tonight-where-to-watch.spec.ts` saves pictures of every state of the pick's line
+  there, at 360, 390 and 1280 wide, light and dark.
 - **A hold by real touch.** `tests/e2e/gestures.spec.ts`, *a hold takes no press from the
   finger that opened it*, sends touches with CDP's `Input.dispatchTouchEvent`, so Chromium makes
   the lifted finger's `mousedown` and `click` itself. It sends no `contextmenu` for a long press:

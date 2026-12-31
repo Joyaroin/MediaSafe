@@ -306,6 +306,8 @@ test("a part that isn't known is left out with its dot", async ({ page }) => {
 
 for (const font of [16, 24]) {
   test(`filling the logo's place moves nothing, at a ${font}px font`, async ({ page }) => {
+    /* The places stay empty, so this test fills them itself. */
+    await page.route("**/api/where-to-watch/**", (route) => route.abort());
     await setFont(page, font);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/up-next");

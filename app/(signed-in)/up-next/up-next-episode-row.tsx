@@ -58,6 +58,7 @@ import {
   type SeasonProgress,
   type UpNextMark,
 } from "./up-next-mark";
+import { useWhereToWatch } from "./where-to-watch";
 
 /**
  * One row of Tonight's *Keep watching* and *Been a while* — Charcoal, issue #400 (handoff §6, §8.1).
@@ -292,12 +293,12 @@ function RowBody({
   control,
   ref,
 }: {
-  entry: UpNextEntry;
+  entry: TonightShow;
   code: string;
   episodeName: string | null;
   /** The episode on the row's, through the hold too. */
   runtimeMins: number | null;
-  /** Keeps the logo's place beside the count. */
+  /** Keeps the logo's place beside the count, and asks what goes in it. */
   service: boolean;
   /** The finish line (#367) the row says in place of the episode while it holds on a
    *  season's last episode, or `null`. */
@@ -317,12 +318,16 @@ function RowBody({
   ref?: Ref<HTMLLIElement>;
 }) {
   const line = rowLine(code, episodeName, runtimeMins);
-  /* The whole line and the count, whatever is cut on screen. */
+  /* The first service, on a row with the place for one (spec #722 §9). */
+  const where = useWhereToWatch(entry.kind, entry.tmdbId, service ? "row" : null);
+  const streaming = where === undefined || where === "failed" ? undefined : where.services[0];
+  /* The whole line, the count and the service, whatever is cut or drawn on screen. */
   const label = [
     `${entry.titleName} — ${code}`,
     episodeName?.trim(),
     lengthInWords(runtimeMins),
     seasonCountInWords(progress),
+    streaming === undefined ? null : `on ${streaming.name}`,
   ]
     .filter(Boolean)
     .join(", ");
@@ -408,7 +413,7 @@ function RowBody({
               slides to what the line now says. */}
           <div className={ROW_PROGRESS}>
             <RowSeasonBar progress={progress} />
-            {service ? <RowService /> : null}
+            {service ? <RowService logoPath={streaming?.logoPath ?? null} /> : null}
           </div>
         </div>
       </PosterLink>

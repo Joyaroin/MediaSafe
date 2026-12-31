@@ -14,6 +14,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
 import { nameSize, PICK_NAME_SIZES } from "@/app/(signed-in)/library/name-size";
+import type { TitleWhereToWatch } from "@/app/api/where-to-watch/[kind]/[tmdbId]/route";
 import { bandFor } from "@/app/poster-tint";
 import { createPool, requireDatabaseUrl } from "@/db/driver";
 import * as schema from "@/db/schema";
@@ -122,9 +123,11 @@ test.beforeAll(async () => {
 
 test.use({ storageState: path.join(__dirname, ".auth", "tonight-card-session.json") });
 
-/* Nothing here needs TMDB's pictures, and a test of them routes its own. */
+/* Nothing here needs TMDB's pictures, and a test of them routes its own. Where to watch is
+   failed at the browser, so no test reaches TMDB, and a test of the line answers its own. */
 test.beforeEach(async ({ page }) => {
   await page.route("https://image.tmdb.org/**", (route) => route.abort());
+  await page.route("**/api/where-to-watch/**", (route) => route.abort());
 });
 
 const card = (page: Page) => page.locator("[data-featured]").filter({ visible: true });
@@ -401,6 +404,7 @@ async function drawnLine(page: Page) {
     const facts = line.querySelector<HTMLElement>(".col-start-1:not(.roll-out) p")!;
     const season = facts.querySelector("span")!;
     const place = section.querySelector<HTMLElement>("[data-pick-service]")!;
+    const said = place.querySelector<HTMLElement>("[data-pick-service-words]")!;
     return {
       room: words.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
       lineHeight: line.getBoundingClientRect().height,
@@ -409,41 +413,68 @@ async function drawnLine(page: Page) {
         facts.scrollWidth - facts.clientWidth > 0 ||
         facts.getBoundingClientRect().right > line.getBoundingClientRect().right + 0.5,
       words: facts.innerText,
-      /* The service's place: cut itself, and inside the line. */
-      placeCut: place.scrollWidth > place.clientWidth,
-      placeInside: place.getBoundingClientRect().right <= line.getBoundingClientRect().right + 0.5,
+      /* The service's words: cut or not, whole in the page, and inside the line. */
+      saidCut: said.scrollWidth > said.clientWidth,
+      said: said.textContent!,
+      saidHeight: said.getBoundingClientRect().height,
+      placeInside: said.getBoundingClientRect().right <= line.getBoundingClientRect().right + 0.5,
       thisSeason: getComputedStyle(season).display !== "none",
     };
   });
 }
 
-test("the length and the count are whole, and this season follows from 350px", async ({ page }) => {
+/** Longer than any line has room for. */
+const LONGEST = `Paramount Plus Premium with Showtime ${"Amazon".repeat(12)} Channel`;
+
+/** What the place can say (spec #722 §9), and the answer that says it. */
+const SAYS: [string, TitleWhereToWatch | null][] = [
+  [LONGEST, { services: [{ name: LONGEST, logoPath: "/logo.jpg" }], rentOrBuy: false }],
+  ["Rent or buy only", { services: [], rentOrBuy: true }],
+  ["Not streaming in Canada", { services: [], rentOrBuy: false }],
+  ["Services did not load", null],
+];
+
+test("the length and the count are whole, only the service is cut, and no sentence from 390", async ({
+  page,
+}) => {
   const seen = new Set<boolean>();
+  let answer: TitleWhereToWatch | null = null;
+  await page.route("**/api/where-to-watch/**", (route) =>
+    answer === null ? route.fulfill({ status: 500 }) : route.fulfill({ json: answer }),
+  );
+  /* A logo takes its room, so it is measured with one. */
+  await page.route("https://image.tmdb.org/**", (route) =>
+    route.fulfill({ contentType: "image/png", body: PIXEL }),
+  );
   for (const [lines, facts] of [
     [1, "54 min · 3 of 10"],
     [2, "1 h 12 min · 13 of 24"],
   ] as const) {
-    await open(page, account("show", lines));
-    for (const width of [360, 390, 1280, 1360]) {
-      await page.setViewportSize({ width, height: 844 });
-      /* What #773 puts here may be long. Only that is cut. */
-      await card(page)
-        .locator("[data-pick-service]")
-        .evaluate((place) => {
-          place.textContent = "Services did not load, and a great deal more than fits ".repeat(3);
-        });
-      const at = await drawnLine(page);
-      const where = `${facts} at ${width}`;
+    for (const [words, says] of SAYS) {
+      answer = says;
+      await open(page, account("show", lines));
+      for (const width of [360, 390, 1280, 1360]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(card(page).locator("[data-pick-service-words]")).toHaveText(words);
+        await expect(card(page).locator("[data-pick-service] img")).toHaveCount(
+          says?.services.length ?? 0,
+        );
+        const at = await drawnLine(page);
+        const where = `${words} beside ${facts} at ${width}`;
 
-      expect(at.thisSeason, where).toBe(at.room >= 350);
-      expect(at.words, where).toBe(at.thisSeason ? `${facts} this season` : facts);
-      expect(at.cut, where).toBe(false);
-      expect(at.placeInside, `${where}: the service's words run off the line`).toBe(true);
-      /* The setup: what was put there is more than fits. */
-      expect(at.placeCut, where).toBe(true);
-      expect(at.factsHeight, `${where}: more than one line`).toBeLessThan(24);
-      expect(at.lineHeight, where).toBe(32);
-      seen.add(at.thisSeason);
+        expect(at.thisSeason, where).toBe(at.room >= 350);
+        expect(at.words, where).toBe(at.thisSeason ? `${facts} this season` : facts);
+        expect(at.cut, `${where}: the length or the count is cut`).toBe(false);
+        expect(at.placeInside, `${where}: the service's words run off the line`).toBe(true);
+        expect(at.said, where).toBe(words);
+        /* The setup: the long name is more than fits. A sentence is whole from 390. */
+        if (words === LONGEST) expect(at.saidCut, where).toBe(true);
+        else if (width >= 390) expect(at.saidCut, `${where}: the sentence is cut`).toBe(false);
+        expect(at.saidHeight, `${where}: more than one line`).toBeLessThan(24);
+        expect(at.factsHeight, `${where}: more than one line`).toBeLessThan(24);
+        expect(at.lineHeight, where).toBe(32);
+        seen.add(at.thisSeason);
+      }
     }
   }
   /* The setup: the sweep reached both sides of 350px. */
