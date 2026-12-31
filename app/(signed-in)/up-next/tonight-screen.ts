@@ -31,8 +31,8 @@ import { readUpNextMark, stillOnRail } from "./up-next-mark";
  * Only the pick and the rows are counted: a hold is ended by the card or row that draws it
  * (`useHold`), so a mark nothing draws would hold the screen for good. *Start something new*
  * has no ticks (`tonight-shelf.tsx`), so what is on it is never counted. Nor is a row of a
- * closed *Been a while* (#778): it isn't drawn, and `endUndrawnHolds` ends its hold, as it
- * does a title's that the time choice has taken off the screen (#771).
+ * closed *Been a while* (#778): it isn't drawn. `endUndrawnHolds` ends the hold of every title
+ * that is neither the pick nor a row.
  */
 export interface TonightData {
   /** `UpNextRails.ongoing`: titles still arriving, then at most twelve. */
@@ -102,8 +102,8 @@ export function heldMarks(
 }
 
 /**
- * Ends the holds of these shows' marks, for rows that aren't drawn and so can't end them:
- * a closed *Been a while*'s. The watch stays as it is.
+ * Ends the holds of these shows' marks, for rows that aren't drawn and so can't end them.
+ * The watch stays as it is.
  */
 export function endHolds(data: TonightData, marks: WatchMarks, ids: readonly string[]): void {
   const shows = showsOf(data);
@@ -127,32 +127,26 @@ function pickShow(marks: WatchMarks, entry: TonightShow | UpNextPendingEntry): P
 }
 
 /**
- * Ends the holds of marks nothing draws, so that none is left to hold the screen later: the
- * rows of a closed *Been a while*, and titles put away or left out by the time choice. Only a
- * mark made again from its alert, or a screen mounted in the middle of a hold, puts one there.
+ * Ends the holds of marks nothing draws, so that none is left to hold the screen later: those
+ * of a closed *Been a while*'s rows, and of every other title that is neither the pick nor a
+ * row. A mark made again from its alert, a screen mounted in the middle of a hold, or a lost
+ * save that uncovers an earlier episode's hold can put one there.
  */
 export function endUndrawnHolds(
   data: TonightData,
   marks: WatchMarks,
-  screen: TonightScreen,
+  screen: TonightAnswer,
   beenAWhileOpen: boolean,
-  putAway: ReadonlySet<string> = NOTHING_PUT_AWAY,
 ): void {
-  if (!beenAWhileOpen) endHolds(data, marks, screen.beenAWhile);
-  const { time } = screen;
-  if (time === "any" && putAway.size === 0) return;
-
-  const drawn = new Set([screen.pick?.libraryEntryId, ...screen.keepWatching, ...screen.beenAWhile]);
-  const leftOut = [...showsOf(data)].filter(
-    ([id, show]) => !drawn.has(id) && (putAway.has(id) || !showFits(pickShow(marks, show), time)),
-  );
-  endHolds(data, marks, leftOut.map(([id]) => id));
-
+  const drawn = new Set([
+    screen.pick?.libraryEntryId,
+    ...screen.keepWatching,
+    ...(beenAWhileOpen ? screen.beenAWhile : []),
+  ]);
+  endHolds(data, marks, [...showsOf(data).keys()].filter((id) => !drawn.has(id)));
   for (const { libraryEntryId } of data.films) {
-    if ((time === "any" || time === "film") && !putAway.has(libraryEntryId)) continue;
-    const view = marks.read(filmSubject(libraryEntryId));
-    if (drawn.has(libraryEntryId) || !view?.watched || view.phase !== "marking") continue;
-    marks.settle(filmSubject(libraryEntryId));
+    /* A mark that isn't in its hold is left as it is. */
+    if (!drawn.has(libraryEntryId)) marks.settle(filmSubject(libraryEntryId));
   }
 }
 

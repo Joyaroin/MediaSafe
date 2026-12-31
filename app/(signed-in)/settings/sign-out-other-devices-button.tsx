@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { GHOST_RECOVERY_COMPACT } from "@/errors/recovery-buttons";
 import { referenceFor } from "@/errors/reference";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
-import { authClient } from "@/lib/auth-client";
+import { askAuth } from "@/lib/auth-client";
 
 /**
  * Sign out other devices — issue #124, the second third of the Account section.
@@ -63,13 +63,18 @@ export function SignOutOtherDevicesButton() {
   const [inFlight, setInFlight] = useState(false);
   const [succeeded, setSucceeded] = useState(false);
   const raised = useRef<WriteFailureHandle | null>(null);
+  const running = useRef(false);
 
   async function revoke(): Promise<void> {
+    // The message's *Try again* stays pressable while one of these runs.
+    if (running.current) return;
+    running.current = true;
     setSucceeded(false);
     setInFlight(true);
 
-    const { error } = await authClient.revokeOtherSessions();
+    const { error } = await askAuth((client) => client.revokeOtherSessions());
 
+    running.current = false;
     setInFlight(false);
 
     if (error) {

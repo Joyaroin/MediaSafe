@@ -13,7 +13,7 @@ import { referenceFor } from "@/errors/reference";
 import { ReferenceLine } from "@/errors/reference-line";
 import { forgetLostChange } from "@/errors/signed-out";
 import { WarningSign } from "@/errors/warning-sign";
-import { authClient } from "@/lib/auth-client";
+import { askAuth } from "@/lib/auth-client";
 
 /**
  * Sign out — the whole of the Account section, and the whole of what Settings ships with
@@ -60,7 +60,7 @@ export function SignOutButton() {
     setReference(null);
     setInFlight(true);
 
-    const { error } = await authClient.signOut();
+    const { error } = await askAuth((client) => client.signOut());
 
     if (error) {
       setInFlight(false);

@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { PLAIN_BUTTON, SECONDARY_BUTTON_COMPACT } from "@/app/buttons";
 import { referenceFor } from "@/errors/reference";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
-import { authClient } from "@/lib/auth-client";
+import { askAuth } from "@/lib/auth-client";
 import { readDeviceTimezone } from "@/lib/timezone";
 import { SETTING, SETTING_HELP, SETTING_LABEL } from "./settings-group";
 
@@ -76,6 +76,7 @@ export function TimezoneControl({ timezone }: { readonly timezone: string }) {
   const [showList, setShowList] = useState(false);
   const raised = useRef<WriteFailureHandle | null>(null);
   const latest = useRef<string | null>(null);
+  const running = useRef(false);
 
   function useDeviceZone(): void {
     if (inFlight) return;
@@ -97,9 +98,13 @@ export function TimezoneControl({ timezone }: { readonly timezone: string }) {
   // A declaration, not a `useCallback`: handed to the toast as `retry`, and a `const`
   // cannot be referenced inside its own initialiser.
   async function attempt(nextZone: string): Promise<void> {
+    // The message's *Try again* stays pressable while a save runs.
+    if (running.current) return;
+    running.current = true;
     setInFlight(true);
 
     const outcome = await write(nextZone);
+    running.current = false;
 
     if (outcome.ok) {
       raised.current?.resolve();
@@ -216,7 +221,7 @@ function zoneOptions(current: string): string[] {
 async function write(
   nextZone: string,
 ): Promise<{ ok: true } | { ok: false; reference: string | null }> {
-  const { error } = await authClient.updateUser({ timezone: nextZone });
+  const { error } = await askAuth((client) => client.updateUser({ timezone: nextZone }));
 
   if (error) {
     return {

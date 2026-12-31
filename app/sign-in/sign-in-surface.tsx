@@ -7,7 +7,7 @@ import { referenceFor } from "@/errors/reference";
 import { SignInFailure } from "@/errors/sign-in-failure";
 import { signInTreatment } from "@/errors/sign-in-treatment";
 import { StandaloneSignInInstruction } from "@/errors/standalone-sign-in-instruction";
-import { authClient } from "@/lib/auth-client";
+import { askAuth } from "@/lib/auth-client";
 import { writeSignupTimezoneCookie } from "@/lib/timezone";
 
 import { readLaunchMode, serverLaunchMode, subscribeToLaunchMode } from "./launch-mode";
@@ -75,17 +75,19 @@ export function SignInSurface({
     // `lib/timezone.ts` — this is the only thing that ever sets a new account's zone.
     writeSignupTimezoneCookie();
 
-    const { error } = await authClient.signIn.social({
-      provider: "google",
-      /**
-       * Where Google sends the reader on success. `/` is the signed-in shell's entrance
-       * and redirects on from there, so this stays right when build step 2 repoints `/`
-       * at the library.
-       */
-      callbackURL: "/",
-      /** And on failure: back here, with `?error=…`, which puts the failure region on screen. */
-      errorCallbackURL: "/sign-in",
-    });
+    const { error } = await askAuth((client) =>
+      client.signIn.social({
+        provider: "google",
+        /**
+         * Where Google sends the reader on success. `/` is the signed-in shell's entrance
+         * and redirects on from there, so this stays right when build step 2 repoints `/`
+         * at the library.
+         */
+        callbackURL: "/",
+        /** And on failure: back here, with `?error=…`, which puts the failure region on screen. */
+        errorCallbackURL: "/sign-in",
+      }),
+    );
 
     // This half is the request that starts the flow — a network that is down, a rate
     // limit, credentials the server does not have. The OAuth round trip's own failures
