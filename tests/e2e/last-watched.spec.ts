@@ -39,7 +39,8 @@ test.use({ storageState: path.join(__dirname, ".auth", "last-watched-session.jso
 const toggle = (page: Page) => page.getByRole("switch", { name: /Sharing is/ });
 
 async function linkPath(page: Page): Promise<string> {
-  const text = await page.getByTestId("last-watched-url").textContent();
+  // Visible only: while the page streams, React can hold a hidden second copy.
+  const text = await page.getByTestId("last-watched-url").filter({ visible: true }).textContent();
   return new URL(text ?? "").pathname;
 }
 
