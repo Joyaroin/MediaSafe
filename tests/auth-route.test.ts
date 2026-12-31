@@ -154,6 +154,37 @@ describe("/api/auth", () => {
     expect((await rows()).session.filter((row) => row.userId === userId)).toEqual([]);
   });
 
+  it("a callback that isn't a page being opened writes nothing", async () => {
+    // A sign-in that was started, so that handed on, this callback would use it up.
+    const started = await send("POST", "/sign-in/social", { body: JSON.stringify(SIGN_IN) });
+    const state = new URL((await started.json()).url).searchParams.get("state")!;
+    const cookie = started.headers
+      .getSetCookie()
+      .map((each) => each.split(";")[0])
+      .join("; ");
+    const path = `/callback/google?error=access_denied&state=${encodeURIComponent(state)}`;
+    const opening = (dest: string) => ({ headers: { cookie, "sec-fetch-dest": dest } });
+    handler.mockClear();
+    const before = await rows();
+
+    for (const dest of ["image", "empty", "iframe", "script", ""]) {
+      const response = await send("GET", path, opening(dest));
+      expect(response.status, dest).toBe(404);
+      expect([...response.headers.keys()], dest).toEqual(["content-type"]);
+      expect(await response.text(), dest).toBe("There is nothing here.");
+    }
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(await rows()).toEqual(before);
+
+    // The other half: opened as a page, the same request is handed on and uses it up.
+    const taken = await send("GET", path, opening("document"));
+    expect(taken.status).toBe(302);
+    expect(new URL(taken.headers.get("location")!, APP).searchParams.get("error")).toBe("access_denied");
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect((await rows()).verification.length).toBe(before.verification.length - 1);
+  });
+
   it("reads BETTER_AUTH_URL when asked, and takes no POST without it", async () => {
     vi.stubEnv("BETTER_AUTH_URL", "");
     try {

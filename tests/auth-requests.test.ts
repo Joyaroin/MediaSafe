@@ -61,8 +61,8 @@ const sending = (body: ReadableStream) =>
 
 const ask = (request: Request, appURL: string | undefined = APP) => answerFor(request, appURL);
 
-const bare = (method: string, path: string) =>
-  new Request(`${APP}/api/auth${path}`, { method, headers: { origin: APP } });
+const bare = (method: string, path: string, headers: Record<string, string> = {}) =>
+  new Request(`${APP}/api/auth${path}`, { method, headers: { origin: APP, ...headers } });
 
 describe("the requests the app and Google make", () => {
   it.each(GETS)("GET %s", async (path) => {
@@ -106,6 +106,50 @@ describe("the requests the app and Google make", () => {
     expect(await ask(request)).toBe("yes");
     expect(request.bodyUsed).toBe(false);
     expect(await request.json()).toEqual(SIGN_IN);
+  });
+});
+
+describe("the callback, by Sec-Fetch-Dest", () => {
+  const callback = (headers: Record<string, string>) =>
+    bare("GET", "/callback/google?code=a-code&state=abc", headers);
+
+  it.each<[string, Record<string, string>]>([
+    ["a page being opened", { "sec-fetch-dest": "document" }],
+    ["no Sec-Fetch header at all", {}],
+    [
+      "no Sec-Fetch-Dest beside the other Sec-Fetch headers",
+      { "sec-fetch-site": "cross-site", "sec-fetch-mode": "no-cors" },
+    ],
+  ])("takes %s", async (_, headers) => {
+    expect(await ask(callback(headers))).toBe("yes");
+  });
+
+  it.each([
+    ["image", "image"],
+    ["empty", "empty"],
+    ["iframe", "iframe"],
+    ["script", "script"],
+    ["an empty value", ""],
+    ["a blank value", "   "],
+    ["another case", "Document"],
+    ["given twice", "document, document"],
+    ["markup", "<>"],
+    ["a value of absurd length", "document".repeat(10_000)],
+  ])("answers 404 to %s", async (_, dest) => {
+    // Navigating, from another site: the other headers don't make up for this one.
+    const headers = {
+      "sec-fetch-dest": dest,
+      "sec-fetch-site": "cross-site",
+      "sec-fetch-mode": "navigate",
+    };
+    expect(await ask(callback(headers))).toBe(404);
+  });
+
+  // `fetch`, which the app sends each POST with, says `empty`.
+  it.each(POSTS)("leaves POST %s %j as it was", async (path, body) => {
+    const request = post(path, body);
+    request.headers.set("sec-fetch-dest", "empty");
+    expect(await ask(request)).toBe("yes");
   });
 });
 

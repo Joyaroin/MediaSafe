@@ -1,5 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 
 import {
   devices,
@@ -230,6 +232,12 @@ async function atSignIn(page: Page, query: string) {
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
 }
 
+/** A callback that comes back wrong before any sign-in of this reader's is looked for. */
+const WRONG = [
+  ["no state", "", "state_not_found"],
+  ["a state nobody started", "?code=a-code&state=nobody-started-this", "state_mismatch"],
+] as const;
+
 /** Every address the page is taken to, redirects included, from here on. */
 function addressesOf(page: Page) {
   const addresses: string[] = [];
@@ -241,30 +249,7 @@ function addressesOf(page: Page) {
   return addresses;
 }
 
-for (const [what, query, error] of [
-  ["no state", "", "state_not_found"],
-  ["a state nobody started", "?code=a-code&state=nobody-started-this", "state_mismatch"],
-] as const) {
-  test(`a callback with ${what} says it failed, and Try again starts over`, async ({
-    browser,
-    baseURL,
-  }) => {
-    await inEngine("chromium", browser, baseURL!, async (page) => {
-      const addresses = addressesOf(page);
-
-      await page.goto(`/api/auth/callback/google${query}`);
-
-      await atSignIn(page, `?error=${error}`);
-      expect(addresses).toEqual([`/api/auth/callback/google${query}`, `/sign-in?error=${error}`]);
-      await expect(failure(page)).toBeVisible();
-
-      const button = page.getByRole("button", { name: "Continue with Google" });
-      await ready(button);
-      expect(await answerTo(page, "/sign-in/social", () => button.click())).toBe(200);
-      await expect(page).toHaveURL(/^https:\/\/accounts\.google\.com\//);
-    });
-  });
-
+for (const [what, query, error] of WRONG) {
   test(`a signed-in reader whose callback has ${what} sees the app`, async ({
     browser,
     baseURL,
@@ -326,15 +311,123 @@ test("a callback with a started sign-in's state but not its cookie says it faile
   });
 });
 
-test("a sign-in refused at Google says it failed", async ({ browser, baseURL }) => {
-  await inEngine("chromium", browser, baseURL!, async (page) => {
-    const state = (await startSignIn(page)).searchParams.get("state")!;
+/**
+ * Runs `run` with a server of the test's own, at another local address than the app's. `/go`
+ * redirects to `to`, `/link` has a link to `/go`, and `/image` draws `to` as an image.
+ */
+async function elsewhere(to: string, run: (from: string) => Promise<void>) {
+  const pages: Record<string, string> = {
+    "/link": '<a href="/go">Back to the app</a>',
+    "/image": `<img src="${to.replaceAll("&", "&amp;")}" alt="">`,
+  };
+  const server = createServer((request, response) => {
+    if (request.url === "/go") response.writeHead(302, { location: to }).end();
+    else response.writeHead(200, { "content-type": "text/html" }).end(pages[request.url!]);
+  });
+  // Any free port: the app's own server has the run's.
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
 
-    await page.goto(
-      `/api/auth/callback/google?error=access_denied&state=${encodeURIComponent(state)}`,
+const isCallback = (address: string) =>
+  new URL(address).pathname === "/api/auth/callback/google";
+
+for (const engine of ["chromium", "webkit"] as const) {
+  test.describe(`${engine}: the callback`, () => {
+    test.skip(
+      engine === "webkit" && !existsSync(webkit.executablePath()),
+      "WebKit isn't installed here: `npx playwright install webkit` installs it.",
     );
 
-    await atSignIn(page, "?error=access_denied");
-    await expect(failure(page)).toBeVisible();
+    for (const [what, query, error] of WRONG) {
+      test(`with ${what} says it failed, and Try again starts over`, async ({
+        browser,
+        baseURL,
+      }) => {
+        await inEngine(engine, browser, baseURL!, async (page) => {
+          const addresses = addressesOf(page);
+
+          await page.goto(`/api/auth/callback/google${query}`);
+
+          await atSignIn(page, `?error=${error}`);
+          expect(addresses).toEqual([
+            `/api/auth/callback/google${query}`,
+            `/sign-in?error=${error}`,
+          ]);
+          await expect(failure(page)).toBeVisible();
+
+          const button = page.getByRole("button", { name: "Continue with Google" });
+          await ready(button);
+          expect(await answerTo(page, "/sign-in/social", () => button.click())).toBe(200);
+          await expect(page).toHaveURL(/^https:\/\/accounts\.google\.com\//);
+        });
+      });
+    }
+
+    test("after a sign-in refused at Google says it failed", async ({ browser, baseURL }) => {
+      await inEngine(engine, browser, baseURL!, async (page) => {
+        const state = (await startSignIn(page)).searchParams.get("state")!;
+
+        await page.goto(
+          `/api/auth/callback/google?error=access_denied&state=${encodeURIComponent(state)}`,
+        );
+
+        await atSignIn(page, "?error=access_denied");
+        await expect(failure(page)).toBeVisible();
+      });
+    });
+
+    // As Google sends the reader back: from another site, by a redirect.
+    test("reached by a redirect from another address ends the same", async ({
+      browser,
+      baseURL,
+    }) => {
+      await inEngine(engine, browser, baseURL!, async (page) => {
+        const state = (await startSignIn(page)).searchParams.get("state")!;
+        const back = `${baseURL}/api/auth/callback/google?error=access_denied&state=${encodeURIComponent(state)}`;
+
+        await elsewhere(back, async (from) => {
+          await page.goto(`${from}/link`);
+          const arrived = page.waitForRequest((request) => isCallback(request.url()));
+
+          await page.getByRole("link", { name: "Back to the app" }).click();
+
+          const request = await arrived;
+          expect(request.redirectedFrom()?.url()).toBe(`${from}/go`);
+          const sent = await request.allHeaders();
+          expect([sent["sec-fetch-dest"], sent["sec-fetch-site"]]).toEqual([
+            "document",
+            "cross-site",
+          ]);
+          // `access_denied` rather than `state_mismatch`: the sign-in's cookie came along.
+          await atSignIn(page, "?error=access_denied");
+          await expect(failure(page)).toBeVisible();
+        });
+      });
+    });
+
+    test("asked for as an image from another address is answered 404", async ({
+      browser,
+      baseURL,
+    }) => {
+      await inEngine(engine, browser, baseURL!, async (page) => {
+        const callback = `${baseURL}/api/auth/callback/google?code=a-code&state=nobody-started-this`;
+
+        await elsewhere(callback, async (from) => {
+          const answered = page.waitForResponse((response) => isCallback(response.url()));
+
+          await page.goto(`${from}/image`);
+
+          const response = await answered;
+          expect((await response.request().allHeaders())["sec-fetch-dest"]).toBe("image");
+          expect(response.status()).toBe(404);
+        });
+      });
+    });
   });
-});
+}

@@ -8,6 +8,7 @@
 
 type Body = Record<string, unknown>;
 
+/** Each is a page being opened: see `answerFor`. */
 const GETS = new Set([
   // Google's redirect back.
   "/api/auth/callback/google",
@@ -59,7 +60,11 @@ export async function answerFor(
 ): Promise<"yes" | 400 | 403 | 404> {
   const { pathname } = new URL(request.url);
 
-  if (request.method === "GET") return GETS.has(pathname) ? "yes" : 404;
+  if (request.method === "GET") {
+    // A browser says `document` when it is opening a page. One that says nothing is let through.
+    const dest = request.headers.get("sec-fetch-dest");
+    return GETS.has(pathname) && (dest === null || dest === "document") ? "yes" : 404;
+  }
 
   const carries = request.method === "POST" ? POSTS.get(pathname) : undefined;
   if (!carries) return 404;
