@@ -516,6 +516,27 @@ test("one picture file is asked for, never two, and a failed one leaves the titl
     await expect(picture).not.toHaveAttribute("loading", /./);
   }
 
+  /* Still on its way: the card is its colour, and the picture is in nobody's way. Then it
+     arrives. */
+  let arrive!: () => void;
+  const arriving = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route("https://image.tmdb.org/**", async (route) => {
+    await arriving;
+    await route.fallback();
+  });
+  asked.length = 0;
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(card(page).getByRole("button", { name: /^Mark / })).toBeEnabled();
+  await expect(picture).toHaveCSS("opacity", "0");
+  expect(await picture.evaluate((image) => (image as HTMLImageElement).complete)).toBe(false);
+  arrive();
+  await expect(picture).toHaveCSS("opacity", "1");
+  await page.unroute("https://image.tmdb.org/**");
+  await page.route("https://image.tmdb.org/**", (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    return fails ? route.abort() : route.fulfill({ contentType: "image/png", body: PIXEL });
+  });
+
   fails = true;
   asked.length = 0;
   await page.reload();
