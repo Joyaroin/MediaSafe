@@ -246,6 +246,12 @@ for (const seed of [835, 4202, 59813]) {
       const own = window.fetch;
       window.fetch = async (input, init) => {
         const response = await own(input, init);
+        if (window.answers && new URL(response.url).pathname === window.answers.to) {
+          const { here, let: go } = window.answers;
+          await response.clone().arrayBuffer();
+          here();
+          await go;
+        }
         if (response.body) {
           const reader = response.clone().body!.getReader();
           void (async () => {
@@ -328,8 +334,22 @@ for (const seed of [835, 4202, 59813]) {
         } else if (order === "answered as it is drawn") {
           await press(target);
           await expect.poll(() => requests.held(target)).toBeGreaterThan(0);
+          // The whole answer is in the page, and is handed over at the 400 ms themselves.
+          await page.evaluate((to) => {
+            const answers = { to } as NonNullable<Window["answers"]>;
+            answers.arrived = new Promise((resolve) => (answers.here = resolve));
+            answers.let = new Promise((resolve) => (answers.go = resolve));
+            window.answers = answers;
+          }, target);
+          requests.release(target);
+          await page.evaluate(() => window.answers!.arrived);
           await page.clock.runFor(399);
-          await Promise.all([page.clock.runFor(1), requests.release(target)]);
+          await expect(heading(page, current)).toBeVisible();
+          await page.evaluate(() => {
+            setTimeout(window.answers!.go, 1);
+            window.answers = undefined;
+          });
+          await page.clock.runFor(1);
           await ends(target);
         } else if (order === "answered while it slides in") {
           await pauseChanges(page);
@@ -455,6 +475,14 @@ declare global {
     drewOwn?: boolean;
     letChange?: () => void;
     barPresses?: string[];
+    /** Holds each whole answer to requests for `to` in the page, until `go`. */
+    answers?: {
+      to: string;
+      arrived: Promise<void>;
+      here: () => void;
+      let: Promise<void>;
+      go: () => void;
+    };
     tabPress?: { target: string; start: number; arrival: number | null; loading: boolean };
     sentLoading?: boolean;
   }
@@ -676,6 +704,96 @@ test("a drag, a second finger and a long press on the bar while a screen slides 
   await atRest(page, "/you");
   await context.close();
 });
+
+/**
+ * The same at random in WebKit, Safari's engine (#835, #836): a finger or the mouse, on tabs
+ * that are ready or not, at rest and while a screen slides, and with the connection lost before
+ * a press and back after it. Every press is heard at once, the last one wins, and nothing is
+ * left over it.
+ */
+for (const seed of [835, 4202, 59813]) {
+  test(`random taps and clicks in WebKit, offline and back (seed ${seed})`, async ({ baseURL }) => {
+    test.skip(!existsSync(webkit.executablePath()), "WebKit is not installed");
+    test.setTimeout(180_000);
+    const draw = drawFrom(seed);
+    const session = await seedFixtureSession();
+    await seedShowWithSeason(session.userId, { episodes: 4, watched: [1] });
+    const own = await webkit.launch();
+    const context = await own.newContext({
+      baseURL, viewport: PHONE, hasTouch: true,
+      storageState: toStorageState(session) as BrowserContextOptions["storageState"],
+    });
+    const page = await context.newPage();
+    await standInForPictures(page);
+    await standInForWhereToWatch(page, () => NOWHERE);
+    const requests = await holdTabs(page);
+    const releaseAll = () => TABS.forEach((href) => requests.release(href));
+    releaseAll();
+    await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+    await atRest(page, "/up-next");
+    await page.clock.install();
+    let current: Tab = "/up-next";
+
+    /** Presses another tab than the last, by finger or mouse, and is heard before anything
+     *  answers. */
+    async function pressAnother() {
+      const next = draw(TABS.filter((href) => href !== current));
+      const by = draw(["finger", "finger", "mouse"] as const);
+      await test.step(`${by} on ${next}`, async () => {
+        await pressAt(page, next, by);
+        await selected(page, next);
+      });
+      current = next;
+    }
+
+    const rounds = ["ready", "ready", "not ready", "not ready", "offline", "offline"] as const;
+    for (const round of shuffled(rounds, draw)) {
+      await test.step(round, async () => {
+        const shown = current;
+        const presses = draw([1, 2, 3]);
+        if (round === "ready") {
+          // Each press but the first is made while the one before slides in.
+          const style = await holdChanges(page);
+          for (let press = 0; press < presses; press++) {
+            await pressAnother();
+            await expect(page).toHaveURL(address(current));
+            await midChange(page);
+          }
+          await letChanges(style);
+        } else {
+          await forget(page, requests);
+          const lost: string[] = [];
+          page.on("requestfailed", (request) => {
+            if (request.isNavigationRequest()) lost.push(new URL(request.url()).pathname);
+          });
+          if (round === "offline") await context.setOffline(true);
+          for (let press = 0; press < presses; press++) {
+            await pressAnother();
+            await page.clock.runFor(draw([100, 350, 400, 1_000]));
+          }
+          if (round === "offline") {
+            // The router has given up on it, and the browser has stayed on the page.
+            await page.clock.resume();
+            releaseAll();
+            await expect.poll(() => lost).toContain(current);
+            const calledOff = current === shown;
+            // Pressed again with no connection, it is still the one on its way.
+            if (draw([true, false]) && !calledOff) await pressAt(page, current, "finger");
+            if (calledOff) await expect(ownLoading(page)).toHaveCount(0);
+            else await expectOwnLoading(page, current);
+            await context.setOffline(false);
+          }
+          releaseAll();
+        }
+        await page.clock.resume();
+        await atRest(page, current);
+        await expectNothingLeft(page);
+      });
+    }
+    await context.close();
+    await own.close();
+  });
+}
 
 test("You shows an answered mark even when an older fetch ahead lands later", async ({
   page, context,

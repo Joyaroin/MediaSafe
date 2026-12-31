@@ -410,46 +410,51 @@ test("it shows on Settings while the refresh after a saved name is unanswered", 
   await context.close();
 });
 
-test("a press on the bar while it is still sliding in goes there", async ({ baseURL, browser }) => {
-  const { page, context, requests } = await signedIn(browser, baseURL, { touch: true });
-  await open(page, requests, "/up-next");
-  const box = (await tab(page, "/coming-up").boundingBox())!;
-  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  await tab(page, "/library").click();
-  await selected(page, "/library");
-  // The next change of screen is the loading screen's: its animations are paused as they start.
-  await page.evaluate(() => {
-    const start = document.startViewTransition;
-    document.startViewTransition = function (this: Document, ...args: Parameters<typeof start>) {
-      document.startViewTransition = start;
-      const change = start.apply(this, args);
-      void change.ready.then(() => {
-        for (const one of document.getAnimations()) {
-          if ((one.effect as KeyframeEffect).pseudoElement?.startsWith("::view-transition")) {
-            one.pause();
+for (const engine of ["Chromium", "WebKit"] as const) {
+  test(`${engine}: a tap on the bar while it is still sliding in goes there`, async ({ baseURL, browser }) => {
+    test.skip(engine === "WebKit" && !existsSync(webkit.executablePath()), "WebKit is not installed");
+    const own = engine === "WebKit" ? await webkit.launch() : browser;
+    const { page, context, requests } = await signedIn(own, baseURL, { touch: true });
+    await open(page, requests, "/up-next");
+    const box = (await tab(page, "/coming-up").boundingBox())!;
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await tab(page, "/library").click();
+    await selected(page, "/library");
+    // The next change of screen is the loading screen's: its animations are paused as they start.
+    await page.evaluate(() => {
+      const start = document.startViewTransition;
+      document.startViewTransition = function (this: Document, ...args: Parameters<typeof start>) {
+        document.startViewTransition = start;
+        const change = start.apply(this, args);
+        void change.ready.then(() => {
+          for (const one of document.getAnimations()) {
+            if ((one.effect as KeyframeEffect).pseudoElement?.startsWith("::view-transition")) {
+              one.pause();
+            }
           }
-        }
-        window.sliding = true;
-      });
-      return change;
-    } as typeof start;
-  });
-  await page.clock.runFor(400);
-  await page.waitForFunction(() => window.sliding);
-  // Mid-slide the named bar can't be hit: the press falls through it.
-  expect(
-    await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("nav") === null, at),
-  ).toBe(true);
+          window.sliding = true;
+        });
+        return change;
+      } as typeof start;
+    });
+    await page.clock.runFor(400);
+    await page.waitForFunction(() => window.sliding);
+    // Mid-slide the named bar can't be hit: the press falls through it.
+    expect(
+      await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("nav") === null, at),
+    ).toBe(true);
 
-  await page.touchscreen.tap(at.x, at.y);
-  await selected(page, "/coming-up");
-  await expect(ownLoading(page)).toHaveCount(0);
-  await page.clock.runFor(400);
-  await expectOwnLoading(page, "/coming-up");
-  requests.release("/coming-up");
-  await arrives(page, "/coming-up");
-  await context.close();
-});
+    await page.touchscreen.tap(at.x, at.y);
+    await selected(page, "/coming-up");
+    await expect(ownLoading(page)).toHaveCount(0);
+    await page.clock.runFor(400);
+    await expectOwnLoading(page, "/coming-up");
+    requests.release("/coming-up");
+    await arrives(page, "/coming-up");
+    await context.close();
+    if (own !== browser) await own.close();
+  });
+}
 
 for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, { width: 2000, height: 900 }]) {
   test(`at ${size.width} with reduced motion it covers the screen's own column, and the page lands in place`, async ({
@@ -475,6 +480,92 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, {
     await context.close();
   });
 }
+
+test.describe("a tab whose request and page load are both lost, in WebKit", () => {
+  test.skip(!existsSync(webkit.executablePath()), "WebKit is not installed");
+
+  /** Library pressed with no copy and nothing answering. The router gives up and loads the
+   *  address as a page of its own, that fails too, and WebKit stays on the page. */
+  async function pressedInVain(baseURL: string | undefined, { offline }: { offline: boolean }) {
+    const own = await webkit.launch();
+    const { page, context, requests } = await signedIn(own, baseURL);
+    let lose = !offline;
+    await page.route((url) => url.pathname === "/library", (route) =>
+      lose && route.request().isNavigationRequest() ? route.abort() : route.fallback(),
+    );
+    await open(page, requests, "/up-next");
+    const givenUp = failedLoad(page);
+    if (offline) await context.setOffline(true);
+    await pressAndWait(page, "/library");
+    await page.clock.resume();
+    if (!offline) requests.drop("/library");
+    await givenUp;
+    requests.release("/library");
+    await expectOwnLoading(page, "/library");
+    return { own, page, context, loseLoads: (on: boolean) => (lose = on) };
+  }
+  const failedLoad = (page: Page) =>
+    page.waitForEvent("requestfailed", (request) => request.isNavigationRequest());
+
+  test("it opens by itself once the connection is back", async ({ baseURL }) => {
+    const { own, page, context } = await pressedInVain(baseURL, { offline: true });
+    await context.setOffline(false);
+    await atRest(page, "/library");
+    await expectNothingLeft(page);
+    await own.close();
+  });
+
+  test("pressed again after the connection was away, it opens", async ({ baseURL }) => {
+    const { own, page, context, loseLoads } = await pressedInVain(baseURL, { offline: true });
+    // The load made as the connection comes back is lost too.
+    loseLoads(true);
+    const lostToo = failedLoad(page);
+    await context.setOffline(false);
+    await lostToo;
+    await expectOwnLoading(page, "/library");
+    loseLoads(false);
+    await tab(page, "/library").click();
+    await atRest(page, "/library");
+    await expectNothingLeft(page);
+    await own.close();
+  });
+
+  test("pressed again where the browser never said it was offline, it opens", async ({ baseURL }) => {
+    const { own, page, loseLoads } = await pressedInVain(baseURL, { offline: false });
+    loseLoads(false);
+    await tab(page, "/library").click();
+    await atRest(page, "/library");
+    await expectNothingLeft(page);
+    await own.close();
+  });
+});
+
+test("pressed again while it is only slow, a tab is asked for once", async ({
+  baseURL, browser,
+}) => {
+  const { page, context, requests } = await signedIn(browser, baseURL);
+  await open(page, requests, "/up-next");
+  const documents: string[] = [];
+  page.on("request", (request) => {
+    if (request.isNavigationRequest()) documents.push(request.url());
+  });
+  await tab(page, "/library").click();
+  await selected(page, "/library");
+  const asked = requests.held("/library");
+  await tab(page, "/library").click();
+  await page.clock.runFor(400);
+  await expectOwnLoading(page, "/library");
+  await tab(page, "/library").click();
+  await page.clock.runFor(60_000);
+  await tab(page, "/library").click();
+  await expectOwnLoading(page, "/library");
+  expect(requests.held("/library")).toBe(asked);
+  expect(documents).toEqual([]);
+  requests.release("/library");
+  await arrives(page, "/library");
+  expect(documents).toEqual([]);
+  await context.close();
+});
 
 declare global {
   interface Window {
