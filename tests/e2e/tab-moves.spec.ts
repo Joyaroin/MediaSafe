@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
@@ -482,4 +483,79 @@ test("the server's first opening and reload each show Library reading", async ({
     await page.waitForLoadState("domcontentloaded");
   }
   await context.close();
+});
+
+test("Undo, Stop watching, adding a title and making a list are on the next tab", async ({
+  page, context,
+}) => {
+  test.setTimeout(120_000);
+  const session = await seedFixtureSession();
+  const show = await seedShowWithSeason(session.userId, {
+    episodes: 3, watched: [1], name: "River House", tmdbId: randomInt(1_900_000_000, 1_990_000_000),
+  });
+  await context.addCookies(toStorageState(session).cookies as never);
+  await page.setViewportSize(PHONE);
+  await standInForPictures(page);
+  await standInForWhereToWatch(page, () => NOWHERE);
+  const episodes = page.locator("dt", { hasText: "Episodes watched" }).locator("+ dd .sr-only");
+
+  await test.step("Undo is reflected in You's count", async () => {
+    await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+    await atRest(page, "/up-next");
+    await page.getByRole("button", { name: /^Mark River House, Season 1, Episode 2/ }).click();
+    await expect(page.getByRole("button", { name: /^Mark River House, Season 1, Episode 3/ })).toBeVisible();
+    await page.locator("[data-undo-bar]").getByText("Undo", { exact: true }).click();
+    await expect(page.getByRole("button", { name: /^Mark River House, Season 1, Episode 2/ })).toBeVisible();
+    await tab(page, "/you").click();
+    await atRest(page, "/you");
+    await expect(episodes).toHaveText("1");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(episodes).toHaveText("1");
+  });
+
+  await test.step("a new list is on Library", async () => {
+    await page.goto(`/titles/${show.libraryEntryId}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /^List: add / }).click();
+    const picker = page.getByRole("dialog");
+    await picker.getByRole("textbox", { name: "List name" }).fill("For the weekend");
+    await picker.getByRole("button", { name: "New list", exact: true }).click();
+    await expect(picker.getByRole("button", { name: /Take off For the weekend|Remove from For the weekend/ }).or(
+      picker.getByText("For the weekend", { exact: true }),
+    )).toBeVisible();
+    await page.keyboard.press("Escape");
+    await tab(page, "/library").click();
+    await atRest(page, "/library");
+    await page.getByRole("button", { name: "Lists", exact: true }).click();
+    const list = page.getByRole("link", { name: /For the weekend/ });
+    await expect(list).toBeVisible();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(list).toBeVisible();
+  });
+
+  await test.step("a stopped show leaves Tonight", async () => {
+    await page.goto(`/titles/${show.libraryEntryId}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Watching", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Stop watching" }).click();
+    await expect(page.getByRole("button", { name: "Dropped", exact: true })).toBeVisible();
+    await tab(page, "/up-next").click();
+    await atRest(page, "/up-next");
+    const empty = page.getByRole("heading", { name: "Nothing queued for tonight" });
+    await expect(empty).toBeVisible();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(empty).toBeVisible();
+  });
+
+  await test.step("an added film appears on Tonight", async () => {
+    const id = randomInt(1_900_000_000, 1_990_000_000);
+    const name = `Stand-in film ${id}`;
+    await page.goto(`/catalogue/film/${id}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: `Add ${name} to your library`, exact: true }).click();
+    await expect(page).toHaveURL(/\/titles\//);
+    await tab(page, "/up-next").click();
+    await atRest(page, "/up-next");
+    const pick = page.locator("[data-featured]").getByRole("link", { name });
+    await expect(pick).toBeVisible();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(pick).toBeVisible();
+  });
 });
