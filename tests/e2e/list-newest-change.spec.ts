@@ -66,9 +66,15 @@ const storedTitles = (list: List) =>
     return rows.map((row) => row.name);
   });
 
-/** The messages for lost saves. */
+/**
+ * The messages for lost saves. One taken away stays in the page while it fades, and is not
+ * counted: else *still one message* would hold just after it had been taken.
+ */
 const messages = (page: Page) =>
-  page.getByRole("region", { name: "Failed saves" }).getByRole("alert");
+  page
+    .getByRole("region", { name: "Failed saves" })
+    .getByRole("alert")
+    .and(page.locator(":not([data-leaving])"));
 const tryAgain = (page: Page) => messages(page).getByRole("button", { name: "Try again" });
 
 /* Visible only, here and below: while the page streams, React can hold a hidden second copy. */
