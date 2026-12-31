@@ -97,5 +97,7 @@ export default defineConfig({
     url: ORIGIN,
     timeout: 180_000,
     reuseExistingServer: !process.env.CI,
+    // `/api/auth` takes a POST from this origin alone, and `.env` names another port.
+    env: { BETTER_AUTH_URL: ORIGIN },
   },
 });

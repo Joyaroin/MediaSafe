@@ -17,6 +17,10 @@
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
   ports, or one tests the other's build. For a browser run against shared local Valkey, set
   `VALKEY_CACHE_PREFIX` to a run-specific prefix for the Next server.
+- **The server's address.** `/api/auth` takes a POST from `BETTER_AUTH_URL`'s origin alone
+  (`lib/auth-requests.ts`), and `.env` names port 3000, so `playwright.config.ts` gives the
+  server it starts its own address. A server started by hand needs the same, or sign-out and
+  the other POSTs are answered 403.
 - **WebKit, Safari's engine.** `playwright.config.ts` has one project, Chromium, and no second
   one: that would run every test twice. `npx playwright install webkit` installs WebKit, and a
   test that needs it picks it itself, with `webkit.launch()`, then `browser.newContext` with

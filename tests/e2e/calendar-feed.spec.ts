@@ -30,8 +30,7 @@ import { toStorageState } from "./support/storage-state";
  * the library, and the shared account must stay empty.
  *
  * The feed is fetched by **path** against this suite's own server, never by the URL's
- * origin: Settings writes the URL against `BETTER_AUTH_URL`, which locally is the dev server
- * on :3000, not the build under test.
+ * origin.
  *
  * The tests from *Coming up's two buttons* down are issue #777's. A link is the whole
  * credential, so this file keeps no trace and no snapshot of a failed page, and compares
