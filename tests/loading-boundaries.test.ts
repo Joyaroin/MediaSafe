@@ -195,6 +195,13 @@ describe("Coming up — its own heading, and rows in the shape they become", () 
     expect(/<ul\b.*<\/ul>/.exec(markup)![0].match(/aspect-\[2\/3\]/g)).toHaveLength(6);
   });
 
+  /** The buttons' room (#777), above the 7 days: a shape each, with nothing to press. */
+  it("keeps the calendar buttons' room above the 7 days' frames", () => {
+    expect(markup.match(/data-calendar-button/g)).toHaveLength(2);
+    expect(markup).not.toContain("<button");
+    expect(markup.indexOf("data-calendar-button")).toBeLessThan(markup.indexOf("data-week-day"));
+  });
+
   /** The 7 days' place, above the list and outside its `Reading`. */
   it("waits with the 7 days' frames above the list", () => {
     expect(markup.match(/data-week-day/g)).toHaveLength(7);
