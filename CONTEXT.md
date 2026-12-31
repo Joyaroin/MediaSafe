@@ -36,9 +36,9 @@ The services a title can be streamed on in Canada, never the shops that rent or 
 **Tonight**:
 The destination for what the reader can watch right now, under the reader's own date. At the top,
 one **pick**: the first of Keep watching, else of Been a while, else of Start something new.
-Under it: Keep watching, Been a while and Start something new, none of them holding the pick. In a
-wide computer window Coming up's next dates stand beside them. Nothing changes place while a mark
-is still held. A Not started show
+Under it: Keep watching, Been a while and Start something new, none of them holding the pick. Then
+Coming up's next dates, the first 5 within 21 days, each show once; in a wide computer window they
+stand beside the rest. Nothing changes place while a mark is still held. A Not started show
 starts from its earliest aired episode: of the aired episodes in seasons above 0, the one with the
 lowest season number, then the lowest episode number. For most shows that is S1 E1. The first tab,
 and the screen the app opens on.

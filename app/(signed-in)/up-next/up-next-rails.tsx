@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import type { TonightFilm, TonightNotStartedShow, UpNextRails } from "@/db/access";
 import { TonightSurface } from "./tonight-surface";
+import { BESIDE_DATES } from "./tonight-coming-up";
 import { TonightEmptied, TonightHeading } from "./tonight-arrivals";
 import { UpNextNothing } from "./up-next-nothing";
 
@@ -40,7 +41,7 @@ export async function UpNextWatching({
   films: readonly TonightFilm[];
   /** Tonight's Not started shows (#551): a reader with only these has something to start. */
   notStarted: readonly TonightNotStartedShow[];
-  /** Coming up's next three rows, for the desktop's right column. */
+  /** *Coming up*, or `null` with no dates. The empty screen shows it too. */
   comingUp: ReactNode;
   /** Whether the library holds no title at all (#556), for the empty state's *Bring your
    *  library in*. A function, so the read runs only when the empty state is drawn. */
@@ -49,13 +50,22 @@ export async function UpNextWatching({
   const noEpisodes = rails.ongoing.length === 0 && rails.oldFriends.length === 0;
 
   if (noEpisodes && films.length === 0 && notStarted.length === 0) {
+    const nothing = <UpNextNothing libraryEmpty={await readLibraryIsEmpty()} />;
+
     return (
       <div className="pb-8 lg:px-10 lg:pt-8">
         <div className="px-gutter pt-5 lg:px-0 lg:pt-0">
           <TonightHeading date={date} />
         </div>
         <TonightEmptied>
-          <UpNextNothing libraryEmpty={await readLibraryIsEmpty()} />
+          {comingUp === null ? (
+            nothing
+          ) : (
+            <div className={BESIDE_DATES}>
+              <div className="min-w-0">{nothing}</div>
+              <div className="min-w-0 xl:pt-5">{comingUp}</div>
+            </div>
+          )}
         </TonightEmptied>
       </div>
     );

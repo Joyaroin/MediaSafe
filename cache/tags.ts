@@ -630,13 +630,8 @@ export function cachedWatchlistFilms(
 }
 
 /**
- * Upcoming's episodes (#251) — the landing screen's second page, tagged `up-next` with the
- * two rails on its first.
- *
- * One tag across the pager is the property rather than an economy: marking an episode from
- * a card can move a show from watching to caught up, which changes both what the rail
- * offers and what this page lists, and a reader who paged sideways expecting the two to
- * agree would find they did not if this carried a fact of its own.
+ * Upcoming's episodes (#251), tagged `up-next`: marking an episode from a card can move a
+ * show from watching to caught up.
  *
  * **The rows are cached; the grouping is not, and must not be.** What this returns is a
  * window a day wider than the server's own day (`listUpcomingEpisodes` argues why), which

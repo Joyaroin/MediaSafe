@@ -1,6 +1,6 @@
 /**
- * How a list of dated episodes becomes Today, Tomorrow, a named weekday and Later —
- * issue #251, and the piece of this ticket its *suggested model: Opus* note is about.
+ * How the dated reads become the rows of Coming up — issue #251, and the piece of this ticket
+ * its *suggested model: Opus* note is about.
  *
  * ── The failure this module exists to make impossible ────────────────────────────────
  *
@@ -10,7 +10,7 @@
  * wrote it. Nothing throws, and nobody reports it.
  *
  * So the zone and the day are **arguments**, and nothing in this file reads a clock.
- * `readerDay` turns an instant into a day in a named zone, `groupUpcoming` buckets against
+ * `readerDay` turns an instant into a day in a named zone, `timelineRows` sorts against
  * a day it is handed, and `tests/upcoming-grouping.test.ts` drives both across a real
  * boundary in a non-UTC zone. This is the split `season-grouping.ts` already makes —
  * presentation vocabulary beside the read rather than inside the database — and #245 asks
@@ -22,7 +22,7 @@
  * An **air date** is a `date` column with no instant in it: the day TMDB says an episode
  * goes out, the same string for every reader on earth. `episode-facts.ts` argues this at
  * length and this file inherits it — nothing here re-interprets an air date in anybody's
- * zone, and the weekday it prints is read off the date in UTC for that reason.
+ * zone.
  *
  * The **reader's today** is the opposite: an instant, made into a day by a zone, which is
  * *the zone is a read-time lens*. It arrives here as a string of the same
@@ -33,39 +33,11 @@
  * `timelineRows` turns the two dated reads and the reader's day into the rows Coming up
  * draws (spec #722, section 10). A **release date** is a catalogue `date` with no instant in
  * it, the same kind as an air date, so films and episodes are sorted into one list.
- * `groupUpcoming` and `nextPerTitle` are what Tonight's preview still uses.
+ * `tonightDates` is Tonight's *Coming up*, the first of those rows.
  */
 
 import type { UpcomingEpisode, UpcomingFilm } from "@/db/access";
 import { episodeCode } from "./episode-card-line";
-
-/** The bucket an upcoming row falls into, with the rows in the order they arrived. */
-export interface UpcomingGroup<T> {
-  /**
-   * What the heading reads. A **name** and never a count — *no counts on a
-   * rail head*, which #250 narrowed *from* the wider *no counts, anywhere* and which still
-   * stands over every head in the build. *Today* does not say how many.
-   */
-  readonly label: string;
-  /** Stable across renders and across days for the same bucket, so React keys and
-   *  `aria-labelledby` have something to hold that is not the visible words. */
-  readonly key: string;
-  /**
-   * `Mon 12 Oct` for *Today* and *Tomorrow*, `14 Oct` for a weekday — whose name is already
-   * the label — and `null` for *Later*, which holds many days.
-   */
-  readonly date: string | null;
-  readonly episodes: readonly T[];
-}
-
-/** How far ahead a day still gets its own weekday name before it becomes *Later*.
- *
- *  Six, which is *the rest of this week as a reader means it*: within six days every
- *  weekday name is unambiguous, and on the seventh *Monday* would be a week away and read
- *  as three days away. `Later` is what the handoff draws past that, and it is deliberately
- *  one bucket rather than a run of dates — a reader scanning for tonight does not need
- *  November broken into Tuesdays. */
-const NAMED_WEEKDAY_HORIZON = 6;
 
 /**
  * `2026-08-24` → the number of days since the epoch, as a plain integer.
@@ -82,18 +54,9 @@ export function calendarDay(day: string): number {
 }
 
 /**
- * `Monday` — the weekday an air date falls on.
- *
- * Formatted in UTC over an instant built in UTC. Both halves are load-bearing and the
- * first draft of `episode-facts.ts` had only the first: build the instant in UTC and
- * format it in the *server's* zone and a date comes back a day out on any machine west of
- * UTC, which here would print the wrong weekday under the right rows.
+ * A calendar day in `en-GB` words. The instant is built in UTC and formatted in UTC: in the
+ * server's zone instead, a date comes back a day out on any machine west of UTC.
  */
-function weekdayName(day: string): string {
-  return inUtc(day, { weekday: "long" });
-}
-
-/** A calendar day in `en-GB` words, formatted in UTC for `weekdayName`'s reason. */
 function inUtc(day: string, format: Intl.DateTimeFormatOptions): string {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, date)).toLocaleDateString("en-GB", {
@@ -103,8 +66,7 @@ function inUtc(day: string, format: Intl.DateTimeFormatOptions): string {
 }
 
 /**
- * `6 Nov` — a day and a month, no year. What a row of Coming up and of Tonight's preview
- * prints. Each row also says how far off it is, so a date in January cannot be misread as
+ * `6 Nov` — a day and a month, no year. What a row of Coming up prints. Each row also says how far off it is, so a date in January cannot be misread as
  * last January.
  */
 export function dayMonthInWords(day: string): string {
@@ -139,94 +101,8 @@ export function readerDay(zone: string, at: Date): string {
 }
 
 /**
- * **The buckets, in the order they are read.**
- *
- * Takes rows already ordered by air date (the read's own `order by`) and the reader's
- * today, and returns the groups in date order with each group's rows in the order they
- * arrived. Nothing is re-sorted here: an ordering decided twice is an ordering that comes
- * to disagree with itself, and the read is the one that has the tie-breakers.
- *
- * ── Anything before today is dropped, and that is not a filter the read forgot ───────
- *
- * `listUpcomingEpisodes` deliberately reads **one day wider than the server's own** —
- * `air_date >= current_date - 1` — because no zone on earth is more than a day from UTC,
- * so that window is a superset of every reader's *today or later* whatever hour it is.
- * Narrowing it to the reader's actual today is this function's job, done in the reader's
- * zone, once. The alternative was a day boundary computed in SQL and a second one computed
- * here for the labels, which is two clocks and one of them eventually wrong.
- *
- * Dropping is right rather than bucketing: an episode that aired yesterday is not
- * *upcoming*, it is on the next-episodes rail, and a *Yesterday* heading on this page
- * would be the second surface in the build answering *what can I watch now*.
- *
- * ── An empty group is never emitted ──────────────────────────────────────────────────
- *
- * A day with nothing on it has no heading, which is the rule for a rail applied
- * to a group, and it is why the buckets are discovered from the rows rather than laid out
- * in advance.
- */
-export function groupUpcoming<T extends { readonly airDate: string }>(
-  episodes: readonly T[],
-  today: string,
-): readonly UpcomingGroup<T>[] {
-  const now = calendarDay(today);
-
-  /**
-   * Filled first, published second. An earlier draft pushed the group object as soon as it
-   * saw the bucket's first row and then kept writing into the array behind its own
-   * `readonly episodes` — which worked, and was a lie the type could not catch. The two
-   * passes cost one `map` over a list this page has already read from Postgres.
-   */
-  const order: { label: string; key: string; date: string | null }[] = [];
-  const byKey = new Map<string, T[]>();
-
-  for (const one of episodes) {
-    const ahead = calendarDay(one.airDate) - now;
-    if (ahead < 0) continue;
-
-    const bucket = bucketFor(ahead, one.airDate);
-    const held = byKey.get(bucket.key);
-    if (held) {
-      held.push(one);
-    } else {
-      byKey.set(bucket.key, [one]);
-      order.push(bucket);
-    }
-  }
-
-  return order.map((bucket) => ({ ...bucket, episodes: byKey.get(bucket.key) ?? [] }));
-}
-
-/**
- * Which heading a row this many days ahead sits under.
- *
- * The key is the **bucket** and not the date, which matters for exactly one of the four:
- * *Later* holds many days and must be one group, so its key cannot carry a date. The
- * weekday's key does carry its date, because two different Mondays cannot both be inside
- * the six-day horizon but a key that was only `weekday-monday` would be one edit away from
- * merging them if it ever were.
- */
-function bucketFor(
-  ahead: number,
-  airDate: string,
-): { label: string; key: string; date: string | null } {
-  const dated = inUtc(airDate, { weekday: "short", day: "numeric", month: "short" });
-
-  if (ahead === 0) return { label: "Today", key: "today", date: dated };
-  if (ahead === 1) return { label: "Tomorrow", key: "tomorrow", date: dated };
-  if (ahead <= NAMED_WEEKDAY_HORIZON) {
-    return {
-      label: weekdayName(airDate),
-      key: `weekday-${airDate}`,
-      date: dayMonthInWords(airDate),
-    };
-  }
-  return { label: "Later", key: "later", date: null };
-}
-
-/**
  * How far away a dated thing is, in words: *Today*, *Tomorrow*, *In 5 days* — what
- * Tonight's preview and `episode-facts.ts` print. Both arguments are calendar days
+ * `episode-facts.ts` prints. Both arguments are calendar days
  * (`YYYY-MM-DD`), and `today` is the reader's own (`readerDay`), so two readers either side
  * of midnight read their own.
  */
@@ -238,56 +114,6 @@ function countdownInWords(ahead: number): string {
   if (ahead === 0) return "Today";
   if (ahead === 1) return "Tomorrow";
   return `In ${ahead} days`;
-}
-
-/**
- * One entry per **show**, not one per episode — the soonest thing coming, and how much
- * else is announced behind it. Tonight's preview of Coming up takes this.
- *
- * ── The soonest, and why no sorting happens here ────────────────────────────────────
- *
- * `listUpcomingEpisodes` orders by `air_date` and then by season and episode, so the first
- * row seen for a show *is* its soonest. A `Map` keeps insertion order, so the whole
- * function is one pass and the query's ordering survives into the groups — re-sorting here
- * would be a second opinion about order, free to disagree with the one in SQL.
- *
- * Keyed by `libraryEntryId` rather than by title name: two entries could share a name, and
- * the id is what the row navigates through anyway.
- */
-/**
- * The soonest episode itself, widened by a count — rather than `{ next, more }`.
- *
- * Flat because everything downstream already knows how to read an episode: `groupUpcoming`
- * buckets on `airDate` and `UpcomingRow` draws the fields. A wrapper would have made both
- * reach through `.next` for every one of them, to hold a number.
- */
-export type UpcomingTitle<T> = T & {
-  /**
-   * How many further episodes of this show are already announced — `0` when the next one
-   * is the only thing dated.
-   *
-   * A count and not a list: the row says *what is coming and roughly how much*, and a
-   * reader who wants the rest opens the show. *No counts on a rail head* is
-   * about headings, and is untouched by a count inside a row.
-   */
-  readonly more: number;
-};
-
-export function nextPerTitle<T extends { readonly libraryEntryId: string }>(
-  episodes: readonly T[],
-): readonly UpcomingTitle<T>[] {
-  const byEntry = new Map<string, { next: T; more: number }>();
-
-  for (const one of episodes) {
-    const seen = byEntry.get(one.libraryEntryId);
-    if (seen === undefined) {
-      byEntry.set(one.libraryEntryId, { next: one, more: 0 });
-      continue;
-    }
-    seen.more += 1;
-  }
-
-  return [...byEntry.values()].map(({ next, more }) => ({ ...next, more }));
 }
 
 /** One show or film on one day: what Coming up draws one row from. */
@@ -427,6 +253,25 @@ function whenInWords(ahead: number): string {
   if (ahead <= 13) return `in ${ahead} days`;
   if (ahead <= 59) return `in ${Math.round(ahead / 7)} weeks`;
   return `in ${Math.round(ahead / 30)} months`;
+}
+
+/** How far Tonight's *Coming up* looks, today being day 0, and how many rows it draws. */
+const TONIGHT_DAYS = 21;
+const TONIGHT_ROWS = 5;
+
+/**
+ * Tonight's *Coming up* (spec #722, section 10): each show once, on its next date, and the
+ * films, the first 5 of them within 21 days.
+ */
+export function tonightDates(
+  episodes: readonly TimelineEpisode[],
+  films: readonly UpcomingFilm[],
+  today: string,
+): readonly TimelineRow[] {
+  const last = calendarDay(today) + TONIGHT_DAYS;
+  return timelineRows(episodes, films, today, "once")
+    .filter((row) => calendarDay(row.day) <= last)
+    .slice(0, TONIGHT_ROWS);
 }
 
 /** *Today*, *Tomorrow*, *Later this week*, *Next week*, then a month. Weeks start on Monday. */

@@ -21,8 +21,10 @@ of it is there.
   films' rows and the *Not started* group and its *See all*.
 - **A row:** at least 92px, a 48px poster, the episode's length on its line, and one bar with
   "1 of 10" for the season in place of the count.
-- **Still to come from the spec:** the time choice, *Not tonight*, Undo's place, where to watch, the
-  next dates, and on Coming up the calendar buttons.
+- **The next dates:** *Coming up* is the first 5 within 21 days, each show once, films included,
+  with *All dates*; after the lists on every size, and from `xl:` a column beside them.
+- **Still to come from the spec:** the time choice, *Not tonight*, Undo's place, where to watch, and
+  on Coming up the calendar buttons.
 
 ## Replaced by #706
 

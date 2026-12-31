@@ -1,32 +1,22 @@
 import Link from "next/link";
 
-import type { UpcomingEpisode } from "@/db/access";
-import { groupUpcoming, nextPerTitle } from "./upcoming-grouping";
-import { UpcomingRow } from "./upcoming-row";
+import type { TimelineRow } from "./upcoming-grouping";
+import { ComingUpRow } from "./upcoming-row";
+
+/** Tonight's two columns from `xl:`, the dates in the second (spec #722 §1). The column is kept
+ *  with no dates in it, so dates that arrive move nothing beside them. */
+export const BESIDE_DATES =
+  "xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start xl:gap-x-10";
 
 /**
- * The *Coming up* preview in Tonight's right column from `xl:` — Charcoal, issue #400
- * (handoff §8.1): the next three dated shows, one row each by air date (`nextPerTitle` then
- * `groupUpcoming`), and *See all* to the screen itself.
- *
- * Episodes only. No dated episode is no preview at all — no heading over nothing.
+ * *Coming up* on Tonight (spec #722 §1 and §10, #776): the rows `tonightDates` gives, drawn as
+ * the Coming up screen draws them, and *All dates* to that screen. No rows is no heading.
  */
-export function TonightComingUp({
-  episodes,
-  today,
-}: {
-  episodes: readonly UpcomingEpisode[];
-  /** The reader's own day, `YYYY-MM-DD`. */
-  today: string;
-}) {
-  const next = groupUpcoming(nextPerTitle(episodes), today)
-    .flatMap((group) => group.episodes)
-    .slice(0, PREVIEW_ROWS);
-
-  if (next.length === 0) return null;
+export function TonightComingUp({ rows }: { rows: readonly TimelineRow[] }) {
+  if (rows.length === 0) return null;
 
   return (
-    <section aria-labelledby="tonight-coming-up-title" className="pt-8 xl:pt-0">
+    <section aria-labelledby="tonight-coming-up-title" className="px-gutter pt-5 lg:px-0 xl:pt-0">
       <div className="-mr-3 flex min-h-11 items-center justify-between gap-3">
         <h2 id="tonight-coming-up-title" className="bill-title text-bill-lg text-text">
           Coming up
@@ -35,16 +25,14 @@ export function TonightComingUp({
           href="/coming-up"
           className="flex min-h-11 items-center px-3 text-item font-medium text-text hover:text-dim"
         >
-          See all
+          All dates
         </Link>
       </div>
-      <ul className="stagger-rise mt-1">
-        {next.map((episode) => (
-          <UpcomingRow key={episode.episodeId} episode={episode} today={today} />
+      <ul className="stagger-rise">
+        {rows.map((row) => (
+          <ComingUpRow key={row.key} row={row} />
         ))}
       </ul>
     </section>
   );
 }
-
-const PREVIEW_ROWS = 3;

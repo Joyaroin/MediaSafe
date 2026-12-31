@@ -1,4 +1,5 @@
-import { Block, PosterBlock, SkeletonRegion } from "@/app/skeleton";
+import { Block, SkeletonRegion } from "@/app/skeleton";
+import { LoadingDateRows } from "../up-next/loading-dates";
 import { ComingUpHeading } from "./coming-up-heading";
 import { WeekDaysLoading } from "./week-days";
 import { NavTransition } from "../nav-transition";
@@ -20,24 +21,7 @@ export default function ComingUpLoading() {
             <div className="pt-3.5 pb-1.5">
               <Block className="h-6 w-28" />
             </div>
-            <ul>
-              {ROWS.map((width) => (
-                <li
-                  key={width}
-                  className="flex items-center gap-3 py-3 not-last:border-b not-last:border-hair"
-                >
-                  <span className="flex w-9 shrink-0 flex-col items-center gap-1.5">
-                    <Block className="h-5 w-6" />
-                    <Block className="h-3 w-7" />
-                  </span>
-                  <PosterBlock className="w-12 shrink-0" />
-                  <span className="flex min-w-0 flex-1 flex-col gap-2">
-                    <Block className={`h-4 ${width}`} />
-                    <Block className="h-3 w-[34%]" />
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <LoadingDateRows widths={ROWS} />
           </SkeletonRegion>
         </div>
       </main>
