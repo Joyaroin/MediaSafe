@@ -67,6 +67,7 @@ export function Poster({
   width,
   className,
   aboveFold = false,
+  holdsScreenChange = false,
   children,
   placeholderSrc = null,
 }: {
@@ -97,6 +98,13 @@ export function Poster({
    */
   aboveFold?: boolean;
   /**
+   * A screen change waits for this picture, as React does for an eager `<img>`. Said by a
+   * screen that isn't a tab, never by a tab, whose words would wait behind a loading screen
+   * (`eager-image.tsx`). The title page needs it: its poster grows out of the loading screen
+   * that wait draws.
+   */
+  holdsScreenChange?: boolean;
+  /**
    * Something drawn **over** the artwork, inside the poster's own box — today the
    * watched-progress bar (`poster-progress-bar.tsx`), on the library bill and on both of a
    * list's views.
@@ -122,7 +130,10 @@ export function Poster({
   const src = posterPath === null ? null : posterSrc(posterPath, width);
   /* Asked for as the server's render reaches it, which an eager `<img>` drawn here would do
      by itself and one inside `EagerImage` doesn't. */
-  if (src !== null && aboveFold) preload(src, { as: "image", fetchPriority: "high" });
+  if (src !== null && aboveFold && !holdsScreenChange) {
+    preload(src, { as: "image", fetchPriority: "high" });
+  }
+  const Image = holdsScreenChange ? "img" : EagerImage;
 
   return (
     <div
@@ -144,10 +155,10 @@ export function Poster({
          * title is named — every surface that renders one renders the name beside it as
          * real text. An `alt` here would make a screen reader read every title twice.
          *
-         * Lazy ones are drawn with `EagerImage` too, where its `onLoad` changes nothing, so
-         * that a poster moved into or out of the first row keeps its element.
+         * A tab's lazy ones are drawn with `EagerImage` too, where its `onLoad` changes
+         * nothing, so that a poster moved into or out of the first row keeps its element.
          */
-        <EagerImage
+        <Image
           className="block h-full w-full object-cover"
           src={src}
           alt=""
