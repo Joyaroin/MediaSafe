@@ -12,8 +12,8 @@
  * The **cache** is in front of those reads, so while an account has a hold, its cache
  * lookups answer *nothing there* and the read goes on to the database.
  *
- * Both are done at the socket (`net.Socket#write`): the app's database and cache clients
- * are bundled into the server's chunks, where no preload reaches them.
+ * Both are done at the socket (`net.Socket#write`): the app's database client is bundled
+ * into the server's chunks, where no preload reaches it.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
