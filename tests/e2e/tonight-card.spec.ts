@@ -884,6 +884,46 @@ test("a wide picture that fails before React is listening, or after, gives way t
   await posterStands(page, who.posterPath);
 });
 
+/** Firefox's `complete`: `true` for an `<img>` with no `src` or `srcset`, loaded or not. */
+function completeAsFirefox() {
+  const own = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "complete")!.get!;
+  Object.defineProperty(HTMLImageElement.prototype, "complete", {
+    get(this: HTMLImageElement) {
+      return (!this.hasAttribute("src") && !this.hasAttribute("srcset")) || own.call(this);
+    },
+  });
+}
+
+test("a wide picture still on its way is not taken for a failed one", async ({ page }) => {
+  const who = await seedAccount("show", 1);
+  await change(who.libraryEntryId, { backdropPath: WIDE });
+  await signedIn(page, who);
+  const inside = () => pickImage(page).evaluate((image) => image.parentElement!.tagName);
+
+  /* The window widened past `lg:` under it, and Firefox's answer while it loads. */
+  for (const as of ["widened", "Firefox"]) {
+    if (as === "Firefox") await page.addInitScript(completeAsFirefox);
+    await page.goto("about:blank");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const pictures = await standInPictures(page);
+    const answer = pictures.hold(WIDE);
+    await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+    /* Asked for by the card once it is React's, so the page has looked at its picture. */
+    await expect(card(page).locator("[data-pick-service-words]")).toHaveText("Services did not load");
+    if (as === "widened") {
+      await page.setViewportSize({ width: 1360, height: 844 });
+      await expect.poll(() => pictures.asked).toContain(`/t/p/w1280${WIDE}`);
+    } else {
+      expect(await pickImage(page).evaluate((image: HTMLImageElement) => [image.complete, image.naturalWidth])).toEqual([true, 0]);
+    }
+    expect(await inside(), as).toBe("PICTURE");
+    answer();
+    await expect(pickImage(page)).toHaveCSS("opacity", "1");
+    expect(await inside(), as).toBe("PICTURE");
+    expect(pictures.asked.filter((path) => path.endsWith(who.posterPath))).toEqual([]);
+  }
+});
+
 test("in WebKit at three pixels to one, the poster asked for is the largest sized one", async ({
   baseURL,
 }) => {

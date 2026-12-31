@@ -32,10 +32,16 @@ export function HeroBackdrop({
   /* The server's markup can have loaded, or failed, before React was listening. */
   const look = useCallback(
     (image: HTMLImageElement | null) => {
-      if (image === null || !image.complete) return;
-      if (image.naturalWidth > 0) setLoaded(true);
-      /* One that has asked for no file yet is `complete` too. */
-      else if (image.currentSrc !== "") onFail?.(path);
+      if (image === null) return;
+      if (image.complete && image.naturalWidth > 0) setLoaded(true);
+      /* Not told by `complete`, which Firefox answers `true` while an `<img>` with no `src`
+         is still loading. `decode` waits for that one, and rejects for a failed one. It
+         rejects too when the window's width changes the file: that one is still loading. */
+      else if (onFail) {
+        image.decode().catch(() => {
+          if (image.complete && image.naturalWidth === 0) onFail(path);
+        });
+      }
     },
     [onFail, path],
   );
