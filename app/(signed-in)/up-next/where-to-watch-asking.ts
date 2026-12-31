@@ -8,8 +8,8 @@ import type { TitleKind } from "@/tmdb/mirror";
  * ── Who is asked about ───────────────────────────────────────────────────────────────
  *
  * Whatever has a place on screen: the pick's card and each *Keep watching* row `want` their
- * title while they are drawn. So a title that leaves the screen before its turn, the whole of
- * them when the reader leaves Tonight, is not sent.
+ * title while they are drawn, but for a row that is closing. So a title that leaves the screen
+ * before its turn, the whole of them when the reader leaves Tonight, is not sent.
  *
  * ── The order ────────────────────────────────────────────────────────────────────────
  *

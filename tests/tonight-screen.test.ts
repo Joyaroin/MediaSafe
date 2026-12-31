@@ -15,6 +15,7 @@ import {
   type TonightData,
 } from "@/app/(signed-in)/up-next/tonight-screen";
 import { dismissPutAwayUndo, offerPutAwayUndo } from "@/app/(signed-in)/up-next/put-away-message";
+import { createAsking } from "@/app/(signed-in)/up-next/where-to-watch-asking";
 import { markFilmFromCard } from "@/app/(signed-in)/up-next/film-mark";
 import {
   offerOf,
@@ -1080,6 +1081,122 @@ describe("Not tonight", () => {
     expect(app.screen.putAwayCount).toBe(0);
     expect(app.screen.pick).not.toBeNull();
     expect(app.screen.startSomethingNew).toHaveLength(12);
+  });
+});
+
+/**
+ * #773's queue under #771's and #772's presses. The requests are the test's to answer, and the
+ * places are the screen's: the pick's card, and a row for each of *Keep watching*.
+ */
+describe("where to watch, as the pick changes", () => {
+  /** `a` to `e` have long episodes and `f` to `i` short ones, all in *Keep watching*. */
+  const IDS = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+
+  function asked(initialPutAway: string[] = []) {
+    const server = library(
+      IDS.map((id, at) => [id, 4, 1, 90 - at]),
+      (id) => (id < "f" ? 50 : 20),
+    );
+    const read = () => {
+      const { ongoing, oldFriends, ...rest } = server.read();
+      return { ...rest, ongoing: [...ongoing, ...oldFriends], oldFriends: [] };
+    };
+    const app = page({ ...server, read }, initialPutAway);
+
+    const sent: string[] = [];
+    const answers = new Map<string, () => void>();
+    const asking = createAsking({
+      fetch: (path) =>
+        new Promise((resolve) => {
+          const id = IDS[Number(path.split("/").at(-1))]!;
+          sent.push(id);
+          answers.set(id, () =>
+            resolve({ status: 200, json: async () => ({ services: [], rentOrBuy: false }) }));
+        }),
+      clock: { now: () => 0, after: () => () => {} },
+    });
+
+    const drawn = new Map<string, () => void>();
+    /** What React does with the places once the screen is drawn: those gone go first. */
+    async function drawPlaces() {
+      const { pick, keepWatching } = app.screen;
+      const now = new Map<string, () => () => void>();
+      const at = (id: string) => IDS.indexOf(id);
+      if (pick !== null) {
+        const id = pick.libraryEntryId;
+        now.set(`pick ${id}`, () => asking.want("show", at(id), "pick"));
+      }
+      for (const id of keepWatching) now.set(`row ${id}`, () => asking.want("show", at(id), "row"));
+      for (const [place, leave] of drawn) {
+        if (now.has(place)) continue;
+        leave();
+        drawn.delete(place);
+      }
+      for (const [place, want] of now) if (!drawn.has(place)) drawn.set(place, want());
+      await tick();
+    }
+
+    return {
+      app,
+      sent,
+      drawPlaces,
+      async press(run: () => unknown) {
+        await run();
+        await drawPlaces();
+      },
+      async answer(id: string) {
+        answers.get(id)!();
+        await tick();
+      },
+    };
+  }
+
+  it("asks about a time choice's pick next, and never about the rows it took away", async () => {
+    const w = asked();
+    await w.drawPlaces();
+    expect(w.sent).toEqual(["a", "b", "c", "d"]);
+
+    await w.press(() => w.app.choose("half-hour"));
+    expect(w.app.screen.pick?.libraryEntryId).toBe("f");
+    expect(w.sent).toHaveLength(4);
+
+    for (const id of ["a", "b", "c", "d"]) await w.answer(id);
+    expect(w.sent).toEqual(["a", "b", "c", "d", "f", "g", "h", "i"]);
+  });
+
+  it("asks about the pick after Not tonight next, and never about the one put away", async () => {
+    const w = asked();
+    await w.drawPlaces();
+    await w.press(() => w.app.choose("half-hour"));
+    await w.press(() => w.app.notTonight("f"));
+    expect(w.app.screen.pick?.libraryEntryId).toBe("g");
+
+    for (const id of ["a", "b", "c", "d"]) await w.answer(id);
+    expect(w.sent).toEqual(["a", "b", "c", "d", "g", "h", "i"]);
+  });
+
+  it("asks about the pick that Undo brings back next", async () => {
+    const w = asked();
+    await w.drawPlaces();
+    await w.press(() => w.app.choose("half-hour"));
+    await w.press(() => w.app.notTonight("f"));
+    await w.press(() => w.app.pressUndo());
+    expect(w.app.screen.pick?.libraryEntryId).toBe("f");
+
+    await w.answer("a");
+    expect(w.sent.slice(4)).toEqual(["f"]);
+  });
+
+  it("asks about the pick that Bring back brings back next", async () => {
+    const w = asked(["a"]);
+    await w.drawPlaces();
+    expect(w.sent).toEqual(["b", "c", "d", "e"]);
+
+    await w.press(() => w.app.bringBack());
+    expect(w.app.screen.pick?.libraryEntryId).toBe("a");
+
+    await w.answer("b");
+    expect(w.sent.slice(4)).toEqual(["a"]);
   });
 });
 

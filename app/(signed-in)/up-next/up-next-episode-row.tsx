@@ -318,8 +318,10 @@ function RowBody({
   ref?: Ref<HTMLLIElement>;
 }) {
   const line = rowLine(code, episodeName, runtimeMins);
-  /* The first service, on a row with the place for one (spec #722 §9). */
-  const where = useWhereToWatch(entry.kind, entry.tmdbId, service ? "row" : null);
+  const present = useIsPresent();
+  /* The first service, on a row with the place for one (spec #722 §9). A closing row keeps its
+     logo, and is not asked about if its turn hasn't come. */
+  const where = useWhereToWatch(entry.kind, entry.tmdbId, service ? "row" : null, !present);
   const streaming = where === undefined || where === "failed" ? undefined : where.services[0];
   /* The whole line, the count and the service, whatever is cut or drawn on screen. */
   const label = [
@@ -333,7 +335,6 @@ function RowBody({
     .join(", ");
   const link = useRef<HTMLAnchorElement>(null);
   useFlightOnLeave(link, leavesFor);
-  const present = useIsPresent();
   const [row, { onPointerDown, ...focus }] = useKeptFocus<HTMLLIElement>(rowControl, {
     now: !present,
     to: afterRow,

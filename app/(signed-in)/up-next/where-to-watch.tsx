@@ -23,16 +23,18 @@ const asking = createAsking({
 
 /**
  * Where to watch a title that has a place on screen, or `undefined` while it is asked for.
- * `place` is `null` for one with no place, which asks nothing and is told nothing.
+ * `place` is `null` for one with no place, which asks nothing and is told nothing. One that is
+ * `leaving` is told what is known and asks nothing.
  */
 export function useWhereToWatch(
   kind: TitleKind,
   tmdbId: number,
   place: Place | null,
+  leaving = false,
 ): Answer | undefined {
   useEffect(
-    () => (place === null ? undefined : asking.want(kind, tmdbId, place)),
-    [kind, tmdbId, place],
+    () => (place === null || leaving ? undefined : asking.want(kind, tmdbId, place)),
+    [kind, tmdbId, place, leaving],
   );
   return useSyncExternalStore(
     asking.subscribe,
