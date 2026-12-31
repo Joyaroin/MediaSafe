@@ -112,16 +112,22 @@ function pickRow(): HTMLElement | null {
 }
 
 function offlineHeight(): number {
-  return document.querySelector<HTMLElement>("[data-offline-banner]")?.offsetHeight ?? 0;
+  return document.querySelector("[data-offline-banner]")?.getBoundingClientRect().height ?? 0;
 }
 
-/** Where an element is in the window without its transforms: a card rises as it arrives. */
+/** Keep fractional pixels and measure the card where its rise will end. */
 function laidOut(element: HTMLElement): Box {
-  let top = -window.scrollY;
-  let left = -window.scrollX;
-  for (let at = element as HTMLElement | null; at; at = at.offsetParent as HTMLElement | null) {
-    top += at.offsetTop + (at === element ? 0 : at.clientTop);
-    left += at.offsetLeft + (at === element ? 0 : at.clientLeft);
+  const card = element.closest<HTMLElement>(".toss-rise");
+  if (card === null) return element.getBoundingClientRect();
+
+  const style = card.style;
+  const transform = style.getPropertyValue("transform");
+  const priority = style.getPropertyPriority("transform");
+  style.setProperty("transform", "none", "important");
+  try {
+    return element.getBoundingClientRect();
+  } finally {
+    if (transform) style.setProperty("transform", transform, priority);
+    else style.removeProperty("transform");
   }
-  return { top, left, width: element.offsetWidth, height: element.offsetHeight };
 }

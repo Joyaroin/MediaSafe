@@ -478,7 +478,10 @@ for (const seed of SEEDS) {
     if (process.env.TONIGHT_SEED === undefined) {
       expect(overlaps, "no two holds overlapped").toBeGreaterThan(0);
       expect(lost, "no save was lost").toBeGreaterThan(0);
-      expect(undone + putAway, "neither Not tonight nor Undo was pressed").toBeGreaterThan(0);
+      expect(undone, "no Undo was pressed").toBeGreaterThan(0);
+      expect(putAway, "no pick was put away").toBeGreaterThan(0);
+      expect(broughtBack, "Bring back was never pressed").toBeGreaterThan(0);
+      if (seed === 2) expect(undidPutAway, "no Not tonight was undone").toBeGreaterThan(0);
       expect(chosenUnderHold, "no choice was made during a hold").toBeGreaterThan(0);
     }
 

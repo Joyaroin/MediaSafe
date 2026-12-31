@@ -279,6 +279,27 @@ test("Bring back returns the 13 films that fit the screen and ignores an id from
   await expect.poll(() => saved(context)).toEqual([foreign]);
 });
 
+test("the put-away action can be reached in landscape and its Undo stays on screen", async ({
+  page, context,
+}) => {
+  const userId = await signIn(context);
+  await show(userId, "Lighthouse", 1);
+  await show(userId, "Tidal Pool", 2);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openStopped(page);
+  const y = () => page.evaluate(() => window.scrollY);
+  expect(await y()).toBe(0);
+  await page.mouse.wheel(0, 360);
+  await expect.poll(y).toBeGreaterThan(0);
+  await notTonight(page).click();
+  await expect(featured(page)).toContainText("Tidal Pool");
+  await expect(message(page)).toContainText("Lighthouse");
+  const undo = message(page).getByRole("button", { name: "Undo", exact: true });
+  await expect(undo).toBeInViewport({ ratio: 1 });
+  await undo.click();
+  await expect(featured(page)).toContainText("Lighthouse");
+});
+
 const SHEET = process.env.PUT_AWAY_SHEET;
 
 test("pictures of the put-away states", async ({ page, context }) => {

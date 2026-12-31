@@ -161,7 +161,7 @@ function drawn(page: Page) {
       rowBottom: row?.getBoundingClientRect().bottom,
       coversSaves: shares(saves),
       coversBanner: shares(banner),
-      banner: banner.offsetHeight,
+      banner: banner.getBoundingClientRect().height,
     };
   });
 }
@@ -454,7 +454,7 @@ test("the message goes under the offline message, stays put on a scroll, and lea
   await expect(async () => {
     const now = await drawn(page);
     expect(now).toMatchObject({ ...CLEAR, at: "top" });
-    expect(now.top).toBeCloseTo(now.banner + 12, 0);
+    expect(now.top).toBeCloseTo(now.banner + 12, 2);
   }).toPass();
   await context.setOffline(false);
   await expect.poll(async () => (await drawn(page)).top).toBeCloseTo(12, 0);

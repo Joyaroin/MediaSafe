@@ -86,8 +86,8 @@ describe("what is read and written", () => {
     expect(yesterday.map((entry) => entry.id)).toEqual([id(1)]);
     const morning = changePutAway(yesterday, add(2), five, toronto);
     const cookie = writePutAway(morning, five, true);
-    expect(morning.map((entry) => entry.id)).toEqual([id(2)]);
     expect(cookie).not.toContain(id(1));
+    expect(morning.map((entry) => entry.id)).toEqual([id(2)]);
     expect(readPutAway(cookie, five).map((entry) => entry.id)).toEqual([id(2)]);
   });
 
