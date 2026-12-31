@@ -117,6 +117,7 @@ function IconCell({
             width={POSTER_WIDTH}
             className="w-full transition duration-[var(--dur-fast)] group-hover:brightness-110 [--poster-radius:var(--radius-4)]"
             aboveFold={aboveFold}
+            holdsScreenChange
           >
             {/* The same bar the bill draws, on the same edge of the same poster — a list
                 is the library's titles in a hand order, and how far through one you are
@@ -171,6 +172,7 @@ function IconCell({
             width={POSTER_WIDTH}
             className="w-full transition duration-[var(--dur-fast)] group-hover:brightness-110 [--poster-radius:var(--radius-4)]"
             aboveFold={aboveFold}
+            holdsScreenChange
           >
             {/* The same bar the bill draws, on the same edge of the same poster — a list
                 is the library's titles in a hand order, and how far through one you are

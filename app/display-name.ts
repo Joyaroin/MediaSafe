@@ -11,7 +11,7 @@
  * `"use client"` turns it into a build-time client-reference error rather than a silent
  * leak. `getServerSnapshot()` returning `null` is the second half of that guard.
  *
- * ── What this replaces, and why it is not a cache ────────────────────────────────────
+ * ── Why it is there, and why it is not a cache ───────────────────────────────────────
  *
  * `sidebar.tsx` reads `currentDisplayName()` on the server, and it lives in
  * `(signed-in)/layout.tsx` — a layout, which the
@@ -20,12 +20,9 @@
  * layouts and loading states continue to be cached*). So a name saved in Settings really
  * did have no way of reaching the sidebar's `<span>` on its own.
  *
- * `display-name-control.tsx` answered that with `router.refresh()`, which re-renders the
- * whole route tree and re-runs every read on the page — the session read included — to
- * move one string. This store is the narrower answer, and the one issue #176 asks for:
- * *server actions should return the updated data directly where the caller can apply it.*
- * The caller already has the name it just saved; it publishes it, and the two cells read
- * it.
+ * This store is the answer issue #176 asks for: *server actions should return the updated
+ * data directly where the caller can apply it.* The caller already has the name it just
+ * saved; it publishes it, and the cell reads it.
  *
  * It is **not** a cache of the session and must never grow into one. It holds exactly what
  * a browser has saved since this page loaded, `null` otherwise, and a page load clears it —

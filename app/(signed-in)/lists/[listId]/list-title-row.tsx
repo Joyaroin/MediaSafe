@@ -104,6 +104,7 @@ export function ListTitleRow({
           width={40}
           className="w-10"
           aboveFold={aboveFold}
+          holdsScreenChange
         >
           {/* The icon view's bar, on the row view's smaller poster. Both views of one list
               answer the same question the same way; a bar that appeared on only one of

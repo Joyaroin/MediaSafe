@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
+import { expect, type BrowserContext, type Page, type Route } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
 import { eq } from "drizzle-orm";
@@ -9,6 +9,7 @@ import * as schema from "@/db/schema";
 
 import { seedShowWithSeason, seedUnwatchedTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
+import { test } from "./support/slow-read";
 import { toStorageState } from "./support/storage-state";
 
 /**
@@ -55,7 +56,7 @@ async function signIn(context: BrowserContext, library: Library) {
   }
   if (library.coming === true) await seedNextWeek(shows[0].libraryEntryId);
   await context.addCookies(toStorageState(session).cookies as never);
-  return shows;
+  return Object.assign(shows, { userId: session.userId });
 }
 
 async function seedNextWeek(libraryEntryId: string) {
@@ -261,8 +262,9 @@ test("the empty screen has the heading and the date", async ({ page, context }) 
 test("the heading doesn't move when the page arrives over the loading screen", async ({
   page,
   context,
+  slowRead,
 }) => {
-  await signIn(context, { watching: [4, 4] });
+  const { userId } = await signIn(context, { watching: [4, 4] });
   for (const size of [
     { width: 390, height: 844 },
     { width: 1280, height: 900 },
@@ -270,16 +272,7 @@ test("the heading doesn't move when the page arrives over the loading screen", a
     await page.setViewportSize(size);
     await page.goto("/library");
     await page.waitForLoadState("networkidle");
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    await page.route("**/up-next*", async (route) => {
-      const headers = route.request().headers();
-      if (headers.rsc === undefined || headers["next-router-prefetch"] !== undefined) {
-        return route.fallback();
-      }
-      await held;
-      await route.continue();
-    });
+    const read = slowRead(userId, "/up-next");
 
     await page
       .getByRole("navigation", { name: "Primary" })
@@ -299,7 +292,7 @@ test("the heading doesn't move when the page arrives over the loading screen", a
     const before = await waiting();
     const cardBefore = await page.locator(".pending-card").boundingBox();
 
-    release();
+    await read.release();
     await expect(featured(page)).toBeVisible();
     await expect(page.locator(".pending-card")).toHaveCount(0);
     await page.evaluate(() =>
@@ -307,7 +300,6 @@ test("the heading doesn't move when the page arrives over the loading screen", a
     );
     expect(await waiting()).toEqual(before);
     expect((await featured(page).boundingBox())!.y).toBeCloseTo(cardBefore!.y, 0);
-    await page.unroute("**/up-next*");
   }
 });
 

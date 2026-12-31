@@ -64,3 +64,6 @@ yarn-error.log*
 
 # What browser tests ask the TMDB stand-in for, one file per made-up title (issue #718).
 /tests/e2e/.tmdb/
+
+# The reads browser tests are holding in the server (`tests/e2e/support/slow-read.ts`).
+/tests/e2e/.holds/

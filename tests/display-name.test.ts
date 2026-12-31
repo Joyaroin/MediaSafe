@@ -8,16 +8,10 @@ import { createDisplayNameStore } from "@/app/display-name";
 /**
  * The display name the signed-in shell reads — issue #179.
  *
- * Settings' Profile section writes `user.name`, and the masthead and the sidebar both
- * render it from the session on the server. Before this issue the control called
- * `router.refresh()` to carry the new name up to them, which re-rendered the whole route
- * tree and re-ran every read on the page — including the session read — to move one
- * string into two `<span>`s.
- *
- * This store is what replaces that round trip: the control publishes the name it just
- * saved, and the two cells read it. Same shape as `errors/connectivity.ts` — subscribe,
- * `get`, `getServerSnapshot` — because that is what `useSyncExternalStore` wants and the
- * app already has one of these.
+ * Settings' Profile section writes `user.name`, and the shell renders it from the session
+ * on the server. The control publishes the name it just saved, and the cell reads it.
+ * Same shape as `errors/connectivity.ts` — subscribe, `get`, `getServerSnapshot` — because
+ * that is what `useSyncExternalStore` wants and the app already has one of these.
  *
  * Built per-test rather than reaching for the module-level `displayName`: module state
  * shared between tests is the same hazard it is between requests, and the exported

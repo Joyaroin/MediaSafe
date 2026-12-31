@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { expect, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
 import { createPool, requireDatabaseUrl } from "@/db/driver";
@@ -10,6 +10,7 @@ import * as schema from "@/db/schema";
 
 import { drawFreeId, seedShowWithSeason } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
+import { test } from "./support/slow-read";
 import { toStorageState } from "./support/storage-state";
 
 /**
@@ -371,7 +372,7 @@ const PICTURES: readonly [string, Parameters<typeof signIn>[1]][] = [
   ["empty", { lists: false, dated: SIX.slice(1, 3) }],
 ];
 
-test("pictures of Coming up on Tonight", async ({ page, context }) => {
+test("pictures of Coming up on Tonight", async ({ page, context, slowRead }) => {
   test.skip(SHEET === undefined, "TONIGHT_DATES_SHEET is not set");
   test.setTimeout(240_000);
   mkdirSync(SHEET!, { recursive: true });
@@ -407,26 +408,20 @@ test("pictures of Coming up on Tonight", async ({ page, context }) => {
   }
 
   /* The loading screen: the way to Tonight with its read held. */
-  await signIn(context, { dated: SIX });
-  let answer!: () => void;
-  const answered = new Promise<void>((resolve) => (answer = resolve));
-  await page.route("**/up-next**", async (route) => {
-    const headers = route.request().headers();
-    if (headers["rsc"] === "1" && !headers["next-router-prefetch"]) await answered;
-    await route.continue();
-  });
+  const { userId } = await signIn(context, { dated: SIX });
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const size of sizes) {
       await page.setViewportSize(size);
       await page.goto("/library");
       await page.waitForLoadState("networkidle");
+      const read = slowRead(userId, "/up-next");
       await page.locator('a[href="/up-next"]').filter({ visible: true }).first().click();
       await expect(page.locator('main [role="status"]')).toHaveCSS("opacity", "1");
       await settled(page);
       if (size.width === 390) await page.evaluate(() => window.scrollTo(0, 1e6));
       await save("loading", size.width, scheme);
+      await read.release();
     }
   }
-  answer();
 });

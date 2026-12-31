@@ -1,3 +1,6 @@
+import { preload } from "react-dom";
+
+import { EagerImage } from "@/app/eager-image";
 import { initialsFrom } from "./figures";
 import { YOU_HEADING_ID } from "./you-heading";
 
@@ -38,6 +41,7 @@ export function YouHero({
   readonly avatarUrl: string | null;
 }) {
   const initials = initialsFrom(displayName);
+  if (avatarUrl !== null) preload(avatarUrl, { as: "image", referrerPolicy: "no-referrer" });
 
   return (
     <>
@@ -56,16 +60,9 @@ export function YouHero({
           {initials}
         </div>
       ) : (
-        /**
-         * `alt=""`, for the reason above: the avatar is never the only place the account
-         * is named.
-         *
-         * eslint-disable-next-line @next/next/no-img-element -- The picture is the
-         * identity provider's, served from its CDN; `next/image` would route it through
-         * Vercel's metered optimiser (`app/poster.tsx`).
-         */
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
+        /* `alt=""`, for the reason above: the avatar is never the only place the account
+           is named. */
+        <EagerImage
           className="h-16 w-16 shrink-0 rounded-[var(--radius-full)] bg-sunk object-cover"
           src={avatarUrl}
           alt=""
