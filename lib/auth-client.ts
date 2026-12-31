@@ -11,6 +11,13 @@ import { createAuthClient } from "better-auth/react";
  * second source of truth about who is signed in. Server components ask `lib/session.ts`;
  * this is only how a click becomes a request.
  *
+ * ── `askAuth` is the one way in — issue #841 ─────────────────────────────────────────
+ *
+ * A call answers with an `error` when the server refused it, and throws when no answer
+ * came: offline, a dropped connection, an answer cut short. A control has one thing to do
+ * for both, so both are `error: true` here, with nothing of either passed on. The client
+ * itself is not exported.
+ *
  * ── Why the sign-in control does not talk to `lib/auth.ts` ───────────────────────────
  *
  * It cannot. That module holds the secret, the Google credentials and the database pool,
@@ -39,6 +46,17 @@ import { createAuthClient } from "better-auth/react";
  * the production domain. A preview that posted its sign-in to production would be a
  * confusing bug and a real one.
  */
-export const authClient = createAuthClient({
+const authClient = createAuthClient({
   plugins: [inferAdditionalFields({ user: { timezone: { type: "string" } } })],
 });
+
+export async function askAuth(
+  call: (client: typeof authClient) => Promise<{ error: unknown }>,
+): Promise<{ error: boolean }> {
+  try {
+    const { error } = await call(authClient);
+    return { error: Boolean(error) };
+  } catch {
+    return { error: true };
+  }
+}
