@@ -7,6 +7,7 @@ import {
   announceScreenChange,
   APP_BACK_LIMIT_MS,
   holdScreensStill,
+  keepScreenChange,
   runningScreenChange,
   takeOwnPopstate,
   walkBack,
@@ -78,6 +79,44 @@ describe("a navigation by a link or the router", () => {
     announceScreenChange("http://app.test/you", "traverse");
 
     expect(types()).toEqual([]);
+  });
+});
+
+describe("a slide kept for a move that waits", () => {
+  it("is given again after everything drawn, until it is there or stopped", () => {
+    at("/up-next");
+    let drawn!: () => void;
+    const body = {};
+    vi.stubGlobal("document", { body });
+    const observe = vi.fn();
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        constructor(callback: () => void) {
+          drawn = callback;
+        }
+        observe = observe;
+        disconnect() {
+          drawn = () => {};
+        }
+      },
+    );
+    const { again, stop } = keepScreenChange("/library", "push");
+    expect(observe).toHaveBeenCalledWith(body, expect.objectContaining({ subtree: true }));
+    expect(types()).toEqual([]);
+    drawn();
+    again();
+    expect(types()).toEqual(["slide-forward", "slide-forward"]);
+
+    // Library is drawn, and more of it after that: that doesn't slide.
+    at("/library");
+    drawn();
+    again();
+    expect(types()).toHaveLength(2);
+    at("/up-next");
+    stop();
+    drawn();
+    expect(types()).toHaveLength(2);
   });
 });
 

@@ -12,26 +12,48 @@ export const OWN_LOADING_WAIT_MS = LOADING_WAIT_MS + 100;
 
 type Schedule = (callback: () => void, delay: number) => unknown;
 
-let pending: { tab: string; ready: Promise<void> } | null = null;
+let pending: { tab: string; ready: Promise<void>; again?: () => void } | null = null;
+let stopKeeping = () => {};
 
 export function loadingWaitFor(tab: string): Promise<void> | null {
   return pending?.tab === tab ? pending.ready : null;
 }
 
-/** Called for each navigation, with pathnames so changes within one tab keep their own loading. */
+/**
+ * Gives the move to `tab` its slide again, as its loading screen is about to be drawn: called
+ * from that screen's render, because React drops a type it is given while it is drawing nothing.
+ */
+export function giveSlideAgain(tab: string): void {
+  if (pending?.tab === tab) pending.again?.();
+}
+
+/**
+ * Called for each navigation, with pathnames so changes within one tab keep their own loading.
+ * `keep` is called for one that waits, and keeps its slide for it until the wait is over
+ * (`keepScreenChange`).
+ */
 export function startLoadingWait(
   from: string,
   to: string,
   type: "push" | "replace" | "traverse",
   schedule: Schedule = setTimeout,
+  keep = () => ({ again: () => {}, stop: () => {} }),
 ): void {
   pending = null;
+  stopKeeping();
+  stopKeeping = () => {};
   if (type === "traverse" || from === to || !DESTINATIONS.some(({ href }) => href === to)) return;
 
+  const { again, stop } = keep();
+  stopKeeping = stop;
   pending = {
     tab: to,
+    again,
     ready: new Promise<void>((resolve) => {
-      schedule(resolve, LOADING_WAIT_MS);
+      schedule(() => {
+        stop();
+        resolve();
+      }, LOADING_WAIT_MS);
     }),
   };
 }

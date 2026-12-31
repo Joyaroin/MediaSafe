@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-import { awaitOwnLoading, loadingWaitFor, startLoadingWait } from "@/app/loading-wait";
+import { awaitOwnLoading, giveSlideAgain, loadingWaitFor, startLoadingWait } from "@/app/loading-wait";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -143,4 +143,52 @@ it("once the app's screen is up and the move ends, the router waits for nothing"
 
   end();
   expect(loadingWaitFor("/library")).toBeNull();
+});
+
+/** What keeps a move's slide for it, as `startLoadingWait` is given it. */
+const keeper = () => {
+  const kept = { again: vi.fn(), stop: vi.fn() };
+  return { ...kept, keep: vi.fn(() => kept) };
+};
+
+it("keeps the move's slide until its wait is over, and gives it to its loading screen alone", async () => {
+  vi.useFakeTimers();
+  const { again, stop, keep } = keeper();
+  startLoadingWait("/up-next", "/library", "push", setTimeout, keep);
+  expect(keep).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(299);
+  expect(stop).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(stop).toHaveBeenCalled();
+  expect(again).not.toHaveBeenCalled();
+
+  giveSlideAgain("/you");
+  expect(again).not.toHaveBeenCalled();
+  giveSlideAgain("/library");
+  expect(again).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["another tab", "/up-next", "/you", "push"],
+  ["the tab the reader is on", "/up-next", "/up-next", "push"],
+  ["the browser's Back", "/up-next", "/search", "traverse"],
+] as const)("stops keeping it at a press on %s, and never gives it after", async (_, from, to, type) => {
+  vi.useFakeTimers();
+  const { again, stop, keep } = keeper();
+  startLoadingWait("/up-next", "/library", "push", setTimeout, keep);
+  await vi.advanceTimersByTimeAsync(150);
+  startLoadingWait(from, to, type, setTimeout);
+  expect(stop).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(1_000);
+  giveSlideAgain("/library");
+  giveSlideAgain(to);
+  expect(again).not.toHaveBeenCalled();
+});
+
+it("keeps nothing for a move that doesn't wait", () => {
+  const { keep } = keeper();
+  startLoadingWait("/library", "/titles/123", "push", setTimeout, keep);
+  startLoadingWait("/library", "/library", "push", setTimeout, keep);
+  startLoadingWait("/library", "/search", "traverse", setTimeout, keep);
+  expect(keep).not.toHaveBeenCalled();
 });

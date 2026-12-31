@@ -75,6 +75,28 @@ export function announceScreenChange(url: string, type: "push" | "replace" | "tr
   if (change !== "fade" && slides()) React.addTransitionType?.(`slide-${change}`);
 }
 
+/**
+ * Keeps a move's type for it while it waits to be drawn. React hands every type it holds to the
+ * next change of the page it draws, whichever that is, so a part of the present screen that
+ * arrives during the wait takes it, and the screen then fades. So it is given again after
+ * everything drawn, until `stop`, and by `again` (`giveSlideAgain`). Once the screen is there, the address is its
+ * own and no type is given.
+ */
+export function keepScreenChange(
+  url: string,
+  type: "push" | "replace" | "traverse",
+): { again: () => void; stop: () => void } {
+  const again = () => React.startTransition(() => announceScreenChange(url, type));
+  const drawn = new MutationObserver(again);
+  drawn.observe(document.body, {
+    attributes: true,
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+  return { again, stop: () => drawn.disconnect() };
+}
+
 /** How long a walk through history has to draw its screen before the back button gives up
  *  on moving it. A walk answers at once; this only ends one that never happens. */
 export const APP_BACK_LIMIT_MS = 1000;

@@ -117,13 +117,20 @@ test("a picture that loads, fails or is lazy is drawn as before, and asked for o
   const one = await reader({ shows: 14 });
   await signIn(context, one);
   await page.setViewportSize(PHONE);
+  const eagerOf = (on: Page) =>
+    on.locator('main .poster img[loading="eager"][src*="e2e-fixture"]').filter({ visible: true });
+
+  // One that Library draws: the tabs fetched ahead ask for their own eager pictures here too.
+  const before = await context.newPage();
+  await before.setViewportSize(PHONE);
+  await before.goto("/library");
+  const failed = (await eagerOf(before).first().getAttribute("src"))!;
+  await before.close();
 
   const asked: string[] = [];
-  let failed = "";
   await page.route("https://image.tmdb.org/**", (route) => {
     const url = route.request().url();
     asked.push(url);
-    if (failed === "") failed = url;
     return url === failed ? route.abort() : route.fulfill({ contentType: "image/png", body: PIXEL });
   });
   await page.goto("/library");

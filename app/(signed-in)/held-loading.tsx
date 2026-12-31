@@ -3,7 +3,7 @@
 import { createContext, use } from "react";
 
 import type { DestinationHref } from "../destinations";
-import { loadingWaitFor } from "../loading-wait";
+import { giveSlideAgain, loadingWaitFor } from "../loading-wait";
 
 /** Set where the app draws a tab's loading screen itself (`tab-screen.tsx`): it has waited
  *  already, so neither the screen nor its blocks wait again. */
@@ -18,7 +18,10 @@ export function HeldLoading({
 }) {
   const drawnByApp = use(DrawnByApp);
   const wait = drawnByApp ? null : loadingWaitFor(tab);
-  if (wait !== null) use(wait);
+  if (wait !== null) {
+    use(wait);
+    giveSlideAgain(tab);
+  }
   const waited = drawnByApp || wait !== null;
 
   /* No element goes round the screen: React slides or fades a `NavTransition`'s content in by

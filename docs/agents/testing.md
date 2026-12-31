@@ -103,6 +103,9 @@
   orders on tabs that aren't ready. The ready-tab sweep waits for each full
   fetch before pressing the tabs on both bars. Set `TAB_MOVES_SHEET` to an external directory
   to save Chromium frames for a ready press, a slow read and two quick presses.
+- **A tap while a screen slides.** WebKit makes no `click` of a tap that falls through the
+  bar, where Chromium does. So a test of a press on the bar mid-slide taps, with
+  `page.touchscreen.tap` in a context with `hasTouch`, in both engines.
 - **TMDB's live facts in a browser.** The server asks TMDB for a title page's synopsis, cast and
   watch providers, so a browser route never sees the request. `playwright.config.ts` preloads
   `tests/e2e/support/fake-tmdb.mjs` into the server it starts, and `slow-read.mjs` above. It answers where to watch for

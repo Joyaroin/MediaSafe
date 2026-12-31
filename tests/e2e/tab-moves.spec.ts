@@ -454,6 +454,7 @@ declare global {
     sentTabs?: string[];
     drewOwn?: boolean;
     letChange?: () => void;
+    barPresses?: string[];
     tabPress?: { target: string; start: number; arrival: number | null; loading: boolean };
     sentLoading?: boolean;
   }
@@ -548,6 +549,133 @@ for (const { engine, size } of [
     }
   });
 }
+
+/** Every change of screen stays where it is while the returned style is there. By the
+ *  stylesheet, because `document.getAnimations()` crashes WebKit (#813). */
+const holdChanges = (page: Page) =>
+  page.addStyleTag({
+    content: `::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+      animation-play-state: paused !important;
+    }`,
+  });
+const letChanges = (style: Awaited<ReturnType<typeof holdChanges>>) =>
+  style.evaluate((element) => (element as Element).remove());
+
+/** A change of screen is running, and the bar can't be hit. */
+const midChange = (page: Page) =>
+  page.waitForFunction(() => {
+    const bar = document.querySelector("nav.phone-tab-bar")!;
+    const { left, top } = bar.getBoundingClientRect();
+    return document.elementFromPoint(left + 40, top + 25)?.closest("nav") == null;
+  });
+
+/** A finger or the mouse where the tab is drawn, without waiting for it to be pressable. */
+async function pressAt(page: Page, href: Tab, by: "finger" | "mouse") {
+  const box = (await tab(page, href).boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await (by === "finger" ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+}
+
+for (const engine of ["Chromium", "WebKit"] as const) {
+  test(`${engine}: a tap on a ready tab while another slides in goes there, once`, async ({
+    baseURL, browser,
+  }) => {
+    test.skip(engine === "WebKit" && !existsSync(webkit.executablePath()), "WebKit is not installed");
+    const session = await seedFixtureSession();
+    await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name: "River House" });
+    const own = engine === "WebKit" ? await webkit.launch() : browser;
+    const context = await own.newContext({
+      baseURL, viewport: PHONE, hasTouch: true,
+      storageState: toStorageState(session) as BrowserContextOptions["storageState"],
+    });
+    const page = await context.newPage();
+    await standInForPictures(page);
+    await standInForWhereToWatch(page, () => NOWHERE);
+    await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+    await atRest(page, "/up-next");
+    await page.waitForLoadState("networkidle");
+
+    for (const [first, last] of [["/library", "/coming-up"], ["/you", "/search"]] as const) {
+      const style = await holdChanges(page);
+      const entries = await page.evaluate(() => history.length);
+      await pressAt(page, first, "finger");
+      await expect(page).toHaveURL(address(first));
+      await midChange(page);
+      await page.evaluate(() => {
+        window.barPresses = [];
+        window.addEventListener("click", (event) => {
+          const link = (event.target as Element).closest<HTMLAnchorElement>('nav[aria-label="Primary"] a');
+          if (link) window.barPresses!.push(link.pathname);
+        }, true);
+      });
+      await pressAt(page, last, "finger");
+      await expect(page).toHaveURL(address(last));
+      await letChanges(style);
+      await atRest(page, last);
+      expect(await page.evaluate(() => window.barPresses)).toEqual([last]);
+      expect(await page.evaluate(() => history.length)).toBe(entries + 2);
+      // The listener goes with the document.
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await atRest(page, last);
+      await page.waitForLoadState("networkidle");
+    }
+    await context.close();
+    if (own !== browser) await own.close();
+  });
+}
+
+test("a drag, a second finger and a long press on the bar while a screen slides press nothing", async ({
+  baseURL, browser,
+}) => {
+  const session = await seedFixtureSession();
+  await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name: "River House" });
+  const context = await browser.newContext({
+    baseURL, viewport: PHONE, hasTouch: true,
+    storageState: toStorageState(session) as BrowserContextOptions["storageState"],
+  });
+  const page = await context.newPage();
+  await standInForPictures(page);
+  await standInForWhereToWatch(page, () => NOWHERE);
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await atRest(page, "/up-next");
+  await page.waitForLoadState("networkidle");
+  const style = await holdChanges(page);
+  await pressAt(page, "/library", "finger");
+  await expect(page).toHaveURL(address("/library"));
+  await midChange(page);
+
+  const client = await context.newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...touchPoints: { x: number; y: number }[]) =>
+    client.send("Input.dispatchTouchEvent", { type, touchPoints });
+  const box = (await tab(page, "/you").boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const heard = async () => {
+    // A press is heard in the same task as the lift, so the bar says at once if there was one.
+    await selected(page, "/library");
+    await expect(page).toHaveURL(address("/library"));
+    await midChange(page);
+  };
+  await touch("touchStart", at);
+  for (const dy of [12, 40, 80, 0]) await touch("touchMove", { x: at.x, y: at.y - dy });
+  await touch("touchEnd");
+  await heard();
+  await touch("touchStart", at);
+  await touch("touchStart", at, { x: 100, y: 300 });
+  await touch("touchEnd");
+  await heard();
+  await touch("touchStart", at);
+  await page.waitForTimeout(600);
+  await touch("touchEnd");
+  await heard();
+
+  // The setup: a tap there is heard.
+  await touch("touchStart", at);
+  await touch("touchEnd");
+  await selected(page, "/you");
+  await letChanges(style);
+  await atRest(page, "/you");
+  await context.close();
+});
 
 test("You shows an answered mark even when an older fetch ahead lands later", async ({
   page, context,
@@ -680,6 +808,59 @@ test("a page that answers inside the wait is drawn without it, and with no loadi
   await page.clock.resume();
   await atRest(page, "/library");
 });
+
+for (const first of ["loading screen", "page"] as const) {
+  test(`Library's ${first} slides in though another part of Search was drawn while it waited`, async ({
+    page, context, slowRead,
+  }) => {
+    const session = await seedFixtureSession();
+    await seedShowWithSeason(session.userId, { episodes: 3, watched: [1], name: "River House" });
+    await context.addCookies(toStorageState(session).cookies as never);
+    await page.setViewportSize(PHONE);
+    await standInForPictures(page);
+    await standInForWhereToWatch(page, () => NOWHERE);
+    await recordTransitions(page);
+    // Search is there but for one of its rails, and Library but for its page.
+    const rail = slowRead(session.userId, "/search");
+    const library = slowRead(session.userId, "/library");
+    await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+    await atRest(page, "/up-next");
+    await rail.reached();
+    await library.reached();
+    await tab(page, "/search").click();
+    await expect(page.getByRole("searchbox")).toBeVisible();
+    await atRest(page, "/search");
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 1_000);
+
+    await tab(page, "/library").click();
+    await selected(page, "/library");
+    // The rail is drawn with Library still waiting, and says that it did not load.
+    const failures = page.getByRole("heading", { name: "This did not load" });
+    const others = await failures.count();
+    const answered = page.waitForEvent("requestfinished", (request) =>
+      new URL(request.url()).pathname === "/search" && request.headers().rsc === "1",
+    );
+    await rail.fail();
+    await answered;
+    // React can wait up to 300 ms on this clock before it draws one. The tab's own wait goes on.
+    await page.clock.runFor(250);
+    await expect.poll(() => failures.count()).toBeGreaterThan(others);
+    await expect(heading(page, "/search")).toBeVisible();
+    await changeOver(page);
+    const before = (await transitions(page)).length;
+
+    if (first === "page") await library.release();
+    else await page.clock.runFor(50);
+    await expect(heading(page, "/library")).toBeVisible();
+    await expect(reading(page)).toHaveCount(first === "page" ? 0 : 1);
+    await expect.poll(async () => (await transitions(page)).length).toBeGreaterThan(before);
+    expect((await transitions(page))[before]!.join()).toContain("slide-in");
+    if (first !== "page") await library.release();
+    await page.clock.resume();
+    await atRest(page, "/library");
+  });
+}
 
 test("pressing an arriving Tonight again keeps Library's scroll until Tonight is drawn", async ({
   page, context, slowRead,
