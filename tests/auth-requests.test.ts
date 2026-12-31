@@ -241,3 +241,122 @@ describe("400: not what the app sends", () => {
     expect(await ask(post("/update-user", text))).toBe(400);
   });
 });
+
+describe("how long a body may be", () => {
+  /** The cap, in bytes. */
+  const LONGEST = 4096;
+
+  /** What a sign-out carries, in this many bytes: JSON may end in blanks. */
+  const blanks = (bytes: number) => new TextEncoder().encode("{}".padEnd(bytes));
+
+  /**
+   * A sign-out sent in pieces, each made only when it is asked for. `length` is what it says
+   * of itself, and `asked` counts the pieces.
+   */
+  function streamed(pieces: Uint8Array[], length?: string, cutOff = false) {
+    const count = { asked: 0 };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(stream) {
+          const piece = pieces[count.asked++];
+          if (piece) stream.enqueue(piece);
+          else if (cutOff) stream.error(new Error("cut off"));
+          else stream.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const request = new Request(`${APP}/api/auth/sign-out`, {
+      method: "POST",
+      headers: { origin: APP, "content-type": "application/json" },
+      body,
+      duplex: "half",
+    } as RequestInit);
+    if (length !== undefined) request.headers.set("content-length", length);
+    return { request, count };
+  }
+
+  /** A body of `bytes`, in pieces of a kilobyte. */
+  function kilobytes(bytes: number) {
+    const whole = blanks(bytes);
+    return Array.from({ length: Math.ceil(bytes / 1024) }, (_, index) =>
+      whole.slice(index * 1024, (index + 1) * 1024),
+    );
+  }
+
+  /** What is read ahead of need is read by now. */
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+  it.each([
+    ["its length", String(LONGEST)],
+    ["no length", undefined],
+    ["a length that says less", "2"],
+  ])("takes one exactly at the cap, with %s, and leaves it whole", async (_, length) => {
+    const { request } = streamed(kilobytes(LONGEST), length);
+    expect(await ask(request)).toBe("yes");
+    expect(request.bodyUsed).toBe(false);
+    expect(new Uint8Array(await request.arrayBuffer())).toEqual(blanks(LONGEST));
+  });
+
+  it.each([
+    ["one byte over", String(LONGEST + 1)],
+    ["far over", "9".repeat(400)],
+    ["not a number", "two"],
+    ["empty", ""],
+    ["below nothing", "-2"],
+    ["written as a power", "2e0"],
+    ["written in hexadecimal", "0x2"],
+    ["given twice", "2, 2"],
+  ])("refuses a length that is %s, and reads nothing", async (_, length) => {
+    const { request, count } = streamed([blanks(2)], length);
+    expect(await ask(request)).toBe(400);
+    await settled();
+    expect(count.asked).toBe(0);
+  });
+
+  it.each([
+    ["no length", undefined],
+    ["a length that says less", "2"],
+  ])("refuses one a byte over, with %s", async (_, length) => {
+    expect(await ask(streamed(kilobytes(LONGEST + 1), length).request)).toBe(400);
+  });
+
+  it.each([
+    ["no length", undefined],
+    ["a length that says less", "2"],
+  ])("stops reading at the cap, with %s", async (_, length) => {
+    const { request, count } = streamed(kilobytes(100 * 1024), length);
+    expect(await ask(request)).toBe(400);
+    await settled();
+    // The fifth goes over. The copy asks for one more before it is wanted.
+    expect(count.asked).toBeGreaterThanOrEqual(5);
+    expect(count.asked).toBeLessThanOrEqual(6);
+  });
+
+  it("counts bytes, not letters", async () => {
+    const text = JSON.stringify({ name: "名".repeat(2000) });
+    expect(text.length).toBeLessThan(LONGEST);
+    expect(await ask(post("/update-user", text))).toBe(400);
+  });
+
+  it("refuses a body cut off after what could stand alone", async () => {
+    expect(await ask(streamed([blanks(2)], undefined, true).request)).toBe(400);
+  });
+
+  // 24 is the field's `maxLength` (`display-name-control.tsx`), which counts as `length` does.
+  it.each([
+    ["of three bytes a letter", "名".repeat(24)],
+    ["of emoji", "🎬".repeat(12)],
+    ["of letters JSON writes as six", "\u0001".repeat(24)],
+  ])("the longest name fits, %s, with the longest zone", async (_, name) => {
+    expect(name).toHaveLength(24);
+    const timezone = Intl.supportedValuesOf("timeZone").reduce((longest, zone) =>
+      zone.length > longest.length ? zone : longest,
+    );
+    const request = post("/update-user", { name, timezone });
+    const { byteLength } = await request.clone().arrayBuffer();
+    request.headers.set("content-length", String(byteLength));
+    expect(await ask(request)).toBe("yes");
+    expect(await request.json()).toEqual({ name, timezone });
+  });
+});

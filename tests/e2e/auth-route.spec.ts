@@ -119,7 +119,8 @@ for (const engine of ["chromium", "webkit"] as const) {
     test("the display name saves", async ({ browser, baseURL }) => {
       await inEngine(engine, browser, baseURL!, async (page) => {
         const userId = await onSettings(page);
-        const field = page.getByLabel("Display name");
+        // Visible only: while the page streams, React can hold a hidden second copy.
+        const field = page.getByLabel("Display name").filter({ visible: true });
         await ready(field);
         await field.fill("Another Name");
         const save = page.getByRole("button", { name: "Save", exact: true });
@@ -144,7 +145,10 @@ for (const engine of ["chromium", "webkit"] as const) {
         ).toBe(200);
         expect((await userRow(userId)).timezone).toBe("Africa/Cairo");
         await page.reload();
-        await expect(page.getByText("Africa/Cairo", { exact: true })).toBeVisible();
+        // Visible only, as the name's field is.
+        await expect(
+          page.getByText("Africa/Cairo", { exact: true }).filter({ visible: true }),
+        ).toBeVisible();
       });
     });
 

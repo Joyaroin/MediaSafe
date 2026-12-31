@@ -42,7 +42,10 @@ const POSTS = new Map<string, (body: Body) => boolean>([
 
 const JSON_TYPE = /^application\/json\s*(;\s*charset=[^;]*)?$/i;
 
-/** In characters, and far past anything the app sends. */
+/**
+ * In bytes, which a name in another script has more of than letters. Far past anything the
+ * app sends all the same.
+ */
 const LONGEST_BODY = 4096;
 
 /**
@@ -76,17 +79,40 @@ function originOf(url: string | undefined): string | null {
   return origin === "null" ? null : origin;
 }
 
-/** The body as a JSON object, or `null` where it isn't one. */
+/** The body as a JSON object, or `null` where it isn't one or is longer than `LONGEST_BODY`. */
 async function objectIn(request: Request): Promise<Body | null> {
+  const length = request.headers.get("content-length");
+  if (length !== null && !(/^\d+$/.test(length) && Number(length) <= LONGEST_BODY)) return null;
+
   try {
-    const text = await request.clone().text();
-    if (text.length > LONGEST_BODY) return null;
+    const text = await textIn(request);
+    if (text === null) return null;
     const value: unknown = JSON.parse(text);
     return typeof value === "object" && value !== null && !Array.isArray(value)
       ? (value as Body)
       : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * The body as text, or `null` once more than `LONGEST_BODY` of it has come, whatever length
+ * it was said to have. The rest is left unread.
+ */
+async function textIn(request: Request): Promise<string | null> {
+  const reader = request.clone().body?.getReader();
+  if (!reader) return "";
+
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > LONGEST_BODY) return null;
+    text += decoder.decode(value, { stream: true });
   }
 }
 
