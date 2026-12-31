@@ -124,7 +124,9 @@ const NO_BREAK_SPACE = "\u00a0";
  * stop growing with the browser's font where the column can't hold them: all 7 fit at 320.
  */
 const STRIP = "grid grid-cols-7 gap-[4px] px-gutter pt-3 pb-1 lg:max-w-3xl lg:gap-2";
-const CELL = "@container min-w-0";
+/** A cell is a stacking context, so the focused one is raised: its ring reaches past the gap,
+ *  and the next day would be drawn over it. */
+const CELL = "@container relative min-w-0 focus-within:z-10";
 const FRAME = "flex h-full w-full flex-col items-center rounded-[var(--radius-4)] py-2";
 /** An inset line, so today's takes no room. */
 const TODAY_EDGE = "shadow-[inset_0_0_0_2px_var(--color-text)]";

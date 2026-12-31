@@ -483,7 +483,9 @@ test.describe("a long list", () => {
       await expect(row).toBeVisible(PATIENCE);
       await atRest(page);
 
-      expect({ page: await scrolled(page), row: await top(row) }, block).toEqual(left);
+      // `1px` of rounding: WebKit comes back that far down from the very end of the list.
+      expect(Math.abs((await scrolled(page)) - left.page), `${block}: the page`).toBeLessThanOrEqual(1);
+      expect(Math.abs((await top(row)) - left.row), `${block}: the row`).toBeLessThanOrEqual(1);
     }
   }
 
