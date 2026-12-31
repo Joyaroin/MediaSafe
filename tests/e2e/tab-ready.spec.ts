@@ -78,17 +78,18 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       asked.push(route.request().url());
     });
     await page.clock.install();
-    await page.goto("/settings");
-    await page.waitForLoadState("networkidle");
-    await page.clock.pauseAt(Date.now() + 60_000);
-
     for (const [href, picture] of [
       ["/library", page.locator('main img[src*="e2e-fixture"]').first()],
       ["/you", page.locator(`main img[src="${one.avatar}"]`)],
     ] as const) {
       const read = slowRead(one.userId, href);
-      await tab(page, href).click();
+      await page.clock.resume();
+      const before = asked.length;
+      await page.goto("/settings", { waitUntil: "domcontentloaded" });
       await read.reached();
+      await page.clock.pauseAt(Date.now() + 1_000);
+      await tab(page, href).click();
+      await page.clock.runFor(301);
       await expect(loading(page)).toBeVisible();
 
       /* Past the 300 ms React keeps a loading screen for, and short of the 800 it waits
@@ -100,7 +101,7 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       /* The picture is still on its way, and was asked for once. */
       expect(await picture.evaluate((img: HTMLImageElement) => img.complete)).toBe(false);
       const src = await picture.getAttribute("src");
-      expect(asked.filter((url) => url === src)).toHaveLength(1);
+      expect(asked.slice(before).filter((url) => url === src)).toHaveLength(1);
     }
 
     /* Only when it has passed: a failed test's browsers go with its worker. */
