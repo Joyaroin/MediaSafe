@@ -107,11 +107,10 @@ test("a navigation slower than the delay does show the pending state", async ({
   await context.clearCookies();
   await context.addCookies(toStorageState(reader).cookies as Cookie[]);
 
-  await page.goto("/up-next");
-  await watchForRevealedPending(page);
-
-  await page.waitForLoadState("networkidle");
   const read = slowRead(reader.userId, "/library");
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await read.reached();
+  await watchForRevealedPending(page);
   await libraryLink(page).click();
   /* Held until the bars have shown, so no machine's speed is in it. */
   await expect.poll(() => page.evaluate(() => window.__pendingRevealed)).toBe(true);

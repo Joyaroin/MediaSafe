@@ -81,7 +81,9 @@ export async function seedFixtureSession({
     });
 
     const secret = requireBetterAuthSecret();
-    const token = randomBytes(32).toString("hex");
+    // `slow-read.mjs` tells an account's requests by it. Not the whole id, which would make
+    // the session's own read look like a read of the account's things.
+    const token = `${userId.slice(-36)}-${randomBytes(32).toString("hex")}`;
     const signature = await makeSignature(token, secret);
     const sessionExpiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24);
 

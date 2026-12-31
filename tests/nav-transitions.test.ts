@@ -593,7 +593,7 @@ describe("both detail routes leave by that bar", () => {
 /**
  * ── Is a press a re-press? — issue #323 ───────────────────────────────────────────────
  *
- * `isTabRepress` is the pure decision `use-up-next-repress.ts` binds to a click: whether
+ * `isTabRepress` is the pure decision behind a re-press: whether
  * the reader pressing `href` is already standing on it. It is built on `isCurrentRoute`
  * rather than a second copy of its rule, so the two properties below are really one — a
  * re-press is exactly `isCurrentRoute`'s own "current" — asserted here in the tab's own

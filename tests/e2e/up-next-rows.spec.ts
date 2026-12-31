@@ -352,9 +352,9 @@ for (const font of [16, 24]) {
 
 /** Tonight's loading screen, held there: Library is open, and Tonight's own answer waits. */
 async function holdTonight(page: Page, slowRead: (userId: string, tab: "/up-next") => SlowRead) {
-  await page.goto("/library");
-  await page.waitForLoadState("networkidle");
   const read = slowRead(reader, "/up-next");
+  await page.goto("/library", { waitUntil: "domcontentloaded" });
+  await read.reached();
   await page.getByRole("link", { name: "Tonight" }).filter({ visible: true }).click();
   // The first list: the shelf's posters are one too.
   const lists = page.locator('main [role="status"] ul').filter({ visible: true });

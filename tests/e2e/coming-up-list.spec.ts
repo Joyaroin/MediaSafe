@@ -221,13 +221,13 @@ for (const viewport of [
     slowRead,
   }) => {
     await page.setViewportSize(viewport);
-    await page.goto("/up-next");
     const read = slowRead(reader, "/coming-up");
+    await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+    await read.reached();
     await page.locator('a[href="/coming-up"]').filter({ visible: true }).first().click();
 
     const waiting = page.getByRole("status").filter({ hasText: "Reading" });
     await expect(waiting).toBeVisible(PATIENCE);
-    await read.reached();
     await expect(rows(page)).toHaveCount(0);
     const skeleton = await across(waiting.locator("li span.aspect-\\[2\\/3\\]").first());
 

@@ -680,7 +680,12 @@ test("a mark answered once sign-in is on screen does not make a later drop a sig
   await mark.click();
   const answer = await actions.next();
 
+  await page.clock.setSystemTime(Date.now() + 6 * 60_000);
+  const read = page.waitForRequest((request) =>
+    new URL(request.url()).pathname === "/library" && request.headers().rsc === "1",
+  );
   await page.getByRole("link", { name: "Library" }).filter({ visible: true }).first().click();
+  await read;
   await expectSignIn(page);
   await expect(sentence(page)).toHaveCount(0);
   await answer.continue();
