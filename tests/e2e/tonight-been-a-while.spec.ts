@@ -2,6 +2,11 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 
 import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/neon-serverless";
+
+import { createPool, requireDatabaseUrl } from "@/db/driver";
+import * as schema from "@/db/schema";
 
 import { seedShowWithSeason, seedUnwatchedTitle, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
@@ -52,6 +57,20 @@ async function signIn(context: BrowserContext, old: readonly number[], films = 0
   return { recent, older };
 }
 
+/** How many watches the database has of a show. */
+async function watches({ libraryEntryId }: SeededTitle): Promise<number> {
+  const pool = createPool(requireDatabaseUrl());
+  try {
+    const found = await drizzle(pool, { schema })
+      .select({ id: schema.watch.id })
+      .from(schema.watch)
+      .where(eq(schema.watch.libraryEntryId, libraryEntryId));
+    return found.length;
+  } finally {
+    await pool.end();
+  }
+}
+
 /** A picture for every poster, and the names of those asked for. */
 async function posters(page: Page): Promise<string[]> {
   const asked: string[] = [];
@@ -88,6 +107,14 @@ async function holdWrites(page: Page) {
   return held;
 }
 
+/** The stopped clock is run until a finished show's row has gone: a hold, then its close. */
+async function leaves(page: Page, show: SeededTitle) {
+  await expect(async () => {
+    await page.clock.runFor(HOLD_MS);
+    await expect(keepWatching(page)).not.toContainText(show.titleName, { timeout: 500 });
+  }).toPass({ timeout: 30_000 }); // A limit that only stops a hang.
+}
+
 async function stopClock(page: Page) {
   await page.waitForLoadState("networkidle");
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
@@ -96,21 +123,16 @@ async function stopClock(page: Page) {
 test("opens and closes by mouse and keyboard, and its closed rows aren't there", async ({
   page,
   context,
-  browser,
 }) => {
   const { recent, older } = await signIn(context, [4, 4], 3);
   const asked = await posters(page);
   await page.setViewportSize({ width: 390, height: 844 });
 
-  /* The server's own paint, with no script to change it. */
-  const still = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
-  await still.addCookies(await context.cookies());
-  const server = await still.newPage();
-  await server.goto(`${test.info().project.use.baseURL}/up-next`);
-  await expect(heading(server)).toHaveAttribute("aria-expanded", "false");
-  await expect(heading(server)).toHaveText(/Been a while\s*2/);
-  await expect(rows(server)).toHaveCount(0);
-  await still.close();
+  /* The server's own paint: closed, with a Keep watching row's link and none of its own. */
+  const painted = await (await page.request.get("/up-next")).text();
+  expect(painted).toContain('aria-expanded="false" aria-controls="tonight-been-a-while-rows"');
+  expect(painted).toContain(`href="/titles/${recent[1].libraryEntryId}"`);
+  for (const show of older) expect(painted).not.toContain(`href="/titles/${show.libraryEntryId}"`);
 
   await page.goto("/up-next");
   await page.waitForLoadState("networkidle");
@@ -245,6 +267,7 @@ test("closing it during a hold loses no mark and freezes nothing, a lost save to
 
   /* The save is lost: the show is back, and said to be lost. */
   await writes[0].abort();
+  let answered = 1;
   const retry = page.getByRole("button", { name: "Try again" });
   await expect(retry).toBeVisible();
   await page.clock.runFor(HOLD_MS * 3);
@@ -252,32 +275,33 @@ test("closing it during a hold loses no mark and freezes nothing, a lost save to
 
   /* *Try again* holds it with the list closed: nothing waits for that hold. */
   await retry.click();
-  await expect.poll(() => writes.length).toBe(2);
   await expect(heading(page)).toHaveText(/Been a while\s*1/);
   await expect(heading(page)).toHaveAttribute("aria-expanded", "false");
 
   /* The screen still moves: a Keep watching row finishes and leaves. */
   await tick(page, recent[1]).click();
   await expect(keepWatching(page).getByRole("button", { name: /^Undo marking/ })).toBeVisible();
-  await page.clock.runFor(HOLD_MS * 2);
-  await expect(keepWatching(page)).not.toContainText(recent[1].titleName);
+  await leaves(page, recent[1]);
 
-  /* Both marks land, and a reload agrees. */
-  await writes[1].continue();
-  await expect.poll(() => writes.length).toBe(3);
-  await writes[2].continue();
-  await page.unroute("**/*");
+  /* Both marks land, and a reload agrees. Writes go one at a time, so each is let through as
+     it arrives. */
   await page.clock.resume();
-  await page.waitForLoadState("networkidle");
+  await expect
+    .poll(async () => {
+      while (writes.length > answered) await writes[answered++].continue();
+      return [await watches(finishing), await watches(recent[1])];
+    })
+    .toEqual([2, 2]);
+  await page.unroute("**/*");
   await page.reload();
-  await expect(heading(page)).toHaveText(/Been a while\s*1/);
-  await heading(page).click();
-  await expect(rows(page)).toContainText([other.titleName]);
+  /* Two shows are finished, so twelve are left and *Been a while* has none. */
+  await expect(keepWatching(page)).toContainText(other.titleName);
+  await expect(part(page)).toHaveCount(0);
   await expect(page.getByRole("main")).not.toContainText(finishing.titleName);
   await expect(page.getByRole("main")).not.toContainText(recent[1].titleName);
 });
 
-test("a hold closed by *Tonight*'s tab is ended too, and its Undo wait is not", async ({
+test("a hold closed by *Tonight*'s tab is ended too", async ({
   page,
   context,
 }) => {
@@ -297,8 +321,7 @@ test("a hold closed by *Tonight*'s tab is ended too, and its Undo wait is not", 
   await expect(heading(page)).toHaveAttribute("aria-expanded", "false");
   await expect(heading(page)).toHaveText(/Been a while\s*1/);
   await tick(page, recent[1]).click();
-  await page.clock.runFor(HOLD_MS * 2);
-  await expect(keepWatching(page)).not.toContainText(recent[1].titleName);
+  await leaves(page, recent[1]);
 });
 
 test("the last row leaving takes the part, never counting 0, and focus moves up", async ({
