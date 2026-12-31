@@ -273,7 +273,7 @@ const CACHED = {
   libraryEntryIdForEpisode: (userId: typeof mine) =>
     cachedLibraryEntryIdForEpisode(userId, "episode-1"),
   listUpNextRails: (userId: typeof mine) => cachedUpNextRails(userId),
-  /** Issue #540's Not started group — `up-next`, beside the rails it sits under on Tonight. */
+  /** Issue #540's shows not started — `up-next`, beside the rails they sit under on Tonight. */
   listNotStartedShows: (userId: typeof mine) => cachedNotStartedShows(userId, 3),
   listWatchlistFilms: (userId: typeof mine) => cachedWatchlistFilms(userId),
   /** Issue #251's Upcoming — the landing pager's second page, tagged `up-next` with the

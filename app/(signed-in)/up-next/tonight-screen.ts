@@ -6,14 +6,13 @@ import {
   type TonightShow,
   type UpNextPendingEntry,
 } from "@/db/access";
-import { NOT_STARTED_ON_TONIGHT } from "./not-started";
 import { offerOf, pickTonight, type PickShow, type TonightAnswer } from "./tonight-pick";
 import { readUpNextMark, stillOnRail } from "./up-next-mark";
 
 /**
  * **What Tonight draws** — issue #766: `tonight-pick.ts`'s answer over the page's reads and
- * the marks store, and the rows that stand under it until the shelf (#767). No React and no
- * module store, so `tests/tonight-screen.test.ts` drives it with a store of its own.
+ * the marks store. No React and no module store, so `tests/tonight-screen.test.ts` drives it
+ * with a store of its own.
  *
  * ── Nothing changes place while any mark is held ─────────────────────────────────────
  *
@@ -21,8 +20,9 @@ import { readUpNextMark, stillOnRail } from "./up-next-mark";
  * its hold. It is read from the store, in the same pass as everything else, so it is already
  * up on the render a press causes. While it is above zero the last screen stands whole.
  *
- * Only titles on screen are counted: a hold is ended by the card or row that draws it
- * (`useHold`), so a mark nothing draws would hold the screen for good.
+ * Only the pick and the rows are counted: a hold is ended by the card or row that draws it
+ * (`useHold`), so a mark nothing draws would hold the screen for good. *Start something new*
+ * has no ticks (`tonight-shelf.tsx`), so what is on it is never counted.
  */
 export interface TonightData {
   /** `UpNextRails.ongoing`: titles still arriving, then at most twelve. */
@@ -30,13 +30,6 @@ export interface TonightData {
   readonly oldFriends: readonly TonightShow[];
   readonly notStarted: readonly TonightNotStartedShow[];
   readonly films: readonly TonightFilm[];
-}
-
-export interface TonightScreen extends TonightAnswer {
-  /** The *Not started* rows: without the pick and what is listed above. */
-  readonly notStartedRows: readonly string[];
-  /** The films' rows, in the read's order, without the pick. */
-  readonly filmRows: readonly string[];
 }
 
 type Reader = Pick<WatchMarks, "read">;
@@ -69,15 +62,9 @@ export function finishedOnTonight(data: TonightData, marks: WatchMarks, id: stri
   return !filmStanding(marks.read(filmSubject(id)));
 }
 
-/** How many holds are on among the titles `screen` draws. */
-export function heldMarks(data: TonightData, marks: WatchMarks, screen: TonightScreen): number {
-  const drawn = new Set([
-    screen.pick?.libraryEntryId,
-    ...screen.keepWatching,
-    ...screen.beenAWhile,
-    ...screen.notStartedRows,
-    ...screen.filmRows,
-  ]);
+/** How many holds are on among the titles `screen` draws with a tick. */
+export function heldMarks(data: TonightData, marks: WatchMarks, screen: TonightAnswer): number {
+  const drawn = new Set([screen.pick?.libraryEntryId, ...screen.keepWatching, ...screen.beenAWhile]);
   let held = 0;
   for (const [id, show] of showsOf(data)) {
     if (drawn.has(id) && readUpNextMark(marks, id, show.queue).phase === "marking") held += 1;
@@ -112,8 +99,8 @@ const NOTHING_PUT_AWAY: ReadonlySet<string> = new Set();
 export function tonightScreen(
   data: TonightData,
   marks: WatchMarks,
-  last: TonightScreen | null,
-): TonightScreen {
+  last: TonightAnswer | null,
+): TonightAnswer {
   const held = last !== null && heldMarks(data, marks, last) > 0;
 
   /* A mount in the middle of a hold keeps the finished show (`stillOnRail`), so that the
@@ -157,20 +144,5 @@ export function tonightScreen(
   );
   if (held) return last;
 
-  const listed = new Set([
-    answer.pick?.libraryEntryId,
-    ...answer.keepWatching,
-    ...answer.beenAWhile,
-  ]);
-  const next: TonightScreen = {
-    ...answer,
-    notStartedRows: notStarted
-      .filter((entry) => entry.offer !== "finished" && !listed.has(entry.libraryEntryId))
-      .slice(0, NOT_STARTED_ON_TONIGHT)
-      .map((entry) => entry.libraryEntryId),
-    filmRows: films
-      .filter((film) => film.standing && !listed.has(film.libraryEntryId))
-      .map((film) => film.libraryEntryId),
-  };
-  return last !== null && JSON.stringify(last) === JSON.stringify(next) ? last : next;
+  return last !== null && JSON.stringify(last) === JSON.stringify(answer) ? last : answer;
 }

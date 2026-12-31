@@ -3,6 +3,7 @@ import { LoadingCard } from "./loading-card";
 import { LoadingChoice } from "./loading-choice";
 import { LoadingDates } from "./loading-dates";
 import { LoadingRows } from "./loading-rows";
+import { LoadingShelf } from "./loading-shelf";
 import { UpNextHeading } from "./up-next-heading";
 import { NavTransition } from "../nav-transition";
 
@@ -29,6 +30,7 @@ export default function UpNextLoading() {
                 <LoadingChoice />
                 <LoadingCard />
                 <LoadingRows />
+                <LoadingShelf />
               </div>
               <LoadingDates />
             </div>

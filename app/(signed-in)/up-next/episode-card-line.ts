@@ -63,18 +63,3 @@ export function seasonCountInWords(progress: {
 }): string {
   return `${progress.watched} of ${progress.released} this season`;
 }
-
-/**
- * `Start with S1 E1 · Pilot` — the line on a Not started row (issue #551): where a show the
- * reader has not begun starts (the code is the starting episode's own, #603). No season count:
- * a row with nothing watched has no progress to report, and the line says what to do, not how
- * far along it is. A starting episode TMDB has no name for reads `Start with S1 E1`.
- */
-export function startWithInWords(
-  seasonNo: number,
-  episodeNo: number,
-  episodeName: string | null,
-): string {
-  const code = episodeCode(seasonNo, episodeNo);
-  return episodeName === null ? `Start with ${code}` : `Start with ${code} · ${episodeName}`;
-}
