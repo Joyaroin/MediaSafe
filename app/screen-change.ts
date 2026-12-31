@@ -19,6 +19,34 @@ import { screenChange, type ScreenChange } from "./nav-route";
  * screens under it change with no view transition (`holdScreensStill`).
  */
 
+/**
+ * The change of screen under way, or `null`. React starts one for a link, the router and a
+ * late read (`NavTransition`), and `walkBack` for the back button. A browser with
+ * `document.activeViewTransition` says which is running. In one without, React keeps its own on
+ * the document until it is over (`__reactViewTransition`), and `walkBack` keeps `walk`.
+ *
+ * `document.getAnimations()` would say it too, and WebKit crashes in it once a screen has left
+ * the page (issue #813): lint refuses it in `app/`.
+ */
+export function runningScreenChange(): ViewTransition | null {
+  const page = document as {
+    activeViewTransition?: ViewTransition | null;
+    __reactViewTransition?: ViewTransition | null;
+  };
+  return page.activeViewTransition ?? page.__reactViewTransition ?? walk;
+}
+
+/** Ends the running change, so that its screen is there at once. */
+export function endScreenChange(): void {
+  const change = runningScreenChange();
+  /* Once it is ready, and not before: React reports as an error one skipped before its screen
+     is drawn. A rejected `ready` is a change already skipped or failed. */
+  change?.ready.then(
+    () => change.skipTransition(),
+    () => {},
+  );
+}
+
 /** Whether screens slide in a window of this width. */
 function slides(): boolean {
   return window.matchMedia("(width < 64rem)").matches;
@@ -52,7 +80,7 @@ export function announceScreenChange(url: string, type: "push" | "replace" | "tr
  *  on moving it. A walk answers at once; this only ends one that never happens. */
 export const APP_BACK_LIMIT_MS = 1000;
 
-let walking = false;
+let walk: ViewTransition | null = null;
 let ownPopstate = false;
 
 /** Whether the `popstate` being handled is the app's own back button's; asked once. */
@@ -70,7 +98,7 @@ export function takeOwnPopstate(): boolean {
  * scroll position it restores, are the browser's own.
  */
 export function walkBack(change: ScreenChange): void {
-  if (walking) return;
+  if (walk !== null) return;
   if (document.startViewTransition === undefined) {
     history.back();
     return;
@@ -78,7 +106,6 @@ export function walkBack(change: ScreenChange): void {
 
   const root = document.documentElement;
   const leaving = document.querySelector("main");
-  walking = true;
   root.dataset.appBack = change === "back" && slides() ? "slide-back" : "screen-fade";
 
   const transition = document.startViewTransition(
@@ -104,8 +131,9 @@ export function walkBack(change: ScreenChange): void {
       }),
   );
 
+  walk = transition;
   const over = () => {
-    walking = false;
+    walk = null;
     delete root.dataset.appBack;
     delete root.dataset.appDrawn;
   };

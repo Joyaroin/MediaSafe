@@ -214,6 +214,28 @@ const chokePointExemptions = {
   },
 };
 
+/**
+ * WebKit crashes inside `document.getAnimations()` while it sorts the animations of an element
+ * that has left the page (issue #813), so the app doesn't call it. An element's own
+ * `getAnimations()` is allowed. Whether a change of screen is running is
+ * `runningScreenChange` (`app/screen-change.ts`).
+ */
+const noDocumentAnimations = {
+  name: "mediasafe/no-document-animations",
+  files: ["app/**"],
+  rules: {
+    "no-restricted-syntax": [
+      "error",
+      {
+        selector:
+          "MemberExpression[property.name='getAnimations']:matches([object.name=/[dD]ocument$/], [object.property.name=/[dD]ocument$/])",
+        message:
+          "WebKit crashes in document.getAnimations() (issue #813). Ask an element for its own, or runningScreenChange() for a change of screen.",
+      },
+    ],
+  },
+};
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -221,6 +243,7 @@ const eslintConfig = defineConfig([
   sessionBoundaryExemption,
   readCacheExemption,
   chokePointExemptions,
+  noDocumentAnimations,
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

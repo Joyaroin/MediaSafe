@@ -21,6 +21,7 @@ import {
   duration,
   freezeTransition,
   recordTransitions,
+  releaseTransition,
   runningTransition,
   settled,
   transitions,
@@ -852,6 +853,49 @@ test.describe("the arriving page fades in under the poster, not over it", () => 
     const box = (await titlePoster(page, watchedFilm).boundingBox())!;
     expect(await offMagenta(page, box)).toBeLessThanOrEqual(3);
   });
+
+  /* Issue #813: the flight asks which change is running, of the browser or of React. */
+  for (const { browser, hasApi, end } of [
+    {
+      browser: "",
+      hasApi: true,
+      end: releaseTransition,
+    },
+    {
+      browser: ", in a browser with no `activeViewTransition`, where the fade is skipped",
+      hasApi: false,
+      end: (page: Page) =>
+        page.evaluate(() =>
+          (
+            document as { __reactViewTransition?: ViewTransition }
+          ).__reactViewTransition!.skipTransition(),
+        ),
+    },
+  ]) {
+    test(`from \`lg:\`, a landed copy waits for the screen's fade to be over${browser}`, async ({
+      page,
+    }) => {
+      if (!hasApi) {
+        await page.addInitScript(() => {
+          delete (Document.prototype as { activeViewTransition?: unknown }).activeViewTransition;
+        });
+      }
+      await page.setViewportSize(DESKTOP.viewport);
+      const titles = await openOnLoadingScreen(page, watchedFilm);
+      expect(await page.evaluate(() => "activeViewTransition" in document)).toBe(hasApi);
+      await stopThePageFadingIn(page, watchedFilm, titles);
+
+      /* The setup: the flight is over, and only the screen's fade is left. */
+      expect(await page.evaluate(() => window.__grow!.at(-1)!.playState)).toBe("finished");
+      await nextFrames(page);
+      await nextFrames(page);
+      await expect(flying(page)).toHaveCount(1);
+
+      await end(page);
+      await expect(flying(page)).toHaveCount(0, PATIENCE);
+      await nothingLeft(page);
+    });
+  }
 });
 
 test.describe("on a phone, one movement: the copy's, to one place", () => {

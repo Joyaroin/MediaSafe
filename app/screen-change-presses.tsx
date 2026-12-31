@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-import { takeOwnPopstate } from "./screen-change";
+import { endScreenChange, takeOwnPopstate } from "./screen-change";
 
 /**
  * Presses made while a screen is changing (issue #649).
@@ -18,21 +18,6 @@ import { takeOwnPopstate } from "./screen-change";
  */
 
 const BAR_LINK = 'nav[aria-label="Primary"] a';
-
-/** Runs every one of the running transition's animations to its end, which ends it. */
-function finishScreenChange(): void {
-  const active = (document as { activeViewTransition?: ViewTransition | null })
-    .activeViewTransition;
-  const finish = () => {
-    for (const one of document.getAnimations()) {
-      const effect = one.effect as KeyframeEffect | null;
-      if (effect?.pseudoElement?.startsWith("::view-transition")) one.finish();
-    }
-  };
-  finish();
-  // Before the transition is ready it has no animations yet to finish.
-  active?.ready.then(finish, () => {});
-}
 
 /** The bar link drawn at a point. A bar that isn't shown has no size, so it matches none. */
 function barLinkAt(x: number, y: number): HTMLAnchorElement | null {
@@ -67,7 +52,7 @@ export function handlePress(event: MouseEvent): void {
   // `inert` is the phone bar while selecting; a press does nothing to it.
   if (link === null || link.closest("[inert]") !== null) return;
 
-  finishScreenChange();
+  endScreenChange();
   if (fellThrough) link.click();
 }
 
@@ -75,7 +60,7 @@ export function ScreenChangePresses(): null {
   useEffect(() => {
     // The app's back button walks history too, inside the transition that moves its screen.
     function onPopState(): void {
-      if (!takeOwnPopstate()) finishScreenChange();
+      if (!takeOwnPopstate()) endScreenChange();
     }
 
     window.addEventListener("click", handlePress, true);
