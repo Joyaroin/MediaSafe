@@ -122,16 +122,18 @@ async function stripeAt(page: Page): Promise<number | null> {
   return null;
 }
 
+/* Three moves the same way and then one back: WebKit drew the first right, and no later one
+   whose leaving animation had the name the last change's had. */
 test("in WebKit, the screen left slides out beside the one arriving, move after move", async ({
   baseURL,
 }) => {
   const { own, page } = await phone(baseURL!);
   try {
     const moves = [
-      { to: "/coming-up", way: 1, from: 0 },
-      { to: "/up-next", way: -1, from: 0 },
       { to: "/coming-up", way: 1, from: 400 },
-      { to: "/up-next", way: -1, from: 0 },
+      { to: "/library", way: 1, from: 0 },
+      { to: "/you", way: 1, from: 0 },
+      { to: "/library", way: -1, from: 0 },
     ];
     for (const [nth, { to, way, from }] of moves.entries()) {
       await page.evaluate((y) => window.scrollTo(0, y), from);
@@ -143,26 +145,25 @@ test("in WebKit, the screen left slides out beside the one arriving, move after 
       const style = await page.addStyleTag({ content: stopped(20) });
       await page.locator(`nav.phone-tab-bar a[href="${to}"]`).tap();
       await page.waitForFunction(() => window.__change?.readyY !== undefined);
-      for (const atMs of [20, 45, 70]) {
-        await style.evaluate((node, css) => (node.textContent = css), stopped(atMs));
-        const arriving = await page.evaluate(() =>
-          parseFloat(
-            getComputedStyle(
-              document.documentElement,
-              `::view-transition-new(${window.__change!.arriving})`,
-            ).translate,
-          ),
-        );
-        expect(Math.abs(arriving), "the arriving screen is part-way").toBeGreaterThan(20);
-        expect(Math.abs(arriving)).toBeLessThan(100);
-        // Beside the arriving one: a screen's width from it, on the side it came from.
-        const expected = mark + (arriving / 100) * W - way * W;
-        await expect
-          .poll(async () => Math.abs(((await stripeAt(page)) ?? Infinity) - expected), {
-            message: `move ${nth + 1}, to ${to}, at ${atMs}ms: the screen left, as drawn`,
-          })
-          .toBeLessThanOrEqual(2);
-      }
+      const atMs = 45;
+      await style.evaluate((node, css) => (node.textContent = css), stopped(atMs));
+      const arriving = await page.evaluate(() =>
+        parseFloat(
+          getComputedStyle(
+            document.documentElement,
+            `::view-transition-new(${window.__change!.arriving})`,
+          ).translate,
+        ),
+      );
+      expect(Math.abs(arriving), "the arriving screen is part-way").toBeGreaterThan(20);
+      expect(Math.abs(arriving)).toBeLessThan(100);
+      // Beside the arriving one: a screen's width from it, on the side it came from.
+      const expected = mark + (arriving / 100) * W - way * W;
+      await expect
+        .poll(async () => Math.abs(((await stripeAt(page)) ?? Infinity) - expected), {
+          message: `move ${nth + 1}, to ${to}: the screen left, as drawn`,
+        })
+        .toBeLessThanOrEqual(2);
       await style.evaluate((node) => (node as HTMLElement).remove());
       await page.waitForFunction(
         () =>

@@ -51,6 +51,8 @@ function slides(): boolean {
   return window.matchMedia("(width < 64rem)").matches;
 }
 
+let held = false;
+
 /**
  * Where screens slide, takes view transitions away until the returned function is called,
  * and answers `null` elsewhere. React and `walkBack` both treat a document with no
@@ -61,18 +63,44 @@ export function holdScreensStill(): (() => void) | null {
 
   const page: { startViewTransition?: unknown } = document;
   page.startViewTransition = undefined;
+  held = true;
   return () => {
+    held = false;
     delete page.startViewTransition;
   };
 }
 
+let turn: "a" | "b" = "b";
+let turnedFrom: string | null = null;
+
+/**
+ * Which of two names a change of screen gives its leaving animation (`app/globals.css`): the
+ * other one from the change before, because WebKit takes one of the same name for the last
+ * change's, already over (issue #871). A move given its type again from the same address is
+ * the same change.
+ */
+function takeTurn(from: string | null): "a" | "b" {
+  if (from === null || from !== turnedFrom) turn = turn === "a" ? "b" : "a";
+  turnedFrom = from;
+  return turn;
+}
+
 /** A navigation by a link or the router has started: `url` is where it goes. */
 export function announceScreenChange(url: string, type: "push" | "replace" | "traverse"): void {
-  if (type === "traverse") return;
+  if (type === "traverse") {
+    // A walk leaves the address it was on, so the next move from it is a new change.
+    turnedFrom = null;
+    return;
+  }
 
+  const from = window.location.pathname;
   const to = new URL(url, window.location.href).pathname;
-  const change = screenChange(window.location.pathname, to);
-  if (change !== "fade" && slides()) React.addTransitionType?.(`slide-${change}`);
+  if (from === to || !slides()) return;
+
+  const change = screenChange(from, to);
+  if (change !== "fade") React.addTransitionType?.(`slide-${change}`);
+  // A change made while the screens are held still draws nothing, so it takes no turn.
+  if (!held) React.addTransitionType?.(`turn-${takeTurn(from)}`);
 }
 
 /**
@@ -114,7 +142,7 @@ export function takeOwnPopstate(): boolean {
 /**
  * The app's back button: `history.back()`, inside a view transition so that the screen
  * slides or fades. `data-app-back` on the document element is what names the screen for it, and says
- * how it moves; `data-app-drawn` joins it once the walk has drawn, so that the screen gone
+ * how it moves; `data-app-turn` says which turn it takes (`takeTurn`); `data-app-drawn` joins it once the walk has drawn, so that the screen gone
  * back to is named apart from the one left (`app/globals.css`). The walk itself, and the
  * scroll position it restores, are the browser's own.
  */
@@ -128,6 +156,7 @@ export function walkBack(change: ScreenChange): void {
   const root = document.documentElement;
   const leaving = document.querySelector("main");
   root.dataset.appBack = change === "back" && slides() ? "slide-back" : "screen-fade";
+  root.dataset.appTurn = takeTurn(null);
 
   const transition = document.startViewTransition(
     () =>
@@ -158,6 +187,7 @@ export function walkBack(change: ScreenChange): void {
   const over = () => {
     walk = null;
     delete root.dataset.appBack;
+    delete root.dataset.appTurn;
     delete root.dataset.appDrawn;
   };
   // A skipped transition rejects `ready`; that is not a failure to report.

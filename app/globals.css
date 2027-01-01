@@ -2592,16 +2592,13 @@ html[data-poster-growing] [data-title-poster] .poster {
   overflow: clip;
 }
 
-/* Where the leaving screen ends and the arriving one starts, as the resting `translate` of
-   each, and no `var()` in the keyframes: WebKit doesn't draw one in `to`, so the screen left
-   stood still under the new one (issue #871). */
 ::view-transition-old(.slide-forward),
 ::view-transition-new(.slide-back) {
-  translate: -100%;
+  --slide-to: -100%;
 }
 ::view-transition-new(.slide-forward),
 ::view-transition-old(.slide-back) {
-  translate: 100%;
+  --slide-to: 100%;
 }
 ::view-transition-old(.slide-forward),
 ::view-transition-old(.slide-back) {
@@ -2614,11 +2611,9 @@ html[data-poster-growing] [data-title-poster] .poster {
 
 /* Opposite presses can put both directions on one transition. */
 ::view-transition-old(.slide-forward.slide-back) {
-  translate: none;
   animation: var(--dur-fast) var(--ease-out-quart) both nav-fade reverse;
 }
 ::view-transition-new(.slide-forward.slide-back) {
-  translate: none;
   animation: var(--dur-quick) var(--ease-out-quart) both nav-fade;
 }
 
@@ -2626,10 +2621,46 @@ html[data-poster-growing] [data-title-poster] .poster {
   from {
     translate: 0;
   }
+  to {
+    translate: var(--slide-to);
+  }
 }
 @keyframes slide-in {
+  from {
+    translate: var(--slide-to);
+  }
   to {
     translate: 0;
+  }
+}
+
+/* WebKit takes a leaving animation with the same name as the last change's for that one,
+   already over, and the screen left stays where it is. So every other change of screen
+   names it again (`takeTurn` in `app/screen-change.ts`; issue #871). */
+:root:active-view-transition-type(turn-b)::view-transition-old(.slide-forward),
+:root:active-view-transition-type(turn-b)::view-transition-old(.slide-back),
+:root[data-app-turn="b"][data-app-back="slide-back"]::view-transition-old(app-leaving) {
+  animation-name: slide-out-again;
+}
+:root:active-view-transition-type(turn-b)::view-transition-old(.screen-fade),
+:root:active-view-transition-type(turn-b)::view-transition-old(.slide-forward.slide-back),
+:root[data-app-turn="b"][data-app-back="screen-fade"]::view-transition-old(app-leaving) {
+  animation-name: nav-fade-again;
+}
+@keyframes slide-out-again {
+  from {
+    translate: 0;
+  }
+  to {
+    translate: var(--slide-to);
+  }
+}
+@keyframes nav-fade-again {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 
