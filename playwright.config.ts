@@ -46,8 +46,8 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  // Under `CI`, the concise line output for the log and an HTML report on disk. No
-  // workflow runs this suite any more; this branch only applies when `CI` is set by hand.
+  // Under `CI`, the concise line output for the log and an HTML report on disk.
+  // `.github/workflows/browser.yml` runs the suite there, and adds a JSON report.
   reporter: process.env.CI ? [["line"], ["html", { open: "never" }]] : "list",
 
   use: {
@@ -92,7 +92,8 @@ export default defineConfig({
     // The server is given `fake-tmdb.mjs`'s answers and `slow-read.mjs`'s holds; each file's
     // own head says which.
     // `npm run start` alone gets them: the build is not given them.
-    command: `npm run build && NODE_OPTIONS="--import ./tests/e2e/support/fake-tmdb.mjs --import ./tests/e2e/support/slow-read.mjs" npm run start -- -p ${PORT}`,
+    // `E2E_SKIP_BUILD=1` serves the `.next` that is there, as `browser.yml`'s groups do.
+    command: `${process.env.E2E_SKIP_BUILD === "1" ? "" : "npm run build && "}NODE_OPTIONS="--import ./tests/e2e/support/fake-tmdb.mjs --import ./tests/e2e/support/slow-read.mjs" npm run start -- -p ${PORT}`,
     url: ORIGIN,
     timeout: 180_000,
     reuseExistingServer: !process.env.CI,

@@ -44,12 +44,14 @@ for (const { label, width, height } of [
     await page.setViewportSize({ width, height });
     await page.goto(`/titles/${show.libraryEntryId}?from=search#episodes`);
 
-    const episodes = page.locator("#episodes");
+    // While the page arrives there is a hidden second copy of the section.
+    const episodes = page.locator("#episodes").filter({ visible: true });
+    const hint = page.getByText(HINT).filter({ visible: true });
     await expect(episodes).toBeVisible();
-    await expect(page.getByText(HINT)).toBeVisible();
+    await expect(hint).toBeVisible();
     // The hint sits inside the episodes region, above the list it talks about.
     await expect(episodes.getByText(HINT)).toBeVisible();
-    const hintBox = await page.getByText(HINT).boundingBox();
+    const hintBox = await hint.boundingBox();
     const firstRow = await episodes.getByRole("listitem").first().boundingBox();
     expect(hintBox!.y).toBeLessThan(firstRow!.y);
 
@@ -57,7 +59,7 @@ for (const { label, width, height } of [
     // episode are on screen, not a screen's height below it. Not "the region's top is at 0":
     // the synopsis streams in above it after the scroll (#218) and can nudge it down.
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-    await expect(page.getByText(HINT)).toBeInViewport();
+    await expect(hint).toBeInViewport();
     await expect(episodes.getByRole("listitem").first()).toBeInViewport();
   });
 
@@ -69,7 +71,7 @@ for (const { label, width, height } of [
 
     await expect(page.getByRole("heading", { level: 1, name: show.titleName })).toBeVisible();
     // The list is there, so a missing hint is the page's choice and not a missing list.
-    await expect(page.locator("#episodes")).toBeVisible();
+    await expect(page.locator("#episodes").filter({ visible: true })).toBeVisible();
     await expect(page.getByText(HINT)).toHaveCount(0);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
@@ -77,7 +79,7 @@ for (const { label, width, height } of [
   test(`a different from value shows no hint, ${label}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto(`/titles/${show.libraryEntryId}?from=elsewhere#episodes`);
-    await expect(page.locator("#episodes")).toBeVisible();
+    await expect(page.locator("#episodes").filter({ visible: true })).toBeVisible();
     await expect(page.getByText(HINT)).toHaveCount(0);
   });
 }
