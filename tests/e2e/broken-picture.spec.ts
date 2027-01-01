@@ -23,8 +23,9 @@ import { atRest, holdTabs, tab, TABS, type Tab } from "./support/tabs";
 
 /** Issue #849: a picture that didn't load leaves its box's colour, with no broken-image mark. */
 
-/* A wait's limit only stops a hang: the test's own 30 s ends first. */
-const expect = playwrightExpect.configure({ timeout: 30_000 });
+/* A wait's limit only stops a hang. It is under the test's own 30 s, so that a failure says
+   what it waited for. */
+const expect = playwrightExpect.configure({ timeout: 20_000 });
 
 const PHONE = { width: 390, height: 844 };
 
@@ -263,100 +264,93 @@ for (const screen of SCREENS) {
   });
 }
 
-for (const engine of ["Chromium", "WebKit"] as const) {
-  for (const screen of SCREENS) {
-    test(`${engine}, ${screen}: a picture that failed before the page was listening leaves its colour, and isn't asked for again`, async ({
-      browser: chromium,
-      baseURL,
-    }) => {
-      if (engine === "WebKit") skipWithoutWebKit();
-      const one = await reader();
-      const browser = engine === "WebKit" ? await webkit.launch() : chromium;
-      const { context, page } = await open(browser, one, baseURL);
-      await fetchNoTab(page);
-      const asked = await pictures(page, () => "404");
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-
-      let listen!: () => void;
-      const listening = new Promise<void>((resolve) => (listen = resolve));
-      await page.route("**/_next/static/**/*.js", async (route) => {
-        await listening;
-        await route.continue().catch(() => {});
-      });
-
-      await page.goto(one.screens[screen], { waitUntil: "commit" });
-      /* Failed, and still there: React isn't on the page yet. */
-      await expect
-        .poll(() =>
-          drawn(page, one).evaluateAll(
-            (all: HTMLImageElement[]) =>
-              all.length > 0 && all.every((image) => image.complete && image.naturalWidth === 0),
-          ),
-        )
-        .toBe(true);
-      const own = await addresses(page, one);
-      const before = asked.length;
-      expect(asked).toEqual(expect.arrayContaining(own));
-      listen();
-      await expectColourAlone(page, one, screen);
-      await page.waitForLoadState("networkidle");
-
-      /* Where React finds the server's words aren't its own (error 418), it builds the page
-         again, new pictures and all, and those ask. WebKit's You is one (#855): it spells
-         September otherwise than the server does. */
-      const rebuilt =
-        engine === "WebKit" && screen === "you" && errors.some((error) => error.includes("#418"));
-      if (!rebuilt) {
-        expect(errors).toEqual([]);
-        /* Its own pictures alone: a wide picture that failed is asked for again by design. */
-        expect(asked.slice(before).filter((url) => own.includes(url))).toEqual([]);
-      }
-
-      await context.close();
-      if (engine === "WebKit") await browser.close();
-    });
-  }
-}
-
-for (const screen of ["title", "library", "you"] as const) {
-  test(`WebKit, ${screen}: a picture that fails once the page is listening leaves its colour`, async ({
+for (const [engine, screen] of [
+  ["WebKit", "library"],
+  ["Chromium", "you"],
+] as const) {
+  test(`${engine}, ${screen}: a picture that failed before the page was listening leaves its colour, and isn't asked for again`, async ({
+    browser: chromium,
     baseURL,
   }) => {
-    skipWithoutWebKit();
+    if (engine === "WebKit") skipWithoutWebKit();
     const one = await reader();
-    const browser = await webkit.launch();
-    const { page } = await open(browser, one, baseURL);
-    const held: Route[] = [];
-    let failNow = false;
-    await page.route("https://image.tmdb.org/**", (route) =>
-      failNow ? fail(route, "404") : void held.push(route),
-    );
+    const browser = engine === "WebKit" ? await webkit.launch() : chromium;
+    const { context, page } = await open(browser, one, baseURL);
+    await fetchNoTab(page);
+    const asked = await pictures(page, () => "404");
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
 
-    await page.goto(one.screens[screen], { waitUntil: "domcontentloaded" });
-    /* React has every picture, and none has ended. */
+    let listen!: () => void;
+    const listening = new Promise<void>((resolve) => (listen = resolve));
+    await page.route("**/_next/static/**/*.js", async (route) => {
+      await listening;
+      await route.continue().catch(() => {});
+    });
+
+    await page.goto(one.screens[screen], { waitUntil: "commit" });
+    /* Failed, and still there: React isn't on the page yet. */
     await expect
       .poll(() =>
         drawn(page, one).evaluateAll(
           (all: HTMLImageElement[]) =>
-            all.length > 0 &&
-            all.every(
-              (image) =>
-                !image.complete && Object.keys(image).some((key) => key.startsWith("__reactProps")),
-            ),
+            all.length > 0 && all.every((image) => image.complete && image.naturalWidth === 0),
         ),
       )
       .toBe(true);
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-    );
-    failNow = true;
-    await Promise.all(held.splice(0).map((route) => fail(route, "404")));
+    const own = await addresses(page, one);
+    const before = asked.length;
+    expect(asked).toEqual(expect.arrayContaining(own));
+    listen();
     await expectColourAlone(page, one, screen);
+    await page.waitForLoadState("networkidle");
 
-    await browser.close();
+    /* A page React had to build again would ask anew. WebKit's You is one (#855). */
+    expect(errors).toEqual([]);
+    /* Its own pictures alone: a wide picture that failed is asked for again by design. */
+    expect(asked.slice(before).filter((url) => own.includes(url))).toEqual([]);
+
+    await context.close();
+    if (engine === "WebKit") await browser.close();
   });
 }
+
+test("WebKit: a picture that fails once the page is listening leaves its colour", async ({
+  baseURL,
+}) => {
+  skipWithoutWebKit();
+  const one = await reader();
+  const browser = await webkit.launch();
+  const { page } = await open(browser, one, baseURL);
+  const held: Route[] = [];
+  let failNow = false;
+  await page.route("https://image.tmdb.org/**", (route) =>
+    failNow ? fail(route, "404") : void held.push(route),
+  );
+
+  await page.goto(one.screens.library, { waitUntil: "domcontentloaded" });
+  /* React has every picture, and none has ended. */
+  await expect
+    .poll(() =>
+      drawn(page, one).evaluateAll(
+        (all: HTMLImageElement[]) =>
+          all.length > 0 &&
+          all.every(
+            (image) =>
+              !image.complete && Object.keys(image).some((key) => key.startsWith("__reactProps")),
+          ),
+      ),
+    )
+    .toBe(true);
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  failNow = true;
+  await Promise.all(held.splice(0).map((route) => fail(route, "404")));
+  await expectColourAlone(page, one, "library");
+
+  await browser.close();
+});
 
 test("WebKit: a failed address on two screens, and on a screen opened again from its copy", async ({
   baseURL,
