@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -185,4 +185,30 @@ describe("the summary", () => {
 
     expect(markdown).toContain("` a.spec.ts › on a phone › draws <main> | **bold** `");
   });
+});
+
+describe("the command line", () => {
+  const script = (...args: string[]) =>
+    spawnSync("npx", ["tsx", path.join(SPECS, "github-suite.ts"), ...args], { encoding: "utf8" });
+
+  // Playwright given no file runs every one.
+  test.each(["0", String(GROUPS + 1), "", "two"])("group %j runs nothing and fails", (group) => {
+    const run = script("run", group);
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("There is no group");
+    expect(run.stdout).toBe("");
+  }, 60_000);
+
+  test("a report cut off by a killed run counts as none", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "reports-"));
+    made.push(directory);
+    writeFileSync(path.join(directory, "group-1.json"), '{"suites": [{"title": "a.sp');
+
+    const run = script("summary", directory);
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("Group 1 gave no results");
+    expect(run.stdout).toContain(`Group ${GROUPS} gave no results`);
+  }, 60_000);
 });
