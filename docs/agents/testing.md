@@ -257,11 +257,12 @@
   With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open
   and closed menu at 390 and 1360 pixels there.
 - **A picture that didn't load.** `tests/e2e/broken-picture.spec.ts` fails TMDB's pictures and
-  the account's at the browser, mostly in WebKit, which draws a mark for a broken one. With
-  `BROKEN_SHEET` set to an external directory, it saves pictures of each screen there, at 390
-  wide, light and dark; Search's asks TMDB for real. A spec that looks for a fixture's
-  `<img>` has to answer it with a picture: its file isn't on TMDB, and one that fails is taken
-  away.
+  the account's at the browser, mostly in WebKit, which draws a mark for a broken one. A spec
+  that looks for a fixture's `<img>` has to answer it with a picture: its file isn't on TMDB,
+  and one that fails is taken away.
+- **Counting the pictures a screen asks for.** The tabs are fetched ahead and ask for posters
+  of their own, some at the same addresses. Drop them with `holdTabs`
+  (`tests/e2e/support/tabs.ts`), as `fetchNoTab` in `broken-picture.spec.ts` does.
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere

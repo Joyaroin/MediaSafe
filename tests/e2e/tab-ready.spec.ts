@@ -123,6 +123,10 @@ test("a picture that loads, fails or is lazy is drawn as before, and asked for o
   // One that Library draws: the tabs fetched ahead ask for their own eager pictures here too.
   const before = await context.newPage();
   await before.setViewportSize(PHONE);
+  /* Answered with a picture: one that didn't load is taken away before it can be read (#849). */
+  await before.route("https://image.tmdb.org/**", (route) =>
+    route.fulfill({ contentType: "image/png", body: PIXEL }),
+  );
   await before.goto("/library");
   const failed = (await eagerOf(before).first().getAttribute("src"))!;
   await before.close();
