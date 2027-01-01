@@ -2,10 +2,16 @@
  * A page belongs to the account it was opened for (issue #863): `app/page-account.ts`'s rule,
  * with a browser made of event targets and one storage that every page shares.
  */
-import { describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
 
+import { describe, expect, it, vi } from "vitest";
+
+import { PageAccount } from "@/app/(signed-in)/page-account";
 import { PRESS_AGAIN_WAIT_MS } from "@/app/loading-wait";
 import { createPageAccount } from "@/app/page-account";
+import { currentUserId } from "@/lib/session";
+
+vi.mock("@/lib/session", () => ({ currentUserId: vi.fn() }));
 
 function storage() {
   const held = new Map<string, string>();
@@ -236,5 +242,26 @@ describe("two accounts' pages", () => {
     again.hear();
     lastly.hear();
     expect([again.loads, lastly.loads]).toEqual([0, 0]);
+  });
+});
+
+describe("what a page says its account is", () => {
+  /** What the signed-in shell hands the page for a session of this account. */
+  async function drawnFor(userId: string | null) {
+    vi.mocked(currentUserId).mockResolvedValueOnce(userId as never);
+    return (await PageAccount())?.props.account ?? null;
+  }
+
+  it("is not the account's id, is the same for one account and differs for another", async () => {
+    const id = `reader-${randomUUID()}`;
+    const said = await drawnFor(id);
+    expect(said).toEqual(expect.any(String));
+    expect(said).not.toContain(id);
+    expect(await drawnFor(id)).toBe(said);
+    expect(await drawnFor(`reader-${randomUUID()}`)).not.toBe(said);
+  });
+
+  it("is nothing with no session", async () => {
+    expect(await drawnFor(null)).toBeNull();
   });
 });
