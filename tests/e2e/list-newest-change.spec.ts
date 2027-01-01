@@ -398,7 +398,8 @@ test("Try again told that, with the list's page left, keeps the message for the 
 
   await tryAgain(page).click();
   const away = await saves.next();
-  const answered = page.waitForEvent("requestfinished", (request) => request === away.request());
+  // `requestfinished` doesn't always come in Chromium.
+  const answered = page.waitForResponse((response) => response.request() === away.request());
   await land(away);
   await answered;
   // A whole trip after the answer, so it has been dealt with.
