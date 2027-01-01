@@ -13,6 +13,7 @@ import { seedFilm } from "./support/fixture-film";
 import { seedShowWithSeason } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
+import { TABS, atRest, forget, holdTabs } from "./support/tabs";
 import {
   BROKEN_LOGO,
   NETFLIX,
@@ -447,7 +448,8 @@ test("with only a title still arriving there is no credit and nothing is asked",
 
 /**
  * Two tabs: the reader signs out and another signs in over there, and this page, never loaded
- * afresh, then draws the second one's Tonight.
+ * afresh, then draws the second one's Tonight. The press is made 6 minutes on, when the page
+ * has no copy of Tonight left: within the 5 minutes one is kept, the kept screen itself is #863's.
  */
 test("another reader on the same page is not shown the first one's answers", async ({ page }) => {
   const first = await account();
@@ -463,7 +465,10 @@ test("another reader on the same page is not shown the first one's answers", asy
   await signIn(page, first);
   let fate: Fate = NETFLIX;
   const route = await standInForWhereToWatch(page, () => fate);
+  const tabs = await holdTabs(page);
+  for (const href of TABS) tabs.release(href);
 
+  await page.clock.install();
   await page.goto("/up-next");
   await expect(pickWords(page)).toHaveText("Netflix");
   await page.evaluate(() => Object.assign(window, { sameDocument: true }));
@@ -471,9 +476,15 @@ test("another reader on the same page is not shown the first one's answers", asy
   await page.getByRole("link", { name: "Library" }).filter({ visible: true }).click();
   await expect(page).toHaveURL(/\/library/);
   await expect(card(page)).toHaveCount(0);
+  await atRest(page, "/library");
   fate = "held";
   await signIn(page, second);
+  await forget(page, tabs);
   await page.getByRole("link", { name: "Tonight" }).filter({ visible: true }).click();
+  /* The setup: Tonight is asked for again, and so is the second reader's. */
+  await expect.poll(() => tabs.held("/up-next")).toBeGreaterThan(0);
+  tabs.release("/up-next");
+  await page.clock.resume();
 
   await expect(card(page)).toContainText(shared.name);
   await expect.poll(() => route.held()).toEqual([shared.key]);

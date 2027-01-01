@@ -831,15 +831,21 @@ describe("the press has a trigger, and there is one of it", () => {
    * thing `costs no client boundary` above exists to prevent, arriving from the other
    * side.
    */
-  it("adds one delegated pointerdown listener in the whole application", () => {
+  it("adds one delegated pointerdown listener for the press in the whole application", () => {
     const listening = appSourceFiles().filter((file) =>
       /addEventListener\(\s*"pointerdown"/.test(codeOf(file)),
     );
 
-    // The other one marks no press: it is on only after a hold has opened something, to
-    // hear the next press start (`refuseThisPress`, issue #731).
+    // The other two mark no press and sit on no tile or row. One is on only after a hold has
+    // opened something, to hear the next press start (`refuseThisPress`, issue #731). The other
+    // is mounted once, with the messages, and only remembers which button of *Undo*'s message a
+    // press began on (`keepPressesToTheirButton`, issue #857).
     expect(listening.sort()).toEqual(
-      [ROOT_CLIENT_COMPONENT, "app/(signed-in)/library/use-hold-to-select.ts"].sort(),
+      [
+        ROOT_CLIENT_COMPONENT,
+        "app/(signed-in)/library/undo-presses.ts",
+        "app/(signed-in)/library/use-hold-to-select.ts",
+      ].sort(),
     );
   });
 
@@ -1425,18 +1431,13 @@ describe("the tab bar's icon leads its label", () => {
   });
 
   /**
-   * **The lead costs no client boundary and no handler.** It is a class token on a child,
-   * so the bar is still a client component only for `usePathname` — the reason it has
-   * been one since #102 — and the press's one delegated listener (asserted above) is
-   * still the whole of its runtime.
+   * **The lead costs no handler.** It is a class token on a child: the bar has no state, no
+   * delegated listener of its own and no `matchMedia` branch.
    *
-   * **Issue #323 reverses the narrower half of this: the bar now carries one handler,
-   * and only one.** Pressing Up next while already on Up next has something to do besides
-   * navigate, and `use-up-next-repress.ts` is where that gesture is decided — this bar
-   * only hands it to the one `<Link>` it belongs to. What the lead's own claim still holds:
-   * no state, no delegated listener of the bar's own and no `matchMedia` branch.
+   * **The one handler on its links is `onNavigate`** (#835), which hands the press to
+   * `tab-moves.tsx`.
    *
-   * **Issue #334 narrows the "no effect" half the same way.** The accessibility guarantee
+   * **Issue #334 narrows the "no effect" half.** The accessibility guarantee
    * that used to ride on `display: none` alone cannot survive as a class or a delegated
    * listener now that the bar fades instead of cutting (`tab-bar.tsx`'s own docblock has
    * the reasoning): it has to react to `data-selecting` off the DOM, synchronously with
@@ -1452,10 +1453,10 @@ describe("the tab bar's icon leads its label", () => {
     expect(source).not.toMatch(/onPointer|onTouch/);
     expect(source).not.toContain("matchMedia");
 
-    // The one handler this bar wires up, and nowhere else — every other tab's `<Link>` is
-    // still bare.
-    expect(source.match(/onClick=/g)).toHaveLength(1);
-    expect(source).toContain('onClick={href === "/up-next" ? onUpNextLinkClick : undefined}');
+    // The one handler this bar wires up, and nowhere else.
+    expect(source).not.toContain("onClick");
+    expect(source.match(/onNavigate=/g)).toHaveLength(1);
+    expect(source).toContain("onNavigate={(event) => navigate(href, event)}");
 
     // The one effect this bar wires up, and nowhere else: the `inert` guarantee, off a
     // `MutationObserver` rather than a bare `addEventListener` (still forbidden above)

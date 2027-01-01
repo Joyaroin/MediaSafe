@@ -50,6 +50,7 @@ function tick(props: Partial<Parameters<typeof useWatchMark>[0]> = {}) {
       libraryEntryId: crypto.randomUUID(),
       episodeId: null,
       titleName: "Heat",
+      posterPath: null,
       ...props,
     });
     return null;

@@ -33,8 +33,9 @@ const SHARED: UndoPlace = { at: "shared" };
 
 /** The space kept at the top, and between the message and what is under it. */
 const EDGE = 12;
-/** The bar's padding and its row of buttons: its words scroll, and there is nothing shorter. */
-const LEAST = 64;
+/** The message's row: the poster, the two lines and *Undo* (`action-toast-toasts.tsx`). Nothing
+ *  is shorter. One with a second button, cut to fit, scrolls to it. */
+export const LEAST = 64;
 /** What a message cut to fit still leaves of the failed saves: a lost write is never silent. */
 const SAVES_LEAST = 96;
 
@@ -87,7 +88,7 @@ export function undoPlace({
     return { at: "shared", from: row };
   }
 
-  /* Or cut to end where the row begins, its words scrolling. */
+  /* Or cut to end where the row begins. */
   const cut = overlaps(boxAt(top, whole), buttons) ? buttons.top - top : whole;
   return cut < Math.min(LEAST, message.height) ? SHARED : atTop(cut);
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { UnwatchIcon } from "@/app/(signed-in)/library/unwatch-icon";
 import { ICON_BUTTON, MENU_ITEM } from "@/app/buttons";
@@ -36,6 +36,21 @@ export function ListDetailSurface({ detail }: { readonly detail: ListDetailRow }
   const router = useRouter();
   const [name, setName] = useState(detail.name);
   const [editing, setEditing] = useState(false);
+  /* Held here, not by the form, which *Cancel* makes afresh. */
+  const saved = useRef(detail.name);
+  /* What *Try again* was last told another list has. Each telling opens the form afresh. */
+  const [taken, setTaken] = useState<{ name: string | null; times: number }>({
+    name: null,
+    times: 0,
+  });
+  const edit = useCallback((next: boolean) => {
+    setEditing(next);
+    if (!next) setTaken((told) => ({ ...told, name: null }));
+  }, []);
+  const sayTaken = useCallback((refused: string) => {
+    setTaken((told) => ({ name: refused, times: told.times + 1 }));
+    setEditing(true);
+  }, []);
   const { order, list } = useListOrder(detail.titles);
   /* Held here rather than by the body or a view, so their alerts outlive a change of view. */
   const move = useReorder({ listId: detail.id, list });
@@ -57,12 +72,15 @@ export function ListDetailSurface({ detail }: { readonly detail: ListDetailRow }
       <div className="px-gutter pt-3 lg:px-10">
         {/* Keyed on `editing`, so each rename starts from the name as it stands. */}
         <ListNameHeading
-          key={editing ? "editing" : "reading"}
+          key={editing ? `editing-${taken.times}` : "reading"}
           listId={detail.id}
           name={name}
+          saved={saved}
+          refused={taken.name}
           onNameChange={setName}
           editing={editing}
-          onEditingChange={setEditing}
+          onEditingChange={edit}
+          onRefused={sayTaken}
         />
       </div>
 

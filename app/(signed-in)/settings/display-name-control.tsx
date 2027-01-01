@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { displayName } from "@/app/display-name";
 import { SECONDARY_BUTTON } from "@/app/buttons";
 import { IN_FLIGHT, NOT_YET_ARMED } from "@/errors/recovery-buttons";
+import { newestChanges, type Answer, type Change, type Visit } from "@/errors/newest-change";
 import { referenceFor } from "@/errors/reference";
-import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { askAuth } from "@/lib/auth-client";
 import { SETTING, SETTING_LABEL } from "./settings-group";
 
@@ -40,17 +40,15 @@ import { SETTING, SETTING_LABEL } from "./settings-group";
  *
  * ── The write, the toast, and the rollback ────────────────────────────────────────────
  *
- * A `latest` ref carries the newest attempted name, so a standing toast's *Try again*
- * never resubmits a name the reader has since changed, and `raised.current?.standing()` is
- * what keeps a second failure from raising a second toast while the first is still on
- * screen (`AGENTS.md` — one toast per lost write).
+ * The message belongs to the name, not to this control: it stays when the reader leaves, and
+ * `errors/newest-change.ts` says which change it holds, what its *Try again* sends and
+ * which answer counts. This control arrives there, and draws what it is told. A failure
+ * reverts the field to what the server was last known to hold — not to the `name` prop,
+ * which goes stale the moment one save succeeds. `title: "Display name"` and no `episode`,
+ * matching the acceptance criterion exactly.
  *
- * That pairing came from `library/rating-control.tsx`, which is retired; this file is where
- * it is written down now, rather than cited from somewhere that no longer exists. Both
- * halves matter and they are separate: `latest` is about *what* a retry sends, `standing()`
- * about *whether* a second failure speaks. `title: "Display name"` and no `episode`, matching the acceptance criterion
- * exactly. A failure reverts the field to `committed` — the last name the server actually
- * confirmed — not to the `name` prop, which goes stale the moment one save succeeds.
+ * What is typed stays the reader's until they press *Save* or *Try again*. The answer to an
+ * earlier visit's save changes what the field is compared with, and not the words in it.
  *
  * ── The shell hears the name at once — issue #179 ────────────────────────────────────
  *
@@ -72,50 +70,40 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
   const [committed, setCommitted] = useState(name);
   const [value, setValue] = useState(name);
   const [inFlight, setInFlight] = useState(false);
-  const raised = useRef<WriteFailureHandle | null>(null);
-  const latest = useRef<string | null>(null);
-  const running = useRef(false);
+  const held = useRef(name);
+  // The field's text as typed since the last press, whatever it says. `null`: nothing typed.
+  const draft = useRef<string | null>(null);
+  const visit = useRef<Visit<string> | null>(null);
+
+  useEffect(() => {
+    const arrived = newestChanges.arrive<string>("display-name", {
+      saving: (messages) => {
+        setInFlight(messages.length > 0);
+        if (messages.length > 0) draft.current = null;
+      },
+      holds: (saved) => {
+        held.current = saved;
+      },
+      draw: () => {
+        setCommitted(held.current);
+        if (draft.current === null) setValue(held.current);
+      },
+    });
+    visit.current = arrived;
+    return arrived.leave;
+  }, []);
 
   const trimmed = value.trim();
   const disabled = inFlight || trimmed.length === 0 || trimmed === committed;
 
-  function save(): void {
-    if (disabled) return;
-    latest.current = trimmed;
-    void attempt(trimmed);
+  function edit(text: string): void {
+    draft.current = text;
+    setValue(text);
   }
 
-  // A declaration, not a `useCallback`: handed to the toast as `retry`, and a `const`
-  // cannot be referenced inside its own initialiser.
-  async function attempt(nextName: string): Promise<void> {
-    // The message's *Try again* stays pressable while a save runs.
-    if (running.current) return;
-    running.current = true;
-    setInFlight(true);
-
-    const outcome = await write(nextName);
-    running.current = false;
-
-    if (outcome.ok) {
-      raised.current?.resolve();
-      raised.current = null;
-      setCommitted(nextName);
-      setValue(nextName);
-      setInFlight(false);
-      displayName.set(nextName);
-      router.refresh();
-      return;
-    }
-
-    setInFlight(false);
-    setValue(committed);
-
-    if (raised.current?.standing()) return;
-    raised.current = writeFailures.raise({
-      title: "Display name",
-      reference: outcome.reference,
-      retry: () => void attempt(latest.current ?? committed),
-    });
+  function save(): void {
+    if (disabled) return;
+    void visit.current?.ask(changeTo(trimmed, router));
   }
 
   return (
@@ -129,7 +117,7 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
           id="display-name"
           type="text"
           value={value}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => edit(event.target.value)}
           maxLength={DISPLAY_NAME_MAX_LENGTH}
           disabled={inFlight}
           autoComplete="off"
@@ -155,9 +143,20 @@ export function DisplayNameControl({ name }: { readonly name: string }) {
   );
 }
 
-async function write(
-  nextName: string,
-): Promise<{ ok: true } | { ok: false; reference: string | null }> {
+/** Made outside the control, as `errors/newest-change.ts` asks. */
+function changeTo(nextName: string, router: ReturnType<typeof useRouter>): Change<string> {
+  return {
+    message: "display-name",
+    title: "Display name",
+    send: () => write(nextName),
+    landed: () => {
+      displayName.set(nextName);
+      router.refresh();
+    },
+  };
+}
+
+async function write(nextName: string): Promise<Answer<string>> {
   const { error } = await askAuth((client) => client.updateUser({ name: nextName }));
 
   if (error) {
@@ -169,5 +168,5 @@ async function write(
     };
   }
 
-  return { ok: true };
+  return { ok: true, value: nextName };
 }

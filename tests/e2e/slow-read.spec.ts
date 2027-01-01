@@ -42,14 +42,12 @@ test("one account's read waits under its loading screen, and no other's, until l
      that. The other's is not, so its read goes to the database while the first one waits. */
   await held.page.goto("/library");
   await expect(title(held.page, held.show.titleName)).toBeVisible();
-  for (const one of [held, other]) {
-    await one.page.goto("/up-next");
-    await one.page.waitForLoadState("networkidle");
-  }
-
   const read = slowRead(held.userId, "/library");
-  await library(held.page).click();
+  await other.page.goto("/up-next");
+  await other.page.waitForLoadState("networkidle");
+  await held.page.goto("/up-next", { waitUntil: "domcontentloaded" });
   await read.reached();
+  await library(held.page).click();
   await expect(loading(held.page)).toBeVisible();
 
   await library(other.page).click();
@@ -68,16 +66,37 @@ test("one account's read waits under its loading screen, and no other's, until l
   await other.context.close();
 });
 
+test("while one tab's read is held, the same account's other tabs still answer", async ({
+  browser,
+  baseURL,
+  slowRead,
+}) => {
+  const one = await reader(browser, baseURL);
+  const read = slowRead(one.userId, "/library");
+  await one.page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await read.reached();
+
+  /* A request of its own, beside the held one: a fresh load of another tab. */
+  const other = await one.context.newPage();
+  await other.goto("/you");
+  await expect(other.getByRole("heading", { level: 1, name: "Playwright Fixture" })).toBeVisible();
+  await library(one.page).click();
+  await expect(loading(one.page)).toBeVisible();
+
+  await read.release();
+  await expect(title(one.page, one.show.titleName)).toBeVisible();
+  await one.context.close();
+});
+
 test("a read told to fail ends on the failure screen, and Try again reads it", async ({
   browser,
   baseURL,
   slowRead,
 }) => {
   const one = await reader(browser, baseURL);
-  await one.page.goto("/up-next");
-  await one.page.waitForLoadState("networkidle");
-
   const read = slowRead(one.userId, "/library");
+  await one.page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await read.reached();
   await library(one.page).click();
   await expect(loading(one.page)).toBeVisible();
   await read.fail();

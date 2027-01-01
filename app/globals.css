@@ -407,6 +407,8 @@
   --radius-6: 18px;
   --radius-7: 24px;
   --radius-full: 9999px;
+  /* The *Undo* message's corner, its own and no step of the scale (`design/undo/`). */
+  --radius-undo: 20px;
 
   /* The page gutter — issue #357. One side padding for every surface, where there were two
      (a hard-coded 22px on the redesigned screens and Tailwind's 24px on the rest). Declared
@@ -1127,9 +1129,9 @@
 }
 
 /* The flex column spends space on Undo first, and the failure list shrinks and scrolls in what
-   is left. Undo itself stops at the room there is: with large text its words scroll inside it,
-   and its buttons stay whole. Where it would cover the pick's buttons on Tonight, it is taken
-   out of the column to the top of the screen (`keep-off-the-pick.ts`). */
+   is left. Undo itself stops at the room there is, and scrolls inside it to a second button.
+   Where it would cover the pick's buttons on Tonight, it is taken out of the column to the top
+   of the screen (`keep-off-the-pick.ts`). */
 .message-stack {
   --message-gap: 12px;
   --message-bottom: var(--tab-bar-height);
@@ -1145,8 +1147,47 @@
   pointer-events: none;
 }
 
+/* The box, which stands still: `keep-off-the-pick.ts` measures it, and a press on it is never
+   on what is behind. The card in it is what slides, and until it has landed the box cuts it off
+   at the edge it comes from, so that it is neither drawn nor pressed over what is past that
+   edge: the tabs. */
 .undo-bar {
   max-height: calc(var(--message-room) - var(--message-gap));
+  --undo-from: calc(100% + 24px);
+  --undo-to: 8px;
+  --undo-cut: inset(-100vmax -100vmax 0);
+  --undo-uncut: inset(-100vmax -100vmax -56px);
+}
+
+/* At the top of the screen it comes from, and goes to, the edge above. */
+.undo-bar[data-at="top"] {
+  --undo-from: calc(-100% - 24px);
+  --undo-to: -8px;
+  --undo-cut: inset(0 -100vmax -100vmax);
+  --undo-uncut: inset(-56px -100vmax -100vmax);
+}
+
+/* `--raised` a step towards `--text` (`tests/contrast.test.ts`). The `hair` line is an inset
+   shadow, so the poster lies over it. */
+.undo-card {
+  background: color-mix(in oklab, var(--color-raised) 92%, var(--color-text));
+  box-shadow: inset 0 0 0 1px var(--color-hair), 0 16px 40px rgb(0 0 0 / 0.25);
+}
+
+/* The time left. Its duration is set where it is drawn, from the store's own number. */
+.undo-time {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--color-text);
+  opacity: 0.45;
+  transform-origin: left;
+  pointer-events: none;
+  animation: undo-time linear forwards;
+}
+
+@keyframes undo-time {
+  to { transform: scaleX(0); }
 }
 
 @media (width < 64rem) {
@@ -1173,14 +1214,41 @@
   }
 }
 
+/* One name whichever edge it stands at, so that moving it never plays the slide again. */
 @media (prefers-reduced-motion: no-preference) {
+  /* Cut off for as long as the slide, and then the shadow comes out past the edge: `56px` is
+     all of it. */
   .undo-bar {
-    animation: undo-appear var(--dur-fast) var(--ease-out-quart);
+    animation: undo-uncut var(--dur-fast) var(--ease-out-quart) var(--dur-roll) backwards;
+  }
+
+  .undo-card {
+    animation: undo-slide var(--dur-roll) var(--ease-press);
+  }
+
+  .undo-bar[data-leaving] .undo-card {
+    animation: undo-leave var(--dur-fast) var(--ease-out-quart) forwards;
   }
 }
 
-@keyframes undo-appear {
-  from { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .undo-time,
+  .undo-bar[data-leaving] {
+    display: none;
+  }
+}
+
+@keyframes undo-slide {
+  from { opacity: 0; transform: translateY(var(--undo-from)); }
+}
+
+@keyframes undo-uncut {
+  from { clip-path: var(--undo-cut); }
+  to { clip-path: var(--undo-uncut); }
+}
+
+@keyframes undo-leave {
+  to { opacity: 0; transform: translateY(var(--undo-to)); }
 }
 
 /* The write-failure toast (`errors/write-failure-toast.tsx`). Each toast is its own DOM
@@ -2547,6 +2615,14 @@ html[data-poster-growing] [data-title-poster] .poster {
   animation: var(--dur-slow) var(--ease-out-quart) both slide-in;
 }
 
+/* Opposite presses can put both directions on one transition. */
+::view-transition-old(.slide-forward.slide-back) {
+  animation: var(--dur-fast) var(--ease-out-quart) both nav-fade reverse;
+}
+::view-transition-new(.slide-forward.slide-back) {
+  animation: var(--dur-quick) var(--ease-out-quart) both nav-fade;
+}
+
 @keyframes slide-out {
   from {
     translate: 0;
@@ -2574,6 +2650,11 @@ html[data-poster-growing] [data-title-poster] .poster {
   :root[data-app-back="slide-back"] .route-pending-hold {
     animation-delay: 0s;
   }
+}
+
+[data-tab-loading-waited] + main .route-pending-hold {
+  opacity: 1;
+  animation-delay: 0s;
 }
 
 /* The app's back button's own transition (`app/screen-change.ts`), since React starts none

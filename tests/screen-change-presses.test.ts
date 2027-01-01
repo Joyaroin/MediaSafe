@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { takeOwnPopstate } from "@/app/screen-change";
-import { handlePopState, handlePress } from "@/app/screen-change-presses";
+import { handlePopState, handlePress, handleTouch } from "@/app/screen-change-presses";
 
 /**
  * A press made while a screen is changing (issue #649): every way the press handler can end,
@@ -187,6 +187,135 @@ describe("a press while a screen is changing", () => {
     handlePress(press(element(link)));
 
     expect(click).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a finger on the bar while a screen is changing", () => {
+  const at = { clientX: 20, clientY: 20 };
+  const refused = vi.fn();
+  /** One touch event of a finger, with every finger still down. */
+  function touch(
+    type: string,
+    target: unknown,
+    { where = at, fingers = 1, time = 0, cancelable = true } = {},
+  ): void {
+    handleTouch({
+      type,
+      target,
+      changedTouches: [where],
+      touches: Array.from({ length: fingers }, () => where),
+      timeStamp: time,
+      cancelable,
+      preventDefault: refused,
+    } as unknown as TouchEvent);
+  }
+
+  afterEach(() => {
+    refused.mockClear();
+  });
+
+  it("presses the link a tap fell through to, and keeps the browser's own click back", () => {
+    const { link, click, element } = page();
+    const behind = element(link);
+    touch("touchstart", behind);
+    expect(click).not.toHaveBeenCalled();
+    touch("touchmove", behind, { where: { clientX: 28, clientY: 14 }, time: 60 });
+    touch("touchend", behind, { where: { clientX: 28, clientY: 14 }, fingers: 0, time: 120 });
+
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(refused).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["browser", "react"] as const)(
+    "does the same where the change is over by the lift, or starts under the finger (%s)",
+    (saidBy) => {
+      const { link, click, element } = page({ saidBy });
+      const running = { ...document };
+      const over = { activeViewTransition: null, __reactViewTransition: null };
+      touch("touchstart", element(link));
+      Object.assign(document, over);
+      touch("touchend", element(link), { fingers: 0 });
+      expect(click).toHaveBeenCalledTimes(1);
+
+      touch("touchstart", link);
+      Object.assign(document, running);
+      touch("touchend", link, { fingers: 0 });
+      expect(click).toHaveBeenCalledTimes(2);
+      expect(refused).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("leaves a tap with no change running to the browser's own click", () => {
+    const { link, click } = page({ saidBy: "nobody" });
+    touch("touchstart", link);
+    touch("touchend", link, { fingers: 0 });
+
+    expect(click).not.toHaveBeenCalled();
+    expect(refused).not.toHaveBeenCalled();
+  });
+
+  it("presses nothing for a drag, there and back again included", () => {
+    const { link, click, element } = page();
+    touch("touchstart", element(link));
+    touch("touchmove", element(link), { where: { clientX: 20, clientY: -40 } });
+    touch("touchmove", element(link));
+    touch("touchend", element(link), { fingers: 0 });
+    // One the browser sent no move for.
+    touch("touchstart", element(link));
+    touch("touchend", element(link), { fingers: 0, where: { clientX: 20, clientY: 31 } });
+
+    expect(click).not.toHaveBeenCalled();
+    expect(refused).not.toHaveBeenCalled();
+  });
+
+  it("presses nothing for a scroll the browser takes, or a lift it won't give up", () => {
+    const { link, click, element } = page();
+    touch("touchstart", element(link));
+    touch("touchcancel", element(link), { fingers: 0 });
+    touch("touchend", element(link), { fingers: 0 });
+    touch("touchstart", element(link));
+    touch("touchend", element(link), { fingers: 0, cancelable: false });
+
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("presses nothing with a second finger down, whichever lifts first", () => {
+    const { link, click, element } = page();
+    touch("touchstart", element(link));
+    touch("touchstart", element(link), { fingers: 2 });
+    touch("touchend", element(link), { fingers: 1 });
+    touch("touchend", element(link), { fingers: 0 });
+
+    expect(click).not.toHaveBeenCalled();
+    expect(refused).not.toHaveBeenCalled();
+  });
+
+  it("presses nothing for a long press", () => {
+    const { link, click, element } = page();
+    touch("touchstart", element(link), { time: 1_000 });
+    touch("touchend", element(link), { fingers: 0, time: 1_500 });
+    expect(click).not.toHaveBeenCalled();
+    // Nor does the browser: Chromium can make a click of one.
+    expect(refused).toHaveBeenCalledTimes(1);
+
+    touch("touchstart", element(link), { time: 2_000 });
+    touch("touchend", element(link), { fingers: 0, time: 2_499 });
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a tap beside the links, on something drawn over the bar, or on an inert bar", () => {
+    const { link, click, element } = page();
+    touch("touchstart", element(link), { where: { clientX: 90, clientY: 20 } });
+    touch("touchend", element(link), { where: { clientX: 90, clientY: 20 }, fingers: 0 });
+    touch("touchstart", element());
+    touch("touchend", element(), { fingers: 0 });
+    expect(click).not.toHaveBeenCalled();
+
+    const inert = page({ inert: true });
+    touch("touchstart", inert.element(inert.link));
+    touch("touchend", inert.element(inert.link), { fingers: 0 });
+    expect(inert.click).not.toHaveBeenCalled();
+    expect(refused).not.toHaveBeenCalled();
   });
 });
 

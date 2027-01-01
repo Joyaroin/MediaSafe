@@ -725,9 +725,9 @@ test("the loading screen holds the choices' place, so the card arrives where its
   await pictures(page);
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.goto("/library");
-    await page.waitForLoadState("networkidle");
     const read = slowRead(userId, "/up-next");
+    await page.goto("/library", { waitUntil: "domcontentloaded" });
+    await read.reached();
     await page.getByRole("link", { name: "Tonight" }).filter({ visible: true }).click();
     const loading = page.locator("main .pending-card").filter({ visible: true });
     await expect(loading).toHaveCount(1);

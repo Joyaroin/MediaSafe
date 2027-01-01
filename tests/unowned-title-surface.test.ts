@@ -239,6 +239,7 @@ describe("the unowned episode list", () => {
         episodesPending: false,
         libraryEntryId: "entry-1",
         titleName: "Show",
+        posterPath: null,
         today: TODAY,
       }),
     );

@@ -160,10 +160,12 @@ test.describe("paint to mark", () => {
   const episodeRow = (page: Page, episode: number) =>
     episodes(page).locator("li", { hasText: `Fixture Episode ${episode}` });
 
-  const bar = (page: Page) => page.locator("[data-undo-bar]");
+  const bar = (page: Page) => page.locator("[data-undo-bar]:not([data-leaving])");
   const failed = (page: Page) => page.getByRole("alert").filter({ hasText: "That did not save" });
 
   async function beginPaint(page: Page, from: number, through: number) {
+    // The synopsis arrives at its own height, which moves the rows and ends a hold.
+    await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
     await episodeRow(page, through).scrollIntoViewIfNeeded();
     const startTick = tick(page, from);
     await expect(episodeRow(page, from)).toContainText("Up next");
@@ -504,7 +506,7 @@ test.describe("paint to mark", () => {
     expect(await watchesOf(show, 2)).toBe(1);
     await watchScreens(page, "stroke-answer-lost");
     await tick(page, 2).click();
-    await expect(bar(page)).toContainText("Fixture Episode 2");
+    await expect(bar(page)).toContainText("S1 E2");
     expect(await watchesOf(show, 2)).toBe(1);
     // The next answered save of episode 3 reconciles its own gap. Held, so the alert is looked
     // at before that answer and after it, however fast the save is.
@@ -515,7 +517,7 @@ test.describe("paint to mark", () => {
     // Standing: a resolved alert stays in the page while it fades.
     await expect(failed(page)).not.toHaveAttribute("data-leaving", "true");
     await last.release();
-    await expect(bar(page)).toContainText("Fixture Episode 3");
+    await expect(bar(page)).toContainText("S1 E3");
     await expect(failed(page)).toHaveCount(0);
     expect(await watchesOf(show, 3)).toBe(1);
     await matchesReload(page);
@@ -583,7 +585,7 @@ test.describe("paint to mark", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await tick(page, 5).click();
-    await expect(bar(page)).toContainText("Fixture Episode 5");
+    await expect(bar(page)).toContainText("S1 E5");
     expect(saves).toHaveLength(before + 1);
     expect(await watchesOf(show, 1)).toBe(1);
     for (const painted of [3, 4]) expect(await watchesOf(show, painted)).toBe(0);
@@ -762,7 +764,7 @@ test.describe("paint to mark", () => {
     await page.goto(`/titles/${show.libraryEntryId}`);
     await chooseSeason(page, 2);
     await episodes(page).getByRole("button", { name: /^Mark Season 2, Episode 1 / }).click();
-    await expect(bar(page)).toContainText("Fixture Episode 1");
+    await expect(bar(page)).toContainText("S2 E1");
     await expect(earlierOffer(page)).toHaveCount(0);
 
     await chooseSeason(page, 1);
@@ -1027,19 +1029,26 @@ test.describe("paint to mark", () => {
     const draw = drawFrom(seed);
     await watchForTwoBars(page);
 
+    /* Every round's shows, before a page opens: Library is fetched ahead, and the server keeps
+       what it read, which a show put straight into the database doesn't clear. */
+    const rounds = [];
     for (const [index, strokeFirst, drops] of [
       [1, false, false],
       [2, true, false],
       [3, true, true],
     ] as const) {
-      const single = 6 + draw(3);
-      const through = 3 + draw(3);
       const earlier = await seedShowWithSeason(session.userId, {
         name: `Earlier show ${index}`, episodes: 8, watched: [1],
       });
       const later = await seedShowWithSeason(session.userId, {
         name: `Later show ${index}`, episodes: 8, watched: [1],
       });
+      rounds.push({ strokeFirst, drops, earlier, later });
+    }
+
+    for (const { strokeFirst, drops, earlier, later } of rounds) {
+      const single = 6 + draw(3);
+      const through = 3 + draw(3);
       await page.goto(`/titles/${earlier.libraryEntryId}`);
       const held = await holdWrite(page, strokeFirst ? "upToEpisodeId" : "episodeId");
       if (strokeFirst) await paint(page, 2, through);
@@ -1163,7 +1172,7 @@ test.describe("paint to mark", () => {
 
     await failed(page).getByRole("button", { name: "Try again" }).click();
     await expect(failed(page)).toHaveCount(0);
-    await expect(bar(page)).toContainText("Fixture Episode 2");
+    await expect(bar(page)).toContainText("S1 E2");
     expect(await watchesOf(show, 2)).toBe(1);
     // Nothing is saving now, so a stroke starts again.
     await paint(page, 3, 5);
@@ -1188,7 +1197,7 @@ test.describe("paint to mark", () => {
     await paintsNothing(page, 6, 8);
 
     await stroke.release();
-    await expect(bar(page)).toContainText("Fixture Episode 5");
+    await expect(bar(page)).toContainText("S1 E5");
     const rows = await settledRows(page);
     await page.reload();
     expect(rows).toEqual(await settledRows(page));
@@ -1218,7 +1227,7 @@ test.describe("paint to mark", () => {
     await expect(tick(page, 7)).toHaveCount(0);
 
     await undo.release();
-    await expect(bar(page)).toContainText("Fixture Episode 7");
+    await expect(bar(page)).toContainText("S1 E7");
     const rows = await settledRows(page);
     await page.reload();
     expect(rows).toEqual(await settledRows(page));
@@ -1244,7 +1253,7 @@ test.describe("paint to mark", () => {
     await page.waitForTimeout(HOLD_MS + 200);
     await expect(episodes(page).locator("[data-hold-ring], [data-painting]")).toHaveCount(0);
     await held.release();
-    await expect(bar(page)).toContainText("Fixture Episode 2");
+    await expect(bar(page)).toContainText("S1 E2");
     await expect(episodes(page).locator("[data-hold-ring], [data-painting]")).toHaveCount(0);
     await page.mouse.up();
     await start.click();
@@ -1283,7 +1292,7 @@ test.describe("paint to mark", () => {
         });
       await touch("touchStart", at.y);
       await held.release();
-      await expect(bar(page)).toContainText("Fixture Episode 2");
+      await expect(bar(page)).toContainText("S1 E2");
       await page.waitForTimeout(HOLD_MS + 200);
       await expect(episodes(page).locator("[data-hold-ring], [data-painting]")).toHaveCount(0);
       for (const dy of [12, 40, 80, 120]) await touch("touchMove", at.y + dy);
@@ -1473,7 +1482,7 @@ test.describe("paint to mark", () => {
 
     await expect(tick(page, 2)).toHaveCount(0);
     await expect(bar(page)).toContainText(painted.titleName);
-    await expect(bar(page)).toContainText("Watched.");
+    await expect(bar(page)).toContainText("Watched");
   });
 });
 

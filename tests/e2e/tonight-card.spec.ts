@@ -24,6 +24,7 @@ import { seedFilm } from "./support/fixture-film";
 import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
+import { fetchNoOtherTab } from "./support/tabs";
 
 /**
  * The pick's card (#768, spec #722 §3): its height, its names, its line, its colours, its
@@ -586,6 +587,10 @@ test("from lg: the words keep to the left 60% and stand where the shade was comp
 
 /* ── The picture ─────────────────────────────────────────────────────────────────────── */
 
+/** Each file asked for, once. A failed one can be asked for again: Chromium does that where
+ *  the server's stream moves the card into its place after the failure. */
+const files = (asked: readonly string[]) => [...new Set(asked)];
+
 /** A 1×1 PNG. */
 const PIXEL = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
@@ -599,8 +604,10 @@ test("one picture file is asked for, never two, and a failed one leaves the titl
   const who = await seedAccount("show", 1);
   await change(who.libraryEntryId, { backdropPath: WIDE, posterColour: COLOUR });
   const bare = await seedAccount("show", 2);
+  await change(bare.libraryEntryId, { posterPath: null });
   const asked: string[] = [];
   let fails = false;
+  await fetchNoOtherTab(page, "/up-next");
   await page.unroute("https://image.tmdb.org/**");
   await page.route("https://image.tmdb.org/**", (route) => {
     asked.push(new URL(route.request().url()).pathname);
@@ -648,9 +655,10 @@ test("one picture file is asked for, never two, and a failed one leaves the titl
   fails = true;
   asked.length = 0;
   await page.reload();
-  await expect.poll(() => asked.length).toBe(1);
+  /* The poster is asked for in its place (#852), and fails too. */
+  await expect.poll(() => files(asked).length).toBe(2);
   await page.waitForLoadState("networkidle");
-  expect(asked).toEqual([`/t/p/w1280${WIDE}`]);
+  expect(files(asked)).toEqual([`/t/p/w1280${WIDE}`, `/t/p/w342${who.posterPath}`]);
   await expect(picture).toHaveCSS("opacity", "0");
   const band = await picture.evaluate((image) => {
     const behind = image.closest("div")!;
@@ -664,7 +672,8 @@ test("one picture file is asked for, never two, and a failed one leaves the titl
   expect(bandFor(COLOUR)).toContain("oklch");
   expect(band.drawn).toBe(band.wanted);
 
-  /* With no picture and no colour: `sunk`, the card's own, and nothing is asked for. */
+  /* With no picture, no poster and no colour: `sunk`, the card's own, and nothing is asked
+     for. */
   asked.length = 0;
   await open(page, bare);
   await page.waitForLoadState("networkidle");
@@ -680,6 +689,495 @@ test("one picture file is asked for, never two, and a failed one leaves the titl
     return { drawn: getComputedStyle(behind).backgroundColor, wanted };
   });
   expect(sunk.drawn).toBe(sunk.wanted);
+});
+
+/* ── The poster in the wide picture's place (#852) ───────────────────────────────────── */
+
+/** A poster's shape, so that how it is cut and placed can be measured. */
+const POSTER = {
+  contentType: "image/svg+xml",
+  body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="#c33"/></svg>',
+};
+
+/** TMDB's pictures, by file: each is answered, fails or waits, and every path is noted. They
+ *  are Tonight's alone: no other tab is fetched ahead, with the posters it would bring. */
+async function standInPictures(page: Page) {
+  await fetchNoOtherTab(page, "/up-next");
+  const asked: string[] = [];
+  const failing = new Set<string>();
+  const holds = new Map<string, Promise<void>>();
+  await page.unroute("https://image.tmdb.org/**");
+  await page.route("https://image.tmdb.org/**", async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const file = pathname.slice(pathname.lastIndexOf("/"));
+    asked.push(pathname);
+    await holds.get(file);
+    return failing.has(file) ? route.abort() : route.fulfill(POSTER);
+  });
+  const hold = (file: string) => {
+    let release!: () => void;
+    holds.set(file, new Promise<void>((resolve) => (release = resolve)));
+    return release;
+  };
+  return { asked, failing, hold };
+}
+
+const pickImage = (page: Page) => card(page).locator("img");
+
+/** The card's picture as drawn, from the card's own corner. */
+async function drawnPicture(page: Page) {
+  return pickImage(page).evaluate((image: HTMLImageElement) => {
+    const own = image.closest("[data-featured]")!.getBoundingClientRect();
+    const box = image.getBoundingClientRect();
+    const style = getComputedStyle(image);
+    return {
+      file: image.currentSrc.slice(image.currentSrc.lastIndexOf("/")),
+      card: { width: own.width, height: own.height },
+      left: box.left - own.left,
+      top: box.top - own.top,
+      width: box.width,
+      height: box.height,
+      fit: `${style.objectFit} ${style.objectPosition}`,
+      mask: style.maskImage,
+    };
+  });
+}
+
+/** The poster, loaded, at the card's top: all of the card below `lg:`, its right from there. */
+async function posterStands(page: Page, posterPath: string) {
+  await expect(pickImage(page)).toHaveCount(1);
+  await expect(pickImage(page)).toHaveCSS("opacity", "1");
+  const at = await drawnPicture(page);
+  const wide = page.viewportSize()!.width >= 1024;
+  const where = `at ${page.viewportSize()!.width}`;
+
+  expect(at.file, where).toBe(posterPath);
+  expect(at.fit, where).toBe("cover 50% 0%");
+  expect(at.top, where).toBeCloseTo(0, 0);
+  expect(at.height, where).toBeCloseTo(at.card.height, 0);
+  expect(at.left, where).toBeCloseTo(wide ? at.card.width * 0.6 : 0, 0);
+  expect(at.width, where).toBeCloseTo(at.card.width * (wide ? 0.4 : 1), 0);
+  if (wide) expect(at.mask, where).toMatch(/^linear-gradient\(90deg, rgba\(0, 0, 0, 0\)/);
+  else expect(at.mask, where).toBe("none");
+  return at;
+}
+
+async function signedIn(page: Page, who: Account) {
+  await page.context().clearCookies();
+  await page.context().addCookies(who.state.cookies);
+}
+
+for (const kind of ["show", "film"] as const) {
+  test(`a ${kind}'s card shows its poster with no wide picture or a failed one, asking for one file of it`, async ({
+    page,
+  }) => {
+    const bare = await seedAccount(kind, 1);
+    const broken = await seedAccount(kind, 1);
+    const whole = await seedAccount(kind, 1);
+    await change(broken.libraryEntryId, { backdropPath: WIDE });
+    await change(whole.libraryEntryId, { backdropPath: WIDE });
+    const pictures = await standInPictures(page);
+
+    /* Off the screen first: a card already drawn would ask again as the window changes. */
+    const visit = async (who: Account, width: number) => {
+      await page.goto("about:blank");
+      pictures.asked.length = 0;
+      await page.setViewportSize({ width, height: 844 });
+      await open(page, who);
+      await page.waitForLoadState("networkidle");
+    };
+
+    for (const [width, size, wideSize] of [
+      [390, 500, 780],
+      [1360, 342, 1280],
+    ] as const) {
+      for (const who of [bare, broken]) {
+        pictures.failing.clear();
+        pictures.failing.add(WIDE);
+        await visit(who, width);
+        const at = await posterStands(page, who.posterPath);
+        const first = who === broken ? [`/t/p/w${wideSize}${WIDE}`] : [];
+        expect(files(pictures.asked)).toEqual([...first, `/t/p/w${size}${who.posterPath}`]);
+        expect(pictures.asked.filter((path) => path.endsWith(who.posterPath))).toHaveLength(1);
+        /* Sharp on this screen, of one pixel to a CSS pixel: the file is no narrower than
+           the poster is drawn. */
+        expect(size).toBeGreaterThanOrEqual(Math.max(at.width, (at.height * 2) / 3));
+
+        /* And the poster fails too: the colour, and no mark. */
+        pictures.failing.add(who.posterPath);
+        await visit(who, width);
+        expect(files(pictures.asked)).toEqual([...first, `/t/p/w${size}${who.posterPath}`]);
+        await expect(pickImage(page)).toHaveCount(1);
+        expect(await pickImage(page).evaluate((image: HTMLImageElement) => [image.complete, image.naturalWidth])).toEqual([true, 0]);
+        await expect(pickImage(page)).toHaveCSS("opacity", "0");
+      }
+
+      pictures.failing.clear();
+      await visit(whole, width);
+      await expect(pickImage(page)).toHaveCSS("opacity", "1");
+      expect(pictures.asked).toEqual([`/t/p/w${wideSize}${WIDE}`]);
+    }
+
+    /* The window widened past `lg:` and across it with a poster up. A wide picture that
+       failed is not asked for again. */
+    pictures.failing.add(WIDE);
+    await visit(broken, 390);
+    await posterStands(page, broken.posterPath);
+    const wideAsked = () => pictures.asked.filter((path) => path.endsWith(WIDE));
+    const before = wideAsked();
+    expect(files(before)).toEqual([`/t/p/w780${WIDE}`]);
+    for (const width of [1024, 1280, 1360, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await posterStands(page, broken.posterPath);
+    }
+    await page.waitForLoadState("networkidle");
+    expect(wideAsked()).toEqual(before);
+  });
+}
+
+/** Whether React has this element, and so hears its events. */
+const heard = (page: Page) =>
+  pickImage(page).evaluate((image) => Object.keys(image).some((key) => key.startsWith("__reactProps")));
+
+/** The wide picture fails while the page's scripts are held back, then they run. */
+async function failsBeforeReact(page: Page, who: Account) {
+  const pictures = await standInPictures(page);
+  pictures.failing.add(WIDE);
+  let run!: () => void;
+  const scripts = new Promise<void>((resolve) => (run = resolve));
+  await page.route(
+    (url) => url.pathname.endsWith(".js"),
+    async (route) => {
+      await scripts;
+      await route.continue();
+    },
+  );
+  await signedIn(page, who);
+  await page.goto("/up-next", { waitUntil: "commit" });
+  await expect
+    .poll(() =>
+      pickImage(page).evaluate((image: HTMLImageElement, wide) => [image.complete, image.naturalWidth, image.currentSrc.endsWith(wide)], WIDE),
+    )
+    .toEqual([true, 0, true]);
+  expect(await heard(page)).toBe(false);
+  run();
+  await expect.poll(() => heard(page)).toBe(true);
+  await posterStands(page, who.posterPath);
+  return pictures;
+}
+
+test("a wide picture that fails before React is listening, or after, gives way to the poster", async ({
+  page,
+}) => {
+  const who = await seedAccount("show", 1);
+  await change(who.libraryEntryId, { backdropPath: WIDE });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await failsBeforeReact(page, who);
+  await page.unrouteAll({ behavior: "wait" });
+
+  await page.route("**/api/where-to-watch/**", (route) => route.abort());
+  const pictures = await standInPictures(page);
+  pictures.failing.add(WIDE);
+  const answer = pictures.hold(WIDE);
+  await page.goto("about:blank");
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await expect.poll(() => heard(page)).toBe(true);
+  await expect.poll(() => pictures.asked).toEqual([`/t/p/w780${WIDE}`]);
+  expect(await pickImage(page).evaluate((image: HTMLImageElement) => image.complete)).toBe(false);
+  answer();
+  await posterStands(page, who.posterPath);
+});
+
+/** Firefox's `complete`: `true` for an `<img>` with no `src` or `srcset`, loaded or not. */
+function completeAsFirefox() {
+  const own = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "complete")!.get!;
+  Object.defineProperty(HTMLImageElement.prototype, "complete", {
+    get(this: HTMLImageElement) {
+      return (!this.hasAttribute("src") && !this.hasAttribute("srcset")) || own.call(this);
+    },
+  });
+}
+
+test("a wide picture still on its way is not taken for a failed one", async ({ page }) => {
+  const who = await seedAccount("show", 1);
+  await change(who.libraryEntryId, { backdropPath: WIDE });
+  await signedIn(page, who);
+  const inside = () => pickImage(page).evaluate((image) => image.parentElement!.tagName);
+
+  /* The window widened past `lg:` under it, and Firefox's answer while it loads. */
+  for (const as of ["widened", "Firefox"]) {
+    if (as === "Firefox") await page.addInitScript(completeAsFirefox);
+    await page.goto("about:blank");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const pictures = await standInPictures(page);
+    const answer = pictures.hold(WIDE);
+    await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+    /* Asked for by the card once it is React's, so the page has looked at its picture. */
+    await expect(card(page).locator("[data-pick-service-words]")).toHaveText("Services did not load");
+    if (as === "widened") {
+      await page.setViewportSize({ width: 1360, height: 844 });
+      await expect.poll(() => pictures.asked).toContain(`/t/p/w1280${WIDE}`);
+    } else {
+      expect(await pickImage(page).evaluate((image: HTMLImageElement) => [image.complete, image.naturalWidth])).toEqual([true, 0]);
+    }
+    expect(await inside(), as).toBe("PICTURE");
+    answer();
+    await expect(pickImage(page)).toHaveCSS("opacity", "1");
+    expect(await inside(), as).toBe("PICTURE");
+    expect(pictures.asked.filter((path) => path.endsWith(who.posterPath))).toEqual([]);
+  }
+});
+
+/** The window crosses `lg:`, once and more, while the wide picture is on its way. */
+async function crossesLg(page: Page, who: Account) {
+  const drawn = () =>
+    pickImage(page).evaluate((image: HTMLImageElement) => ({
+      wide: image.parentElement!.tagName === "PICTURE",
+      opacity: getComputedStyle(image).opacity,
+      width: image.naturalWidth > 0,
+    }));
+  const crossTo = async (width: number) => {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+    /* Two frames, for the page to be told and to have looked again. */
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+  };
+  const start = async () => {
+    await page.goto("about:blank");
+    await page.setViewportSize({ width: 390, height: 844 });
+    return standInPictures(page);
+  };
+  const posterAsked = (asked: readonly string[]) =>
+    asked.filter((path) => path.endsWith(who.posterPath)).length;
+
+  for (const widths of [[1360], [1360, 390], [1360, 390, 1360]]) {
+    for (const fails of [false, true]) {
+      const at = `390 to ${widths.join(" to ")}, ${fails ? "fails" : "loads"}`;
+      const pictures = await start();
+      if (fails) pictures.failing.add(WIDE);
+      const answer = pictures.hold(WIDE);
+      await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+      await expect.poll(() => heard(page)).toBe(true);
+      for (const width of widths) await crossTo(width);
+      expect(await drawn(), at).toEqual({ wide: true, opacity: "0", width: false });
+      expect(posterAsked(pictures.asked), at).toBe(0);
+      answer();
+      await expect.poll(drawn, at).toEqual({ wide: !fails, opacity: "1", width: true });
+      expect(posterAsked(pictures.asked), at).toBe(fails ? 1 : 0);
+    }
+  }
+
+  /* One that had loaded, whose other file fails. */
+  const pictures = await start();
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+  await expect.poll(drawn).toEqual({ wide: true, opacity: "1", width: true });
+  await expect.poll(() => heard(page)).toBe(true);
+  pictures.failing.add(WIDE);
+  await crossTo(1360);
+  await expect.poll(drawn, "loaded, then fails").toEqual({ wide: false, opacity: "1", width: true });
+}
+
+for (const complete of ["its own", "Firefox's"]) {
+  test(`crossing lg: while the wide picture loads still tells slow from failed, with ${complete} complete`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const who = await seedAccount("show", 1);
+    await change(who.libraryEntryId, { backdropPath: WIDE });
+    await signedIn(page, who);
+    if (complete === "Firefox's") await page.addInitScript(completeAsFirefox);
+    await crossesLg(page, who);
+  });
+}
+
+test("in WebKit, crossing lg: while the wide picture loads still tells slow from failed", async ({
+  baseURL,
+}) => {
+  test.skip(
+    !existsSync(webkit.executablePath()),
+    "WebKit isn't installed here: `npx playwright install webkit` installs it.",
+  );
+  test.setTimeout(90_000);
+  const who = await seedAccount("show", 1);
+  await change(who.libraryEntryId, { backdropPath: WIDE });
+  const browser = await webkit.launch();
+  try {
+    const context = await browser.newContext({ ...devices["Desktop Safari"], baseURL, storageState: who.state });
+    const page = await context.newPage();
+    await page.route("**/api/where-to-watch/**", (route) => route.abort());
+    await crossesLg(page, who);
+  } finally {
+    await browser.close();
+  }
+});
+
+for (const density of [1, 2] as const) {
+  test(`at a density of ${density} the poster asked for is the smallest that is sharp, at every width`, async ({
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(90_000);
+    const who = await seedAccount("show", 1);
+    const context = await browser.newContext({ baseURL, storageState: who.state, deviceScaleFactor: density });
+    try {
+      const page = await context.newPage();
+      await page.route("**/api/where-to-watch/**", (route) => route.abort());
+      const pictures = await standInPictures(page);
+      for (const [width, size] of [
+        [390, 500],
+        [1024, 342],
+        [1132, 500],
+        [1199, 500],
+        [1279, 500],
+        [1280, 342],
+        [1536, 342],
+        [1800, 342],
+      ] as const) {
+        await page.goto("about:blank");
+        pictures.asked.length = 0;
+        /* Tall enough for the card's full height, which the poster's width comes from. */
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto("/up-next");
+        const at = await posterStands(page, who.posterPath);
+        const needs = Math.max(at.width, (at.height * 2) / 3) * density;
+        expect(
+          pictures.asked.filter((path) => path.endsWith(who.posterPath) && !path.startsWith("/t/p/w92/")),
+          `${width}, drawn ${needs / density} wide`,
+        ).toEqual([`/t/p/w${density === 1 ? size : 780}${who.posterPath}`]);
+        /* 780 is the widest there is. */
+        expect([342, 500, 780].find((file) => file >= needs) ?? 780, `${width}`).toBe(
+          density === 1 ? size : 780,
+        );
+      }
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test("in WebKit at three pixels to one, the poster asked for is the largest sized one", async ({
+  baseURL,
+}) => {
+  test.skip(
+    !existsSync(webkit.executablePath()),
+    "WebKit isn't installed here: `npx playwright install webkit` installs it.",
+  );
+  const who = await seedAccount("show", 1);
+  await change(who.libraryEntryId, { backdropPath: WIDE });
+  const browser = await webkit.launch();
+  try {
+    const context = await browser.newContext({ ...devices["iPhone 13"], baseURL, storageState: who.state });
+    const page = await context.newPage();
+    await page.route("**/api/where-to-watch/**", (route) => route.abort());
+    const pictures = await failsBeforeReact(page, who);
+    expect(files(pictures.asked)).toEqual([`/t/p/w780${WIDE}`, `/t/p/w780${who.posterPath}`]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("nothing on the card moves as a wide picture fails and the poster arrives", async ({ page }) => {
+  const who = await seedAccount("show", 1);
+  await change(who.libraryEntryId, { backdropPath: WIDE });
+  const pictures = await standInPictures(page);
+  pictures.failing.add(WIDE);
+  await signedIn(page, who);
+
+  for (const width of [390, 1360]) {
+    await page.goto("about:blank");
+    await page.setViewportSize({ width, height: 844 });
+    const fail = pictures.hold(WIDE);
+    const arrive = pictures.hold(who.posterPath);
+    pictures.asked.length = 0;
+    await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+    await expect.poll(() => heard(page)).toBe(true);
+    await expect(card(page).locator("[data-pick-service-words]")).toHaveText("Services did not load");
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const before = await boxes(page);
+
+    fail();
+    await expect.poll(() => files(pictures.asked).length).toBe(2);
+    await expect(pickImage(page)).toHaveCSS("opacity", "0");
+    expect(await boxes(page), `${width}, failed`).toEqual(before);
+    arrive();
+    await expect(pickImage(page)).toHaveCSS("opacity", "1");
+    expect(await boxes(page), `${width}, arrived`).toEqual(before);
+  }
+});
+
+test("Not tonight, a mark and a new time choice bring the next title's own picture", async ({
+  page,
+}) => {
+  const session = await seedFixtureSession();
+  const seed = async (name: string, days: number, episodes: number, mins: number, title: Partial<typeof schema.title.$inferInsert>) => {
+    const seeded = await seedShowWithSeason(session.userId, {
+      name,
+      episodes,
+      watched: [1],
+      watchedAt: new Date(Date.now() - days * 24 * 60 * 60 * 1000),
+    });
+    await change(seeded.libraryEntryId, title, mins);
+    return seeded;
+  };
+  /* In the order they are picked: one of each kind, side by side. */
+  const slow = await seed("Slow wide", 1, 3, 45, { backdropPath: "/e2e-wide-slow.jpg" });
+  const bare = await seed("No wide", 2, 2, 45, { backdropPath: null });
+  const broken = await seed("Failing wide", 3, 3, 45, { backdropPath: "/e2e-wide-broken.jpg" });
+  const short = await seed("Short wide", 4, 3, 25, { backdropPath: "/e2e-wide-short.jpg" });
+  const nothing = await seed("Neither", 5, 3, 45, { backdropPath: null, posterPath: null });
+
+  const pictures = await standInPictures(page);
+  pictures.failing.add("/e2e-wide-broken.jpg");
+  const late = pictures.hold("/e2e-wide-slow.jpg");
+  await page.context().clearCookies();
+  await page.context().addCookies(toStorageState(session).cookies as never);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/up-next", { waitUntil: "domcontentloaded" });
+
+  const notTonight = card(page).getByRole("button", { name: "Not tonight" });
+  const shows = async (name: string, file: string) => {
+    await expect(card(page)).toContainText(name);
+    await expect(pickImage(page)).toHaveCount(1);
+    await expect(pickImage(page)).toHaveCSS("opacity", "1");
+    expect((await drawnPicture(page)).file).toBe(file);
+  };
+  /** The files of a title's poster asked for at a card's size: a row asks for a small one. */
+  const forCard = (posterPath: string) =>
+    pictures.asked.filter((path) => path.endsWith(posterPath) && !path.startsWith("/t/p/w92/"));
+
+  /* *Not tonight* while the first picture is still on its way. */
+  await expect(card(page)).toContainText(slow.titleName);
+  await expect.poll(() => heard(page)).toBe(true);
+  await expect.poll(() => pictures.asked).toContain("/t/p/w780/e2e-wide-slow.jpg");
+  await expect(pickImage(page)).toHaveCSS("opacity", "0");
+  await notTonight.click();
+  await shows(bare.titleName, bare.posterPath);
+  late();
+  await page.waitForLoadState("networkidle");
+  await shows(bare.titleName, bare.posterPath);
+  expect(forCard(slow.posterPath)).toEqual([]);
+
+  /* A mark that finishes this one. */
+  await card(page).getByRole("button", { name: /^Mark / }).click();
+  await shows(broken.titleName, broken.posterPath);
+
+  /* A new time choice, and back. */
+  const choice = (name: string) =>
+    page.getByRole("group", { name: "How long have you got?" }).getByRole("button", { name, exact: true });
+  await choice("Half an hour").click();
+  await shows(short.titleName, "/e2e-wide-short.jpg");
+  expect(forCard(short.posterPath)).toEqual([]);
+  await choice("Any length").click();
+  await shows(broken.titleName, broken.posterPath);
+
+  await notTonight.click();
+  await shows(short.titleName, "/e2e-wide-short.jpg");
+  await notTonight.click();
+  await expect(card(page)).toContainText(nothing.titleName);
+  await expect(pickImage(page)).toHaveCount(0);
+  expect(forCard(short.posterPath)).toEqual([]);
 });
 
 /* ── Nothing moves ───────────────────────────────────────────────────────────────────── */

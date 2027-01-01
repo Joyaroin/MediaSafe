@@ -201,11 +201,78 @@ describe("what the toast says — issue #357", () => {
 
   it("says Watched unless the write says something else", () => {
     actionToasts.begin().show({ title: "Severance", undo: () => {} });
-    expect(renderToStaticMarkup(createElement(ActionToasts))).toContain(">Watched.<");
+    expect(shown().line).toBe("Watched");
 
     actionToasts.begin().show({ title: "Severance", message: "Taken off Comfort shows.", undo: () => {} });
-    const markup = renderToStaticMarkup(createElement(ActionToasts));
-    expect(markup).toContain(">Taken off Comfort shows.<");
-    expect(markup).not.toContain("Watched.");
+    expect(shown().line).toBe("Taken off Comfort shows");
+  });
+});
+
+/** The message as drawn: its two lines, its picture, and the line that shows its time. */
+function shown() {
+  const markup = renderToStaticMarkup(createElement(ActionToasts));
+  const [title, line] = [...markup.matchAll(/<p class="truncate[^"]*">([^<]*)<\/p>/g)].map((one) => one[1]);
+  return {
+    markup,
+    title,
+    line,
+    picture: markup.match(/<img[^>]*src="([^"]*)"/)?.[1] ?? null,
+    time: markup.match(/<span[^>]*data-undo-time[^>]*>/)?.[0] ?? null,
+  };
+}
+
+describe("one row: the poster, the title and what happened — issue #857", () => {
+  it.each([
+    ["an episode", { code: "S2 E2", episode: "Season 2, Episode 2 — Pasta" }, "Watched · S2 E2"],
+    ["a special", { code: "Specials E3" }, "Watched · Specials E3"],
+    ["a film", {}, "Watched"],
+    ["Not tonight", { message: "Put away until tomorrow." }, "Put away until tomorrow"],
+    ["a title taken off a list", { message: "Taken off Halloween." }, "Taken off Halloween"],
+    ["a painted stroke", { message: "4 episodes marked" }, "4 episodes marked"],
+  ])("says of %s what happened, without a full stop", (_, offer, line) => {
+    actionToasts.begin().show({ title: "The Bear", ...offer, undo: () => {} });
+    expect(shown()).toMatchObject({ title: "The Bear", line });
+  });
+
+  it("keeps the episode in full for a screen reader, and hides the two lines from it", () => {
+    actionToasts.begin().show({
+      title: "The Bear",
+      episode: "Season 2, Episode 2 — Pasta",
+      code: "S2 E2",
+      undo: () => {},
+    });
+    const { markup } = shown();
+
+    expect(markup).toContain(
+      "<span>The Bear. Season 2, Episode 2 — Pasta. Watched. You can undo this.</span>",
+    );
+    expect(markup).toMatch(/<div aria-hidden="true"[^>]*><p class="truncate[^"]*">The Bear</);
+  });
+
+  it("draws the offer's poster, and no picture for a title with none", () => {
+    actionToasts.begin().show({ title: "The Bear", posterPath: "/bear.jpg", undo: () => {} });
+    expect(shown().picture).toBe("https://image.tmdb.org/t/p/w92/bear.jpg");
+
+    for (const posterPath of [null, undefined, ""]) {
+      actionToasts.begin().show({ title: "The Bear", posterPath, undo: () => {} });
+      expect(shown().picture).toBeNull();
+    }
+  });
+
+  it("runs its line out in the time the store counts, hidden from a screen reader", () => {
+    vi.useFakeTimers();
+    try {
+      actionToasts.begin().show({ title: "The Bear", undo: () => {} });
+      const { time } = shown();
+      expect(time).toContain('aria-hidden="true"');
+      const runs = Number(time!.match(/animation-duration:(\d+)ms/)![1]);
+
+      vi.advanceTimersByTime(runs - 1);
+      expect(actionToasts.get().offer?.title).toBe("The Bear");
+      vi.advanceTimersByTime(1);
+      expect(actionToasts.get().offer).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
