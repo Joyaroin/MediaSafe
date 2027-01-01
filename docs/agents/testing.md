@@ -29,6 +29,10 @@
   signed-in session with it. Skip the test, saying why, where `webkit.executablePath()` isn't
   there. The last test of `tests/e2e/dark-colours.spec.ts` is one to copy:
   `npx playwright test tests/e2e/dark-colours.spec.ts -g WebKit`.
+- **A page's errors in WebKit** (#855). What React hands to `reportError`, such as a hydration
+  mismatch (#418), reaches neither `page.on("pageerror")` nor `page.on("console")` there. Listen
+  for the window's `error` event from an `addInitScript`, as the WebKit test of
+  `tests/e2e/you-heatmap.spec.ts` does.
 - **The crash in WebKit** (#813). `tests/e2e/webkit-crash.spec.ts` opens a title, on a phone, in
   12 fresh WebKit browsers from each of three screens, and presses a tab or back once it is
   drawn: the first press of a browser often passes. Run it after a change to the flight or to
