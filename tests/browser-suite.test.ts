@@ -144,6 +144,16 @@ describe("the summary", () => {
     expect(part("Skipped")).toContain("a.spec.ts › on a phone › sleeps");
   });
 
+  test("a test that never got to run is not said to be skipped on purpose", () => {
+    const never = { title: "waits its turn", tests: [{ status: "skipped" as const, expectedStatus: "passed" }] };
+    const { markdown } = summary([report([one("sleeps", "skipped"), never])], []);
+
+    const part = (heading: string) => markdown.split(`### ${heading}`)[1]!.split("###")[0]!;
+    expect(part("Did not run")).toContain("waits its turn");
+    expect(part("Skipped")).not.toContain("waits its turn");
+    expect(part("Did not run")).not.toContain("sleeps");
+  });
+
   test("an unsteady test doesn't make the run red", () => {
     expect(summary([report([one("waits", "flaky")])], []).ok).toBe(true);
   });

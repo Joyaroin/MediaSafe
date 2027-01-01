@@ -21,7 +21,31 @@ export interface Left {
   readonly why: string;
 }
 
+const TMDB = "needs TMDB's real answers";
+/* Chrome's `Input.synthesizeScrollGesture` left all three at 0 on a runner, where the keys and
+   `Input.dispatchTouchEvent` move and press as on a Mac. */
+const SWIPE = "Chrome's made-up swipe moves nothing in headless Chromium on Linux";
+
 export const MAC: readonly Left[] = [
+  { spec: "search-idle.spec.ts", why: TMDB },
+  { spec: "search-names.spec.ts", why: TMDB },
+  ...[
+    "adding from search",
+    "Seen it, on a search row",
+    "taking Seen it back, on a search row",
+    "Add, on a title not owned",
+    "I've seen it, on a title not owned",
+  ].map((test) => ({ spec: "signed-out.spec.ts", test, why: TMDB })),
+  {
+    spec: "error-treatment.spec.ts",
+    test: "Import: a request that never arrives stops the run, in the first chunk, a later one and on Try again",
+    why: TMDB,
+  },
+  { spec: "coral-meaning.spec.ts", test: "Search's coral Add pill gets darker under a pointer on its target", why: TMDB },
+  { spec: "one-app.spec.ts", test: "one search finds films and shows together, in two groups", why: TMDB },
+  { spec: "title-credits.spec.ts", test: "the cast row scrolls by touch and by keyboard", why: SWIPE },
+  { spec: "title-credits.spec.ts", test: "a line that does not fit scrolls by touch and by keyboard", why: SWIPE },
+  { spec: "tonight-not-started.spec.ts", test: "a swipe moves the shelf, and it keeps its place after a title and back", why: SWIPE },
   {
     spec: "list-newest-change.spec.ts",
     test: "one list's message is untouched by another list's rename",
@@ -99,12 +123,16 @@ interface Suite {
 
 /** Each test's full name, with how it ended. */
 function tests(suites: readonly Suite[], above: readonly string[] = []) {
-  const found: { name: string; status: string }[] = [];
+  const found: { name: string; status: string; expected: string }[] = [];
   for (const suite of suites) {
     const titles = [...above, suite.title];
     for (const spec of suite.specs) {
       for (const test of spec.tests) {
-        found.push({ name: [...titles, spec.title].join(" › "), status: test.status });
+        found.push({
+          name: [...titles, spec.title].join(" › "),
+          status: test.status,
+          expected: test.expectedStatus,
+        });
       }
     }
     found.push(...tests(suite.suites ?? [], titles));
@@ -139,6 +167,7 @@ export function summary(
   const red: string[] = [];
   const unsteady: string[] = [];
   const skipped: string[] = [];
+  const unrun: string[] = [];
 
   reports.forEach((report, at) => {
     const group = at + 1;
@@ -156,7 +185,9 @@ export function summary(
     );
     red.push(...failed.map((test) => asCode(test.name)));
     unsteady.push(...of("flaky").map((test) => asCode(test.name)));
-    skipped.push(...of("skipped").map((test) => asCode(test.name)));
+    for (const test of of("skipped")) {
+      (test.expected === "skipped" ? skipped : unrun).push(asCode(test.name));
+    }
     for (const error of report.errors) {
       red.push(`Group ${group}: ${firstLine(error.message ?? "an error with no message")}`);
     }
@@ -186,6 +217,8 @@ export function summary(
       ),
     ),
     ...section("Skipped", skipped),
+    // After a failure in a spec whose tests run in order, or a run that was cut off.
+    ...section("Did not run", unrun),
     "",
   ].join("\n");
   return { markdown, ok: red.length === 0 };

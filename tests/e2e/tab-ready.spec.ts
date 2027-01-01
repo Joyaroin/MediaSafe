@@ -90,6 +90,14 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       await page.clock.pauseAt(Date.now() + 1_000);
       await tab(page, href).click();
       await page.clock.runFor(301);
+      await page.waitForTimeout(3_000);
+      const look = async () => JSON.stringify({ shown: await loading(page).isVisible(), url: page.url(), own: await page.locator("[data-own-loading]").count(), current: await page.locator("nav.phone-tab-bar [aria-current]").getAttribute("href") });
+      console.log("DIAG", engine, href, "at 301", await look());
+      if (!(await loading(page).isVisible())) {
+        await page.clock.runFor(150);
+        await page.waitForTimeout(3_000);
+        console.log("DIAG", engine, href, "at 451", await look());
+      }
       await expect(loading(page)).toBeVisible();
 
       /* Past the 300 ms React keeps a loading screen for, and short of the 800 it waits

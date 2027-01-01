@@ -225,6 +225,10 @@ async function focusDrawn(page: Page): Promise<string[]> {
     },
     { png: shot.toString("base64"), points: drawn.points, colour: text },
   );
+  if (missed.length > 0) {
+    await test.info().attach(`shot-${Math.round(drawn.points[3]!.y)}`, { body: shot, contentType: "image/png" });
+    return [...drawn.problems, ...missed.map((one) => `${one} ${JSON.stringify(drawn.points[3])}`)];
+  }
   return [...drawn.problems, ...missed];
 }
 

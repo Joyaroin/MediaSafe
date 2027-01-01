@@ -132,6 +132,29 @@ jobs:
       - name: Install Chromium and WebKit
         run: npx playwright install --with-deps chromium webkit
 
+      # The app's stand-in for its own font, and the font of the scripts that one hasn't got,
+      # is Arial (`app/(signed-in)/library/name-size.ts`). A runner has none, and a Mac, an
+      # iPhone and Windows do.
+      - name: Keep Arial
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/fonts/arial
+          key: mscorefonts-arial-${{ runner.os }}
+
+      - name: Install Arial
+        run: |
+          fonts="$HOME/.local/share/fonts/arial"
+          if [ ! -f "$fonts/Arial.ttf" ]; then
+            echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" |
+              sudo debconf-set-selections
+            sudo apt-get install -y ttf-mscorefonts-installer
+            mkdir -p "$fonts"
+            cp /usr/share/fonts/truetype/msttcorefonts/Arial*.ttf "$fonts/"
+          fi
+          fc-cache -f
+          # The package's download can fail and the package still install.
+          fc-list | grep -q '/Arial.ttf'
+
       - name: Start Postgres, wsproxy and Valkey, and migrate
         run: npm run db:up
 

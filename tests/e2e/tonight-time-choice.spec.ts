@@ -527,7 +527,7 @@ const around = (page: Page) =>
   ]);
 
 const lineAt = (page: Page) =>
-  page.locator("[data-time-choice]").evaluate((line) => ({
+  page.locator("[data-time-choice]").filter({ visible: true }).evaluate((line) => ({
     at: line.scrollLeft,
     most: line.scrollWidth - line.clientWidth,
   }));
@@ -608,7 +608,7 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       const end = await lineAt(page);
       expect(end.at > 0, `${where}: the line was scrolled`).toBe(overflows);
       /* Back from the line's far end, where a swipe leaves it: the first is then partly off. */
-      await page.locator("[data-time-choice]").evaluate((line) => (line.scrollLeft = line.scrollWidth));
+      await page.locator("[data-time-choice]").filter({ visible: true }).evaluate((line) => (line.scrollLeft = line.scrollWidth));
       expect((await lineAt(page)).at, where).toBe(end.most);
 
       for (const name of NAMES.slice(0, -1).reverse()) {
@@ -621,7 +621,7 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       await choice(page, "A film").focus();
       await page.keyboard.press(forward);
       await expect(choice(page, "A film")).not.toBeFocused();
-      await page.locator("[data-time-choice]").evaluate((line) => (line.scrollLeft = 0));
+      await page.locator("[data-time-choice]").filter({ visible: true }).evaluate((line) => (line.scrollLeft = 0));
       await page.evaluate(() => window.scrollTo({ top: 40, behavior: "instant" }));
       await page.keyboard.press(back);
       await shows("A film", "Shift+Tab back to A film");
@@ -636,7 +636,7 @@ for (const engine of ["Chromium", "WebKit"] as const) {
             const other = NAMES.find((one) => one !== name)!;
             await choice(page, other).evaluate((button: HTMLButtonElement) => button.click());
             await expect(choice(page, name)).toHaveAttribute("aria-pressed", "false");
-            await page.locator("[data-time-choice]").evaluate((line, side) => {
+            await page.locator("[data-time-choice]").filter({ visible: true }).evaluate((line, side) => {
               line.scrollLeft = side === "start" ? 0 : line.scrollWidth;
             }, side);
             const before = await lineAt(page);
