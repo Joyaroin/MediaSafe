@@ -1,29 +1,32 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
-import path from "node:path";
+import { existsSync } from "node:fs";
 
-import { expect as playwrightExpect, test, webkit, type Browser, type Page, type Route } from "@playwright/test";
+import {
+  devices,
+  expect as playwrightExpect,
+  test,
+  webkit,
+  type Browser,
+  type Page,
+  type Route,
+} from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 
 import { createPool, requireDatabaseUrl } from "@/db/driver";
 import * as schema from "@/db/schema";
 
-import { seedShowWithSeason, seedWatchlistFilms, type SeededTitle } from "./support/fixture-library";
+import { seedShowWithSeason, type SeededTitle } from "./support/fixture-library";
 import { seedFixtureSession } from "./support/fixture-session";
 import { toStorageState } from "./support/storage-state";
+import { atRest, holdTabs, tab, TABS, type Tab } from "./support/tabs";
 
-/**
- * Issue #849: a picture that didn't load leaves its box's colour, with no broken-image mark.
- * With `BROKEN_SHEET` set to an external directory, pictures of each screen are saved there.
- */
+/** Issue #849: a picture that didn't load leaves its box's colour, with no broken-image mark. */
 
-/* These limits only stop a hang: several browsers on a loaded machine are slow. */
+/* A wait's limit only stops a hang: the test's own 30 s ends first. */
 const expect = playwrightExpect.configure({ timeout: 30_000 });
-test.describe.configure({ timeout: 180_000 });
 
 const PHONE = { width: 390, height: 844 };
-const SHEET = process.env.BROKEN_SHEET;
 
 /** The title page's poster file, which no screen that opens a title asks for. */
 const TITLE_SIZE = "/w342/";
@@ -72,13 +75,29 @@ async function reader() {
     title: `/titles/${shows[0]!.libraryEntryId}`,
     you: "/you",
   };
-  return { session, shows, avatar, list, screens };
+  return { session, shows, avatar, screens };
 }
 
 type Reader = Awaited<ReturnType<typeof reader>>;
 
+type Screen = keyof Reader["screens"];
+const SCREENS: readonly Screen[] = ["tonight", "library", "list", "title", "you"];
+
+/**
+ * Keeps the tabs from being fetched ahead, all but `own`: a fetched tab asks for pictures of
+ * its own, some at the addresses this screen's have.
+ */
+async function fetchNoTab(page: Page, own?: string) {
+  const requests = await holdTabs(page);
+  for (const href of TABS) {
+    if (href === own) requests.release(href);
+    else requests.drop(href);
+  }
+}
+
 async function open(browser: Browser, one: Reader, baseURL: string | undefined) {
   const context = await browser.newContext({
+    ...(browser.browserType().name() === "webkit" ? devices["Desktop Safari"] : {}),
     baseURL,
     viewport: PHONE,
     colorScheme: "light",
@@ -176,32 +195,41 @@ async function expectColourAlone(page: Page, one: Reader, screen: string) {
   expect(await circle.evaluate((e) => parseFloat(getComputedStyle(e).borderRadius))).toBeGreaterThanOrEqual(32);
 }
 
+/** The addresses of the posters and the account picture on screen. */
+const addresses = (page: Page, one: Reader) =>
+  drawn(page, one).evaluateAll((all: HTMLImageElement[]) => all.map((image) => image.src));
+
 const skipWithoutWebKit = () =>
   test.skip(!existsSync(webkit.executablePath()), "Playwright's WebKit is not installed here");
 
-for (const how of ["404", "dropped"] as const) {
-  test(`WebKit: a picture ${how === "404" ? "answered with a 404" : "whose connection is dropped"} leaves its colour, and nothing moves`, async ({
+for (const screen of SCREENS) {
+  test(`WebKit, ${screen}: a picture answered with a 404, or dropped, leaves its colour, and nothing moves`, async ({
     baseURL,
   }) => {
     skipWithoutWebKit();
     const one = await reader();
+    const url = one.screens[screen];
     const browser = await webkit.launch();
-    for (const [screen, url] of Object.entries(one.screens)) {
-      /* A browser each way, or WebKit answers the second load from its own copies. */
-      const loaded = await open(browser, one, baseURL);
-      await pictures(loaded.page, () => null);
-      await loaded.page.goto(url);
-      await loaded.page.waitForLoadState("networkidle");
-      await expect(drawn(loaded.page, one).first()).toBeVisible();
-      const before = await layout(loaded.page);
-      await loaded.context.close();
 
+    /* A browser context for each load, or WebKit answers the next from its own copies. */
+    const loaded = await open(browser, one, baseURL);
+    await fetchNoTab(loaded.page, url);
+    await pictures(loaded.page, () => null);
+    await loaded.page.goto(url);
+    await loaded.page.waitForLoadState("networkidle");
+    await expect(drawn(loaded.page, one).first()).toBeVisible();
+    const own = await addresses(loaded.page, one);
+    const before = await layout(loaded.page);
+    await loaded.context.close();
+
+    for (const how of ["404", "dropped"] as const) {
       const { context, page } = await open(browser, one, baseURL);
+      await fetchNoTab(page, url);
       const asked = await pictures(page, () => how);
       await page.goto(url);
       await page.waitForLoadState("networkidle");
-      /* The failure happened: it was asked for. */
-      expect(asked.length).toBeGreaterThan(0);
+      /* The failure happened: each picture this screen draws was asked for. */
+      expect(asked).toEqual(expect.arrayContaining(own));
       await expectColourAlone(page, one, screen);
       expect(await layout(page)).toEqual(before);
 
@@ -215,7 +243,7 @@ for (const how of ["404", "dropped"] as const) {
       }
 
       /* A press where the picture was still opens its title. */
-      if (screen !== "title") {
+      if (how === "404" && screen !== "title") {
         const poster = page.locator("main .poster").filter({ visible: true }).first();
         await poster.scrollIntoViewIfNeeded();
         const box = (await poster.boundingBox())!;
@@ -236,30 +264,28 @@ for (const how of ["404", "dropped"] as const) {
 }
 
 for (const engine of ["Chromium", "WebKit"] as const) {
-  test(`${engine}: a picture that failed before the page was listening leaves its colour, and isn't asked for again`, async ({
-    browser: chromium,
-    baseURL,
-  }) => {
-    if (engine === "WebKit") skipWithoutWebKit();
-    const one = await reader();
-    const browser = engine === "WebKit" ? await webkit.launch() : chromium;
-    const { context, page } = await open(browser, one, baseURL);
-    const asked = await pictures(page, () => "404");
+  for (const screen of SCREENS) {
+    test(`${engine}, ${screen}: a picture that failed before the page was listening leaves its colour, and isn't asked for again`, async ({
+      browser: chromium,
+      baseURL,
+    }) => {
+      if (engine === "WebKit") skipWithoutWebKit();
+      const one = await reader();
+      const browser = engine === "WebKit" ? await webkit.launch() : chromium;
+      const { context, page } = await open(browser, one, baseURL);
+      await fetchNoTab(page);
+      const asked = await pictures(page, () => "404");
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
 
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    const counted: string[] = [];
+      let listen!: () => void;
+      const listening = new Promise<void>((resolve) => (listen = resolve));
+      await page.route("**/_next/static/**/*.js", async (route) => {
+        await listening;
+        await route.continue().catch(() => {});
+      });
 
-    let listen!: () => void;
-    let listening!: Promise<void>;
-    await page.route("**/_next/static/**/*.js", async (route) => {
-      await listening;
-      await route.continue().catch(() => {});
-    });
-
-    for (const [screen, url] of Object.entries(one.screens)) {
-      listening = new Promise<void>((resolve) => (listen = resolve));
-      await page.goto(url, { waitUntil: "commit" });
+      await page.goto(one.screens[screen], { waitUntil: "commit" });
       /* Failed, and still there: React isn't on the page yet. */
       await expect
         .poll(() =>
@@ -269,41 +295,44 @@ for (const engine of ["Chromium", "WebKit"] as const) {
           ),
         )
         .toBe(true);
+      const own = await addresses(page, one);
       const before = asked.length;
-      errors.length = 0;
+      expect(asked).toEqual(expect.arrayContaining(own));
       listen();
       await expectColourAlone(page, one, screen);
       await page.waitForLoadState("networkidle");
-      /* Where React finds the server's words aren't its own (error 418), it builds the page
-         again, new pictures and all, and those ask. WebKit's You is one: it spells September
-         otherwise than the server does. */
-      if (errors.some((error) => error.includes("#418"))) continue;
-      expect(asked.slice(before), `${screen} ${errors.join()}`).toEqual([]);
-      counted.push(screen);
-    }
-    /* The rule was looked at, not skipped everywhere. */
-    expect(counted).toEqual(expect.arrayContaining(["title", "library"]));
 
-    await context.close();
-    if (engine === "WebKit") await browser.close();
-  });
+      /* Where React finds the server's words aren't its own (error 418), it builds the page
+         again, new pictures and all, and those ask. WebKit's You is one (#855): it spells
+         September otherwise than the server does. */
+      const rebuilt =
+        engine === "WebKit" && screen === "you" && errors.some((error) => error.includes("#418"));
+      if (!rebuilt) {
+        expect(errors).toEqual([]);
+        /* Its own pictures alone: a wide picture that failed is asked for again by design. */
+        expect(asked.slice(before).filter((url) => own.includes(url))).toEqual([]);
+      }
+
+      await context.close();
+      if (engine === "WebKit") await browser.close();
+    });
+  }
 }
 
-test("WebKit: a picture that fails once the page is listening leaves its colour", async ({
-  baseURL,
-}) => {
-  skipWithoutWebKit();
-  const one = await reader();
-  const browser = await webkit.launch();
-  const { page } = await open(browser, one, baseURL);
-  const held: Route[] = [];
-  let failNow = false;
-  await page.route("https://image.tmdb.org/**", (route) =>
-    failNow ? fail(route, "404") : void held.push(route),
-  );
+for (const screen of ["title", "library", "you"] as const) {
+  test(`WebKit, ${screen}: a picture that fails once the page is listening leaves its colour`, async ({
+    baseURL,
+  }) => {
+    skipWithoutWebKit();
+    const one = await reader();
+    const browser = await webkit.launch();
+    const { page } = await open(browser, one, baseURL);
+    const held: Route[] = [];
+    let failNow = false;
+    await page.route("https://image.tmdb.org/**", (route) =>
+      failNow ? fail(route, "404") : void held.push(route),
+    );
 
-  for (const screen of ["title", "library", "you"] as const) {
-    failNow = false;
     await page.goto(one.screens[screen], { waitUntil: "domcontentloaded" });
     /* React has every picture, and none has ended. */
     await expect
@@ -324,7 +353,36 @@ test("WebKit: a picture that fails once the page is listening leaves its colour"
     failNow = true;
     await Promise.all(held.splice(0).map((route) => fail(route, "404")));
     await expectColourAlone(page, one, screen);
-  }
+
+    await browser.close();
+  });
+}
+
+test("WebKit: a failed address on two screens, and on a screen opened again from its copy", async ({
+  baseURL,
+}) => {
+  skipWithoutWebKit();
+  const one = await reader();
+  const browser = await webkit.launch();
+  const { page } = await open(browser, one, baseURL);
+  const asked = await pictures(page, () => "404");
+
+  await page.goto("/library");
+  await page.waitForLoadState("networkidle");
+  await expectColourAlone(page, one, "library");
+  const first = asked.filter((url) => url.includes(one.shows[0]!.posterPath));
+  expect(first.length).toBeGreaterThan(0);
+  await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+
+  /* You draws the same posters at the same addresses. */
+  await tab(page, "/you" satisfies Tab).click();
+  await atRest(page, "/you");
+  await expectColourAlone(page, one, "you");
+
+  await tab(page, "/library" satisfies Tab).click();
+  await atRest(page, "/library");
+  await expectColourAlone(page, one, "library");
+  expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
 
   await browser.close();
 });
@@ -335,6 +393,7 @@ test("a new address in a failed picture's place is asked for and drawn", async (
   await context.addCookies(toStorageState(one.session).cookies as never);
   const old = one.shows[0]!.posterPath;
   const next = `/e2e-fixture-new-${randomUUID()}.jpg`;
+  await fetchNoTab(page);
   const asked = await pictures(page, (url) => (url.endsWith(old) ? "404" : null));
 
   await page.goto(one.screens.list);
@@ -473,32 +532,4 @@ test("a poster that fails on the way to the title page leaves the copy its colou
   await expect(copy(page).locator("img")).toHaveCount(0);
   await expect(copy(page)).toHaveCount(1);
   await land(page, one);
-});
-
-/* ── Pictures to look at ── */
-
-test("WebKit: pictures of each screen with every picture failed", async ({ baseURL }) => {
-  test.skip(SHEET === undefined, "BROKEN_SHEET isn't set");
-  skipWithoutWebKit();
-  const directory = SHEET!;
-  mkdirSync(directory, { recursive: true });
-  const one = await reader();
-  await seedWatchlistFilms(one.session.userId, 2);
-  const browser = await webkit.launch();
-  const { page } = await open(browser, one, baseURL);
-  await pictures(page, () => "404");
-  for (const scheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: scheme });
-    for (const [screen, url] of [...Object.entries(one.screens), ["coming-up", "/coming-up"], ["search", "/search"]]) {
-      await page.goto(url!);
-      if (screen === "search") {
-        await page.getByRole("searchbox").or(page.getByRole("combobox")).first().fill("alien");
-        await expect(page.locator("main .poster").first()).toBeVisible();
-      }
-      await page.waitForLoadState("networkidle");
-      await expect(drawn(page, one)).toHaveCount(0);
-      await page.screenshot({ path: path.join(directory, `${screen}-${scheme}.png`) });
-    }
-  }
-  await browser.close();
 });

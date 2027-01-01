@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { HeroPoster } from "@/app/(signed-in)/library/hero-poster";
-import { EagerImage, FallibleImage } from "@/app/eager-image";
+import { EagerImage } from "@/app/eager-image";
 import { Poster } from "@/app/poster";
 
 /**
@@ -151,7 +151,7 @@ describe("the poster morph's transition-name family", () => {
  * out of the loading screen that wait draws (`tests/e2e/poster-morph.spec.ts`).
  */
 describe("whether a screen change waits for a poster", () => {
-  /** The element `Poster` draws its picture with: `FallibleImage`, or `EagerImage`. */
+  /** The element `Poster` draws its picture with: `EagerImage`, or one of its own kind. */
   const drawnWith = (props: Parameters<typeof Poster>[0]) =>
     Children.toArray((Poster(props) as ReactElement<{ children: React.ReactNode }>).props.children)
       .filter(isValidElement)
@@ -159,17 +159,34 @@ describe("whether a screen change waits for a poster", () => {
 
   const poster = { posterPath: "/x.jpg", width: 154, className: "", aboveFold: true };
 
+  /** The `<img>` that element ends at, with the props React is handed. */
+  function imageOf(props: Parameters<typeof Poster>[0]) {
+    let element = Children.toArray(
+      (Poster(props) as ReactElement<{ children: React.ReactNode }>).props.children,
+    ).filter(isValidElement)[0] as ReactElement<Record<string, unknown>>;
+    function Probe() {
+      /* Rendered here, so a component's hooks have somewhere to be. */
+      while (typeof element.type === "function") {
+        element = (element.type as (given: Record<string, unknown>) => typeof element)(element.props);
+      }
+      return null;
+    }
+    renderToStaticMarkup(createElement(Probe));
+    expect(element.type).toBe("img");
+    return element.props;
+  }
+
   it("doesn't for a tab's poster", () => {
     expect(drawnWith(poster)).toBe(EagerImage);
   });
 
   it("does where the caller says so", () => {
-    expect(drawnWith({ ...poster, holdsScreenChange: true })).toBe(FallibleImage);
+    expect(imageOf({ ...poster, holdsScreenChange: true }).onLoad).toBeUndefined();
   });
 
   it("does for the title page's poster", () => {
     const box = HeroPoster({ posterPath: "/x.jpg" }) as ReactElement<{ children: ReactElement }>;
     expect(box.props.children.type).toBe(Poster);
-    expect(drawnWith(box.props.children.props as Parameters<typeof Poster>[0])).toBe(FallibleImage);
+    expect(imageOf(box.props.children.props as Parameters<typeof Poster>[0]).onLoad).toBeUndefined();
   });
 });
