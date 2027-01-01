@@ -22,6 +22,8 @@ declare global {
   interface Window {
     __change?: Change;
     __popY?: number;
+    /** Where the page was scrolled to at the last press. */
+    __leftY?: number;
   }
 }
 
@@ -51,6 +53,7 @@ async function phone(baseURL: string): Promise<{ own: Browser; page: Page }> {
   });
   const page = await context.newPage();
   await page.addInitScript(() => {
+    document.addEventListener("click", () => (window.__leftY = window.scrollY), true);
     // On the prototype: a growing poster takes the document's own property away and deletes it.
     const start = Document.prototype.startViewTransition;
     Document.prototype.startViewTransition = function (this: Document, asked: never) {
@@ -58,7 +61,9 @@ async function phone(baseURL: string): Promise<{ own: Browser; page: Page }> {
       const given = asked as unknown as { update: () => unknown };
       const drawing = (draw: () => unknown) => async () => {
         await draw();
-        change.arriving = document.querySelector<HTMLElement>("main")!.style.viewTransitionName;
+        change.arriving = [...document.querySelectorAll<HTMLElement>("main")].find((main) =>
+          main.checkVisibility(),
+        )!.style.viewTransitionName;
       };
       const transition = start.call(
         document,
@@ -88,7 +93,9 @@ async function stripe(page: Page, at: number): Promise<void> {
   await page.evaluate((left) => {
     document.querySelector("style[data-stripe]")?.remove();
     for (const old of document.querySelectorAll("main[data-old]")) old.removeAttribute("data-old");
-    document.querySelector("main")!.setAttribute("data-old", "");
+    [...document.querySelectorAll("main")]
+      .find((main) => main.checkVisibility())!
+      .setAttribute("data-old", "");
     const style = document.createElement("style");
     style.dataset.stripe = "";
     style.textContent = `main[data-old] { position: relative }
@@ -177,10 +184,11 @@ test("in WebKit, back from a title draws a scrolled Tonight at its place from th
     const toTitle = async () => {
       await page.evaluate(() => window.scrollTo(0, 500));
       await row.scrollIntoViewIfNeeded();
-      const left = await page.evaluate(() => window.scrollY);
-      expect(left, "Tonight is scrolled").toBeGreaterThan(200);
       await row.tap();
       await expect(back).toBeVisible();
+      // Read at the press: the tap itself may scroll, to get the row clear of the bar.
+      const left = await page.evaluate(() => window.__leftY!);
+      expect(left, "Tonight was left scrolled").toBeGreaterThan(200);
       await page.waitForLoadState("networkidle");
       expect(await page.evaluate(() => window.scrollY), "the title's page starts at its top").toBe(0);
       return left;

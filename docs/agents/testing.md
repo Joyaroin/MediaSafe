@@ -43,7 +43,9 @@
   something is scrolled, presses through `page.mouse` once the target can be hit. A page just loaded
   fades in from its loading screen, so a press made through `page.mouse` after `goto` waits the
   same way. Below `lg:` a press that grows a poster into its title page runs no view
-  transition, so a test of the poster morph sets a window from `lg:`.
+  transition, so a test of the poster morph sets a window from `lg:`. In WebKit, stop a change
+  with a style (`animation-delay` and `animation-play-state`) instead, as
+  `tests/e2e/slide-webkit.spec.ts` does.
 - **The title page holds still.** `tests/e2e/title-still.spec.ts` holds, answers and fails each
   of a title page's three reads and reads places: nothing above the synopsis may move. Run it
   after a change to what stands there. Where it holds a save, it picks it by what the save sends
