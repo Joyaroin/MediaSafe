@@ -16,6 +16,10 @@
     its reason: a whole spec, or one test of it by its title. It is for what needs TMDB's real
     answers, what measures real time and isn't steady on a runner, and a known fault with its own
     ticket. Run those here before a merge that touches them.
+  - **A runner draws text a little differently.** It is given Arial, which it hasn't got, and its
+    headless Chromium is told not to round each letter to whole pixels. A spec can still fail
+    there alone by measuring while something moves, such as the page's rise (`rise-in`): wait
+    for what the test claims, or ask for reduced motion.
   - **A new spec file is run on GitHub** with nothing to add. `SECONDS` there says how long each
     spec took on a runner, which the groups are balanced by; one that isn't in it counts as a
     minute. `tests/browser-suite.test.ts` fails when a spec is in neither a group nor the list, or
