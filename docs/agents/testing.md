@@ -13,7 +13,8 @@
   has each group's counts and names each red, unsteady and skipped test. A red group keeps its
   traces and report for 7 days: `gh run download <run> -n traces-group-<n>`.
   - **What stays on the Mac** is one list, `MAC` in `tests/e2e/github-suite.ts`, each entry with
-    its reason: a whole spec, or one test of it by its title. It is for what needs TMDB's real
+    its reason: a whole spec, or one test of it by its title, with the names above it where two share
+    one. It is for what needs TMDB's real
     answers, what measures real time and isn't steady on a runner, and a known fault with its own
     ticket. Run those here before a merge that touches them.
   - **A runner draws text a little differently.** It is given Arial, which it hasn't got, and its

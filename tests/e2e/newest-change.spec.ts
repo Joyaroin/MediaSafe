@@ -246,7 +246,7 @@ test("Display name: the older save answered late leaves the field and the shell 
   await land(await saves.next());
   await NAME.shows(page, "Newer");
 
-  const heard = page.waitForEvent("requestfinished", (request) => request === first.request());
+  const heard = page.waitForResponse((response) => response.request() === first.request());
   await first.fulfill({ response: answer });
   await heard;
   // A trip through the app after the answer: what it had published would still show.
@@ -552,7 +552,7 @@ for (const link of LINKS) {
     await expect.poll(() => linkMark(link.shown(page))).not.toBe(older);
     const newer = await linkMark(link.shown(page));
 
-    const heard = page.waitForEvent("requestfinished", (request) => request === first.request());
+    const heard = page.waitForResponse((response) => response.request() === first.request());
     await first.fulfill({ response: firstAnswer });
     await heard;
     // A whole save after the late answer, so that answer has been dealt with by the time

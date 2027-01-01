@@ -86,11 +86,10 @@ describe("the groups", () => {
 
     const leftBehind = all.filter((line) => !given.includes(line));
     const expected = all.filter((line) => {
-      const [, at, ...titles] = line.split(" › ");
-      const file = (at ?? "").split(":")[0]!;
+      const file = (line.split(" › ")[1] ?? "").split(":")[0]!;
       return (
         whole.some((entry) => entry.spec === file) ||
-        single.some((entry) => entry.spec === file && entry.test === titles.at(-1))
+        single.some((entry) => entry.spec === file && line.endsWith(` › ${entry.test}`))
       );
     });
     expect(leftBehind).toEqual(expected);
