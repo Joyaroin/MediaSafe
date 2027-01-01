@@ -2,9 +2,9 @@
 
 /**
  * A page belongs to the account it was opened for — issue #863. Its failure messages, *Undo*
- * and tabs' kept copies are that account's, and last as long as the document does. So once
- * another account is signed in, the page loads itself afresh the next time it is looked at or
- * pressed.
+ * and tabs' kept copies are that account's, and last as long as the document does. So once a
+ * page of another account has opened, this one loads itself afresh the next time it is looked at
+ * or pressed.
  *
  * Each signed-in page says in `localStorage`, as it opens, which account it is for. The other
  * pages hear that, and look again when they come back into view and at each press.

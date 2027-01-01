@@ -1,6 +1,6 @@
 /**
- * Issue #863: a page belongs to the account it was opened for. Once another account is signed
- * in, a page left open loads itself afresh the next time it is looked at or pressed.
+ * Issue #863: a page belongs to the account it was opened for. Once a page of another account has
+ * opened, a page left open loads itself afresh the next time it is looked at or pressed.
  *
  * Every test has its own two accounts, in two pages of one context. A test of a press the page
  * has not noticed yet keeps the page from hearing the other one (`swallowStorage`).
@@ -300,7 +300,7 @@ for (const engine of ["Chromium", "WebKit"] as const) {
 
     /* Signed in, and no page of the app's has said so: the page cannot know, and the server
        decides who is asking. */
-    test("a save from before any page said so is not made for either account", async () => {
+    test("a mark from before any page said so is saved for neither account", async () => {
       const { first, a, loads } = await firstPage();
       const second = await newPage(context);
       const b = await signInReader(second, "Ben Brook");

@@ -87,7 +87,7 @@ export async function swallowStorage(page: Page) {
   };
 }
 
-/** The signed-in screen is up, and has said whose it is. */
+/** A signed-in screen's heading is up, and an account has been said. */
 export async function opened(page: Page) {
   await expect.poll(() => said(page)).not.toBeNull();
   await expect(page.getByRole("heading", { level: 1 }).filter({ visible: true })).toBeVisible();
