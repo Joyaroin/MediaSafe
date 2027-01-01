@@ -51,3 +51,8 @@ for (const [name, viewport] of [
     await expect(page.getByText("The five states are derived")).toHaveCount(0);
   });
 }
+
+test("made to fail on purpose, to see a red group", async ({ page }) => {
+  await page.goto("/lists");
+  await expect(page.getByRole("heading", { name: "no such heading" })).toBeVisible();
+});

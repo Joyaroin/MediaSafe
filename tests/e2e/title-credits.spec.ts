@@ -200,12 +200,24 @@ test("a picture that fails after the page is running ends as initials, or as a p
       li.offsetHeight,
     ]);
   const before = await place();
+  const where = () =>
+    member(page, "Zach Grenier").evaluate((li: HTMLElement) => {
+      const row = li.parentElement!;
+      return JSON.stringify({
+        fonts: document.fonts.status,
+        parent: (li.offsetParent as HTMLElement)?.tagName,
+        row: [row.getBoundingClientRect().x, row.scrollLeft, row.offsetLeft],
+        tiles: [...row.children].map((one) => [(one as HTMLElement).offsetLeft, (one as HTMLElement).offsetWidth]),
+      });
+    });
+  console.log("DIAG before", await where());
 
   pictures.open();
   await endsAsInitialsAndPlainName(page);
   await expect
     .poll(() => member(page, "Zach Grenier").locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0);
+  console.log("DIAG after", await where());
   expect(await place()).toEqual(before);
   expect(await size(logo)).toEqual([40, 40]);
 
