@@ -15,7 +15,8 @@ import { createAuthClient } from "better-auth/react";
  *
  * A call answers with an `error` when the server refused it, and throws when no answer
  * came: offline, a dropped connection, an answer cut short. A control has one thing to do
- * for both, so both are `error: true` here, with nothing of either passed on. The client
+ * for both, so both are `error: true` here, with nothing of either passed on. So is an
+ * answer with neither that does not say it was done (issue #851, `saysDone`). The client
  * itself is not exported.
  *
  * ── Why the sign-in control does not talk to `lib/auth.ts` ───────────────────────────
@@ -51,12 +52,27 @@ const authClient = createAuthClient({
 });
 
 export async function askAuth(
-  call: (client: typeof authClient) => Promise<{ error: unknown }>,
+  call: (client: typeof authClient) => Promise<{ data: unknown; error: unknown }>,
 ): Promise<{ error: boolean }> {
   try {
-    const { error } = await call(authClient);
-    return { error: Boolean(error) };
+    const { data, error } = await call(authClient);
+    return { error: Boolean(error) || !saysDone(data) };
   } catch {
     return { error: true };
   }
+}
+
+/**
+ * Whether `data` is one of the answers the app's calls get when done: a sign-out's
+ * `success`, the `status` of a save or of *Sign out other devices*, and a sign-in's address
+ * at Google.
+ */
+function saysDone(data: unknown): boolean {
+  if (typeof data !== "object" || data === null) return false;
+  const { success, status, url } = data as Record<string, unknown>;
+  return (
+    success === true ||
+    status === true ||
+    (typeof url === "string" && url.startsWith("https://accounts.google.com/"))
+  );
 }

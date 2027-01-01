@@ -1,5 +1,6 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware, getAuthoritativeSessionFromCtx } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 
 import * as authSchema from "@/auth-schema";
@@ -308,6 +309,48 @@ export const authOptions = {
    * says it failed. Root-relative, so it is on whichever address the callback was.
    */
   onAPIError: { errorURL: "/sign-in" },
+
+  /**
+   * ── The two sign-outs end their sessions here, in one query — issue #851 ─────────────
+   *
+   * Each runs before Better Auth's own endpoint and throws when its delete does, so a
+   * failed one is answered as an error. `adapter.deleteMany` and not `internalAdapter`,
+   * whose delete is skipped when the read before it fails. This app has no
+   * `databaseHooks.session` and no `secondaryStorage` for it to go round.
+   */
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      // Better Auth's endpoint runs after this: it clears the cookie.
+      if (ctx.path === "/sign-out") {
+        const token = await ctx.getSignedCookie(
+          ctx.context.authCookies.sessionToken.name,
+          ctx.context.secret,
+        );
+        if (token) {
+          await ctx.context.adapter.deleteMany({
+            model: "session",
+            where: [{ field: "token", value: token }],
+          });
+        }
+      }
+
+      // Answered here: Better Auth's endpoint does not run.
+      if (ctx.path === "/revoke-other-sessions") {
+        const current = await getAuthoritativeSessionFromCtx(ctx);
+        if (!current) {
+          throw APIError.from("UNAUTHORIZED", { message: "Unauthorized", code: "UNAUTHORIZED" });
+        }
+        await ctx.context.adapter.deleteMany({
+          model: "session",
+          where: [
+            { field: "userId", value: current.user.id },
+            { field: "token", operator: "ne", value: current.session.token },
+          ],
+        });
+        return ctx.json({ status: true });
+      }
+    }),
+  },
 
   databaseHooks: {
     user: {

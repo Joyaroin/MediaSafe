@@ -35,10 +35,33 @@ describe("askAuth", () => {
     ).resolves.toStrictEqual({ error: true });
   });
 
-  it("says it did not fail when the answer is a success", async () => {
-    await expect(
-      askAuth(async () => ({ data: { status: true }, error: null })),
-    ).resolves.toStrictEqual({ error: false });
+  it.each([
+    ["a sign-out's", { success: true }],
+    ["a save's, and Sign out other devices'", { status: true }],
+    ["a sign-in's", { url: "https://accounts.google.com/o/oauth2/auth?state=a", redirect: true }],
+  ])("says it did not fail when the answer is %s", async (_, data) => {
+    await expect(askAuth(async () => ({ data, error: null }))).resolves.toStrictEqual({
+      error: false,
+    });
+  });
+
+  // Issue #851: any other answer with a good status is a failure too.
+  it.each([
+    ["nothing", null],
+    ["no body", ""],
+    ["a page", "<!doctype html><title>Sign in</title>"],
+    ["an answer cut short", '{"success":tr'],
+    ["an empty object", {}],
+    ["a list", []],
+    ["a no", { success: false }],
+    ["a no to a save", { status: false }],
+    ["a yes in words", { status: "true" }],
+    ["an empty address", { url: "" }],
+    ["another address", { url: "https://accounts.google.com.example.test/", redirect: true }],
+  ])("says it failed when the answer is %s", async (_, data) => {
+    await expect(askAuth(async () => ({ data, error: null }))).resolves.toStrictEqual({
+      error: true,
+    });
   });
 });
 
