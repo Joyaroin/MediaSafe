@@ -2634,6 +2634,36 @@ html[data-poster-growing] [data-title-poster] .poster {
   }
 }
 
+/* WebKit takes a leaving animation with the same name as the last change's for that one,
+   already over, and the screen left doesn't slide. So every other change of screen
+   names it again (`takeTurn` in `app/screen-change.ts`; issue #871). */
+:root:active-view-transition-type(turn-b)::view-transition-old(.slide-forward),
+:root:active-view-transition-type(turn-b)::view-transition-old(.slide-back),
+:root[data-app-turn="b"][data-app-back="slide-back"]::view-transition-old(app-leaving) {
+  animation-name: slide-out-again;
+}
+:root:active-view-transition-type(turn-b)::view-transition-old(.screen-fade),
+:root:active-view-transition-type(turn-b)::view-transition-old(.slide-forward.slide-back),
+:root[data-app-turn="b"][data-app-back="screen-fade"]::view-transition-old(app-leaving) {
+  animation-name: nav-fade-again;
+}
+@keyframes slide-out-again {
+  from {
+    translate: 0;
+  }
+  to {
+    translate: var(--slide-to);
+  }
+}
+@keyframes nav-fade-again {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* What slides in is whatever is ready, so a loading screen is drawn from the slide's first
    frame rather than after `--dur-pending-hold`. The app's back button's transition has no
    type, so its slide is matched by its mark. A change with no slide keeps the hold, and so

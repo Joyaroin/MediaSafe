@@ -26,7 +26,8 @@ vi.mock("react", async () => ({
   addTransitionType,
 }));
 
-const types = () => addTransitionType.mock.calls.map(([type]) => type);
+const given = () => addTransitionType.mock.calls.map(([type]) => type as string);
+const types = () => given().filter((type) => !type.startsWith("turn-"));
 
 /** A window `width` wide that answers the app's one question about it. `lg:` is 1024. */
 function at(pathname: string, width = 390): void {
@@ -107,6 +108,8 @@ describe("a slide kept for a move that waits", () => {
     drawn();
     again();
     expect(types()).toEqual(["slide-forward", "slide-forward"]);
+    // One move, so one turn however often its type is given.
+    expect(new Set(given()).size).toBe(2);
 
     // Library is drawn, and more of it after that: that doesn't slide.
     at("/library");
