@@ -139,7 +139,9 @@ export function walkBack(change: ScreenChange): void {
           observer.disconnect();
           clearTimeout(limit);
           root.dataset.appDrawn = "";
-          drawn();
+          /* A task later: WebKit gives the scroll place back in a task after `popstate`, and
+             the picture of the new screen has to be taken after it (issue #871). */
+          setTimeout(drawn);
         };
         const limit = setTimeout(() => {
           ownPopstate = false;
