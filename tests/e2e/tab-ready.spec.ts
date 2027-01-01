@@ -89,7 +89,9 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       await read.reached();
       await page.clock.pauseAt(Date.now() + 1_000);
       await tab(page, href).click();
-      await page.clock.runFor(301);
+      // Past the 400 ms after which the app draws a loading screen of its own, where the
+      // router's isn't there at the press: on a runner, WebKit's sometimes isn't.
+      await page.clock.runFor(401);
       await expect(loading(page)).toBeVisible();
 
       /* Past the 300 ms React keeps a loading screen for, and short of the 800 it waits

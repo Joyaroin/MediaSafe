@@ -117,7 +117,9 @@ flowchart LR
 1. CI runs on every pull request: typecheck, ESLint (including this repo's own rules), a
    production build, squawk over the migration SQL, and eight named test suites: routes, fixtures,
    conversion, corners, colours, timing, the sign-in gate and cache (the last against a Valkey
-   service container). It does not run the full test suite.
+   service container). It does not run the full test suite. The browser suite
+   ([`browser.yml`](.github/workflows/browser.yml)) runs on GitHub when a pull request asks for
+   it, and blocks nothing by itself.
 2. A merge to `main` builds a container image tagged with the commit SHA, pushes it to GHCR,
    and commits that tag to the gitops repo's staging values.
 3. Argo CD notices the commit, runs pending database migrations as a Job **before** any new pod
@@ -174,7 +176,7 @@ overrides the one in `.env`; only a variable already set in the shell beats it.
 ```bash
 npm run typecheck && npm run lint
 npx vitest run           # full suite; reads .env (written by provision.sh), needs the local Docker Postgres
-npm run test:e2e         # Playwright, local only
+npm run test:e2e         # Playwright; GitHub runs most of it too, see docs/agents/testing.md
 ```
 
 ## Repository layout

@@ -102,6 +102,8 @@ async function open(browser: Browser, one: Reader, baseURL: string | undefined) 
     baseURL,
     viewport: PHONE,
     colorScheme: "light",
+    // The page's rise of 8px would otherwise be measured half way on a slower machine.
+    reducedMotion: "reduce",
     storageState: toStorageState(one.session) as never,
   });
   const page = await context.newPage();

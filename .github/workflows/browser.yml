@@ -1,0 +1,233 @@
+# The browser suite (Playwright, `tests/e2e/`) on GitHub's runners, side by side. #877.
+#
+# It tells; it blocks nothing by itself. It runs on a pull request whose branch is `batch-*`,
+# or that carries the label `browser-tests`, again at each push to it.
+#
+# **No secret of any kind.** The repository is public. What the app needs to start gets a value
+# made up in the run, there is no `.env`, and TMDB is given a token that isn't one. What needs
+# TMDB's real answers stays on the Mac: `tests/e2e/github-suite.ts` has that list, with a reason
+# for each, the split into groups, and the summary.
+#
+# One build, shared by every group; each group then has its own Postgres, wsproxy and Valkey,
+# from `docker-compose.yml`, and one Playwright worker (`playwright.config.ts`).
+
+name: Browser suite
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+
+# A newer push cancels the older run. Another label added to the pull request starts a run
+# that does nothing, in a group of its own, so that it cancels none.
+concurrency:
+  group: >-
+    browser-${{ github.ref }}-${{
+    (github.event.action == 'labeled' && github.event.label.name != 'browser-tests')
+    && github.run_id || 'suite' }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build
+    if: >-
+      (startsWith(github.head_ref, 'batch-')
+      || contains(github.event.pull_request.labels.*.name, 'browser-tests'))
+      && (github.event.action != 'labeled' || github.event.label.name == 'browser-tests')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      groups: ${{ steps.groups.outputs.groups }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      # See `ci.yml`'s own step for why.
+      - name: Use the npm that writes this lock file
+        run: npm install --global npm@11
+
+      - name: Install
+        run: npm ci
+
+      - name: Groups
+        id: groups
+        run: echo "groups=$(node tests/e2e/github-suite.ts matrix)" >> "$GITHUB_OUTPUT"
+
+      # Every spec is in one group or on the Mac's list. Needs no database.
+      - name: Check the groups
+        run: npx vitest run tests/browser-suite.test.ts
+
+      - name: Build
+        run: npm run build
+
+      # In a tar, which keeps the links Next makes inside `.next`. `next start` reads
+      # neither the build cache nor the standalone server.
+      - name: Pack the build
+        run: tar -czf next-build.tar.gz --exclude=.next/cache --exclude=.next/standalone .next
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: next-build
+          path: next-build.tar.gz
+          compression-level: 0
+          retention-days: 1
+
+  group:
+    name: group ${{ matrix.group }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.build.outputs.groups) }}
+    env:
+      DATABASE_URL: postgres://mediasafe:mediasafe@localhost:5432/mediasafe
+      DATABASE_WS_PROXY: localhost:5433
+      VALKEY_URL: redis://localhost:6379
+      # The build above, rather than one of the group's own (`playwright.config.ts`).
+      E2E_SKIP_BUILD: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Use the npm that writes this lock file
+        run: npm install --global npm@11
+
+      - name: Install
+        run: npm ci
+
+      # Made up in each group, and gone with its runner.
+      - name: Made-up values
+        run: |
+          {
+            echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
+            echo "CRON_SECRET=$(openssl rand -hex 32)"
+            echo "GOOGLE_CLIENT_ID=made-up-$(openssl rand -hex 8)"
+            echo "GOOGLE_CLIENT_SECRET=made-up-$(openssl rand -hex 16)"
+            echo "TMDB_READ_ACCESS_TOKEN=test-$(openssl rand -hex 16)"
+          } >> "$GITHUB_ENV"
+
+      - name: Playwright's version
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-webkit
+
+      # Downloads only what the cache didn't give; the system's libraries are needed each time.
+      - name: Install Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit
+
+      # Headless Chromium on Linux rounds each letter's width to whole pixels, and a Mac
+      # doesn't: text came out wider, over a focus ring and out of lines it fits. The flag
+      # that stops it is put on the program itself, since launch options in
+      # `playwright.config.ts` reach the WebKit a spec launches too, which refuses it.
+      - name: Draw text in Chromium as a Mac does
+        run: |
+          shell="$(find "$HOME/.cache/ms-playwright" -type f -name chrome-headless-shell)"
+          test -x "$shell"
+          # A cache that was kept has this done already.
+          [ -f "$shell.real" ] || mv "$shell" "$shell.real"
+          printf '#!/bin/sh\nexec "$0.real" --font-render-hinting=none "$@"\n' > "$shell"
+          chmod +x "$shell"
+
+      # The app's stand-in for its own font, and the font of the scripts that one hasn't got,
+      # is Arial (`app/(signed-in)/library/name-size.ts`). A runner has none, and a Mac, an
+      # iPhone and Windows do.
+      - name: Keep Arial
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/fonts/arial
+          key: mscorefonts-arial-${{ runner.os }}
+
+      - name: Install Arial
+        run: |
+          fonts="$HOME/.local/share/fonts/arial"
+          if [ ! -f "$fonts/Arial.ttf" ]; then
+            echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" |
+              sudo debconf-set-selections
+            sudo apt-get install -y ttf-mscorefonts-installer
+            mkdir -p "$fonts"
+            cp /usr/share/fonts/truetype/msttcorefonts/Arial*.ttf "$fonts/"
+          fi
+          fc-cache -f
+          # The package's download can fail and the package still install.
+          fc-list | grep -q '/Arial.ttf'
+
+      - name: Start Postgres, wsproxy and Valkey, and migrate
+        run: npm run db:up
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: next-build
+
+      - name: Unpack the build
+        run: tar -xzf next-build.tar.gz
+
+      - name: Browser tests
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: browser-report/group-${{ matrix.group }}.json
+          PLAYWRIGHT_HTML_OPEN: never
+        run: npx tsx tests/e2e/github-suite.ts run ${{ matrix.group }}
+
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: result-${{ matrix.group }}
+          path: browser-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Keep the traces and report of a red group
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: traces-group-${{ matrix.group }}
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  summary:
+    name: summary
+    needs: [build, group]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+          path: browser-report
+          merge-multiple: true
+
+      # The script imports nothing but Node, which reads TypeScript itself: no install.
+      - name: Summary
+        run: |
+          status=0
+          node tests/e2e/github-suite.ts summary browser-report > summary.md || status=$?
+          cat summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

@@ -565,9 +565,9 @@ for (const bar of [
     expect(await pressable(bar.link(page, "/coming-up"))).toBe(!bar.named);
 
     // A modified press asks for a new tab, so this screen stays.
-    await page.keyboard.down("Meta");
+    await page.keyboard.down("ControlOrMeta");
     await pressAt(page, bar.link(page, "/you"));
-    await page.keyboard.up("Meta");
+    await page.keyboard.up("ControlOrMeta");
     await expect(page).toHaveURL(/\/library$/);
 
     // The stopped transition holds back every later screen, so arriving at all is proof that
