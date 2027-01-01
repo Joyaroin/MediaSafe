@@ -2635,7 +2635,7 @@ html[data-poster-growing] [data-title-poster] .poster {
 }
 
 /* WebKit takes a leaving animation with the same name as the last change's for that one,
-   already over, and the screen left stays where it is. So every other change of screen
+   already over, and the screen left doesn't slide. So every other change of screen
    names it again (`takeTurn` in `app/screen-change.ts`; issue #871). */
 :root:active-view-transition-type(turn-b)::view-transition-old(.slide-forward),
 :root:active-view-transition-type(turn-b)::view-transition-old(.slide-back),
