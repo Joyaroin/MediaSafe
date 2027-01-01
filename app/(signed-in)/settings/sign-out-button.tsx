@@ -21,8 +21,8 @@ import { askAuth } from "@/lib/auth-client";
  *
  * ── Revocation is server-side, and this is what makes that true ──────────────────────
  *
- * `authClient.signOut()` posts to `/api/auth/sign-out`, and Better Auth **deletes the
- * session row** before clearing the cookie. That is real revocation rather than a cookie
+ * `authClient.signOut()` posts to `/api/auth/sign-out`, and **the session row is
+ * deleted** before the cookie is cleared. That is real revocation rather than a cookie
  * being forgotten: `lib/auth.ts` turns off Better Auth's cookie cache precisely so that
  * there is no signed copy of the session left to keep answering yes for five minutes
  * after the row is gone.

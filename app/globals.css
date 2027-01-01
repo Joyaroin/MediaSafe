@@ -1343,6 +1343,12 @@
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-text) 9%, transparent);
 }
 
+/* With no `<img>`, what is drawn over the box is on its pale colour, not on artwork: a
+   picture that didn't load is taken away (`app/eager-image.tsx`). */
+.poster:not(:has(> img)) {
+  --poster-ink: var(--color-text);
+}
+
 /* ── The dark poster ring — issue #330 ───────────────────────────────────────────────
    In dark, 9% text mixed against near-black is invisible — `--text` is `--dark-text` there,
    the brightest neutral on the sheet, so the plate line above would need to seat a poster
@@ -2631,6 +2637,36 @@ html[data-poster-growing] [data-title-poster] .poster {
   }
   to {
     translate: 0;
+  }
+}
+
+/* WebKit takes a leaving animation with the same name as the last change's for that one,
+   already over, and the screen left doesn't slide. So every other change of screen
+   names it again (`takeTurn` in `app/screen-change.ts`; issue #871). */
+:root:active-view-transition-type(turn-b)::view-transition-old(.slide-forward),
+:root:active-view-transition-type(turn-b)::view-transition-old(.slide-back),
+:root[data-app-turn="b"][data-app-back="slide-back"]::view-transition-old(app-leaving) {
+  animation-name: slide-out-again;
+}
+:root:active-view-transition-type(turn-b)::view-transition-old(.screen-fade),
+:root:active-view-transition-type(turn-b)::view-transition-old(.slide-forward.slide-back),
+:root[data-app-turn="b"][data-app-back="screen-fade"]::view-transition-old(app-leaving) {
+  animation-name: nav-fade-again;
+}
+@keyframes slide-out-again {
+  from {
+    translate: 0;
+  }
+  to {
+    translate: var(--slide-to);
+  }
+}
+@keyframes nav-fade-again {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 

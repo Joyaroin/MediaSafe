@@ -16,8 +16,8 @@ import { askAuth } from "@/lib/auth-client";
  *
  * ── Revocation is real, and for the same reason `SignOutButton` already establishes ────
  *
- * `authClient.revokeOtherSessions()` posts to Better Auth's own `/revoke-other-sessions`,
- * which deletes every session row for this account except the one the request itself
+ * `authClient.revokeOtherSessions()` posts to `/revoke-other-sessions`, where `lib/auth.ts`
+ * deletes every session row for this account except the one the request itself
  * carries. `lib/auth.ts` turns off the session cookie cache precisely so there is no
  * signed copy of a revoked session left to keep answering yes — the same fact
  * `SignOutButton`'s docblock gives, and it holds here without repeating the mechanism.
@@ -28,8 +28,7 @@ import { askAuth } from "@/lib/auth-client";
  * Both are forbidden outright: *no session list — that is admin chrome.* This
  * control has one thing to say either way — it worked, or it did not — and the response
  * body is not even read for a count. Pressing it with nothing else signed in is not
- * checked for separately: Better Auth's endpoint deletes zero rows exactly as happily as
- * it deletes several, so "no other sessions" and "several, now gone" are the same success
+ * checked for separately: "no other sessions" and "several, now gone" are the same success
  * with nothing to tell apart.
  *
  * ── Why a failure raises the toast rather than the inline region `SignOutButton` uses ──

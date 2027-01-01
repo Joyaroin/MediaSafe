@@ -27,7 +27,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { preload } from "react-dom";
 
-import { EagerImage } from "./eager-image";
+import { EagerImage, FallibleImage } from "./eager-image";
 
 const POSTER_BUCKETS = [92, 154, 185, 342, 500, 780] as const;
 
@@ -133,7 +133,7 @@ export function Poster({
   if (src !== null && aboveFold && !holdsScreenChange) {
     preload(src, { as: "image", fetchPriority: "high" });
   }
-  const Image = holdsScreenChange ? "img" : EagerImage;
+  const Image = holdsScreenChange ? FallibleImage : EagerImage;
 
   return (
     <div
@@ -151,6 +151,8 @@ export function Poster({
     >
       {src === null ? null : (
         /**
+         * One that doesn't load is taken away (`eager-image.tsx`), leaving the box's colour.
+         *
          * `alt=""` and `aria-hidden`, because the poster is never the only place the
          * title is named — every surface that renders one renders the name beside it as
          * real text. An `alt` here would make a screen reader read every title twice.

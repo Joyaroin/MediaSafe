@@ -4,7 +4,7 @@
 |---|---|---|
 | Unit and surface | `npx vitest run tests/<file>.test.ts` | Builder. CI runs only its named suites |
 | Whole Vitest suite | `npx vitest run`, through `heavy` | Once per batch, on the batch branch before it merges. Needs the local Docker Postgres and `.env` |
-| Browser | `npx playwright test tests/e2e/<file>.spec.ts`, 1 worker | Builder, only the specs touched; needs Postgres and `.env`. The whole suite on GitHub, for a batch (below) |
+| Browser | `npx playwright test tests/e2e/<file>.spec.ts`, 1 worker | Builder, only the specs touched. Each batch: only the specs of the screens it touches. Every spec at once: before a promotion to production, on the build that is promoted. Needs Postgres and `.env`. On GitHub too, most of the suite, when a pull request asks for it (below) |
 
 - **The suite on GitHub** (`.github/workflows/browser.yml`, #877). It runs on a pull request whose
   branch is `batch-*`, or that carries the label `browser-tests`, again at each push to it, and
@@ -45,6 +45,10 @@
   signed-in session with it. Skip the test, saying why, where `webkit.executablePath()` isn't
   there. The last test of `tests/e2e/dark-colours.spec.ts` is one to copy:
   `npx playwright test tests/e2e/dark-colours.spec.ts -g WebKit`.
+- **A page's errors in WebKit** (#855). What React hands to `reportError`, such as a hydration
+  mismatch (#418), reaches neither `page.on("pageerror")` nor `page.on("console")` there. Listen
+  for the window's `error` event from an `addInitScript`, as the WebKit test of
+  `tests/e2e/you-heatmap.spec.ts` does.
 - **The crash in WebKit** (#813). `tests/e2e/webkit-crash.spec.ts` opens a title, on a phone, in
   12 fresh WebKit browsers from each of three screens, and presses a tab or back once it is
   drawn: the first press of a browser often passes. Run it after a change to the flight or to
@@ -59,11 +63,19 @@
   something is scrolled, presses through `page.mouse` once the target can be hit. A page just loaded
   fades in from its loading screen, so a press made through `page.mouse` after `goto` waits the
   same way. Below `lg:` a press that grows a poster into its title page runs no view
-  transition, so a test of the poster morph sets a window from `lg:`.
+  transition, so a test of the poster morph sets a window from `lg:`. In WebKit, stop a change
+  with a style (`animation-delay` and `animation-play-state`) instead, as
+  `tests/e2e/slide-webkit.spec.ts` does.
 - **The title page holds still.** `tests/e2e/title-still.spec.ts` holds, answers and fails each
   of a title page's three reads and reads places: nothing above the synopsis may move. Run it
   after a change to what stands there. Where it holds a save, it picks it by what the save sends
   (`libraryEntryId`), so a read made by a server action is not held with it.
+- **Two accounts in one browser** (#863). `tests/e2e/page-account.spec.ts` opens two real pages
+  of one context, in Chromium and WebKit, with `tests/e2e/support/two-accounts.ts`:
+  `signInReader` signs a fresh account in and seeds it before anything is opened, and
+  `swallowStorage` keeps a page from hearing the other, for a press it hasn't noticed yet.
+  `signIn(page, { as: userId })` signs an account in again. The rule itself, with no browser,
+  is `tests/page-account.test.ts`.
 - **Many copies of one component on a page.** A browser spec can't render React itself, because
   Playwright's JSX isn't React's. `tests/e2e/support/season-rows.tsx` renders the season bar's
   server markup under `tsx`, and `up-next-season-progress.spec.ts` puts it into the running app's
@@ -272,6 +284,13 @@
   and runs five seeded write sequences, comparing each answered press with a fresh tab.
   With `TITLE_STATE_SHEET` set to an external directory, the width sweep saves the open
   and closed menu at 390 and 1360 pixels there.
+- **A picture that didn't load.** `tests/e2e/broken-picture.spec.ts` fails TMDB's pictures and
+  the account's at the browser, mostly in WebKit, which draws a mark for a broken one. A spec
+  that looks for a fixture's `<img>` has to answer it with a picture: its file isn't on TMDB,
+  and one that fails is taken away.
+- **Counting the pictures a screen asks for.** The tabs are fetched ahead and ask for posters
+  of their own, some at the same addresses. Drop them with `holdTabs`
+  (`tests/e2e/support/tabs.ts`), as `fetchNoTab` in `broken-picture.spec.ts` does.
 - **The reference id in a browser.** The app shows one only when it can report to Sentry, so
   `tests/e2e/selection-and-focus.spec.ts` skips that test unless
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere

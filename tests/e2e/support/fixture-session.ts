@@ -64,21 +64,28 @@ export interface FixtureSession extends FixtureAccount {
  */
 export async function seedFixtureSession({
   answeredImportOffer = true,
-}: { answeredImportOffer?: boolean } = {}): Promise<FixtureSession> {
+  as,
+}: {
+  answeredImportOffer?: boolean;
+  /** An account seeded before, signing in again: a new session and no new account. */
+  as?: string;
+} = {}): Promise<FixtureSession> {
   const pool = createPool(requireDatabaseUrl());
   const db = drizzle(pool, { schema });
 
   try {
-    const userId = `e2e-fixture-${randomUUID()}`;
+    const userId = as ?? `e2e-fixture-${randomUUID()}`;
     const email = `${userId}@example.test`;
 
-    await db.insert(schema.user).values({
-      id: userId,
-      name: "Playwright Fixture",
-      email,
-      timezone: "UTC",
-      importOfferAnsweredAt: answeredImportOffer ? new Date() : null,
-    });
+    if (as === undefined) {
+      await db.insert(schema.user).values({
+        id: userId,
+        name: "Playwright Fixture",
+        email,
+        timezone: "UTC",
+        importOfferAnsweredAt: answeredImportOffer ? new Date() : null,
+      });
+    }
 
     const secret = requireBetterAuthSecret();
     // `slow-read.mjs` tells an account's requests by it. Not the whole id, which would make

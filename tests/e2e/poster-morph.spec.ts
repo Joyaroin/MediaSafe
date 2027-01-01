@@ -259,6 +259,13 @@ test("the poster morph pairs when opening a title from an Up next row", async ({
 test("the poster morph pairs the row's picture and the title's poster at one ratio", async ({
   page,
 }) => {
+  /* The fixture's poster isn't on TMDB, and one that didn't load isn't drawn (#849). */
+  await page.route("https://image.tmdb.org/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"/>',
+    }),
+  );
   await page.goto("/up-next");
 
   // The row's own poster — not the page's first TMDB image, which is the featured show's

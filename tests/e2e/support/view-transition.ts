@@ -141,7 +141,8 @@ export async function slideOffsets(
     const of = (name: string): number[] =>
       document
         .getAnimations()
-        .filter((one) => one instanceof CSSAnimation && one.animationName === name)
+        // By its start: a leaving screen's animation has two names (`app/globals.css`).
+        .filter((one) => one instanceof CSSAnimation && one.animationName.startsWith(name))
         .map((one) => {
           const pseudo = (one.effect as KeyframeEffect).pseudoElement!;
           return parseFloat(getComputedStyle(document.documentElement, pseudo).translate) || 0;
