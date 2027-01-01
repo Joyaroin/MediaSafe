@@ -36,11 +36,12 @@ export const MAC: readonly Left[] = [
     "Add, on a title not owned",
     "I've seen it, on a title not owned",
   ].map((test) => ({ spec: "signed-out.spec.ts", test, why: TMDB })),
-  {
-    spec: "error-treatment.spec.ts",
-    test: "Import: a request that never arrives stops the run, in the first chunk, a later one and on Try again",
-    why: TMDB,
-  },
+  ...[
+    "Import: a request that never arrives stops the run, in the first chunk, a later one and on Try again",
+    "Import: an answer lost after the server saved it stops the run, and Try again writes nothing twice",
+    "Import: a session the server has ended goes to sign-in, with no failure and no report",
+    "Import: a cookie that is gone goes to sign-in, keeping the chunk already saved",
+  ].map((test) => ({ spec: "error-treatment.spec.ts", test, why: TMDB })),
   { spec: "coral-meaning.spec.ts", test: "Search's coral Add pill gets darker under a pointer on its target", why: TMDB },
   { spec: "one-app.spec.ts", test: "one search finds films and shows together, in two groups", why: TMDB },
   { spec: "title-credits.spec.ts", test: "the cast row scrolls by touch and by keyboard", why: SWIPE },

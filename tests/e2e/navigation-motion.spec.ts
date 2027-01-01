@@ -414,8 +414,6 @@ for (const screen of [
       await expect(heading(page, YOU)).toHaveCount(1);
       await expect.poll(scrollY).toBe(youAt);
       const first = await page.screenshot({ clip });
-      await test.info().attach(`${side.name}-before`, { body: before, contentType: "image/png" });
-      await test.info().attach(`${side.name}-first`, { body: first, contentType: "image/png" });
       // Nor does it drift afterwards: the screen left is at one place all the way through.
       const place = () =>
         page.evaluate(
