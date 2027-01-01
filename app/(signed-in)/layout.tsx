@@ -5,6 +5,7 @@ import { ScreenChangePresses } from "../screen-change-presses";
 import { Sidebar } from "../sidebar";
 import { TabBar } from "../tab-bar";
 import { TabMovesProvider } from "../tab-moves";
+import { PageAccount } from "./page-account";
 import { TabScreen } from "./tab-screen";
 
 /**
@@ -80,7 +81,7 @@ import { TabScreen } from "./tab-screen";
  *
  * What this layout takes now is `children`, which is the page.
  *
- * ── The one thing in here that renders nothing — issue #292 ──────────────────────────
+ * ── `PathnameMemory` — issue #292 ────────────────────────────────────────────────────
  *
  * `PathnameMemory` keeps the pathname the app last rendered, which is what lets a detail
  * page's back bar name the surface the reader arrived from. It is mounted here because
@@ -90,6 +91,9 @@ import { TabScreen } from "./tab-screen";
  *
  * It draws nothing, takes no props and holds no state of its own — `app/previous-pathname.ts`
  * is the single module variable behind it and states what a reload does to it.
+ *
+ * `PageAccount` (issue #863) says which account the page was drawn for. It draws nothing and
+ * gates nothing.
  */
 export default function SignedInLayout({
   children,
@@ -98,6 +102,7 @@ export default function SignedInLayout({
 }>) {
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-[1800px] flex-col pb-[var(--tab-bar-height)] lg:flex-row lg:pb-0">
+      <PageAccount />
       <PathnameMemory />
       <LostChangeToast />
       <ScreenChangePresses />

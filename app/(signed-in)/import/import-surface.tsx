@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 
 import { PRIMARY_BUTTON } from "@/app/buttons";
+import { pageIsStillItsAccounts } from "@/app/page-account";
 import {
   FAILURE_HEADING,
   FAILURE_PROSE,
@@ -112,6 +113,10 @@ export function ImportSurface() {
     setPhase({ kind: "running", totalTitles, ...counters });
 
     for (const chunk of chunks) {
+      // No press comes between two parts. Once the page is another account's the run ends here,
+      // and the load that was asked for takes the screen.
+      if (!pageIsStillItsAccounts()) return;
+
       let outcome: ImportChunkActionOutcome;
       try {
         outcome = await applyImportChunkAction(file.source, chunk.titles, chunk.watches);
@@ -122,6 +127,7 @@ export function ImportSurface() {
       }
 
       if (!outcome.ok) {
+        if (!pageIsStillItsAccounts()) return;
         setPhase({ kind: "halted", totalTitles, reference: outcome.reference, skipped, ...counters });
         return;
       }

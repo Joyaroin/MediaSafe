@@ -48,6 +48,12 @@
   of a title page's three reads and reads places: nothing above the synopsis may move. Run it
   after a change to what stands there. Where it holds a save, it picks it by what the save sends
   (`libraryEntryId`), so a read made by a server action is not held with it.
+- **Two accounts in one browser** (#863). `tests/e2e/page-account.spec.ts` opens two real pages
+  of one context, in Chromium and WebKit, with `tests/e2e/support/two-accounts.ts`:
+  `signInReader` signs a fresh account in and seeds it before anything is opened, and
+  `swallowStorage` keeps a page from hearing the other, for a press it hasn't noticed yet.
+  `signIn(page, { as: userId })` signs an account in again. The rule itself, with no browser,
+  is `tests/page-account.test.ts`.
 - **Many copies of one component on a page.** A browser spec can't render React itself, because
   Playwright's JSX isn't React's. `tests/e2e/support/season-rows.tsx` renders the season bar's
   server markup under `tsx`, and `up-next-season-progress.spec.ts` puts it into the running app's
