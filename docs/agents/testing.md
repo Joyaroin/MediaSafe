@@ -4,8 +4,24 @@
 |---|---|---|
 | Unit and surface | `npx vitest run tests/<file>.test.ts` | Builder. CI runs only its named suites |
 | Whole Vitest suite | `npx vitest run`, through `heavy` | Once per batch, on the batch branch before it merges. Needs the local Docker Postgres and `.env` |
-| Browser | `npx playwright test tests/e2e/<file>.spec.ts`, 1 worker | Builder, only the specs touched. Needs Postgres and `.env`. Not in CI |
+| Browser | `npx playwright test tests/e2e/<file>.spec.ts`, 1 worker | Builder, only the specs touched; needs Postgres and `.env`. The whole suite on GitHub, for a batch (below) |
 
+- **The suite on GitHub** (`.github/workflows/browser.yml`, #877). It runs on a pull request whose
+  branch is `batch-*`, or that carries the label `browser-tests`, again at each push to it, and
+  blocks nothing by itself. One build is shared by 12 groups side by side, each with its own
+  Postgres, `wsproxy` and Valkey and 1 worker. It has no secret and no `.env`. The run's summary
+  has each group's counts and names each red, unsteady and skipped test. A red group keeps its
+  traces and report for 7 days: `gh run download <run> -n traces-group-<n>`.
+  - **What stays on the Mac** is one list, `MAC` in `tests/e2e/github-suite.ts`, each entry with
+    its reason: a whole spec, or one test of it by its title. It is for what needs TMDB's real
+    answers, what measures real time and isn't steady on a runner, and a known fault with its own
+    ticket. Run those here before a merge that touches them.
+  - **A new spec file is run on GitHub** with nothing to add. `SECONDS` there says how long each
+    spec took on a runner, which the groups are balanced by; one that isn't in it counts as a
+    minute. `tests/browser-suite.test.ts` fails when a spec is in neither a group nor the list, or
+    when an entry names nothing.
+  - **`E2E_SKIP_BUILD=1`** makes `playwright.config.ts` serve the `.next` that is there instead of
+    building.
 - **Scratch databases.** A database test makes its own, `msrun_<random>_<the name its file
   gives>` (`tests/support/scratch-database.ts`), so runs from several worktrees on one Postgres
   don't share one. The files of a run still go one after another. A killed run leaves its
@@ -261,7 +277,7 @@
   `NEXT_PUBLIC_SENTRY_DSN` is set, for the build and the run alike. A DSN that points nowhere
   will do: `http://e2e@localhost:<port>/1`. A failed read on the server also needs `SENTRY_DSN`
   when the server starts, or it has no id.
-- **CI** (`ci.yml`): typecheck, lint, build, route manifest, fixture archive, conversion mapping,
+- **CI** (`ci.yml`; the browser suite is `browser.yml`, above): typecheck, lint, build, route manifest, fixture archive, conversion mapping,
   corners, cache handler, squawk, the colour and timing rules (`tests/contrast.test.ts`,
   `tests/motion-timing.test.ts`), which need no database, and the sign-in gate
   (`tests/proxy.test.ts`), which needs none either. **It does not run the full suite, so the
@@ -272,7 +288,8 @@
   `tests/e2e/signed-out.spec.ts` read from it. They need `TMDB_READ_ACCESS_TOKEN` in `.env`.
   Specs that use the stand-in above (`tests/e2e/support/fake-title.ts`) need it set too, to any
   value but an empty one: the server throws without it before it asks (`bearerToken` in
-  `tmdb/catalogue.ts`).
+  `tmdb/catalogue.ts`). On GitHub the token is one that isn't real (`test-…`): tests that skip
+  on such a token are counted as skipped there.
 - No test carries a timing or heavy-rendering tag.
 
 ## States to try a screen change in
