@@ -22,7 +22,7 @@ import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 
 import { signIn, withDb } from "./support/ended-session";
-import { TABS, changeOver, stopClock, tab, type Tab } from "./support/tabs";
+import { TABS, changeOver, tab, type Tab } from "./support/tabs";
 import {
   countLoads,
   countSent,
@@ -232,36 +232,22 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       }
     }
 
-    test("while the load is on its way, the old page takes no press and asks once", async () => {
-      await context.addInitScript(() => {
-        const seen = window as unknown as { presses: number };
-        seen.presses = 0;
-        window.addEventListener("pointerdown", () => (seen.presses += 1), true);
-      });
-      const { first, a, loads } = await firstPage();
-      const held: Route[] = [];
-      await first.route("**/up-next", (route) =>
-        route.request().isNavigationRequest() ? held.push(route) : route.fallback(),
-      );
-      const box = (await mark(first).boundingBox())!;
+    test("with no connection, the old page takes no press, and loads once it is back", async () => {
+      const page = await firstPage({ notices: false });
+      const { first, a, loads } = page;
+      await first.route("**/*", loseSaves);
+      await mark(first).click();
+      await expect(toast(first)).toBeVisible();
+      await first.unroute("**/*", loseSaves);
       const sent = countSent(first);
-      // Stopped, so that the wait before a load is asked for again doesn't run out.
-      await first.clock.install();
-      await stopClock(first);
+      const { b } = await signInSecond(page);
 
-      const second = await newPage(context);
-      const b = await signInReader(second, "Ben Brook");
-      await second.goto("/up-next");
-      await expect.poll(() => held.length).toBe(1);
-      await first.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-      // The setup: the press reached the old page.
-      expect(await first.evaluate(() => (window as unknown as { presses: number }).presses)).toBe(1);
-
-      await held[0]!.continue();
+      await context.setOffline(true);
+      await toast(first).getByRole("button", { name: "Try again" }).click();
+      expect(loads()).toBe(0);
+      await context.setOffline(false);
       await expect.poll(loads).toBe(1);
-      await first.clock.resume();
       await showsOnly(first, b, a);
-      expect(held).toHaveLength(1);
       expect(sent()).toEqual([]);
       expect([await watches(a), await watches(b)]).toEqual([1, 1]);
     });

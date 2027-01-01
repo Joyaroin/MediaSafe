@@ -95,7 +95,8 @@ export async function requireUserId(): Promise<UserId> {
 /**
  * The user id for this request, or `null` with no session — `requireUserId` without the
  * redirect, for a route handler the browser asks in the background, which answers an ended
- * session with a bare 401 (`app/api/where-to-watch/[kind]/[tmdbId]/route.ts`).
+ * session with a bare 401 (`app/api/where-to-watch/[kind]/[tmdbId]/route.ts`), and for the
+ * signed-in shell's `app/(signed-in)/page-account.tsx`, which says nothing with no session.
  */
 export async function currentUserId(): Promise<UserId | null> {
   const session = await currentSession();
