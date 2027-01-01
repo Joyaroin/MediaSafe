@@ -3,6 +3,7 @@ import {
   type AddIntention,
   type StandingAdd,
 } from "@/app/(signed-in)/catalogue/lost-add";
+import { pageIsStillItsAccounts } from "@/app/page-account";
 import { writeFailures, type WriteFailureStore } from "@/errors/write-failure";
 import type { AddOutcome, AddToLibraryOutcome } from "./actions";
 
@@ -187,6 +188,12 @@ export function createRowWrites(deps: RowWriteDeps): RowWrites {
       // One key at a time, dropping each once its undo has landed, so a lost one leaves
       // exactly the keys still to take back for the retry.
       for (const key of [...keys]) {
+        // No press comes between two keys, so each asks whether the page is still its account's.
+        if (!pageIsStillItsAccounts()) {
+          if (press === latest) setChoice(settled);
+          return;
+        }
+
         const outcome = await deps.undoSeenAll(state.libraryEntryId, key);
         if (outcome.ok) {
           keys.delete(key);

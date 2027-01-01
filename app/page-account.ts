@@ -7,7 +7,9 @@
  * or pressed.
  *
  * Each signed-in page says in `localStorage`, as it opens, which account it is for. The other
- * pages hear that, and look again when they come back into view and at each press.
+ * pages hear that, and look again when they come back into view and at each press. What goes on
+ * sending saves after its press asks `pageIsStillItsAccounts` before each one: the old page runs
+ * until the new one arrives.
  *
  * It loads once: only the opening says an account, a load is drawn for the account signed in,
  * and storing the value already there is heard by nobody.
@@ -32,12 +34,16 @@ export interface PageAccountBrowser {
   now(): number;
 }
 
-/** One document's: `open` is called for each drawing of the signed-in shell in it. */
+/**
+ * One document's: `open` is called for each drawing of the signed-in shell in it. `isStill`
+ * asks for the load when the answer is no.
+ */
 export function createPageAccount(browser: PageAccountBrowser) {
   let opened: string | null = null;
   let askedAt = -Infinity;
+  let isStill = () => true;
 
-  return function open(account: string): () => void {
+  function open(account: string): () => void {
     if (opened === null) {
       try {
         browser.window.localStorage.setItem(KEY, account);
@@ -71,6 +77,10 @@ export function createPageAccount(browser: PageAccountBrowser) {
     const look = () => {
       if (stale()) loadAfresh();
     };
+    isStill = () => {
+      look();
+      return !stale();
+    };
     // Going out of view is also what a page being left does: a load then would take its place.
     const seen = () => {
       if (browser.document.visibilityState === "visible") look();
@@ -94,11 +104,13 @@ export function createPageAccount(browser: PageAccountBrowser) {
       browser.document.removeEventListener("visibilitychange", seen);
       for (const type of PRESSES) browser.window.removeEventListener(type, press, CAPTURING);
     };
-  };
+  }
+
+  return { open, isStill: () => isStill() };
 }
 
 /** The app's own, over the browser's. */
-export const openPageFor = createPageAccount({
+export const { open: openPageFor, isStill: pageIsStillItsAccounts } = createPageAccount({
   get window() {
     return window;
   },

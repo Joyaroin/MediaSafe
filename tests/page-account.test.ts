@@ -50,9 +50,10 @@ function document_(shared: ReturnType<typeof storage>) {
       return { reached, refused: event.defaultPrevented };
     },
     hear: () => window.dispatchEvent(new Event("storage")),
-    open: (account: string) => open(account),
+    open: (account: string) => account_.open(account),
+    isStill: () => account_.isStill(),
   };
-  const open = createPageAccount({
+  const account_ = createPageAccount({
     window,
     document,
     online: () => page.online,
@@ -184,6 +185,34 @@ describe("a page opened for one account", () => {
     first.hear();
     expect(first.press()).toEqual({ reached: true, refused: false });
     expect(first.loads).toBe(0);
+  });
+});
+
+describe("what goes on sending saves after its press", () => {
+  it("is told the page is still its account's, until another is signed in", () => {
+    const shared = storage();
+    const first = document_(shared);
+    expect(first.isStill()).toBe(true);
+    first.open("one");
+    document_(shared).open("one");
+    expect(first.isStill()).toBe(true);
+    expect(first.loads).toBe(0);
+
+    document_(shared).open("two");
+    expect([first.isStill(), first.isStill()]).toEqual([false, false]);
+    expect(first.loads).toBe(1);
+  });
+
+  it("is told so with no connection too, where nothing loads, and not when storage can't be read", () => {
+    const shared = storage();
+    const first = document_(shared);
+    first.open("one");
+    document_(shared).open("two");
+    first.online = false;
+    expect(first.isStill()).toBe(false);
+    expect(first.loads).toBe(0);
+    shared.reads = false;
+    expect(first.isStill()).toBe(true);
   });
 });
 

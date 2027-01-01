@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   createRowWrites,
@@ -6,7 +6,10 @@ import {
   type RowWriteDeps,
 } from "@/app/(signed-in)/search/row-writes";
 import type { AddOutcome, AddToLibraryOutcome } from "@/app/(signed-in)/search/actions";
+import { pageIsStillItsAccounts } from "@/app/page-account";
 import { createWriteFailureStore } from "@/errors/write-failure";
+
+vi.mock("@/app/page-account", () => ({ pageIsStillItsAccounts: vi.fn(() => true) }));
 
 /**
  * One Search row's writes — issue #550: the add, then *Seen it all* / *Seen it* and the
@@ -446,6 +449,39 @@ describe("a switch back that was lost, then Seen it all and Not started again", 
 
     expect(server.watches.size).toBe(3);
     expect(store.get().map((toast) => toast.reference)).toEqual(["ref-undo-1"]);
+    expect(choiceOf(row)).toBe("seen-all");
+  });
+
+  it("stops between two keys once the page is another account's, with no toast", async () => {
+    const server = realisticServer([1]);
+    const store = createWriteFailureStore();
+    let minted = 0;
+    const row = createRowWrites({
+      title: "Severance",
+      initial: { phase: "open" },
+      store,
+      mintKey: () => `key-${++minted}`,
+      onChange: () => {},
+      ...server.deps,
+      undoSeenAll: async (entry, key) => {
+        const outcome = await server.deps.undoSeenAll(entry, key);
+        if (outcome.ok) vi.mocked(pageIsStillItsAccounts).mockReturnValue(false);
+        return outcome;
+      },
+    });
+    try {
+      await row.add();
+      void row.choose("seen-all");
+      void row.choose("not-started");
+      void row.choose("seen-all");
+      await row.choose("not-started");
+    } finally {
+      vi.mocked(pageIsStillItsAccounts).mockReturnValue(true);
+    }
+
+    expect(server.calls).toEqual(["seen key-1", "undo key-1", "seen key-2", "undo key-1"]);
+    expect(store.get()).toEqual([]);
+    // Not taken back in full, so *Pick an episode* doesn't go on to the title.
     expect(choiceOf(row)).toBe("seen-all");
   });
 });

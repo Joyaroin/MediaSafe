@@ -5,6 +5,7 @@
  * Every test has its own two accounts, in two pages of one context. A test of a press the page
  * has not noticed yet keeps the page from hearing the other one (`swallowStorage`).
  */
+import { randomInt } from "node:crypto";
 import { existsSync } from "node:fs";
 
 import {
@@ -21,7 +22,7 @@ import { eq } from "drizzle-orm";
 
 import * as schema from "@/db/schema";
 
-import { signIn, withDb } from "./support/ended-session";
+import { seen, signIn, watchPage, withDb } from "./support/ended-session";
 import { TABS, changeOver, tab, type Tab } from "./support/tabs";
 import {
   countLoads,
@@ -49,6 +50,27 @@ const watches = (who: Reader) =>
   withDb(async (db) =>
     (await db.select().from(schema.watch).where(eq(schema.watch.userId, who.userId))).length,
   );
+
+const entries = (who: Reader) =>
+  withDb(async (db) =>
+    (await db.select().from(schema.libraryEntry).where(eq(schema.libraryEntry.userId, who.userId)))
+      .length,
+  );
+
+/** An import of three parts, of films `fake-tmdb.mjs` makes up. */
+function threeParts() {
+  const from = randomInt(1_900_000_000, 2_100_000_000);
+  const titles = Array.from({ length: 51 }, (_, i) => ({
+    tmdb_id: from + i,
+    kind: "film",
+    abandoned: false,
+  }));
+  return {
+    name: "library.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ source: "e2e", titles, watches: [] })),
+  };
+}
 
 /** What on a tab's screen is the account's own. */
 const OWN: Readonly<Record<Tab, (who: Reader) => string>> = {
@@ -297,6 +319,45 @@ for (const engine of ["Chromium", "WebKit"] as const) {
       await showsOnly(first, b, a);
       await expect(toast(first)).toHaveCount(0);
     });
+
+    // WebKit sends nothing more from a page whose load has been asked for.
+    if (engine === "Chromium") {
+      for (const answer of ["saved", "lost"] as const) {
+        test(`an import stops once the page is another account's, its part ${answer}`, async () => {
+          test.setTimeout(90_000);
+          const page = await firstPage({ path: "/import" });
+          const { first, a, loads } = page;
+          await watchPage(first, "The import stopped");
+          const sent = countSent(first);
+
+          // The first part is saved, and its answer held until the page has asked for its load,
+          // which is slow to come.
+          let answerIt: (() => Promise<void>) | undefined;
+          await first.route("**/*", async (route) => {
+            if (isAction(route) && sent().length === 1) {
+              const response = await route.fetch({ timeout: 60_000 });
+              expect(await response.text()).toContain('"ok":true');
+              answerIt = () => (answer === "saved" ? route.fulfill({ response }) : route.abort());
+              return;
+            }
+            if (route.request().isNavigationRequest()) {
+              await answerIt!();
+              await new Promise((resolve) => setTimeout(resolve, 2_500));
+            }
+            await route.fallback();
+          });
+          await first.locator('input[type="file"]').setInputFiles(threeParts());
+          await expect.poll(() => answerIt, { timeout: 60_000 }).toBeDefined();
+
+          const { b } = await signInSecond(page);
+          await showsOnly(first, b, a);
+          expect(sent()).toEqual(["/import"]);
+          expect([await entries(a), await entries(b)]).toEqual([27, 2]);
+          expect((await seen(first)).failure).toBe(false);
+          expect(loads()).toBe(1);
+        });
+      }
+    }
 
     /* Signed in, and no page of the app's has said so: the page cannot know, and the server
        decides who is asking. */
