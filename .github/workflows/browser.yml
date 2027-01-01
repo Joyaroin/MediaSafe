@@ -132,6 +132,19 @@ jobs:
       - name: Install Chromium and WebKit
         run: npx playwright install --with-deps chromium webkit
 
+      # Headless Chromium on Linux rounds each letter's width to whole pixels, and a Mac
+      # doesn't: text came out wider, over a focus ring and out of lines it fits. The flag
+      # that stops it is put on the program itself, since launch options in
+      # `playwright.config.ts` reach the WebKit a spec launches too, which refuses it.
+      - name: Draw text in Chromium as a Mac does
+        run: |
+          shell="$(find "$HOME/.cache/ms-playwright" -type f -name chrome-headless-shell)"
+          test -x "$shell"
+          # A cache that was kept has this done already.
+          [ -f "$shell.real" ] || mv "$shell" "$shell.real"
+          printf '#!/bin/sh\nexec "$0.real" --font-render-hinting=none "$@"\n' > "$shell"
+          chmod +x "$shell"
+
       # The app's stand-in for its own font, and the font of the scripts that one hasn't got,
       # is Arial (`app/(signed-in)/library/name-size.ts`). A runner has none, and a Mac, an
       # iPhone and Windows do.

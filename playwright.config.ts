@@ -79,17 +79,7 @@ export default defineConfig({
     contextOptions: { reducedMotion: "no-preference" },
   },
 
-  projects: [
-    {
-      name: "chromium",
-      use: {
-        ...devices["Desktop Chrome"],
-        // Headless Chromium on Linux rounds each letter's width to whole pixels, and a Mac
-        // doesn't: a runner drew text wider than anyone's screen. Nothing on a Mac.
-        launchOptions: { args: ["--font-render-hinting=none"] },
-      },
-    },
-  ],
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 
   /**
    * Builds and serves the production app the same way `next start` runs it in

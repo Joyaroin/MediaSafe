@@ -26,7 +26,17 @@ const TMDB = "needs TMDB's real answers";
    `Input.dispatchTouchEvent` move and press as on a Mac. */
 const SWIPE = "Chrome's made-up swipe moves nothing in headless Chromium on Linux";
 
+/* The two frames it compares look the same, and differ at the edges of the letters alone:
+   a runner draws without a graphics card, and the transition's picture of the text comes
+   out a little off. 86 and 94 of 255 where the most allowed is 24. */
+const PIXELS = "compares two frames pixel for pixel, and a runner draws text differently";
+
 export const MAC: readonly Left[] = [
+  ...["on a phone", "from `lg:`"].map((from) => ({
+    spec: "navigation-motion.spec.ts",
+    test: `${from} the first frame of the app's back button leaves a scrolled screen where it was`,
+    why: PIXELS,
+  })),
   { spec: "search-idle.spec.ts", why: TMDB },
   { spec: "search-names.spec.ts", why: TMDB },
   ...[
