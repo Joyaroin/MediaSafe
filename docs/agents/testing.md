@@ -4,7 +4,7 @@
 |---|---|---|
 | Unit and surface | `npx vitest run tests/<file>.test.ts` | Builder. CI runs only its named suites |
 | Whole Vitest suite | `npx vitest run`, through `heavy` | Once per batch, on the batch branch before it merges. Needs the local Docker Postgres and `.env` |
-| Browser | `npx playwright test tests/e2e/<file>.spec.ts`, 1 worker | Builder, only the specs touched. Needs Postgres and `.env`. Not in CI |
+| Browser | `npx playwright test tests/e2e/<file>.spec.ts`, 1 worker | Builder, only the specs touched. Each batch: only the specs of the screens it touches. Every spec at once: before a promotion to production, on the build that is promoted. Needs Postgres and `.env`. Not in CI |
 
 - **Scratch databases.** A database test makes its own, `msrun_<random>_<the name its file
   gives>` (`tests/support/scratch-database.ts`), so runs from several worktrees on one Postgres

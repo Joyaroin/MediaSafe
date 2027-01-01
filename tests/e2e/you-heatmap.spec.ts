@@ -1,7 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { devices, expect, test, webkit } from "@playwright/test";
 
 import { seedDayOfWatches } from "./support/fixture-day";
 import { seedWatchingShow, type SeededTitle } from "./support/fixture-library";
@@ -54,6 +54,36 @@ test("opens on today's watch, and arrow keys move a day and a week", async ({ pa
 
   await page.keyboard.press("End");
   await expect(todayCell).toBeFocused();
+});
+
+test("in WebKit, the browser draws what the server sent", async ({ baseURL, storageState }) => {
+  test.skip(!existsSync(webkit.executablePath()), "Playwright's WebKit is not installed here");
+  const browser = await webkit.launch();
+  try {
+    const context = await browser.newContext({ ...devices["Desktop Safari"], baseURL, storageState });
+    const page = await context.newPage();
+    // React hands a hydration mismatch (#418) to `reportError`. In WebKit that reaches the page's
+    // own `error` event, and neither of Playwright's `pageerror` or `console`.
+    await page.addInitScript(() => {
+      const errors: string[] = [];
+      Object.assign(window, { errors });
+      window.addEventListener("error", (event) => errors.push(event.message));
+    });
+
+    await page.goto("/you");
+    // A cell answers a press once React has taken the server's page over, mismatch or not.
+    const region = page.getByRole("region", { name: "A year of watching" });
+    const first = region.getByRole("button").first();
+    await expect(async () => {
+      await first.click();
+      await expect(first).toHaveAttribute("aria-pressed", "true", { timeout: 500 });
+    }).toPass({ timeout: 30_000 });
+    expect(await page.evaluate(() => (window as unknown as { errors: string[] }).errors)).toEqual([]);
+    // The month the two engines write differently is on the screen.
+    await expect(region.getByText("Sept", { exact: true })).toBeAttached();
+  } finally {
+    await browser.close();
+  }
 });
 
 for (const scheme of ["light", "dark"] as const) {

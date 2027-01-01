@@ -37,6 +37,7 @@
  */
 
 import type { UpcomingEpisode, UpcomingFilm } from "@/db/access";
+import { SHORT_MONTHS } from "@/lib/short-months";
 import { episodeCode } from "./episode-card-line";
 
 /**
@@ -45,8 +46,7 @@ import { episodeCode } from "./episode-card-line";
  * Built in UTC and read in UTC, so the arithmetic is over calendar days and never over
  * an elapsed duration — there is no hour in either operand, so no daylight-saving
  * transition can make two adjacent days 23 or 25 hours apart and round the subtraction
- * to the wrong integer. `episode-facts.ts`'s `airDateShort` constructs its instant the
- * same way, for the same mechanical reason.
+ * to the wrong integer.
  */
 export function calendarDay(day: string): number {
   const [year, month, date] = day.split("-").map(Number);
@@ -70,7 +70,8 @@ function inUtc(day: string, format: Intl.DateTimeFormatOptions): string {
  * last January.
  */
 export function dayMonthInWords(day: string): string {
-  return inUtc(day, { day: "numeric", month: "short" });
+  const [, month, date] = day.split("-").map(Number);
+  return `${date} ${SHORT_MONTHS[month - 1]}`;
 }
 
 /**
