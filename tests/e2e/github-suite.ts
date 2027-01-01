@@ -33,11 +33,6 @@ const SWIPE = "Chrome's made-up swipe moves nothing in headless Chromium on Linu
 const PIXELS = "compares two frames pixel for pixel, and a runner draws text differently";
 
 export const MAC: readonly Left[] = [
-  {
-    spec: "page-account.spec.ts",
-    test: "WebKit › a mark from before any page said so is saved for neither account",
-    why: "not understood yet: the page loaded again before its lost-save message showed",
-  },
   ...["on a phone", "from `lg:`"].map((from) => ({
     spec: "navigation-motion.spec.ts",
     test: `${from} the first frame of the app's back button leaves a scrolled screen where it was`,
@@ -55,6 +50,7 @@ export const MAC: readonly Left[] = [
   ...[
     "Import: a request that never arrives stops the run, in the first chunk, a later one and on Try again",
     "Import: an answer lost after the server saved it stops the run, and Try again writes nothing twice",
+    "Import: a refused chunk says the same sentence",
     "Import: a session the server has ended goes to sign-in, with no failure and no report",
     "Import: a cookie that is gone goes to sign-in, keeping the chunk already saved",
   ].map((test) => ({ spec: "error-treatment.spec.ts", test, why: TMDB })),
@@ -66,7 +62,7 @@ export const MAC: readonly Left[] = [
   {
     spec: "list-newest-change.spec.ts",
     test: "one list's message is untouched by another list's rename",
-    why: "a known fault, its own ticket",
+    why: "a known fault, #878",
   },
 ];
 
@@ -80,6 +76,7 @@ export const SECONDS: Readonly<Record<string, number>> = {
   "auth-no-answer.spec.ts": 71,
   "auth-route.spec.ts": 38,
   "broken-picture.spec.ts": 64,
+  "calendar-feed.spec.ts": 36,
   "coming-up-list.spec.ts": 16,
   "coming-up-week.spec.ts": 84,
   "coral-meaning.spec.ts": 12,
@@ -88,14 +85,17 @@ export const SECONDS: Readonly<Record<string, number>> = {
   "error-treatment.spec.ts": 93,
   "gestures.spec.ts": 273,
   "last-watched.spec.ts": 8,
+  "library-sections.spec.ts": 13,
   "list-newest-change.spec.ts": 63,
   "lists-empty-state.spec.ts": 2,
   "navigation-motion.spec.ts": 62,
   "newest-change.spec.ts": 70,
   "one-app.spec.ts": 27,
+  "page-account.spec.ts": 300,
   "pending-hold.spec.ts": 4,
   "poster-glow.spec.ts": 51,
   "poster-grow.spec.ts": 122,
+  "poster-morph.spec.ts": 10,
   "search-fold.spec.ts": 2,
   "selection-and-focus.spec.ts": 67,
   "selection-swap.spec.ts": 2,
@@ -111,6 +111,7 @@ export const SECONDS: Readonly<Record<string, number>> = {
   "title-credits.spec.ts": 68,
   "title-from-search.spec.ts": 4,
   "title-hero-recede.spec.ts": 2,
+  "title-place.spec.ts": 123,
   "title-seasons.spec.ts": 29,
   "title-state-menu.spec.ts": 128,
   "title-still.spec.ts": 65,
@@ -122,6 +123,7 @@ export const SECONDS: Readonly<Record<string, number>> = {
   "tonight-not-started.spec.ts": 20,
   "tonight-order.spec.ts": 40,
   "tonight-put-away.spec.ts": 33,
+  "tonight-time-choice.spec.ts": 76,
   "tonight-toss.spec.ts": 87,
   "tonight-undo.spec.ts": 105,
   "tonight-where-to-watch.spec.ts": 23,
@@ -139,6 +141,7 @@ export const SECONDS: Readonly<Record<string, number>> = {
   "webkit-crash.spec.ts": 180,
   "you-figures-count.spec.ts": 5,
   "you-heatmap.spec.ts": 7,
+  "you-start-again.spec.ts": 3,
 };
 
 const UNTIMED = 60;

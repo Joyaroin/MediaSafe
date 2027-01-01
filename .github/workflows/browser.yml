@@ -33,7 +33,8 @@ jobs:
   build:
     name: build
     if: >-
-      (startsWith(github.head_ref, 'batch-')
+      ((startsWith(github.head_ref, 'batch-')
+      && github.event.pull_request.head.repo.full_name == github.repository)
       || contains(github.event.pull_request.labels.*.name, 'browser-tests'))
       && (github.event.action != 'labeled' || github.event.label.name == 'browser-tests')
     runs-on: ubuntu-latest

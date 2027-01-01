@@ -46,6 +46,8 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  // The report holds the tests alone, with nothing of the commit they ran on.
+  captureGitInfo: { commit: false, diff: false },
   // Under `CI`, the concise line output for the log and an HTML report on disk.
   // `.github/workflows/browser.yml` runs the suite there, and adds a JSON report.
   reporter: process.env.CI ? [["line"], ["html", { open: "never" }]] : "list",

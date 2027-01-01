@@ -7,16 +7,20 @@
 | Browser | `npx playwright test tests/e2e/<file>.spec.ts`, 1 worker | Builder, only the specs touched. Each batch: only the specs of the screens it touches. Every spec at once: before a promotion to production, on the build that is promoted. Needs Postgres and `.env`. On GitHub too, most of the suite, when a pull request asks for it (below) |
 
 - **The suite on GitHub** (`.github/workflows/browser.yml`, #877). It runs on a pull request whose
-  branch is `batch-*`, or that carries the label `browser-tests`, again at each push to it, and
-  blocks nothing by itself. One build is shared by 12 groups side by side, each with its own
-  Postgres, `wsproxy` and Valkey and 1 worker. It has no secret and no `.env`. The run's summary
-  has each group's counts and names each red, unsteady and skipped test. A red group keeps its
-  traces and report for 7 days: `gh run download <run> -n traces-group-<n>`.
+  branch is `batch-*` in this repository, or that carries the label `browser-tests`, again at each
+  push to it, and blocks nothing by itself. One build is shared by 12 groups side by side, each
+  with its own Postgres, `wsproxy` and Valkey and 1 worker. It has no secret and no `.env`. The
+  run's summary has each group's counts and names each red, unsteady and skipped test. A red group
+  keeps its traces and report for 7 days: `gh run download <run> -n traces-group-<n>`.
   - **What stays on the Mac** is one list, `MAC` in `tests/e2e/github-suite.ts`, each entry with
     its reason: a whole spec, or one test of it by its title, with the names above it where two share
-    one. It is for what needs TMDB's real
-    answers, what measures real time and isn't steady on a runner, and a known fault with its own
-    ticket. Run those here before a merge that touches them.
+    one. It is for what needs TMDB's real answers, a swipe made by Chrome's own gesture, which
+    moves nothing in headless Chromium on Linux, a comparison of two frames pixel for pixel, what
+    measures real time and isn't steady on a runner, and a known fault with its own ticket. Run
+    those here before a merge that touches them. A test that expects a failure can need TMDB too:
+    the made-up token has every read of a real title fail, so it would pass whatever the app did.
+  - **One test is skipped there and isn't on the list:** *the reference id is a plain button…* in
+    `selection-and-focus.spec.ts`. The build there has no Sentry address, and it needs one.
   - **A runner draws text a little differently.** It is given Arial, which it hasn't got, and its
     headless Chromium is told not to round each letter to whole pixels. A spec can still fail
     there alone by measuring while something moves, such as the page's rise (`rise-in`): wait

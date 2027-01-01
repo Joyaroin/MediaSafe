@@ -102,8 +102,6 @@ async function open(browser: Browser, one: Reader, baseURL: string | undefined) 
     baseURL,
     viewport: PHONE,
     colorScheme: "light",
-    // The page's rise of 8px would otherwise be measured half way on a slower machine.
-    reducedMotion: "reduce",
     storageState: toStorageState(one.session) as never,
   });
   const page = await context.newPage();
@@ -157,7 +155,7 @@ const broken = (page: Page) =>
       .map((image) => image.src),
   );
 
-/** Where everything round the pictures is. */
+/** Where everything round the pictures is. Measured on a page opened `still`. */
 const layout = (page: Page) =>
   page
     .locator("main :is(.poster, h1, h2, h3, p, a, button, li)")
@@ -169,6 +167,30 @@ const layout = (page: Page) =>
         return [element.tagName, ...[box.x, box.y, box.width, box.height].map(Math.round)].join(" ");
       }),
     );
+
+/**
+ * Has the page arrive without its rise of 8px, which a slower machine measures half way, until
+ * `move`. From before it opens: a rise that has begun may keep the frames it began with.
+ */
+async function still(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  return { move: () => page.emulateMedia({ reducedMotion: "no-preference" }) };
+}
+
+/** Counts the posters that set off for a title page from here on. */
+async function countGrown(page: Page) {
+  await page.evaluate(() => {
+    window.__grown = 0;
+    new MutationObserver((changes) => {
+      for (const { addedNodes } of changes) {
+        for (const node of addedNodes) {
+          if (node instanceof Element && node.matches(".poster-grow")) window.__grown! += 1;
+        }
+      }
+    }).observe(document.body, { childList: true });
+  });
+  return () => page.evaluate(() => window.__grown);
+}
 
 const sunk = (page: Page) =>
   page.evaluate(() => {
@@ -218,6 +240,7 @@ for (const screen of SCREENS) {
     const loaded = await open(browser, one, baseURL);
     await fetchNoTab(loaded.page, url);
     await pictures(loaded.page, () => null);
+    await still(loaded.page);
     await loaded.page.goto(url);
     await loaded.page.waitForLoadState("networkidle");
     await expect(drawn(loaded.page, one).first()).toBeVisible();
@@ -229,12 +252,14 @@ for (const screen of SCREENS) {
       const { context, page } = await open(browser, one, baseURL);
       await fetchNoTab(page, url);
       const asked = await pictures(page, () => how);
+      const { move } = await still(page);
       await page.goto(url);
       await page.waitForLoadState("networkidle");
       /* The failure happened: each picture this screen draws was asked for. */
       expect(asked).toEqual(expect.arrayContaining(own));
       await expectColourAlone(page, one, screen);
       expect(await layout(page)).toEqual(before);
+      await move();
 
       /* The watched bar is drawn in the text's colour, as on a poster with no picture. */
       if (screen === "library") {
@@ -250,9 +275,12 @@ for (const screen of SCREENS) {
         const poster = page.locator("main .poster").filter({ visible: true }).first();
         await poster.scrollIntoViewIfNeeded();
         const box = (await poster.boundingBox())!;
+        const grown = await countGrown(page);
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         await expect(page).toHaveURL(/\/titles\//);
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        /* With its movement: from these two a poster grows into the title page. */
+        if (screen === "library" || screen === "you") expect(await grown()).toBe(1);
         /* And the screen it came from, shown again, has none either. */
         await page.goBack();
         await expect(page).toHaveURL(new RegExp(`${url}$`));
@@ -422,6 +450,7 @@ test("a new address in a failed picture's place is asked for and drawn", async (
 declare global {
   interface Window {
     __flights?: Animation[];
+    __grown?: number;
   }
 }
 

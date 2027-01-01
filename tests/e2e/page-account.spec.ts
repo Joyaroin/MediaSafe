@@ -360,20 +360,29 @@ for (const engine of ["Chromium", "WebKit"] as const) {
     }
 
     /* Signed in, and no page of the app's has said so: the page cannot know, and the server
-       decides who is asking. */
+       decides who is asking. Its answer draws the page for the second account, so the page loads
+       afresh, and what it said of the mark goes with it: *That did not save* is up for a moment
+       at most, and is not waited for. */
     test("a mark from before any page said so is saved for neither account", async () => {
       const { first, a, loads } = await firstPage();
       const second = await newPage(context);
       const b = await signInReader(second, "Ben Brook");
 
+      const answered = first.waitForResponse(
+        (response) => response.request().headers()["next-action"] !== undefined,
+      );
       await mark(first).click();
-      await expect(toast(first)).toBeVisible();
-      expect([await watches(a), await watches(b)]).toEqual([1, 1]);
-
-      await second.goto("/up-next");
+      expect((await answered).status()).toBe(200);
       await expect.poll(loads).toBe(1);
       await showsOnly(first, b, a);
       await expect(toast(first)).toHaveCount(0);
+      expect([await watches(a), await watches(b)]).toEqual([1, 1]);
+
+      // A page of the second account's has nothing new to say to it.
+      await second.goto("/up-next");
+      await opened(second);
+      await goTo(first, "/library", b);
+      expect(loads()).toBe(1);
     });
 
     test("a page drawn again for another account loads afresh", async () => {
