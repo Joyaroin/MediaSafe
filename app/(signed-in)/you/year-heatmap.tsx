@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { HOW_FAR_YOU_ARE } from "@/app/accent-meaning";
+import { SHORT_MONTHS } from "@/lib/short-months";
 
 import { DayWatches } from "./day-watches";
 import { dayInWords, watchesInWords, type Heatmap } from "./heatmap";
@@ -156,10 +157,7 @@ function monthLabels(days: readonly string[], leading: number): string[] {
   const labels: string[] = Array.from({ length: columns }, () => "");
   days.forEach((day, index) => {
     if (!day.endsWith("-01")) return;
-    labels[Math.floor((leading + index) / 7)] = new Date(`${day}T00:00:00Z`).toLocaleDateString(
-      "en-GB",
-      { month: "short", timeZone: "UTC" },
-    );
+    labels[Math.floor((leading + index) / 7)] = SHORT_MONTHS[Number(day.slice(5, 7)) - 1];
   });
   return labels;
 }

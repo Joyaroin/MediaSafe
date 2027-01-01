@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   airDateShort,
@@ -10,7 +12,9 @@ import {
   titleMetaLine,
   titlePageMetaLine,
 } from "@/app/(signed-in)/library/title-meta-line";
-import { readerDay } from "@/app/(signed-in)/up-next/upcoming-grouping";
+import { dayMonthInWords, readerDay } from "@/app/(signed-in)/up-next/upcoming-grouping";
+import { buildHeatmap } from "@/app/(signed-in)/you/heatmap";
+import { YearHeatmap } from "@/app/(signed-in)/you/year-heatmap";
 
 /** An unaired episode's date in the row's trailing slot (Charcoal §8.6, issue #403). */
 describe("airDateShort", () => {
@@ -29,6 +33,32 @@ describe("airDateShort", () => {
    */
   it("is the catalogue's day, not the server's", () => {
     expect(airDateShort("2026-03-01", "2026-01-01")).toBe("1 Mar");
+  });
+});
+
+/** Safari writes *Sep* where the server writes *Sept*, so the names are the app's (#855). */
+describe("short month names", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("are the server's twelve", () => {
+    const names = Array.from({ length: 12 }, (_, month) =>
+      airDateShort(`2026-${String(month + 1).padStart(2, "0")}-06`, "2026-01-01").split(" ")[1],
+    );
+    expect(names).toEqual([
+      "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec",
+    ]);
+  });
+
+  it("write September the same in all three places, on a machine that writes Safari's", () => {
+    const own = Date.prototype.toLocaleDateString;
+    vi.spyOn(Date.prototype, "toLocaleDateString").mockImplementation(function (this: Date, ...args) {
+      return own.apply(this, args).replace(/\bSept\b/, "Sep");
+    });
+    const heatmap = buildHeatmap([], "UTC", "2026-12-30");
+
+    expect(airDateShort("2027-09-06", "2026-01-01")).toBe("6 Sept 2027");
+    expect(dayMonthInWords("2026-09-06")).toBe("6 Sept");
+    expect(renderToStaticMarkup(createElement(YearHeatmap, { heatmap }))).toContain(">Sept</span>");
   });
 });
 

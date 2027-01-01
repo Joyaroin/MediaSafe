@@ -1,5 +1,6 @@
 import { makeSignature } from "better-auth/crypto";
 import { getCookies } from "better-auth/cookies";
+import { eq, sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as schema from "@/db/schema";
@@ -194,6 +195,130 @@ describe("/api/auth", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+/** `count` more sessions of `userId`'s, and their tokens. */
+async function moreSessions(userId: string, count: number) {
+  const more = Array.from({ length: count }, () => ({
+    id: crypto.randomUUID(),
+    token: crypto.randomUUID(),
+    userId,
+    expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24),
+  }));
+  await database().insert(schema.session).values(more);
+  return more.map((row) => row.token);
+}
+
+const tokensOf = async (userId: string) =>
+  (await database().select().from(schema.session).where(eq(schema.session.userId, userId)))
+    .map((row) => row.token)
+    .sort();
+
+/** Runs `run` with the database refusing to delete the session with `token`. */
+async function undeletable(token: string, run: () => Promise<void>) {
+  await database().execute(
+    sql.raw(`
+      create function keep_session() returns trigger language plpgsql as
+        $$ begin if old.token = '${token}' then raise exception 'kept'; end if; return old; end $$;
+      create trigger keep_session before delete on session
+        for each row execute function keep_session();
+    `),
+  );
+  try {
+    await run();
+  } finally {
+    await database().execute(sql.raw("drop function keep_session cascade"));
+  }
+}
+
+const press = (path: "/sign-out" | "/revoke-other-sessions", cookie: string) =>
+  send("POST", path, { body: "{}", headers: { cookie } });
+
+/** Issue #851: a sign-out is answered as done once it is. */
+describe("signing out", () => {
+  it("other devices ends every other session, however many, and no other account's", async () => {
+    const own = await signedIn();
+    const other = await signedIn();
+    await moreSessions(own.userId, 101);
+    await moreSessions(other.userId, 2);
+    const others = await tokensOf(other.userId);
+    const [current] = (await tokensOf(own.userId)).filter((token) => own.cookie.includes(token));
+    expect(await tokensOf(own.userId)).toHaveLength(102);
+
+    const response = await press("/revoke-other-sessions", own.cookie);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: true });
+    expect(await tokensOf(own.userId)).toEqual([current]);
+    expect(await tokensOf(other.userId)).toEqual(others);
+  });
+
+  it("that can't end the session is an error, keeps this device signed in, and works again", async () => {
+    const { userId, cookie } = await signedIn();
+    const [current] = await tokensOf(userId);
+
+    await undeletable(current!, async () => {
+      const response = await press("/sign-out", cookie);
+
+      expect(response.status).toBe(500);
+      // The cookie is left where it is.
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(await tokensOf(userId)).toEqual([current]);
+    });
+
+    const again = await press("/sign-out", cookie);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ success: true });
+    expect(await tokensOf(userId)).toEqual([]);
+  });
+
+  it("of a session already ended is done, once and twice at once", async () => {
+    const { userId, cookie } = await signedIn();
+
+    const together = await Promise.all([press("/sign-out", cookie), press("/sign-out", cookie)]);
+    const after = await press("/sign-out", cookie);
+
+    for (const response of [...together, after]) {
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ success: true });
+    }
+    expect(await tokensOf(userId)).toEqual([]);
+  });
+
+  it("other devices, when one can't be ended, is an error, and works again", async () => {
+    const { userId, cookie } = await signedIn();
+    const [current] = await tokensOf(userId);
+    const [stuck] = await moreSessions(userId, 2);
+
+    await undeletable(stuck!, async () => {
+      const response = await press("/revoke-other-sessions", cookie);
+
+      expect(response.status).toBe(500);
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(await tokensOf(userId)).toEqual(expect.arrayContaining([current, stuck]));
+    });
+
+    const again = await press("/revoke-other-sessions", cookie);
+    expect(again.status).toBe(200);
+    expect(await tokensOf(userId)).toEqual([current]);
+  });
+
+  it("other devices, when this session can't be read, ends nothing and says so", async () => {
+    const { userId, cookie } = await signedIn();
+    await moreSessions(userId, 2);
+    const before = await tokensOf(userId);
+    const { internalAdapter } = await getAuth().$context;
+    const read = vi
+      .spyOn(internalAdapter, "findSession")
+      .mockRejectedValueOnce(new Error("connect refused"));
+
+    const response = await press("/revoke-other-sessions", cookie);
+
+    expect(read).toHaveBeenCalled();
+    read.mockRestore();
+    expect(response.status).toBe(401);
+    expect(await tokensOf(userId)).toEqual(before);
   });
 });
 
