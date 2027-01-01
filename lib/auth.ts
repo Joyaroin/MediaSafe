@@ -311,12 +311,11 @@ export const authOptions = {
   onAPIError: { errorURL: "/sign-in" },
 
   /**
-   * ── The two sign-outs end their sessions here, in one query — issue #851 ─────────────
+   * ── The two sign-outs end their sessions here, by one query each — issue #851 ────────
    *
-   * Each runs before Better Auth's own endpoint and throws when its delete does, so a
-   * failed one is answered as an error. `adapter.deleteMany` and not `internalAdapter`,
-   * whose delete is skipped when the read before it fails. This app has no
-   * `databaseHooks.session` and no `secondaryStorage` for it to go round.
+   * A delete that throws is answered as an error, so a sign-out is confirmed only once it is
+   * done. `adapter.deleteMany` goes round `databaseHooks.session`, which this app has none
+   * of.
    */
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
