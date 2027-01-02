@@ -22,14 +22,16 @@ export interface FakeServer {
   rows: FakeWatch[];
   /** The next app watch's `watched_at`. */
   now: number;
+  /** The entries that are stopped. A watch written by `recordWatch` starts one again. */
+  stopped: Set<string>;
 }
 
 export function createServer(): FakeServer {
-  return { rows: [], now: 1000 };
+  return { rows: [], now: 1000, stopped: new Set() };
 }
 
 export function copyOf(server: FakeServer): FakeServer {
-  return { rows: [...server.rows], now: server.now };
+  return { rows: [...server.rows], now: server.now, stopped: new Set(server.stopped) };
 }
 
 export function countOf(server: FakeServer, libraryEntryId: string, episodeId: string | null): number {
@@ -52,6 +54,7 @@ export function recordWatch(
   onlyIfUnwatched = false,
 ): void {
   if (onlyIfUnwatched && countOf(server, libraryEntryId, episodeId) > 0) return;
+  const before = server.rows.length;
   insert(server, {
     libraryEntryId,
     episodeId,
@@ -59,6 +62,12 @@ export function recordWatch(
     sourceKey,
     watchedAt: (server.now += 1),
   });
+  if (server.rows.length > before) server.stopped.delete(libraryEntryId);
+}
+
+export function setStopped(server: FakeServer, libraryEntryId: string, stopped: boolean): void {
+  if (stopped) server.stopped.add(libraryEntryId);
+  else server.stopped.delete(libraryEntryId);
 }
 
 export type WatchTarget = `app:${string}` | `id:${string}`;

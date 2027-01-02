@@ -1,9 +1,16 @@
-import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { expect as baseExpect, test, type Page, type Route } from "@playwright/test";
+import { eq } from "drizzle-orm";
 
-import { signIn } from "./support/ended-session";
+import * as schema from "@/db/schema";
 
-/** Issue #862: a message that has been taken away leaves the page, whether or not its way out
- *  was seen. */
+import { signIn, withDb } from "./support/ended-session";
+import { seedShowWithSeason } from "./support/fixture-library";
+
+/**
+ * Issue #862: an old message about a show being stopped is taken away by a newer change, so
+ * its *Try again* can't undo that change. And a message that
+ * has been taken away leaves the page, whether or not its way out was seen.
+ */
 
 /** A wide limit, to stop a hang: nothing here is timed. */
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -12,6 +19,14 @@ test.setTimeout(120_000);
 const region = (page: Page) => page.getByRole("region", { name: "Failed saves" });
 const messages = (page: Page) =>
   region(page).getByRole("alert").and(page.locator(":not([data-leaving])"));
+const stateButton = (page: Page) =>
+  page.getByRole("main").locator('button[aria-haspopup="menu"]').filter({ visible: true });
+
+const stoppedAt = (id: string) =>
+  withDb(async (db) =>
+    (await db.select().from(schema.libraryEntry).where(eq(schema.libraryEntry.id, id)))[0]!
+      .abandonedAt,
+  );
 
 /** A press before React has taken an element over is lost. */
 const ready = (page: Page, selector: string) =>
@@ -22,6 +37,74 @@ const ready = (page: Page, selector: string) =>
       ),
     )
     .toBe(true);
+
+/**
+ * Loses the next Server Action and no other: the read the app makes after a lost save is one
+ * too. `saved` lets it reach the server first, so that only its answer is lost.
+ */
+async function loseNext(page: Page, { saved = false } = {}) {
+  let taken = false;
+  await page.route("**/*", async (route: Route) => {
+    const request = route.request();
+    if (taken || request.method() !== "POST" || !request.headers()["next-action"]) {
+      return route.fallback();
+    }
+    taken = true;
+    if (saved) await route.fetch();
+    await route.abort("failed");
+  });
+}
+
+/** By the app's own link, so that the page, and what it holds, stays. */
+async function toYou(page: Page) {
+  await page.locator('a[href="/you"]').filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/you$/);
+}
+
+async function chooseState(page: Page, item: "Stop watching" | "Pick it up again") {
+  await stateButton(page).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
+test("a lost Start again on You goes once the show's page has picked it up and stopped it", async ({ page }) => {
+  const userId = await signIn(page);
+  const show = await seedShowWithSeason(userId, { episodes: 2, watched: [1], abandoned: true });
+  await page.goto("/you");
+  await ready(page, `button[aria-label="Start ${show.titleName} again"]`);
+
+  await loseNext(page);
+  await page.getByRole("button", { name: `Start ${show.titleName} again` }).click();
+  await expect(messages(page)).toHaveCount(1);
+
+  await page.locator(`main a[href="/titles/${show.libraryEntryId}"]`).filter({ visible: true }).click();
+  await expect(stateButton(page)).toHaveText("Dropped");
+  await chooseState(page, "Pick it up again");
+  await expect(stateButton(page)).toHaveText("Watching");
+  expect(await stoppedAt(show.libraryEntryId)).toBeNull();
+  await chooseState(page, "Stop watching");
+  await expect.poll(() => stoppedAt(show.libraryEntryId)).not.toBeNull();
+
+  await expect(messages(page)).toHaveCount(0);
+});
+
+test("a lost Stop watching goes once Start again on You lands", async ({ page }) => {
+  const userId = await signIn(page);
+  const show = await seedShowWithSeason(userId, { episodes: 2, watched: [1] });
+  await page.goto(`/titles/${show.libraryEntryId}`);
+  await ready(page, 'main button[aria-haspopup="menu"]');
+
+  // Saved, and only its answer lost: You then has the show to start again.
+  await loseNext(page, { saved: true });
+  await chooseState(page, "Stop watching");
+  await expect(messages(page)).toHaveCount(1);
+  await expect(stateButton(page)).toHaveText("Dropped");
+
+  await toYou(page);
+  await page.getByRole("button", { name: `Start ${show.titleName} again` }).click();
+  await expect.poll(() => stoppedAt(show.libraryEntryId)).toBeNull();
+
+  await expect(messages(page)).toHaveCount(0);
+});
 
 /** Settings with its name's save lost at every press. */
 async function losingName(page: Page) {

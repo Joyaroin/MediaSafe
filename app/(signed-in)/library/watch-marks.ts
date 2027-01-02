@@ -229,7 +229,17 @@ export interface WatchMarks {
     libraryEntryId: string,
     seed: Pick<TitleStateReading, "state"> & Partial<TitleStateReading>,
   ): LibraryState;
-  setStopped(libraryEntryId: string, naming: WatchNaming, stopped: boolean): Promise<void>;
+  /**
+   * *Stop watching*, and *Pick it up again* or You's *Start again*. Answers whether the show
+   * is now as asked: not while one is already on its way, which sends nothing. `again` is what
+   * the message's *Try again* does, where that is more than sending the same.
+   */
+  setStopped(
+    libraryEntryId: string,
+    naming: WatchNaming,
+    stopped: boolean,
+    again?: () => void,
+  ): Promise<boolean>;
 
   /**
    * Record a watch — or join the one already outstanding for this episode.
@@ -479,28 +489,38 @@ export function createWatchMarks({
     }
   }
 
-  async function setStopped(id: string, naming: WatchNaming, stopped: boolean): Promise<void> {
-    if (stopping.has(id)) return;
+  /** Whether a show is stopped is one thing: a newer word on it takes away a lost *Stop
+   *  watching* and a lost *Start again* alike, as an older one's *Try again* would undo it. */
+  function clearStopFailures(id: string): void {
+    for (const key of [`${id}|true`, `${id}|false`]) {
+      stopFailures.get(key)?.resolve();
+      stopFailures.delete(key);
+    }
+  }
+
+  async function setStopped(
+    id: string,
+    naming: WatchNaming,
+    stopped: boolean,
+    again?: () => void,
+  ): Promise<boolean> {
+    if (stopping.has(id)) return false;
     stopping.set(id, stopped);
 
     try {
       const outcome = await send(id, stopped ? "give-up" : "resume", () =>
         writer.setStopped({ libraryEntryId: id, stopped }),
       );
-      if (outcome.ok) {
-        // Either one landing settles both: an older lost one's *Try again* would undo it.
-        for (const key of [`${id}|true`, `${id}|false`]) {
-          stopFailures.get(key)?.resolve();
-          stopFailures.delete(key);
-        }
-      } else {
+      if (outcome.ok) clearStopFailures(id);
+      else {
         const key = `${id}|${stopped}`;
         stopFailures.set(key, raiseLost(stopFailures.get(key), {
           title: naming.title,
           reference: outcome.reference,
-          retry: () => void setStopped(id, naming, stopped),
+          retry: again ?? (() => void setStopped(id, naming, stopped)),
         }));
       }
+      return outcome.ok;
     } finally {
       stopping.delete(id);
       notifyTitle(id);
@@ -683,6 +703,8 @@ export function createWatchMarks({
       show(one, stillPending(one), phase !== "unwatched" ? phase : write.saved ? "settled" : "marking");
       resolveMark(one, write);
       for (const landed of write.landed.splice(0)) landed();
+      // A mark that started a stopped show is a newer word on it than a lost message's.
+      if (outcome.state !== "abandoned") clearStopFailures(subject.libraryEntryId);
       return;
     }
 

@@ -88,7 +88,8 @@ describe("the title state follows the watch saves", () => {
     await mark;
     expect(read(before)).toBe("caught_up");
     expect(states.at(-1)).toBe("caught_up");
-    expect(failures.get()).toHaveLength(1);
+    // The mark started the show, which is a newer word on it than the lost stop's (#862).
+    expect(failures.get()).toEqual([]);
   });
 });
 
@@ -147,14 +148,15 @@ describe("reading a title after an answer", () => {
     await first;
     expect(read()).toBe("watchlist");
 
-    const finished = marks.mark(episode, naming);
+    // A removal, which starts nothing: a mark would take the message away (#862).
+    const removed = marks.unwatch(episode, naming);
     calls[1].resolve(saved("finished", 2));
-    await finished;
+    await removed;
     expect(read()).toBe("finished");
 
     failures.get()[0].retry!();
     expect(read()).toBe("abandoned");
-    expect(calls.map(({ name }) => name)).toEqual(["stop", "mark", "stop"]);
+    expect(calls.map(({ name }) => name)).toEqual(["stop", "unwatch", "stop"]);
     calls[2].resolve(saved("abandoned", 3));
     await calls[2].promise;
     await expect.poll(() => failures.get()).toEqual([]);
@@ -169,9 +171,9 @@ describe("reading a title after an answer", () => {
     const first = marks.setStopped(entry, naming, lostStop);
     calls[0].resolve(lost);
     await first;
-    const mark = marks.mark(episode, naming);
+    const removed = marks.unwatch(episode, naming);
     calls[1].resolve(saved("watching", 2));
-    await mark;
+    await removed;
     expect(failures.get()).toHaveLength(1);
 
     const second = marks.setStopped(entry, naming, savedStop);
