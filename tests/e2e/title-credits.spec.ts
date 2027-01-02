@@ -194,7 +194,7 @@ test("a picture that fails after the page is running ends as initials, or as a p
   // Where the tile sits in the row, by layout alone: the section may still be rising in.
   const place = () =>
     member(page, "Zach Grenier").evaluate((li: HTMLElement) => [
-      li.offsetLeft,
+      li.offsetLeft - li.parentElement!.offsetLeft,
       li.offsetTop - li.parentElement!.offsetTop,
       li.offsetWidth,
       li.offsetHeight,
