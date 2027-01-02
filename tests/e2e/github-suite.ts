@@ -55,6 +55,11 @@ export const MAC: readonly Left[] = [
     "Import: a cookie that is gone goes to sign-in, keeping the chunk already saved",
   ].map((test) => ({ spec: "error-treatment.spec.ts", test, why: TMDB })),
   { spec: "coral-meaning.spec.ts", test: "Search's coral Add pill gets darker under a pointer on its target", why: TMDB },
+  ...[
+    "a lost add from an earlier search is not tried after a later add and removal",
+    "a lost Seen it all goes when its title is removed",
+    "a lost Not started goes when its title is removed",
+  ].map((test) => ({ spec: "lost-add-retry.spec.ts", test, why: TMDB })),
   { spec: "one-app.spec.ts", test: "one search finds films and shows together, in two groups", why: TMDB },
   { spec: "title-credits.spec.ts", test: "the cast row scrolls by touch and by keyboard", why: SWIPE },
   { spec: "title-credits.spec.ts", test: "a line that does not fit scrolls by touch and by keyboard", why: SWIPE },
