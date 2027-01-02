@@ -16,6 +16,8 @@ import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
 import { ReferenceLine } from "@/errors/reference-line";
 import { WarningSign } from "@/errors/warning-sign";
+import { libraryPress } from "@/app/(signed-in)/catalogue/lost-add";
+import type { TitleKind } from "@/tmdb/mirror";
 import { removeTitleAction, type RemoveTitleOutcome } from "./actions";
 
 /**
@@ -46,9 +48,13 @@ type Failure = IrreversibleWriteFailure;
 export function RemoveTitleForm({
   libraryEntryId,
   titleName,
+  kind,
+  tmdbId,
 }: {
   readonly libraryEntryId: string;
   readonly titleName: string;
+  readonly kind: TitleKind;
+  readonly tmdbId: number;
 }) {
   const router = useRouter();
   const [inFlight, setInFlight] = useState(false);
@@ -62,6 +68,8 @@ export function RemoveTitleForm({
 
     setFailure(null);
     setInFlight(true);
+    // Only a removal that lands says anything to a lost add's message (`lost-add.ts`).
+    const press = libraryPress(kind, tmdbId);
 
     let outcome: RemoveTitleOutcome;
     try {
@@ -83,6 +91,8 @@ export function RemoveTitleForm({
       setFailure({ kind: "refused", reference: outcome.reference });
       return;
     }
+
+    press.landed();
 
     /**
      * `inFlight` is deliberately left `true`. The navigation below is asynchronous and the

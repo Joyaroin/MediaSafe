@@ -37,6 +37,8 @@ export function useCatalogueAdd(result: MarkedResult): {
   const [row] = useState(() =>
     createRowWrites({
       title: result.name,
+      kind: result.kind,
+      tmdbId: result.tmdbId,
       initial: { phase: result.inLibrary ? "held" : "open" },
       onChange: setState,
       mintKey: () => crypto.randomUUID(),
