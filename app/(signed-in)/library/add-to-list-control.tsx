@@ -195,6 +195,7 @@ export function AddToListControl({
           submitClassName={PRIMARY_BUTTON}
           pendingLabel="Adding"
           toastTitle={() => titleName}
+          titleId={titleId}
           submit={(name) => createAndAdd(name, titleId)}
           onCreated={(list) => {
             setPhase((current) =>

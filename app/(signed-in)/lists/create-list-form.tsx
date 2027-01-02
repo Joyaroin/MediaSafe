@@ -1,6 +1,7 @@
 "use client";
 
 import { PRIMARY_BUTTON } from "@/app/buttons";
+import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
 import { createListAction } from "./actions";
 import { ListNameForm } from "./list-name-form";
@@ -13,10 +14,10 @@ import { ListNameForm } from "./list-name-form";
  * The field, the duplicate-name message and the optimistic write are `list-name-form.tsx`
  * — issue #147's *Add to list* dialog needs the identical interaction to name a list from
  * title detail, and this is the caller that fixed the shared shape's two per-caller
- * questions first: the write is `createListAction` (a transport failure is thrown on: this
- * screen has always let it surface as an unhandled rejection rather than the toast's
- * `"failed"` path), and the toast, on loss, names the list itself — `(name) => name` —
- * because there is no other title on this screen for it to name instead.
+ * questions first: the write is `createListAction` (a request that gets no answer is a lost
+ * write too, so it takes the toast's `"failed"` path), and the toast, on loss, names the list
+ * itself — `(name) => name` — because there is no other title on this screen for it to name
+ * instead.
  *
  * ── The filled button, once it is armed ──────────────────────────────────────────────
  *
@@ -39,7 +40,11 @@ export function CreateListForm() {
       submit={(name) =>
         createListAction(name).catch((error: unknown) => {
           rethrowFromWrite(error);
-          throw error;
+          return {
+            ok: false,
+            reason: "failed",
+            reference: referenceFor(error, { surface: "lists" }),
+          };
         })
       }
     />

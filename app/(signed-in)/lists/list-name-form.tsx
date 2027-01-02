@@ -46,6 +46,7 @@ export function ListNameForm({
   pendingLabel,
   submitClassName = GHOST_RECOVERY,
   toastTitle,
+  titleId = "",
   submit,
   onCreated,
 }: {
@@ -80,6 +81,8 @@ export function ListNameForm({
    */
   readonly submitClassName?: string;
   readonly toastTitle: (attemptedName: string) => string;
+  /** The title a new list is for, where there is one: each title keeps its own message. */
+  readonly titleId?: string;
   readonly submit: (name: string) => Promise<ListNameOutcome>;
   readonly onCreated?: (list: ListSummary) => void;
 }) {
@@ -96,7 +99,9 @@ export function ListNameForm({
   async function attempt(nextName: string, retried = false): Promise<void> {
     if (sending.current) return;
     sending.current = true;
-    const message = newestChanges.inOrder(`list-creation:${nextName}`);
+    const message = newestChanges.inOrder(`list-creation:${titleId}:${nextName}`, [
+      `list-creation:${nextName}`,
+    ]);
     setInFlight(true);
     setDuplicate(false);
 

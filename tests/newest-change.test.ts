@@ -659,6 +659,21 @@ describe("a title's message, one press at a time", () => {
     });
   }
 
+  it("keeps a message each for two titles' lost new list of one name, until one lands", () => {
+    sent.length = 0;
+    const failures = createWriteFailureStore();
+    const changes = createNewestChanges(failures);
+    const press = (title: string) =>
+      changes.inOrder(`list-creation:${title}:Weekend`, ["list-creation:Weekend"]);
+    press("heat").lost("create", write("heat"));
+    press("alien").lost("create", write("alien"));
+    for (const failure of failures.get()) failure.retry!();
+    expect(sent.sort()).toEqual(["alien", "heat"]);
+    expect(failures.get()).toHaveLength(2);
+    press("heat").landed();
+    expect(failures.get()).toEqual([]);
+  });
+
   it("says nothing of an older loss that comes after a newer landing", () => {
     const { failures, press } = start();
     const older = press();

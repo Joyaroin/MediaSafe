@@ -52,6 +52,7 @@ export function DeleteListDialog({
 }) {
   const [inFlight, setInFlight] = useState(false);
   const sending = useRef(false);
+  const firstLost = useRef<ReturnType<typeof newestChanges.inOrder>>(null);
 
   async function confirm(): Promise<void> {
     if (sending.current) return;
@@ -66,7 +67,10 @@ export function DeleteListDialog({
     });
 
     if (outcome.ok) {
-      if (outcome.name !== null) message.landed([`list-creation:${outcome.name}`]);
+      // A list already gone was deleted by the press whose answer was lost, so a list of its
+      // name asked for since is not that one, and keeps its message.
+      const deletedBy = outcome.name === null ? (firstLost.current ?? message) : message;
+      deletedBy.landed([`list-creation:${outcome.name ?? listName}`]);
       newestChanges.endOrder(`list-title:${listId}:`);
       newestChanges.endOrder(key);
       ref.current?.close();
@@ -74,6 +78,7 @@ export function DeleteListDialog({
       return;
     }
 
+    firstLost.current ??= message;
     message.lost("delete", {
       title: listName,
       reference: outcome.reference,
