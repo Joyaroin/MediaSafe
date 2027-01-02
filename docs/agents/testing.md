@@ -136,9 +136,9 @@
     answer that hasn't ended, and a loading screen with it.
 - **Tab moves at random.** `tests/e2e/tab-moves.spec.ts` checks the address, visible screen,
   coral icon and `aria-current` through overlapping tab presses, a watch, browser Back and
-  reload. Run a single order with `-g 'seed 835'`, which runs that seed's ready orders and its
-  orders on tabs that aren't ready. The ready-tab sweep waits for each full
-  fetch before pressing the tabs on both bars. Set `TAB_MOVES_SHEET` to an external directory
+  reload. Run a single seed with `-g 'seed 835'`, which runs all three of its groups: the ready
+  orders, the orders on tabs that aren't ready, and the WebKit one below. The ready-tab sweep
+  waits for each full fetch before pressing the tabs on both bars. Set `TAB_MOVES_SHEET` to an external directory
   to save Chromium frames for a ready press, a slow read and two quick presses. A third group
   of the same seeds presses by finger and by mouse in WebKit, at rest and while a screen
   slides, and goes offline and back.
