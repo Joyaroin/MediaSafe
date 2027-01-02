@@ -18,10 +18,10 @@ import {
   SECONDARY_BUTTON_COMPACT,
 } from "@/app/buttons";
 import type { ListSummary } from "@/db/access";
+import { newestChanges } from "@/errors/newest-change";
 import { ReadFailure } from "@/errors/read-failure";
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromRead, rethrowFromWrite } from "@/errors/signed-out";
-import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { CheckmarkIcon } from "./checkmark-icon";
 
 /** On a phone, pinned to the bottom edge and full width with its lower corners square;
@@ -55,11 +55,8 @@ const SHEET =
  *
  * ── Optimistic per row, keyed by list id ──────────────────────────────────────────────
  *
- * Every row can be pressed independently, so the single `useRef<WriteFailureHandle>` every
- * other optimistic control in this codebase uses is not enough — a `Map` keyed by list id
- * is the same mechanism, one handle per outstanding write instead of one for the whole
- * component. `AGENTS.md`'s **one toast per lost write, not one per attempt** still holds,
- * per row: a second press on a row whose toast is still standing raises nothing new.
+ * Each row has its own optimistic state. The failure message shares the title and list's
+ * order with taking the title off and Undo, and can outlive this picker.
  *
  * A row's own membership before this dialog opened is not read back — `listsForPickerAction`
  * answers `ListSummary`, the same shape the Lists page itself reads, with no per-title
@@ -100,7 +97,7 @@ export function AddToListControl({
   const [phase, setPhase] = useState<Phase | null>(null);
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const handles = useRef(new Map<string, WriteFailureHandle>());
+  const sending = useRef(new Set<string>());
 
   function openDialog(): void {
     dialogRef.current?.showModal();
@@ -119,10 +116,13 @@ export function AddToListControl({
   }
 
   async function addTo(listId: string): Promise<void> {
+    if (sending.current.has(listId)) return;
+    sending.current.add(listId);
+    const message = newestChanges.inOrder(`list-title:${listId}:${titleId}`);
     setPending((current) => new Set(current).add(listId));
     setAdded((current) => new Set(current).add(listId));
 
-    const outcome = await add(listId, titleId);
+    const outcome = await add(listId, titleId).finally(() => sending.current.delete(listId));
 
     setPending((current) => {
       const next = new Set(current);
@@ -131,8 +131,7 @@ export function AddToListControl({
     });
 
     if (outcome.ok) {
-      handles.current.get(listId)?.resolve();
-      handles.current.delete(listId);
+      message.landed();
       return;
     }
 
@@ -142,15 +141,11 @@ export function AddToListControl({
       return next;
     });
 
-    if (handles.current.get(listId)?.standing()) return;
-    handles.current.set(
-      listId,
-      writeFailures.raise({
-        title: titleName,
-        reference: outcome.reference,
-        retry: () => void addTo(listId),
-      }),
-    );
+    message.lost("add", {
+      title: titleName,
+      reference: outcome.reference,
+      retry: () => void addTo(listId),
+    });
   }
 
   return (

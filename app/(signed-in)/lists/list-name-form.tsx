@@ -3,8 +3,8 @@
 import { useRef, useState } from "react";
 
 import { LIST_NAME_MAX_LENGTH, type ListSummary } from "@/db/access";
+import { newestChanges } from "@/errors/newest-change";
 import { GHOST_RECOVERY, IN_FLIGHT, NOT_YET_ARMED } from "@/errors/recovery-buttons";
-import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { WarningSign } from "@/errors/warning-sign";
 
 /**
@@ -86,39 +86,45 @@ export function ListNameForm({
   const [name, setName] = useState("");
   const [duplicate, setDuplicate] = useState(false);
   const [inFlight, setInFlight] = useState(false);
-  const raised = useRef<WriteFailureHandle | null>(null);
+  const sending = useRef(false);
 
   const trimmed = name.trim();
   const disabled = inFlight || trimmed.length === 0;
 
   // A declaration, not a `useCallback`: handed to the toast as `retry`, and a `const`
   // cannot be referenced inside its own initialiser.
-  async function attempt(nextName: string): Promise<void> {
+  async function attempt(nextName: string, retried = false): Promise<void> {
+    if (sending.current) return;
+    sending.current = true;
+    const message = newestChanges.inOrder(`list-creation:${nextName}`);
     setInFlight(true);
     setDuplicate(false);
 
-    const outcome = await submit(nextName);
-
-    setInFlight(false);
+    let outcome: ListNameOutcome;
+    try {
+      outcome = await submit(nextName);
+    } finally {
+      sending.current = false;
+      setInFlight(false);
+    }
 
     if (outcome.ok) {
-      raised.current?.resolve();
-      raised.current = null;
+      message.landed();
       setName("");
       onCreated(outcome.list);
       return;
     }
 
     if (outcome.reason === "duplicate") {
+      if (retried) message.landed();
       setDuplicate(true);
       return;
     }
 
-    if (raised.current?.standing()) return;
-    raised.current = writeFailures.raise({
+    message.lost("create", {
       title: toastTitle(nextName),
       reference: outcome.reference,
-      retry: () => void attempt(nextName),
+      retry: () => void attempt(nextName, true),
     });
   }
 

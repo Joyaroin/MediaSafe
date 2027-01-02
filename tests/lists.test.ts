@@ -308,7 +308,8 @@ describe("deleting a list", () => {
       const { list: doomed } = unwrap(await createList(reader, "Doomed", tx));
       const { list: kept } = unwrap(await createList(reader, "Kept", tx));
 
-      await deleteList(reader, doomed.id, tx);
+      await renameList(reader, doomed.id, "Renamed before deletion", tx);
+      await expect(deleteList(reader, doomed.id, tx)).resolves.toBe("Renamed before deletion");
 
       const names = (await listLists(reader, tx)).map((one) => one.name);
       expect(names).toEqual([kept.name]);

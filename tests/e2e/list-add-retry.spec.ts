@@ -20,10 +20,10 @@ const row = (page: Page, name = shelf) =>
 const takeOff = (page: Page, name: string) => button(page, `Take ${name} off this list`);
 const selected = (page: Page) => page.getByRole("navigation", { name: "Selected titles" });
 
-async function setup(page: Page, count = 1) {
+async function setup(page: Page, count = 1, name = shelf) {
   const userId = await signIn(page);
   const [list] = await withDb((db) =>
-    db.insert(schema.list).values({ userId, name: shelf }).returning(),
+    db.insert(schema.list).values({ userId, name }).returning(),
   );
   const shows = [];
   for (let index = 0; index < count; index += 1) {
@@ -104,7 +104,10 @@ test("a title added on a later visit and taken off has no old retry", async ({ p
   await removed.click();
   await expect(button(page, "Undo")).toBeVisible();
   await expect.soft(retry(page)).toHaveCount(0);
-  if (await retry(page).count()) await retry(page).click();
+  if (await retry(page).count()) {
+    await retry(page).click();
+    await expect(messages(page)).toHaveCount(0);
+  }
   await checkTitles(page, [], [show!.titleName]);
 });
 
@@ -153,8 +156,8 @@ test("a selection retry adds only the two titles with no newer saved change", as
 
 const other = "Evenings";
 
-async function lostCreation(page: Page) {
-  const { shows: [show] } = await setup(page);
+async function lostCreation(page: Page, existing = shelf) {
+  const { shows: [show] } = await setup(page, 1, existing);
   await page.goto(`/titles/${show!.libraryEntryId}`);
   await openPicker(page);
   await dialog(page).getByRole("textbox", { name: "List name" }).fill(` ${other} `);
@@ -184,20 +187,23 @@ test("a list made on a later visit and deleted has no old creation retry", async
   await expect(row(page, other)).toHaveCount(0);
 });
 
-test("a creation retry refused as a duplicate clears its message", async ({ page, context }) => {
-  await lostCreation(page);
-  const second = await context.newPage();
-  await second.goto("/library?view=lists");
-  await makeList(second, other);
-  await second.close();
+test("a creation retry refused as a duplicate clears its message", async ({ page }) => {
+  await lostCreation(page, other);
   await lists(page);
-  const response = page.waitForResponse((reply) => {
-    const request = reply.request();
-    return !!request.headers()["next-action"] && request.postDataJSON()?.[0] === other;
+  await expect(row(page, other)).toContainText("0 titles");
+  let duplicate = false;
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (!request.headers()["next-action"] || request.postDataJSON()?.[0] !== other) {
+      return route.fallback();
+    }
+    const response = await route.fetch();
+    duplicate = (await response.text()).includes('"reason":"duplicate"');
+    await route.fulfill({ response });
   });
   await retry(page).focus();
   await retry(page).press("Enter");
-  expect(await (await response).text()).toContain('"reason":"duplicate"');
+  await expect.poll(() => duplicate).toBe(true);
   await expect.soft(messages(page)).toHaveCount(0);
   await expect.soft(page.getByRole("main").filter({ visible: true })).toBeFocused();
   await page.reload();
@@ -232,4 +238,14 @@ test("deleting a list clears an older lost add to that list", async ({ page }) =
   await expect.soft(messages(page)).toHaveCount(0);
   await page.reload();
   await expect(row(page)).toHaveCount(0);
+});
+
+test("a name is deleted before an old creation for it is retried", async ({ page }) => {
+  await lostCreation(page, other);
+  await lists(page);
+  await openList(page, other);
+  await removeList(page, other);
+  await expect.soft(messages(page)).toHaveCount(0);
+  await page.reload();
+  await expect(row(page, other)).toHaveCount(0);
 });

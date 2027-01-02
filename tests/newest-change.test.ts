@@ -390,83 +390,141 @@ describe("random orders", () => {
   }
 });
 
-/**
- * A title on a list (#850): *Take off*, *Undo* and *Try again*, with a leave and a return
- * between. One visit's answers come in the order asked. Two visits' come in any order.
- */
-async function titleInAnyOrder(seed: number, steps: string[], reached: Record<string, number>) {
+/** List writes reach the server in press order. Answers from different visits can pass each other. */
+function titleInAnyOrder(seed: number, steps: string[], reached: Record<string, number>) {
   const random = seeded(seed);
   const failures = createWriteFailureStore();
   const changes = createNewestChanges(failures);
-  type Does = "take off" | "put back";
+  const prefix = "list-title:list:";
+  const titles = ["heat", "alien", "jaws"].map((title) => prefix + title);
+  type Does = "add" | "take off" | "put back" | "selection";
   interface Press {
     readonly number: number;
     readonly does: Does;
+    readonly name: string;
+    readonly parts: readonly string[];
     readonly lost: boolean;
     readonly message: ReturnType<typeof changes.inOrder>;
   }
-  /** What the server holds once it has taken every press so far, in the order asked. */
-  let onList = true;
-  let asked: Press | null = null;
-  let presses = 0;
-  /** The presses not yet answered, by the visit they were made in. */
+  const server = new Set<string>();
+  const history: Press[] = [];
   const visits: Press[][] = [[]];
-  let newestAnswered: Press | null = null;
-  let dismissed = false;
+  const answered = new Map<string, Map<string, Press>>();
+  const landed = new Map<string, number>();
+  const dismissed = new Set<string>();
+  let deleting = false;
+  let deleted = false;
 
-  function press(does: Does) {
-    const lost = random() < 0.5;
-    asked = { number: (presses += 1), does, lost, message: changes.inOrder("list-title:list:heat") };
-    if (!lost) onList = does === "put back";
-    visits.at(-1)!.push(asked);
+  function press(does: Does, parts: readonly string[], lost = deleting || random() < 0.5,
+    name = does === "selection" ? "selection" : parts[0]!) {
+    const one = {
+      number: history.length + 1, name, does, parts, lost, message: changes.inOrder(name, parts),
+    };
+    steps.push(`asked ${one.number}: ${does} ${parts.join(",")} lost=${lost}`);
+    history.push(one);
+    if (!lost) {
+      for (const part of parts) {
+        if (does === "take off") server.delete(part);
+        else server.add(part);
+      }
+    }
+    visits.at(-1)!.push(one);
   }
+
+  const dismissedPart = (part: string, one: Press) => `${part}:${one.number}`;
+  const remaining = (name: string) => titles.filter((part) => {
+    const one = answered.get(name)?.get(part);
+    return !deleted && one?.lost && (landed.get(part) ?? 0) < one.number
+      && !dismissed.has(dismissedPart(part, one));
+  });
 
   function answer(visit: Press[]) {
     const one = visit.shift()!;
-    const late = one.number < (newestAnswered?.number ?? 0);
-    if (late) reached[one.lost ? "late loss" : "late landing"]! += 1;
-    else {
-      newestAnswered = one;
-      dismissed = false;
+    steps.push(`answered ${one.number}`);
+    const byPart = answered.get(one.name) ?? new Map<string, Press>();
+    if (one.parts.some((part) => one.number < (byPart.get(part)?.number ?? 0))) {
+      reached[one.lost ? "late loss" : "late landing"]! += 1;
     }
+    for (const part of one.parts) {
+      if (one.number >= (byPart.get(part)?.number ?? 0)) byPart.set(part, one);
+    }
+    answered.set(one.name, byPart);
     if (one.lost) {
       one.message.lost(one.does, {
-        title: "Heat",
-        reference: `${one.number}`,
-        retry: () => press(one.does),
+        title: one.name,
+        reference: null,
+        retry: (parts: readonly string[] = one.parts) =>
+          press(one.does, titles.filter((part) => parts.includes(part)), undefined, one.name),
       });
     } else {
+      for (const part of one.parts) landed.set(part, Math.max(one.number, landed.get(part) ?? 0));
       one.message.landed();
     }
   }
 
   function check() {
-    const stands = newestAnswered?.lost === true && !dismissed;
-    expect(failures.get(), "one message, for the newest press answered, where it was lost").toHaveLength(
-      stands ? 1 : 0,
-    );
+    const standing = [...answered.keys()].filter((name) => remaining(name).length > 0);
+    expect(failures.get().map((failure) => failure.title).sort()).toEqual(standing.sort());
+  }
+
+  function retry(title: string) {
+    const parts = remaining(title);
+    const one = answered.get(title)!.get(parts[0]!)!;
+    const before = history.length;
+    failures.get().find((failure) => failure.title === title)!.retry!();
+    expect(history).toHaveLength(before + 1);
+    expect(history.at(-1)).toMatchObject({ does: one.does, parts });
+    if (one.does === "selection" && parts.length < titles.length) reached["partial retry"]! += 1;
+    reached["tried again"]! += 1;
+  }
+
+  // A newer add lands for just one part before the lost selection is retried.
+  press("selection", titles, true);
+  press("add", [titles[0]!], false);
+  answer(visits[0]!);
+  answer(visits[0]!);
+  retry("selection");
+  answer(visits[0]!);
+
+  // An untouched single-title loss retries that title. A selection later covers its message.
+  press("add", [titles[0]!], true);
+  answer(visits[0]!);
+  retry(titles[0]!);
+  answer(visits[0]!);
+  press("add", [titles[0]!], true);
+  answer(visits[0]!);
+  check();
+  press("selection", titles, false);
+  answer(visits[0]!);
+  check();
+
+  function deleteAnswer() {
+    deleted = true;
+    changes.endOrder(prefix);
+    reached["deleted"]! += 1;
   }
 
   for (let step = 0; step < 40; step += 1) {
     const out = visits.filter((visit) => visit.length > 0);
-    const moves: [number, string, () => unknown][] = [
-      [3, "take off", () => press("take off")],
-      [3, "put back", () => press("put back")],
-      [2, "leave and return", () => visits.push([])],
-    ];
+    const one = [titles[Math.floor(random() * titles.length)]!];
+    const moves: [number, string, () => unknown][] = [[2, "leave and return", () => visits.push([])]];
+    if (!deleting) {
+      for (const does of ["add", "take off", "put back", "selection"] as const) {
+        moves.push([3, does, () => press(does, does === "selection" ? titles : one)]);
+      }
+      if (step >= 25) moves.push([1, "delete", () => { deleting = true; server.clear(); }]);
+    } else if (!deleted) moves.push([4, "delete answered", deleteAnswer]);
     if (out.length > 0) {
       moves.push([8, "answer", () => answer(out[Math.floor(random() * out.length)]!)]);
     }
-    if (failures.get().length > 0) {
-      moves.push([2, "try again", () => failures.get()[0]!.retry!()]);
-      moves.push([
-        1,
-        "dismiss",
-        () => {
-          failures.dismiss(failures.get()[0]!.id);
-          dismissed = true;
-        },
-      ]);
+    for (const failure of failures.get()) {
+      moves.push([2, `try again: ${failure.title}`, () => retry(failure.title)]);
+      moves.push([1, `dismiss: ${failure.title}`, () => {
+        failures.dismiss(failure.id);
+        for (const part of remaining(failure.title)) {
+          dismissed.add(dismissedPart(part, answered.get(failure.title)!.get(part)!));
+        }
+      }]);
     }
     let pick = random() * moves.reduce((total, [weight]) => total + weight, 0);
     const [, label, move] = moves.find(([weight]) => (pick -= weight) < 0)!;
@@ -475,30 +533,23 @@ async function titleInAnyOrder(seed: number, steps: string[], reached: Record<st
     check();
   }
 
-  steps.push("answer the rest");
-  for (;;) {
-    const out = visits.filter((visit) => visit.length > 0);
-    if (out.length === 0) break;
-    answer(out[Math.floor(random() * out.length)]!);
+  if (deleting && !deleted) deleteAnswer();
+  for (const visit of visits) {
+    while (visit.length) answer(visit);
     check();
   }
-  if (failures.get().length === 0) return;
-
-  // What stands sends the newest press again, and no older one.
-  const newest = asked! as Press;
-  failures.get()[0]!.retry!();
-  expect((asked! as Press).number).toBe(newest.number + 1);
-  expect((asked! as Press).does).toBe(newest.does);
-  if (!(asked! as Press).lost) expect(onList).toBe(newest.does === "put back");
-  reached["tried again"]! += 1;
+  for (const title of titles) {
+    const last = history.findLast((one) => !one.lost && one.parts.includes(title));
+    expect(server.has(title)).toBe(!deleted && !!last && last.does !== "take off");
+  }
 }
 
-it(`a title on a list, answered in any order: seeds ${SEEDS[0]} to ${SEEDS.at(-1)}`, async () => {
-  const reached = { "late loss": 0, "late landing": 0, "tried again": 0 };
+it(`titles on a list, answered in any order: seeds ${SEEDS[0]} to ${SEEDS.at(-1)}`, async () => {
+  const reached = { "late loss": 0, "late landing": 0, "tried again": 0, "partial retry": 0, deleted: 0 };
   for (const seed of SEEDS) {
     const steps: string[] = [];
     try {
-      await titleInAnyOrder(seed, steps, reached);
+      titleInAnyOrder(seed, steps, reached);
     } catch (error) {
       throw new Error(`CHANGE_SEED=${seed}\n${steps.join("\n")}\n${(error as Error).message}`);
     }
