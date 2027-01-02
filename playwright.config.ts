@@ -36,12 +36,7 @@ export default defineConfig({
   testDir: path.join(__dirname, "tests/e2e"),
   testMatch: "**/*.spec.ts",
   globalSetup: path.join(__dirname, "tests/e2e/global-setup.ts"),
-  /**
-   * One worker, deliberately. `pending-hold.spec.ts`'s fast case needs its page to arrive
-   * before `--dur-pending-hold`, and a second Chromium competing for the same CPU
-   * measurably widens that race: it flaked under three parallel workers on a loaded
-   * machine, and was thirty-for-thirty clean at one.
-   */
+  /** One worker, deliberately. */
   workers: 1,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
@@ -85,10 +80,8 @@ export default defineConfig({
 
   /**
    * Builds and serves the production app the same way `next start` runs it in
-   * production — `next dev`'s on-demand compilation would put the pending-hold delay's
-   * fast case up against JIT compile time rather than against the network, which is not
-   * the property being asserted. `reuseExistingServer` is off in CI so a stale server
-   * from a previous run can never be what the suite measures.
+   * production. `reuseExistingServer` is off in CI so a stale server from a previous run
+   * can never be what the suite measures.
    */
   webServer: {
     // The server is given `fake-tmdb.mjs`'s answers and `slow-read.mjs`'s holds; each file's

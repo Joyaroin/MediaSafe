@@ -17,6 +17,10 @@ services:
     image: postgres:17-alpine
     container_name: mediasafe-postgres
     restart: unless-stopped
+    # Postgres runs Library's larger reads in parallel, and the parts share memory through
+    # /dev/shm. Docker's 64 MB is too little for a full test database: the read fails with
+    # 53100 and Library says *This did not load* (#790).
+    shm_size: "512mb"
     environment:
       POSTGRES_USER: mediasafe
       POSTGRES_PASSWORD: mediasafe
