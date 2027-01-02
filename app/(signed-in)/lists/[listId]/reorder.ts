@@ -22,12 +22,17 @@ export function useReorder({
 }): (title: ListDetailTitleRow, position: number) => void {
   async function move(title: ListDetailTitleRow, position: number) {
     const { titleId } = title;
-    const message = newestChanges.inOrder(`list-title:${listId}:${titleId}:position`);
+    const part = `list-title:${listId}:${titleId}:position`;
+    const message = newestChanges.inOrder(part);
     const answer = list.send({ kind: "move", titleId, position });
     const outcome = await attemptReorder(listId, titleId, position);
     answer(outcome.ok);
 
-    if (outcome.ok || "reason" in outcome) {
+    if (outcome.ok) {
+      message.landed([part, `list-delete:${listId}`]);
+      return;
+    }
+    if ("reason" in outcome) {
       message.landed();
       return;
     }

@@ -117,3 +117,33 @@ test("a move saved on a later visit takes away the older retry", async ({ page }
   await page.reload();
   await expect(row(page)).toContainText("3 titles");
 });
+
+test("a rename takes away the old delete retry", async ({ page }) => {
+  const id = await openList(page);
+  const held = await hold(page, (args) => args.length === 1 && args[0] === id);
+  const dialog = await deleteList(page);
+  await (await held()).abort("failed");
+  await button(dialog, "Cancel").click();
+  await expect(messages(page)).toHaveCount(1);
+  await menu(page).click();
+  await button(page, "Rename").click();
+  await page.getByLabel("List name").filter({ visible: true }).fill("Weeknights");
+  const rename = await hold(page, ([list, name]) => list === id && name === "Weeknights");
+  await button(page, "Save").click();
+  const request = await rename();
+  const retry = button(messages(page), "Try again");
+  await retry.focus();
+  await expect(retry).toBeFocused();
+  await request.continue();
+  const heading = page.getByRole("heading", { name: "Weeknights", level: 1 });
+  await expect(heading).toBeVisible();
+  await expect(messages(page)).toHaveCount(0);
+  await expect(page.getByRole("main").filter({ visible: true })).toBeFocused();
+  await page.getByRole("link", { name: "Back to Lists" }).click();
+  const renamed = page.getByRole("link", { name: /Weeknights/ }).filter({ visible: true });
+  await expect(renamed).toBeVisible();
+  await page.reload();
+  await expect(renamed).toBeVisible();
+  await renamed.click();
+  await expect(heading).toBeVisible();
+});

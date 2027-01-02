@@ -75,7 +75,7 @@ export function useTakeOff(
       return;
     }
 
-    message.landed([part, `${part}:position`]);
+    message.landed([part, `${part}:position`, `list-delete:${listId}`]);
     bar.show({
       title: title.name,
       posterPath: title.posterPath,
@@ -86,7 +86,8 @@ export function useTakeOff(
 
   /** Undo: the title goes back in at the position it came off, in one write. */
   async function putBack(title: ListDetailTitleRow, position: number) {
-    const message = newestChanges.inOrder(partOf(title.titleId));
+    const part = partOf(title.titleId);
+    const message = newestChanges.inOrder(part);
     const answer = list.send({ kind: "add", title, position });
     const added = await attemptAdd(listId, title.titleId, position);
     answer(added.ok);
@@ -99,7 +100,7 @@ export function useTakeOff(
       return;
     }
 
-    message.landed();
+    message.landed([part, `list-delete:${listId}`]);
   }
 
   return (title) => void takeOff(title);

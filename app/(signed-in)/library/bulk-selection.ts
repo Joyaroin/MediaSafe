@@ -240,7 +240,8 @@ export function createBulkSelection({
     if (view.adding) return false;
     const part = (title: SelectableTitle) => `list-title:${listId}:${title.titleId}`;
     const key = selection.map((title) => title.titleId).sort().join(",");
-    const message = changes.inOrder(`list-selection:${listId}:${key}`, titles.map(part));
+    const parts = titles.map(part);
+    const message = changes.inOrder(`list-selection:${listId}:${key}`, parts);
     apply({ adding: true });
 
     let outcome: AddTitlesToListActionOutcome;
@@ -251,7 +252,7 @@ export function createBulkSelection({
     }
 
     if (outcome.ok) {
-      message.landed();
+      message.landed([...parts, `list-delete:${listId}`]);
       if (view.selected === selection) settle([]);
       return true;
     }

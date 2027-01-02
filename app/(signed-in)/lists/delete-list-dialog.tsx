@@ -5,7 +5,6 @@ import { useRef, useState } from "react";
 import { DESTRUCTIVE_BUTTON_COMPACT, DIALOG_FRAME, PLAIN_BUTTON } from "@/app/buttons";
 import { newestChanges } from "@/errors/newest-change";
 import { referenceFor } from "@/errors/reference";
-import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { rethrowFromWrite } from "@/errors/signed-out";
 import { deleteListAction, type DeleteListOutcome } from "./actions";
 import { formatTitleCount } from "./title-count";
@@ -53,13 +52,13 @@ export function DeleteListDialog({
 }) {
   const [inFlight, setInFlight] = useState(false);
   const sending = useRef(false);
-  const raised = useRef<WriteFailureHandle | null>(null);
 
   async function confirm(): Promise<void> {
     if (sending.current) return;
     sending.current = true;
     setInFlight(true);
-    const message = newestChanges.inOrder(`list-delete:${listId}`);
+    const key = `list-delete:${listId}`;
+    const message = newestChanges.inOrder(key);
 
     const outcome = await attemptDelete(listId).finally(() => {
       sending.current = false;
@@ -69,15 +68,13 @@ export function DeleteListDialog({
     if (outcome.ok) {
       if (outcome.name !== null) message.landed([`list-creation:${outcome.name}`]);
       newestChanges.endOrder(`list-title:${listId}:`);
-      raised.current?.resolve();
-      raised.current = null;
+      newestChanges.endOrder(key);
       ref.current?.close();
       onDeleted(listId);
       return;
     }
 
-    if (raised.current?.standing()) return;
-    raised.current = writeFailures.raise({
+    message.lost("delete", {
       title: listName,
       reference: outcome.reference,
       retry: () => void confirm(),

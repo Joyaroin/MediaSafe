@@ -118,7 +118,8 @@ export function AddToListControl({
   async function addTo(listId: string): Promise<void> {
     if (sending.current.has(listId)) return;
     sending.current.add(listId);
-    const message = newestChanges.inOrder(`list-title:${listId}:${titleId}`);
+    const part = `list-title:${listId}:${titleId}`;
+    const message = newestChanges.inOrder(part);
     setPending((current) => new Set(current).add(listId));
     setAdded((current) => new Set(current).add(listId));
 
@@ -131,7 +132,7 @@ export function AddToListControl({
     });
 
     if (outcome.ok) {
-      message.landed();
+      message.landed([part, `list-delete:${listId}`]);
       return;
     }
 
