@@ -220,7 +220,7 @@
   database or browser. `WATCH_STORE_SEED=<n>` runs one seed. The test draws bulk marks, a second
   one lost among them, requests that never reach the server, and saves that commit before their
   answers are lost. It checks the watch named by *Undo* and its retry, and compares the alerts
-  and counts after each step. The same file plays every short
+  and counts after each step. It presses *Stop watching* and *Start again* too. The same file plays every short
   order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode. It plays longer
   ones after a lost mark that was pressed again and undone.
 - **A setting's message at random** (#848, #850). `tests/newest-change.test.ts` presses

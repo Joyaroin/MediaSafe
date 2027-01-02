@@ -91,6 +91,11 @@ test("a lost Start again on You goes once the show's page has picked it up and s
   await expect.poll(() => stoppedAt(show.libraryEntryId)).not.toBeNull();
 
   await expect(messages(page)).toHaveCount(0);
+  await toYou(page);
+  const again = page.getByRole("button", { name: `Start ${show.titleName} again` });
+  await expect(again).toBeVisible();
+  await page.reload();
+  await expect(again).toBeVisible();
 });
 
 test("a lost Stop watching goes once Start again on You lands", async ({ page }) => {
@@ -110,6 +115,10 @@ test("a lost Stop watching goes once Start again on You lands", async ({ page })
   await expect.poll(() => stoppedAt(show.libraryEntryId)).toBeNull();
 
   await expect(messages(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(stateButton(page)).toHaveText("Watching");
+  await page.reload();
+  await expect(stateButton(page)).toHaveText("Watching");
 });
 
 test("a lost Watched up to here goes once one of its episodes is unwatched", async ({ page }) => {
@@ -129,10 +138,14 @@ test("a lost Watched up to here goes once one of its episodes is unwatched", asy
   await expect.poll(() => watchesOf(show.libraryEntryId)).toBe(1);
   await page.getByRole("button", { name: /Fixture Episode 1, watched\. Change this watch$/ }).press("Enter");
   await page.getByRole("dialog").getByRole("button", { name: /^Unwatch/ }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Unwatch it" }).click();
   await expect.poll(() => watchesOf(show.libraryEntryId)).toBe(0);
 
   await expect(messages(page)).toHaveCount(0);
+  const unticked = page.getByRole("region", { name: "Episodes" })
+    .getByRole("button", { name: /Fixture Episode \d watched$/ });
+  await expect(unticked).toHaveCount(3);
+  await page.reload();
+  await expect(unticked).toHaveCount(3);
 });
 
 /** Settings with its name's save lost at every press. */
