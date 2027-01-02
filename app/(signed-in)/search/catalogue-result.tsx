@@ -44,7 +44,7 @@ import { WhereUpTo } from "./where-up-to";
  *    again a few seconds after the only person who could act on it looked away.
  *
  * The chips' writes go through the same machinery (`row-writes.ts`): in order, one at a
- * time per row, one toast per row about the latest intention.
+ * time per row, one toast per title about the latest press.
  *
  * ── Why the toast's state is not in this component ───────────────────────────────────
  *
