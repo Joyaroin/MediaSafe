@@ -8,8 +8,9 @@ import { expect, type BrowserContext, type Page } from "@playwright/test";
 
 import * as schema from "@/db/schema";
 
-import { signIn, withDb } from "./ended-session";
+import { takeSession, withDb } from "./ended-session";
 import { seedShowWithSeason, seedWatchlistFilms, type SeededTitle } from "./fixture-library";
+import { seedFixtureSession } from "./fixture-session";
 import { NOWHERE, standInForPictures, standInForWhereToWatch } from "./where-to-watch";
 
 /** Where a signed-in page says which account it is for (`app/page-account.ts`). */
@@ -25,9 +26,14 @@ export interface Reader {
   readonly film: string;
 }
 
-/** Signs a fresh account in on the page's context, and seeds it before anything is opened. */
+/**
+ * Seeds a fresh account, then signs it in on the page's context. In that order: a page of the
+ * context that is open already fetches its tabs as soon as the cookie is there, and the server
+ * keeps what it read, so an account seeded after it would stay empty.
+ */
 export async function signInReader(page: Page, name: string): Promise<Reader> {
-  const userId = await signIn(page);
+  const session = await seedFixtureSession();
+  const { userId } = session;
   await withDb((db) => db.update(schema.user).set({ name }).where(eq(schema.user.id, userId)));
   const show = await seedShowWithSeason(userId, {
     episodes: 3,
@@ -35,6 +41,7 @@ export async function signInReader(page: Page, name: string): Promise<Reader> {
     name: `${name}'s show ${userId.slice(-8)}`,
   });
   const [film] = await seedWatchlistFilms(userId, 1);
+  await takeSession(page, session);
   return { userId, name, show, film: film! };
 }
 

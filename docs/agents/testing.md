@@ -81,7 +81,7 @@
   (`libraryEntryId`), so a read made by a server action is not held with it.
 - **Two accounts in one browser** (#863). `tests/e2e/page-account.spec.ts` opens two real pages
   of one context, in Chromium and WebKit, with `tests/e2e/support/two-accounts.ts`:
-  `signInReader` signs a fresh account in and seeds it before anything is opened, and
+  `signInReader` seeds a fresh account before it signs it in, and
   `swallowStorage` keeps a page from hearing the other, for a press it hasn't noticed yet.
   `signIn(page, { as: userId })` signs an account in again. The rule itself, with no browser,
   is `tests/page-account.test.ts`.
@@ -220,22 +220,24 @@
   database or browser. `WATCH_STORE_SEED=<n>` runs one seed. The test draws bulk marks, a second
   one lost among them, requests that never reach the server, and saves that commit before their
   answers are lost. It checks the watch named by *Undo* and its retry, and compares the alerts
-  and counts after each step. The same file plays every short
+  and counts after each step. It presses *Stop watching* and *Start again* too. The same file plays every short
   order of *Rewatch*, *Undo*, *Unwatch*, *Mark season* and *Try again* on one episode. It plays longer
   ones after a lost mark that was pressed again and undone.
 - **A setting's message at random** (#848, #850). `tests/newest-change.test.ts` presses
   `errors/newest-change.ts` against a server in memory whose answers come back late and in any
   order, with no database or browser. It compares what a screen shows, and which messages
   stand, with what the server holds, over a setting, *Last watched* and a list's name, with
-  its *Cancel* and a name another list has. It also orders adds, take-offs, Undo, selection
-  retries and deletion across late answers, and a title's place in the library from a Search
-  row, its own page and its removal (#861). `CHANGE_SEED=<n>` runs one seed, and a failure
-  prints its steps. `tests/e2e/newest-change.spec.ts` holds Settings' saves at the browser,
+  its *Cancel* and a name another list has. It also orders adds, take-offs, Undo, moves,
+  renames, selection retries and deletes across late answers, and a title's place in the library
+  from a Search row, its own page and its removal (#861). `CHANGE_SEED=<n>` runs one seed, and a
+  failure prints its steps. `tests/e2e/newest-change.spec.ts` holds Settings' saves at the browser,
   and keeps to digests of the two secret links. `tests/e2e/list-newest-change.spec.ts` holds a
   list's saves the same way, from whichever page sends them. With `LIST_SHEET` set to an
   external directory, it saves pictures of the rename form as *Try again* opens it there, at
   390 and 1280 wide, light and dark. `tests/e2e/list-add-retry.spec.ts` drops adds and
-  list creations and tries their messages after newer list writes. `tests/e2e/lost-add-retry.spec.ts`
+  list creations and tries their messages after newer list writes.
+  `tests/e2e/list-move-delete-retry.spec.ts` drops a delete reply after the save and checks
+  that newer moves and renames take away the older messages. `tests/e2e/lost-add-retry.spec.ts`
   does the same for a lost add, *Seen it all* or *Not started* after a removal; its Search tests
   need a real TMDB token.
 - **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store over

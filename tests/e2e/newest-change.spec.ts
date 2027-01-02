@@ -32,8 +32,8 @@ const row = (userId: string) =>
 const mark = (text: string | null | undefined) =>
   createHash("sha256").update(text ?? "").digest("hex").slice(0, 12);
 
-/** The messages for lost saves. One taken away is not counted, though it may still be in the
- *  page: with no `transitionend`, it stays. */
+/** The messages for lost saves. One taken away is not counted, though it may still be fading
+ *  out. */
 const messages = (page: Page) =>
   page
     .getByRole("region", { name: "Failed saves" })

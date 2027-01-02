@@ -50,6 +50,20 @@ async function lose(page: Page, matches: (args: unknown[]) => boolean, press: ()
   expect(dropped).toBe(true);
 }
 
+/** The next save that `matches` gets no answer. `saved`: the server did it all the same. */
+async function dropNext(page: Page, matches: (args: unknown[]) => boolean, { saved = false } = {}) {
+  let dropped = false;
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (dropped || !request.headers()["next-action"] || !matches(request.postDataJSON())) {
+      return route.fallback();
+    }
+    dropped = true;
+    if (saved) expect((await route.fetch()).ok()).toBe(true);
+    await route.abort("failed");
+  });
+}
+
 async function lists(page: Page) {
   await tab(page, "/library").click();
   await button(page, "Lists").click();
@@ -248,4 +262,53 @@ test("a name is deleted before an old creation for it is retried", async ({ page
   await expect.soft(messages(page)).toHaveCount(0);
   await page.reload();
   await expect(row(page, other)).toHaveCount(0);
+});
+
+test("two titles' lost new list of one name keep a message each", async ({ page }) => {
+  const { shows } = await setup(page, 2);
+  await page.goto("/library");
+  for (const [index, show] of shows.entries()) {
+    await button(page, new RegExp(show.titleName)).click();
+    await expect(page).toHaveURL(new RegExp(`/titles/${show.libraryEntryId}$`));
+    await openPicker(page);
+    await dialog(page).getByRole("textbox", { name: "List name" }).fill(other);
+    await dropNext(page, ([name, id]) => name === other && typeof id === "string");
+    await button(dialog(page), "New list").click();
+    await expect(messages(page).filter({ hasText: show.titleName })).toHaveCount(1);
+    await expect(messages(page)).toHaveCount(index + 1);
+    await page.keyboard.press("Escape");
+    await tab(page, "/library").click();
+  }
+  await button(messages(page).filter({ hasText: shows[0]!.titleName }), "Try again").click();
+  await expect(messages(page)).toHaveCount(0);
+  await lists(page);
+  await expect(row(page, other)).toContainText("1 title");
+});
+
+test("a delete found done by Try again clears an older lost creation, not a newer one", async ({ page }) => {
+  await lostCreation(page, other);
+  const older = messages(page).filter({ hasText: "River House" });
+  await lists(page);
+  await openList(page, other);
+  // Deleted, and the answer lost.
+  await dropNext(page, (args) => args.length === 1, { saved: true });
+  await page.getByLabel(`More for ${other}`).filter({ visible: true }).click();
+  await button(page, "Delete list").click();
+  await button(dialog(page), "Delete list").click();
+  await expect(messages(page)).toHaveCount(2);
+  await button(dialog(page), "Cancel").click();
+  const deletion = await messages(page).filter({ hasNotText: "River House" }).elementHandle();
+
+  await page.getByRole("link", { name: "Back to Lists" }).click();
+  await dropNext(page, (args) => args.length === 1 && args[0] === other);
+  await page.getByRole("textbox", { name: "List name" }).filter({ visible: true }).fill(other);
+  await button(page, "New list").click();
+  await expect(messages(page)).toHaveCount(3);
+
+  await (await deletion!.$("button:text-is('Try again')"))!.click();
+  await expect(older).toHaveCount(0);
+  await expect(messages(page)).toHaveCount(1);
+  await retry(page).click();
+  await expect(messages(page)).toHaveCount(0);
+  await expect(row(page, other)).toBeVisible();
 });

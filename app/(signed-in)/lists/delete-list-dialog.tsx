@@ -4,9 +4,9 @@ import { useRef, useState } from "react";
 
 import { DESTRUCTIVE_BUTTON_COMPACT, DIALOG_FRAME, PLAIN_BUTTON } from "@/app/buttons";
 import { newestChanges } from "@/errors/newest-change";
-import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
+import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
-import { deleteListAction } from "./actions";
+import { deleteListAction, type DeleteListOutcome } from "./actions";
 import { formatTitleCount } from "./title-count";
 
 /**
@@ -51,32 +51,35 @@ export function DeleteListDialog({
   readonly onDeleted: (listId: string) => void;
 }) {
   const [inFlight, setInFlight] = useState(false);
-  const raised = useRef<WriteFailureHandle | null>(null);
+  const sending = useRef(false);
+  const firstLost = useRef<ReturnType<typeof newestChanges.inOrder>>(null);
 
   async function confirm(): Promise<void> {
+    if (sending.current) return;
+    sending.current = true;
     setInFlight(true);
-    const message = newestChanges.inOrder(`list-delete:${listId}`);
+    const key = `list-delete:${listId}`;
+    const message = newestChanges.inOrder(key);
 
-    const outcome = await deleteListAction(listId).catch((error: unknown) => {
-      rethrowFromWrite(error);
-      throw error;
+    const outcome = await attemptDelete(listId).finally(() => {
+      sending.current = false;
+      setInFlight(false);
     });
 
     if (outcome.ok) {
-      message.landed([`list-creation:${outcome.name}`]);
+      // A list already gone was deleted by the press whose answer was lost, so a list of its
+      // name asked for since is not that one, and keeps its message.
+      const deletedBy = outcome.name === null ? (firstLost.current ?? message) : message;
+      deletedBy.landed([`list-creation:${outcome.name ?? listName}`]);
       newestChanges.endOrder(`list-title:${listId}:`);
-      raised.current?.resolve();
-      raised.current = null;
-      setInFlight(false);
+      newestChanges.endOrder(key);
       ref.current?.close();
       onDeleted(listId);
       return;
     }
 
-    setInFlight(false);
-
-    if (raised.current?.standing()) return;
-    raised.current = writeFailures.raise({
+    firstLost.current ??= message;
+    message.lost("delete", {
       title: listName,
       reference: outcome.reference,
       retry: () => void confirm(),
@@ -126,4 +129,13 @@ export function DeleteListDialog({
       </div>
     </dialog>
   );
+}
+
+async function attemptDelete(listId: string): Promise<DeleteListOutcome> {
+  try {
+    return await deleteListAction(listId);
+  } catch (error) {
+    rethrowFromWrite(error);
+    return { ok: false, reference: referenceFor(error, { surface: "lists" }) };
+  }
 }

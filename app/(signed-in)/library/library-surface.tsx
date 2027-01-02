@@ -130,7 +130,7 @@ function SectionsColumn({
       <LibraryHeading control={<LibraryTabs value={view} onChange={choose} />} />
 
       {view === "lists" ? (
-        <ListsPanel initial={lists} />
+        <ListsPanel lists={lists} />
       ) : libraryEmpty ? (
         <EmptyLibrary />
       ) : shownSections.length === 0 ? (

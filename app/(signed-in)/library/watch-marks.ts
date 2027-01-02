@@ -229,7 +229,17 @@ export interface WatchMarks {
     libraryEntryId: string,
     seed: Pick<TitleStateReading, "state"> & Partial<TitleStateReading>,
   ): LibraryState;
-  setStopped(libraryEntryId: string, naming: WatchNaming, stopped: boolean): Promise<void>;
+  /**
+   * *Stop watching*, and *Pick it up again* or You's *Start again*. Answers whether the show
+   * is now as asked: not while one is already on its way, which sends nothing. `again` is what
+   * the message's *Try again* does, where that is more than sending the same.
+   */
+  setStopped(
+    libraryEntryId: string,
+    naming: WatchNaming,
+    stopped: boolean,
+    again?: () => void,
+  ): Promise<boolean>;
 
   /**
    * Record a watch — or join the one already outstanding for this episode.
@@ -328,10 +338,14 @@ interface WatchWrite {
 interface UpToWrite {
   /** The key the next press sends, until a press under it lands. */
   key: string | null;
+  /** The number of the newest press. */
+  asked: number;
   /** The alert, and the episodes still without the watch a lost press would have given them. */
   lost: {
     readonly raised: WriteFailureHandle;
     readonly missing: Set<Mark>;
+    /** Every episode the press covered, those already watched included. */
+    readonly covered: ReadonlySet<Mark>;
     /** *Try again*: the newest lost press, under its own key. */
     again(): void;
   } | null;
@@ -424,6 +438,8 @@ export function createWatchMarks({
    * issue #196. The covered episodes hold their individual appearances.
    */
   const upToWrites = new Map<string, UpToWrite>();
+  /** Numbers the *Unwatch*es, *Undo*s and bulk presses, to tell which was asked for later. */
+  let presses = 0;
   /** How many of each title's saves are unanswered. A title with none has no entry. */
   const unanswered = new Map<string, number>();
   let painting = false;
@@ -479,28 +495,38 @@ export function createWatchMarks({
     }
   }
 
-  async function setStopped(id: string, naming: WatchNaming, stopped: boolean): Promise<void> {
-    if (stopping.has(id)) return;
+  /** Whether a show is stopped is one thing: a newer word on it takes away a lost *Stop
+   *  watching* and a lost *Start again* alike, as an older one's *Try again* would undo it. */
+  function clearStopFailures(id: string): void {
+    for (const key of [`${id}|true`, `${id}|false`]) {
+      stopFailures.get(key)?.resolve();
+      stopFailures.delete(key);
+    }
+  }
+
+  async function setStopped(
+    id: string,
+    naming: WatchNaming,
+    stopped: boolean,
+    again?: () => void,
+  ): Promise<boolean> {
+    if (stopping.has(id)) return false;
     stopping.set(id, stopped);
 
     try {
       const outcome = await send(id, stopped ? "give-up" : "resume", () =>
         writer.setStopped({ libraryEntryId: id, stopped }),
       );
-      if (outcome.ok) {
-        // Either one landing settles both: an older lost one's *Try again* would undo it.
-        for (const key of [`${id}|true`, `${id}|false`]) {
-          stopFailures.get(key)?.resolve();
-          stopFailures.delete(key);
-        }
-      } else {
+      if (outcome.ok) clearStopFailures(id);
+      else {
         const key = `${id}|${stopped}`;
         stopFailures.set(key, raiseLost(stopFailures.get(key), {
           title: naming.title,
           reference: outcome.reference,
-          retry: () => void setStopped(id, naming, stopped),
+          retry: again ?? (() => void setStopped(id, naming, stopped)),
         }));
       }
+      return outcome.ok;
     } finally {
       stopping.delete(id);
       notifyTitle(id);
@@ -683,6 +709,8 @@ export function createWatchMarks({
       show(one, stillPending(one), phase !== "unwatched" ? phase : write.saved ? "settled" : "marking");
       resolveMark(one, write);
       for (const landed of write.landed.splice(0)) landed();
+      // A mark that started a stopped show is a newer word on it than a lost message's.
+      if (outcome.state !== "abandoned") clearStopFailures(subject.libraryEntryId);
       return;
     }
 
@@ -743,15 +771,28 @@ export function createWatchMarks({
     const noneLeft: Change = () => NO_WATCHES;
     one.pressed.push(noneLeft);
     press(one, noneLeft, "unwatched");
+    const asked = (presses += 1);
 
     one.inFlight += 1;
     const outcome = await send(subject.libraryEntryId, "unwatch", () => writer.remove(subject));
     one.inFlight -= 1;
     answer(one, noneLeft, outcome.ok, outcome.ok ? outcome.episodeWatches?.[0] : undefined);
     show(one, stillPending(one));
-    if (outcome.ok) clearUnwatch(one);
-    else {
+    if (outcome.ok) {
+      clearUnwatch(one);
+      clearLostUpTo(one, asked);
+    } else {
       one.lostUnwatch = raiseLost(one.lostUnwatch, { ...naming, reference: outcome.reference });
+    }
+  }
+
+  /** A lost bulk press's *Try again* would mark again an episode left unwatched since, by an
+   *  *Unwatch* or by an *Undo* of its only watch. */
+  function clearLostUpTo(one: Mark, unwatched: number): void {
+    for (const write of upToWrites.values()) {
+      if (write.asked > unwatched || !write.lost?.covered.has(one)) continue;
+      write.lost.raised.resolve();
+      write.lost = null;
     }
   }
 
@@ -820,6 +861,7 @@ export function createWatchMarks({
     one.inFlight += 1;
     write.inFlight += 1;
     press(one, withoutTarget, "settled");
+    const asked = (presses += 1);
     const outcome = await send(subject.libraryEntryId, "undo", () => writer.undo({ ...subject, target }));
     one.inFlight -= 1;
     write.inFlight -= 1;
@@ -828,7 +870,10 @@ export function createWatchMarks({
 
     if (outcome.ok || write.saved) {
       settleUndo(one, target, write);
-      if (outcome.ok && one.answered.watches === 0) clearUnwatch(one);
+      if (outcome.ok && one.answered.watches === 0) {
+        clearUnwatch(one);
+        clearLostUpTo(one, asked);
+      }
       return;
     }
 
@@ -876,7 +921,9 @@ export function createWatchMarks({
    *
    * When an episode it covered shows unwatched, the presses still out counted, and no *Undo*
    * or *Unwatch* of it was pressed after this one. The alert goes once each such episode has
-   * its watch: a later bulk save covered it, or an answer listed the lost press's row.
+   * its watch: a later bulk save covered it, or an answer listed the lost press's row. It goes too
+   * once an *Unwatch* asked for after the newest press lands, on any episode the press covered,
+   * or an *Undo* that leaves one with no watch.
    */
   async function markUpTo(
     through: WatchSubject,
@@ -899,8 +946,9 @@ export function createWatchMarks({
     }
 
     const id = idOf(through);
-    const write = upToWrites.get(id) ?? { key: null, lost: null };
+    const write = upToWrites.get(id) ?? { key: null, asked: 0, lost: null };
     upToWrites.set(id, write);
+    write.asked = presses += 1;
 
     const sourceKey = sentKey ?? (write.key ??= mintKey());
     const attemptedRetry = write.retryLanded;
@@ -985,6 +1033,7 @@ export function createWatchMarks({
         },
       }),
       missing: new Set([...(standing?.missing ?? []), ...left]),
+      covered: new Set(marked.map(({ one }) => one)),
       again() {
         write.retryLanded = onRetry?.();
         void markUpTo(through, covered, naming, onRetry, sourceKey);

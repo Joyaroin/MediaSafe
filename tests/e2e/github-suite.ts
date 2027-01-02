@@ -59,11 +59,6 @@ export const MAC: readonly Left[] = [
   { spec: "title-credits.spec.ts", test: "the cast row scrolls by touch and by keyboard", why: SWIPE },
   { spec: "title-credits.spec.ts", test: "a line that does not fit scrolls by touch and by keyboard", why: SWIPE },
   { spec: "tonight-not-started.spec.ts", test: "a swipe moves the shelf, and it keeps its place after a title and back", why: SWIPE },
-  {
-    spec: "list-newest-change.spec.ts",
-    test: "one list's message is untouched by another list's rename",
-    why: "a known fault, #878",
-  },
 ];
 
 export const GROUPS = 12;

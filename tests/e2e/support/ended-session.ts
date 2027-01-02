@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/neon-serverless";
 import { createPool, requireDatabaseUrl } from "@/db/driver";
 import * as schema from "@/db/schema";
 
-import { seedFixtureSession } from "./fixture-session";
+import { seedFixtureSession, type FixtureSession } from "./fixture-session";
 import { toStorageState } from "./storage-state";
 
 /**
@@ -19,9 +19,14 @@ export const LOST_CHANGE =
 
 export async function signIn(page: Page, options?: Parameters<typeof seedFixtureSession>[0]) {
   const session = await seedFixtureSession(options);
+  await takeSession(page, session);
+  return session.userId;
+}
+
+/** The browser's cookie becomes this session's, for every page of the context. */
+export async function takeSession(page: Page, session: FixtureSession) {
   await page.context().clearCookies();
   await page.context().addCookies(toStorageState(session).cookies as Cookie[]);
-  return session.userId;
 }
 
 export async function withDb<T>(run: (db: ReturnType<typeof drizzle<typeof schema>>) => Promise<T>) {

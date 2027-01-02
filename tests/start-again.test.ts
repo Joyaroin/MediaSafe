@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { startAgain, type ResumeOutcome } from "@/app/(signed-in)/you/start-again";
-import { createWriteFailureStore, type WriteFailureHandle } from "@/errors/write-failure";
+import { createWatchMarks, type WatchWriter } from "@/app/(signed-in)/library/watch-marks";
+import { startAgain } from "@/app/(signed-in)/you/start-again";
+import { createWriteFailureStore } from "@/errors/write-failure";
 
 /**
  * Issue #373's *Start again*, held to the write-failure discipline: optimistic, one toast
@@ -10,14 +11,21 @@ import { createWriteFailureStore, type WriteFailureHandle } from "@/errors/write
 
 const show = { libraryEntryId: "entry-1", titleName: "Severance" };
 
+type ResumeOutcome = { ok: true } | { ok: false; reference: string | null };
+
 function harness(outcomes: ResumeOutcome[]) {
   const failures = createWriteFailureStore();
   const shown = new Set([show.libraryEntryId]);
-  const resume = vi.fn(async () => outcomes.shift() ?? { ok: true as const });
+  const resume = vi.fn<(id: string) => Promise<ResumeOutcome>>(
+    async () => outcomes.shift() ?? { ok: true },
+  );
+  // The real watch store, its one save answered by `resume`.
+  const writer = {
+    setStopped: ({ libraryEntryId }: { libraryEntryId: string }) => resume(libraryEntryId),
+  } as unknown as WatchWriter;
   const deps = {
     resume,
-    failures,
-    raised: new Map<string, WriteFailureHandle>(),
+    store: createWatchMarks({ writer, failures }),
     hide: (id: string) => void shown.delete(id),
     restore: (id: string) => void shown.add(id),
   };

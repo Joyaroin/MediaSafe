@@ -744,26 +744,33 @@ test("a Try again pressed after the session ended goes to sign-in, with no secon
   await expect(toast).toHaveCount(0);
 });
 
-test("a dropped connection on New list and Delete list still surfaces as it did", async ({
+test("a dropped connection on Delete list and New list is a message, and the button comes back", async ({
   page,
 }) => {
   await onList(page);
   const thrown: string[] = [];
   page.on("pageerror", (error) => thrown.push(error.message));
   await onActions(page, (route) => route.abort("failed"));
+  const toast = page.getByRole("alert").filter({ hasText: "That did not save" });
 
   await listMenu(page);
   await page.getByRole("button", { name: "Delete list" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Delete list" }).click();
-  await expect.poll(() => thrown).toHaveLength(1);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Delete list" }).click();
+  await expect(toast).toHaveCount(1);
+  await expect(toast).toContainText(LIST);
+  await expect(dialog.getByRole("button", { name: "Delete list" })).toBeEnabled();
 
   await page.unrouteAll();
   await page.goto("/library?view=lists");
   await onActions(page, (route) => route.abort("failed"));
   await page.getByRole("textbox", { name: "List name" }).fill("Rainy days");
   await page.getByRole("button", { name: "New list" }).click();
-  await expect.poll(() => thrown).toHaveLength(2);
+  await expect(toast).toHaveCount(1);
+  await expect(toast).toContainText("Rainy days");
+  await expect(page.getByRole("button", { name: "New list" })).toBeEnabled();
 
+  expect(thrown).toEqual([]);
   await expect(page).toHaveURL(/\/library\?view=lists$/);
   expect(await note(page)).toBeNull();
 });

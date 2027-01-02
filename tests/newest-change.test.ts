@@ -399,16 +399,22 @@ function titleInAnyOrder(seed: number, steps: string[], reached: Record<string, 
   const changes = createNewestChanges(failures);
   const prefix = "list-title:list:";
   const titles = ["heat", "alien", "jaws"].map((title) => prefix + title);
-  type Does = "add" | "take off" | "put back" | "selection";
+  const deletion = "list-delete:list";
+  const placeOf = (title: string) => `${title}:position`;
+  const partsOnList = [...titles, ...titles.map(placeOf), deletion];
+  type Does = "add" | "take off" | "put back" | "selection" | "move" | "rename" | "delete";
   interface Press {
     readonly number: number;
     readonly does: Does;
     readonly name: string;
     readonly parts: readonly string[];
+    readonly covered: readonly string[];
+    readonly place: number;
     readonly lost: boolean;
     readonly message: ReturnType<typeof changes.inOrder>;
   }
-  const server = new Set<string>();
+  const server: string[] = [];
+  let serverName = "List";
   const history: Press[] = [];
   const visits: Press[][] = [[]];
   const answered = new Map<string, Map<string, Press>>();
@@ -417,24 +423,41 @@ function titleInAnyOrder(seed: number, steps: string[], reached: Record<string, 
   let deleting = false;
   let deleted = false;
 
-  function press(does: Does, parts: readonly string[], lost = deleting || random() < 0.5,
-    name = does === "selection" ? "selection" : parts[0]!) {
+  function press(does: Does, parts: readonly string[],
+    lost = (deleting && does !== "delete") || random() < 0.5,
+    name = does === "selection" ? "selection" : parts[0] ?? "rename", place = 0) {
+    const moving = server.findIndex((title) => placeOf(title) === parts[0]);
+    const saved = !lost || (does === "delete" && random() < 0.4);
+    const covered = [...parts];
+    if (does !== "delete" && (does !== "move" || moving !== -1)) covered.push(deletion);
+    if (does === "take off") covered.push(...parts.map(placeOf));
     const one = {
-      number: history.length + 1, name, does, parts, lost, message: changes.inOrder(name, parts),
+      number: history.length + 1, name, does, parts, covered, place, lost,
+      message: changes.inOrder(name, parts),
     };
     steps.push(`asked ${one.number}: ${does} ${parts.join(",")} lost=${lost}`);
     history.push(one);
-    if (!lost) {
-      for (const part of parts) {
-        if (does === "take off") server.delete(part);
-        else server.add(part);
+    if (saved && !deleting) {
+      if (does === "delete") {
+        deleting = true;
+        server.length = 0;
+      } else if (does === "rename") {
+        serverName = `List ${one.number}`;
+      } else if (does === "move") {
+        if (moving !== -1) server.splice(place - 1, 0, server.splice(moving, 1)[0]!);
+      } else {
+        for (const part of parts) {
+          const at = server.indexOf(part);
+          if (does === "take off" && at !== -1) server.splice(at, 1);
+          else if (does !== "take off" && at === -1) server.push(part);
+        }
       }
     }
     visits.at(-1)!.push(one);
   }
 
   const dismissedPart = (part: string, one: Press) => `${part}:${one.number}`;
-  const remaining = (name: string) => titles.filter((part) => {
+  const remaining = (name: string) => partsOnList.filter((part) => {
     const one = answered.get(name)?.get(part);
     return !deleted && one?.lost && (landed.get(part) ?? 0) < one.number
       && !dismissed.has(dismissedPart(part, one));
@@ -452,15 +475,24 @@ function titleInAnyOrder(seed: number, steps: string[], reached: Record<string, 
     }
     answered.set(one.name, byPart);
     if (one.lost) {
-      one.message.lost(one.does, {
+      one.message.lost(one.does === "move" ? String(one.place) : one.does, {
         title: one.name,
         reference: null,
         retry: (parts: readonly string[] = one.parts) =>
-          press(one.does, titles.filter((part) => parts.includes(part)), undefined, one.name),
+          press(one.does, partsOnList.filter((part) => parts.includes(part)), undefined, one.name, one.place),
       });
     } else {
-      for (const part of one.parts) landed.set(part, Math.max(one.number, landed.get(part) ?? 0));
-      one.message.landed();
+      const oldDelete = remaining(deletion).length > 0;
+      for (const part of one.covered) landed.set(part, Math.max(one.number, landed.get(part) ?? 0));
+      one.message.landed(one.covered);
+      if (one.does === "delete") {
+        deleted = true;
+        changes.endOrder(prefix);
+        changes.endOrder(deletion);
+        reached.deleted! += 1;
+      } else if (oldDelete && remaining(deletion).length === 0) {
+        reached.superseded! += 1;
+      }
     }
   }
 
@@ -475,8 +507,9 @@ function titleInAnyOrder(seed: number, steps: string[], reached: Record<string, 
     const before = history.length;
     failures.get().find((failure) => failure.title === title)!.retry!();
     expect(history).toHaveLength(before + 1);
-    expect(history.at(-1)).toMatchObject({ does: one.does, parts });
+    expect(history.at(-1)).toMatchObject({ does: one.does, parts, place: one.place });
     if (one.does === "selection" && parts.length < titles.length) reached["partial retry"]! += 1;
+    if (one.does === "delete") reached["delete retry"]! += 1;
     reached["tried again"]! += 1;
   }
 
@@ -500,12 +533,6 @@ function titleInAnyOrder(seed: number, steps: string[], reached: Record<string, 
   answer(visits[0]!);
   check();
 
-  function deleteAnswer() {
-    deleted = true;
-    changes.endOrder(prefix);
-    reached["deleted"]! += 1;
-  }
-
   for (let step = 0; step < 40; step += 1) {
     const out = visits.filter((visit) => visit.length > 0);
     const one = [titles[Math.floor(random() * titles.length)]!];
@@ -514,8 +541,12 @@ function titleInAnyOrder(seed: number, steps: string[], reached: Record<string, 
       for (const does of ["add", "take off", "put back", "selection"] as const) {
         moves.push([3, does, () => press(does, does === "selection" ? titles : one)]);
       }
-      if (step >= 25) moves.push([1, "delete", () => { deleting = true; server.clear(); }]);
-    } else if (!deleted) moves.push([4, "delete answered", deleteAnswer]);
+      const title = server[Math.floor(random() * server.length)];
+      if (title) moves.push([3, "move", () => press("move", [placeOf(title)], undefined,
+        undefined, 1 + Math.floor(random() * titles.length))]);
+      moves.push([3, "rename", () => press("rename", [])]);
+      if (step >= 12) moves.push([4, "delete", () => press("delete", [deletion])]);
+    }
     if (out.length > 0) {
       moves.push([8, "answer", () => answer(out[Math.floor(random() * out.length)]!)]);
     }
@@ -535,19 +566,23 @@ function titleInAnyOrder(seed: number, steps: string[], reached: Record<string, 
     check();
   }
 
-  if (deleting && !deleted) deleteAnswer();
   for (const visit of visits) {
     while (visit.length) answer(visit);
     check();
   }
   for (const title of titles) {
     const last = history.findLast((one) => !one.lost && one.parts.includes(title));
-    expect(server.has(title)).toBe(!deleted && !!last && last.does !== "take off");
+    expect(server.includes(title)).toBe(!deleting && !!last && last.does !== "take off");
   }
+  const lastRename = history.findLast((one) => one.does === "rename" && !one.lost);
+  expect(serverName).toBe(lastRename ? `List ${lastRename.number}` : "List");
 }
 
 it(`titles on a list, answered in any order: seeds ${SEEDS[0]} to ${SEEDS.at(-1)}`, async () => {
-  const reached = { "late loss": 0, "late landing": 0, "tried again": 0, "partial retry": 0, deleted: 0 };
+  const reached = {
+    "late loss": 0, "late landing": 0, "tried again": 0, "partial retry": 0,
+    "delete retry": 0, superseded: 0, deleted: 0,
+  };
   for (const seed of SEEDS) {
     const steps: string[] = [];
     try {
@@ -799,6 +834,21 @@ describe("a title's message, one press at a time", () => {
       expect(sent).toEqual(["newer"]);
     });
   }
+
+  it("keeps a message each for two titles' lost new list of one name, until one lands", () => {
+    sent.length = 0;
+    const failures = createWriteFailureStore();
+    const changes = createNewestChanges(failures);
+    const press = (title: string) =>
+      changes.inOrder(`list-creation:${title}:Weekend`, ["list-creation:Weekend"]);
+    press("heat").lost("create", write("heat"));
+    press("alien").lost("create", write("alien"));
+    for (const failure of failures.get()) failure.retry!();
+    expect(sent.sort()).toEqual(["alien", "heat"]);
+    expect(failures.get()).toHaveLength(2);
+    press("heat").landed();
+    expect(failures.get()).toEqual([]);
+  });
 
   it("says nothing of an older loss that comes after a newer landing", () => {
     const { failures, press } = start();

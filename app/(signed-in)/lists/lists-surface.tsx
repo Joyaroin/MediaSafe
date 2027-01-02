@@ -1,8 +1,6 @@
 "use client";
 
-import { useState } from "react";
-
-import type { ListOverview, ListSummary } from "@/db/access";
+import type { ListOverview } from "@/db/access";
 import { CreateListForm } from "./create-list-form";
 import { EmptyLists } from "./empty-lists";
 import { ListRow } from "./list-row";
@@ -12,33 +10,17 @@ import { ListRow } from "./list-row";
  * #357). It was also drawn by `/lists` under its own heading until the UI overhaul made that
  * route a redirect here.
  *
- * Owns the array client-side, seeded from the server read, so a create updates the screen
- * the instant the write lands rather than waiting on a second round trip (#146). Delete is
- * no longer here: it moved to the list's own page with Charcoal (issue #402), which
- * navigates back to a fresh render of this screen.
- * Alphabetical order is kept by re-sorting after every insert: `listLists` orders by name,
- * and a `localeCompare` answers that without a round trip.
- *
- * ── There is no refresh after a landed write — issue #179 ────────────────────────────
- *
- * `createListAction` returns the row it wrote, so a `router.refresh()` could only ever
- * agree with what is already on screen. The server cache (`cache/tags.ts`, the `lists` tag)
- * is busted inside each write, so the *next* render of any reader is current.
+ * Draws the server's read as it is given, with no copy of its own (#878): a write that busts
+ * the `lists` tag while this screen is up, *Try again* on a lost rename or take-off among
+ * them, sends the rows again, and a copy would not take them. A new list arrives the same
+ * way. Delete is no longer here: it moved to the list's own page with Charcoal (issue #402),
+ * which navigates back to a fresh render of this screen.
  */
-export function ListsPanel({ initial }: { readonly initial: readonly ListOverview[] }) {
-  const [lists, setLists] = useState<readonly ListOverview[]>(initial);
-
-  function onCreated(created: ListSummary): void {
-    // A list made a moment ago holds nothing, so it has no posters to stack.
-    setLists((current) =>
-      [...current, { ...created, posters: [] }].sort((a, b) => a.name.localeCompare(b.name)),
-    );
-  }
-
+export function ListsPanel({ lists }: { readonly lists: readonly ListOverview[] }) {
   return (
     <>
       <div className="px-gutter pt-3 lg:px-10">
-        <CreateListForm onCreated={onCreated} />
+        <CreateListForm />
       </div>
 
       {lists.length === 0 ? (

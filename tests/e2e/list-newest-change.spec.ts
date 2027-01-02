@@ -476,7 +476,7 @@ test("one list's message is untouched by another list's rename", async ({ page }
   await expect(heading(page)).toHaveText("Renamed");
   await expect(messages(page)).toHaveCount(1);
 
-  // Sent from the other list's page: the row on Lists says it, with nothing reloaded.
+  // Sent from Lists: its row says the new name, with nothing reloaded.
   await leave(page);
   await tryAgain(page).click();
   const retry = await saves.next();
@@ -488,6 +488,29 @@ test("one list's message is untouched by another list's rename", async ({ page }
   await back(page, list);
   await agrees(page, list, "Older");
   expect(await storedName(other)).toBe("Renamed");
+});
+
+/* #878: sent from Lists itself, so the page that is redrawn is the one on screen. */
+test("a take-off sent again from Lists: its row counts and pictures what is left", async ({
+  page,
+}) => {
+  const list = await seedList(await signIn(page), "First", 2);
+  const [title] = list.titles;
+  const pictures = row(page, list).locator("span[aria-hidden] > span");
+  await open(page, list);
+  const saves = await holdSaves(page, list);
+  await lost(page, saves, () => takeOff(page, title!).click());
+  await leave(page);
+  await expect(row(page, list)).toContainText("2 titles");
+  await expect(pictures).toHaveCount(2);
+
+  await tryAgain(page).click();
+  await land(await saves.next());
+
+  await expect(messages(page)).toHaveCount(0);
+  await expect(row(page, list)).toContainText("1 title");
+  await expect(pictures).toHaveCount(1);
+  await stillThisDocument(page);
 });
 
 test("Try again sends nothing while a newer rename is on its way", async ({ page }) => {
