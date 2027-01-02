@@ -1,7 +1,6 @@
 "use client";
 
 import { PRIMARY_BUTTON } from "@/app/buttons";
-import type { ListSummary } from "@/db/access";
 import { rethrowFromWrite } from "@/errors/signed-out";
 import { createListAction } from "./actions";
 import { ListNameForm } from "./list-name-form";
@@ -25,11 +24,7 @@ import { ListNameForm } from "./list-name-form";
  * button (handoff §8.5) — but only once a name is typed. Until then it wears the
  * not-armed face, which `ListNameForm` applies itself, along with `IN_FLIGHT`.
  */
-export function CreateListForm({
-  onCreated,
-}: {
-  readonly onCreated: (list: ListSummary) => void;
-}) {
+export function CreateListForm() {
   return (
     <ListNameForm
       fieldId="new-list-name"
@@ -47,7 +42,6 @@ export function CreateListForm({
           throw error;
         })
       }
-      onCreated={onCreated}
     />
   );
 }

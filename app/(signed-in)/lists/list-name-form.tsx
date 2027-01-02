@@ -81,7 +81,7 @@ export function ListNameForm({
   readonly submitClassName?: string;
   readonly toastTitle: (attemptedName: string) => string;
   readonly submit: (name: string) => Promise<ListNameOutcome>;
-  readonly onCreated: (list: ListSummary) => void;
+  readonly onCreated?: (list: ListSummary) => void;
 }) {
   const [name, setName] = useState("");
   const [duplicate, setDuplicate] = useState(false);
@@ -105,7 +105,7 @@ export function ListNameForm({
       raised.current?.resolve();
       raised.current = null;
       setName("");
-      onCreated(outcome.list);
+      onCreated?.(outcome.list);
       return;
     }
 
