@@ -38,6 +38,13 @@
   to, say from `psql`, is left, and each database made meanwhile waits about five seconds for
   Postgres to refuse. `tests/fixtures/scratch-database/` holds the runs
   `tests/scratch-database.test.ts` starts: ones that stay until killed, and one made to fail.
+- **A `53100`** (*could not resize shared memory segment*, in `docker logs mediasafe-postgres`)
+  means the local Postgres ran out of shared memory, so a read fails and Library says *This did
+  not load*. It is the database's limit, not a fault in the app. `docker-compose.yml` sets
+  `shm_size`, and a container made before that keeps Docker's 64 MB
+  (`docker exec mediasafe-postgres df -h /dev/shm` says which). Make it again with
+  `docker compose -p <project> up -d postgres wsproxy`, where `<project>` is the container's
+  `com.docker.compose.project` label: its data is in that project's volume. Never `down -v`.
 - **Playwright's port.** `playwright.config.ts` uses `TEST_PORT` when it is set and 3100 when it
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
   ports, or one tests the other's build. For a browser run against shared local Valkey, set
