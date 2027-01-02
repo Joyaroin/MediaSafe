@@ -1426,12 +1426,12 @@ interface Write {
   readonly to?: number;
 }
 
-/** What `db/access.ts` does with it: an add past the end goes at the end; a move of a title
- *  not held, or to a place past the end, is left. */
+/** What `db/access.ts` does with it: an add or a move past the end goes at the end; a move of
+ *  a title not held is left. */
 function made(order: readonly string[], write: Write): readonly string[] {
   const held = order.includes(write.title);
   if (write.kind === "add") return held ? order : order.toSpliced(write.to! - 1, 0, write.title);
-  if (!held || (write.to !== undefined && write.to > order.length)) return order;
+  if (!held) return order;
   const rest = order.filter((name) => name !== write.title);
   if (write.kind !== "take-off") rest.splice(write.to! - 1, 0, write.title);
   return rest;
@@ -1474,21 +1474,18 @@ for (const seed of [756, 1149, 4021]) {
       const route = held.shift()!;
       await (lose ? neverArrives(route) : route.continue());
 
-      const landed =
-        !lose &&
-        (write.kind === "take-off" ||
-          write.kind === "add" ||
-          (server.includes(write.title) && write.to! <= server.length));
       const from = server.indexOf(write.title) + 1;
-      if (landed) server = made(server, write);
+      if (!lose) server = made(server, write);
       writes = writes.filter((one) => one !== write);
 
       if (write.kind === "move") {
-        if (landed) alerts.delete(write.title);
+        // One that finds its title gone has nothing left to move, and says nothing.
+        if (!lose) alerts.delete(write.title);
         else alerts.set(write.title, write.to!);
         if (lose) count.lost += 1;
       }
       if (write.kind === "take-off") {
+        alerts.delete(write.title);
         // Undo, at once: its bar is up for six seconds.
         await page.locator("[data-undo-bar]").getByRole("button", { name: "Undo" }).press("Enter");
         writes.push({ kind: "add", title: write.title, to: from });

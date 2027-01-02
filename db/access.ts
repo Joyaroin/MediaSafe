@@ -6072,6 +6072,8 @@ export async function createList(
  * list, so nothing else is at risk — the acceptance criterion this exists to meet is
  * *removes its memberships and nothing else*, and "nothing else" is true because there is
  * nothing else to reach.
+ *
+ * Answers with the name the list had, or `null` where this account has no such list.
  */
 export async function deleteList(
   userId: UserId,
@@ -6083,13 +6085,7 @@ export async function deleteList(
     .where(and(ownedBy(userId, list), eq(list.id, listId)))
     .returning({ name: list.name });
 
-  if (row) return row.name;
-
-  const [existing] = await executor.select({ id: list.id }).from(list).where(eq(list.id, listId));
-  if (existing) {
-    throw new Error(`List ${listId} was not found in this account's lists.`);
-  }
-  return null;
+  return row?.name ?? null;
 }
 
 /**
@@ -6608,7 +6604,7 @@ export type RenameListOutcome =
  *
  * The clash is looked for before the write rather than caught from it. A unique violation
  * aborts the transaction it happens in, and this runs inside callers' transactions too.
- * A list that is not this account's — or does not exist — throws, as `deleteList` does.
+ * A list that is not this account's — or does not exist — throws.
  */
 export async function renameList(
   userId: UserId,

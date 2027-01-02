@@ -211,7 +211,11 @@ export async function reorderListAction(
   try {
     await reorderListMembership(userId, listId, titleId, newPosition);
   } catch (error) {
-    if (error instanceof ListTitleMissingError) return { ok: false, reason: "missing" };
+    if (error instanceof ListTitleMissingError) {
+      // Taken off elsewhere: the page that sent this still shows it, and has to be read again.
+      invalidateFor("reorderListMembership", userId);
+      return { ok: false, reason: "missing" };
+    }
     return { ok: false, reference: referenceFor(error, { surface: "lists" }) };
   }
 

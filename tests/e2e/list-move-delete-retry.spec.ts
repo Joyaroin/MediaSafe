@@ -1,5 +1,5 @@
 import { expect as baseExpect, test, type Locator, type Page, type Route } from "@playwright/test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import * as schema from "@/db/schema";
 
@@ -146,4 +146,17 @@ test("a rename takes away the old delete retry", async ({ page }) => {
   await expect(renamed).toBeVisible();
   await renamed.click();
   await expect(heading).toBeVisible();
+});
+
+test("moving a title taken off elsewhere takes it off the page, with no message", async ({ page }) => {
+  const id = await openList(page, ["River House", "Field Notes", "Night Garden"]);
+  await button(page, "List").click();
+  const last = button(page, /Reorder Night Garden, position 3 of 3/);
+  await expect(last).toBeVisible();
+  await withDb((db) => db.delete(schema.listMembership)
+    .where(and(eq(schema.listMembership.listId, id), eq(schema.listMembership.position, 3))));
+  await last.press("ArrowUp");
+  await expect(button(page, /Reorder Night Garden/)).toHaveCount(0);
+  await expect(button(page, /Reorder Field Notes, position 2 of 2/)).toBeVisible();
+  await expect(messages(page)).toHaveCount(0);
 });

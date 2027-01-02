@@ -317,13 +317,13 @@ describe("deleting a list", () => {
     });
   });
 
-  it("refuses to delete another account's list", async () => {
+  it("leaves another account's list, and answers as for one that is gone", async () => {
     await inTransaction(async (tx) => {
       const reader = await seedUser(tx, "reader");
       const other = await seedUser(tx, "other");
       const { list: theirs } = unwrap(await createList(other, "Theirs", tx));
 
-      await expect(deleteList(reader, theirs.id, tx)).rejects.toThrow();
+      await expect(deleteList(reader, theirs.id, tx)).resolves.toBeNull();
 
       const rows = await tx.select().from(list).where(eq(list.id, theirs.id));
       expect(rows).toHaveLength(1);
