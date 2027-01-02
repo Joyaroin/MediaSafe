@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 
 import { DESTRUCTIVE_BUTTON_COMPACT, DIALOG_FRAME, PLAIN_BUTTON } from "@/app/buttons";
+import { newestChanges } from "@/errors/newest-change";
 import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
 import { rethrowFromWrite } from "@/errors/signed-out";
 import { deleteListAction } from "./actions";
@@ -54,6 +55,7 @@ export function DeleteListDialog({
 
   async function confirm(): Promise<void> {
     setInFlight(true);
+    const message = newestChanges.inOrder(`list-delete:${listId}`);
 
     const outcome = await deleteListAction(listId).catch((error: unknown) => {
       rethrowFromWrite(error);
@@ -61,6 +63,8 @@ export function DeleteListDialog({
     });
 
     if (outcome.ok) {
+      message.landed([`list-creation:${outcome.name}`]);
+      newestChanges.endOrder(`list-title:${listId}:`);
       raised.current?.resolve();
       raised.current = null;
       setInFlight(false);

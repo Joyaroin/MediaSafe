@@ -122,17 +122,44 @@ interface Setting<V> {
   here: { readonly screen: Screen<V>; readonly saving: Set<string> } | null;
 }
 
+type OrderedLoss = Omit<LostWrite, "retry"> & {
+  readonly retry?: (remaining: readonly string[]) => void;
+};
+
 export function createNewestChanges(failures: WriteFailureStore = writeFailures) {
   // `never`: each setting has a value type of its own, set by whoever arrives at it.
   const settings = new Map<string, Setting<never>>();
   let count = 0;
-  /** `inOrder`'s messages. */
-  const standing = new Map<
-    string,
-    { readonly toast: WriteFailureHandle; readonly leaves: string; retry: LostWrite["retry"] }
-  >();
-  /** For each of `inOrder`'s names, the number of the newest press answered. */
-  const answered = new Map<string, number>();
+  const standing = new Map<string, {
+    readonly toast: WriteFailureHandle;
+    readonly leaves: string;
+    number: number;
+    readonly parts: Map<string, number>;
+    retry: OrderedLoss["retry"];
+  }>();
+  const lostAt = new Map<string, Map<string, number>>();
+  const savedAt = new Map<string, number>();
+  const ended = new Set<string>();
+
+  function stillLost(part: string, number: number): boolean {
+    if ((savedAt.get(part) ?? 0) >= number) return false;
+    for (const prefix of ended) {
+      if (part.startsWith(prefix)) return false;
+    }
+    return true;
+  }
+
+  const remaining = (parts: ReadonlyMap<string, number>) =>
+    [...parts].filter(([part, number]) => stillLost(part, number)).map(([part]) => part);
+
+  function clearCovered() {
+    for (const [name, loss] of standing) {
+      if (!loss.toast.standing() || remaining(loss.parts).length === 0) {
+        loss.toast.resolve();
+        standing.delete(name);
+      }
+    }
+  }
 
   function settingOf<V>(name: string): Setting<V> {
     let setting = settings.get(name) as Setting<V> | undefined;
@@ -260,46 +287,57 @@ export function createNewestChanges(failures: WriteFailureStore = writeFailures)
 
   return {
     /**
-     * One press on a thing whose answers are each said as they come, with *Try again* never
-     * held back: a title on a list (#850). Called as the press is sent, which numbers it. An
-     * answer that comes after a newer press's changes nothing: it is not what the message is
-     * about, and its *Try again* would undo the newer change.
+     * Number a press now. By default the message and saved change share a name. A selection
+     * has one message of its own and a saved change for each title in it.
      */
-    inOrder(name: string) {
+    inOrder(name: string, parts: readonly string[] = [name]) {
       const number = (count += 1);
-      const late = () => {
-        if (number < (answered.get(name) ?? 0)) return true;
-        answered.set(name, number);
-        return false;
-      };
       return {
-        landed(): void {
-          if (late()) return;
-          standing.get(name)?.toast.resolve();
-          standing.delete(name);
+        /** The saved parts can come from the answer when the request didn't know them. */
+        landed(changed = parts): void {
+          for (const part of changed) savedAt.set(part, Math.max(number, savedAt.get(part) ?? 0));
+          clearCovered();
         },
-        /**
-         * `leaves` is what the loss leaves undone. The same again keeps the message, which
-         * then sends this one; something else raises it afresh.
-         */
-        lost(leaves: string, write: LostWrite): void {
-          if (late()) return;
+        /** `leaves` distinguishes losses sharing a message, such as Take off and Undo. */
+        lost(leaves: string, write: OrderedLoss): void {
+          const known = lostAt.get(name) ?? new Map<string, number>();
+          const lost = new Map<string, number>();
+          for (const part of parts) {
+            if (!stillLost(part, number) || number < (known.get(part) ?? 0)) continue;
+            known.set(part, number);
+            lost.set(part, number);
+          }
+          if (lost.size === 0) return;
+          lostAt.set(name, known);
+
           const raised = standing.get(name);
           if (raised?.toast.standing()) {
             if (raised.leaves === leaves) {
-              raised.retry = write.retry;
+              for (const [part, order] of lost) raised.parts.set(part, order);
+              if (number >= raised.number) {
+                raised.number = number;
+                raised.retry = write.retry;
+              }
               return;
             }
             raised.toast.resolve();
           }
-          const retry = () => standing.get(name)?.retry?.();
+          const retry = () => {
+            const loss = standing.get(name);
+            if (loss?.toast.standing()) loss.retry?.(remaining(loss.parts));
+          };
           standing.set(name, {
-            leaves,
-            retry: write.retry,
+            leaves, number, parts: lost, retry: write.retry,
             toast: failures.raise({ ...write, retry }),
           });
         },
       };
+    },
+
+    /** The things under this prefix are gone, including writes still awaiting an answer. */
+    endOrder(prefix: string): void {
+      ended.add(prefix);
+      clearCovered();
     },
 
     /** A control has come on screen, showing what the server said. */

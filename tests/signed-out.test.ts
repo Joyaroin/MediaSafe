@@ -11,6 +11,7 @@ import {
   rethrowFromWrite,
   takeLostChange,
 } from "@/errors/signed-out";
+import { createNewestChanges } from "@/errors/newest-change";
 import { createWriteFailureStore } from "@/errors/write-failure";
 
 /**
@@ -506,7 +507,7 @@ describe("the writes a store makes", () => {
     const failures = createWriteFailureStore();
     const selection = createBulkSelection({
       writer: { add: () => Promise.reject(error) },
-      failures,
+      changes: createNewestChanges(failures),
     });
     selection.hold({ libraryEntryId: "entry-1", titleId: "title-1", name: "The Bear" });
 

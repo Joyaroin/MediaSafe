@@ -73,20 +73,21 @@ export async function createListAction(name: string): Promise<CreateListActionOu
 }
 
 export type DeleteListOutcome =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly name: string }
   | { readonly ok: false; readonly reference: string | null };
 
 export async function deleteListAction(listId: string): Promise<DeleteListOutcome> {
   const userId = await requireUserId();
 
+  let name: string;
   try {
-    await deleteList(userId, listId);
+    name = await deleteList(userId, listId);
   } catch (error) {
     return { ok: false, reference: referenceFor(error, { surface: "lists" }) };
   }
 
   invalidateFor("deleteList", userId);
-  return { ok: true };
+  return { ok: true, name };
 }
 
 /** This account's lists, for the *Add to list* dialog to render as a picker — issue #147.
