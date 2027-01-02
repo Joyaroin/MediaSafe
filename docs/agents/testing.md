@@ -91,7 +91,8 @@
   page, under its stylesheet.
 - **A tab with nothing to draw.** A browser route holds back the router's loading screen with
   the page, since the server sends both. 400 ms after the press the app then draws its own
-  (`app/(signed-in)/tab-screen.tsx`, `[data-own-loading]`). `holdTabs` in
+  (`app/(signed-in)/tab-screen.tsx`, `[data-own-loading]`), or once what is open on the screen
+  has closed: a dialog, a menu, a selection in Library. `holdTabs` in
   `tests/e2e/support/tabs.ts` holds, releases, drops and fails each tab's requests, and
   `stopClock` there makes those 400 ms the test's to run. Hold from before the app opens, or move
   the page's clock 6 minutes on, so that the tab has no copy. A test that holds a tab's request and
