@@ -227,14 +227,16 @@
   `errors/newest-change.ts` against a server in memory whose answers come back late and in any
   order, with no database or browser. It compares what a screen shows, and which messages
   stand, with what the server holds, over a setting, *Last watched* and a list's name, with
-  its *Cancel* and a name another list has. It also orders adds, take-offs, Undo, selection
-  retries and deletion across late answers. `CHANGE_SEED=<n>` runs one seed, and a failure
-  prints its steps. `tests/e2e/newest-change.spec.ts` holds Settings' saves at the browser,
+  its *Cancel* and a name another list has. It also orders adds, take-offs, Undo, moves,
+  renames, selection retries and deletes across late answers. `CHANGE_SEED=<n>` runs one seed,
+  and a failure prints its steps. `tests/e2e/newest-change.spec.ts` holds Settings' saves at the browser,
   and keeps to digests of the two secret links. `tests/e2e/list-newest-change.spec.ts` holds a
   list's saves the same way, from whichever page sends them. With `LIST_SHEET` set to an
   external directory, it saves pictures of the rename form as *Try again* opens it there, at
   390 and 1280 wide, light and dark. `tests/e2e/list-add-retry.spec.ts` drops adds and
   list creations and tries their messages after newer list writes.
+  `tests/e2e/list-move-delete-retry.spec.ts` drops a delete reply after the save and checks
+  that newer moves and renames take away the older messages.
 - **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store over
   `tonight-screen.ts`, using individual watches from the same fake server, with no database
   or browser. It opens and closes *Been a while* too, and makes time choices over episodes of

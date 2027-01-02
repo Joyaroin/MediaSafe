@@ -153,10 +153,11 @@ function changeTo(
 }
 
 async function write(listId: string, name: string): Promise<Answer<string>> {
-  const creation = newestChanges.inOrder(`list-creation:${name}`);
+  const part = `list-creation:${name}`;
+  const creation = newestChanges.inOrder(part);
   const outcome = await rename(listId, name);
   if (outcome.ok) {
-    creation.landed();
+    creation.landed([part, `list-delete:${listId}`]);
     return { ok: true, value: outcome.name };
   }
   return outcome.reason === "duplicate"

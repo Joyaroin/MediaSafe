@@ -6077,16 +6077,19 @@ export async function deleteList(
   userId: UserId,
   listId: string,
   executor: Executor = getDb(),
-): Promise<string> {
+): Promise<string | null> {
   const [row] = await executor
     .delete(list)
     .where(and(ownedBy(userId, list), eq(list.id, listId)))
     .returning({ name: list.name });
 
-  if (!row) {
+  if (row) return row.name;
+
+  const [existing] = await executor.select({ id: list.id }).from(list).where(eq(list.id, listId));
+  if (existing) {
     throw new Error(`List ${listId} was not found in this account's lists.`);
   }
-  return row.name;
+  return null;
 }
 
 /**
@@ -6454,30 +6457,20 @@ export async function getListDetail(
   };
 }
 
+export class ListTitleMissingError extends Error {}
+
 /**
  * Move one title to a new position in a list, shifting whatever is between — issue #149.
  *
- * ── The read that both authorizes and bounds the write ────────────────────────────────
- *
- * One `SELECT`, scoped by `ownedBy(userId, listMembership)` and `listId`, does two jobs
- * `getListDetail` also splits across two separate concerns: it is the ownership check —
- * a tampered or foreign list id finds no rows for `titleId` to match, and this throws the
- * same way `deleteList` and `rateTitle` do — and it is where `newPosition`'s valid range
- * comes from. A Server Action is a POST endpoint anyone with a session can call with any
- * argument, so `1-count` is checked here rather than trusted from the drag that produced
- * it.
- *
- * More than the one round trip `rateTitle` and `deleteList` manage —
- * the shift below has to know every row's current position before it can decide which
- * ones move, and that is not a fact an `UPDATE ... RETURNING` on the moved row alone can
- * answer.
+ * A retry can ask for a place the list no longer has. The locked, owner-scoped read
+ * supplies its current last place.
  *
  * ── Shift the range between, not the whole list ────────────────────────────────────────
  *
  * A drag can move a row past any number of others, not only its neighbour, so this is not
  * literally always *two rows swap* — but it is the same mechanism the
  * deferred constraint was built for: every row strictly between the old and new position shifts by
- * one to close the gap, and the moved row lands on `newPosition` last. Positions stay
+ * one to close the gap, and the moved row lands at its new position last. Positions stay
  * `1..count`, contiguous, exactly the invariant `addTitleToList`'s `coalesce(max(...), 0)
  * + 1` already depends on for the next append.
  *
@@ -6508,18 +6501,18 @@ export async function reorderListMembership(
 
     const current = rows.find((row) => row.titleId === titleId);
     if (!current) {
-      throw new Error(`Title ${titleId} was not found in this account's list ${listId}.`);
+      throw new ListTitleMissingError(`Title ${titleId} was not found in this account's list ${listId}.`);
     }
 
-    const count = rows.length;
-    if (!Number.isInteger(newPosition) || newPosition < 1 || newPosition > count) {
-      throw new Error(`A list position is a whole number 1-${count}; got ${newPosition}.`);
+    if (!Number.isInteger(newPosition) || newPosition < 1) {
+      throw new Error(`A list position is a positive whole number; got ${newPosition}.`);
     }
 
+    const position = Math.min(newPosition, rows.length);
     const oldPosition = current.position;
-    if (newPosition === oldPosition) return;
+    if (position === oldPosition) return;
 
-    if (newPosition > oldPosition) {
+    if (position > oldPosition) {
       await tx
         .update(listMembership)
         .set({ position: sql`${listMembership.position} - 1` })
@@ -6527,7 +6520,7 @@ export async function reorderListMembership(
           and(
             eq(listMembership.listId, listId),
             gt(listMembership.position, oldPosition),
-            lte(listMembership.position, newPosition),
+            lte(listMembership.position, position),
           ),
         );
     } else {
@@ -6537,7 +6530,7 @@ export async function reorderListMembership(
         .where(
           and(
             eq(listMembership.listId, listId),
-            gte(listMembership.position, newPosition),
+            gte(listMembership.position, position),
             lt(listMembership.position, oldPosition),
           ),
         );
@@ -6545,7 +6538,7 @@ export async function reorderListMembership(
 
     await tx
       .update(listMembership)
-      .set({ position: newPosition })
+      .set({ position })
       .where(and(eq(listMembership.listId, listId), eq(listMembership.titleId, titleId)));
   });
 }

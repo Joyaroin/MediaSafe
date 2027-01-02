@@ -90,8 +90,8 @@ export function useListOrder(read: readonly ListDetailTitleRow[]): {
 }
 
 /**
- * What the server does with a write, in `db/access.ts`: `reorderListMembership` refuses a
- * title the list does not hold and a place outside `1..count`; `removeTitleFromList` closes
+ * What the server does with a write, in `db/access.ts`: `reorderListMembership` moves a
+ * title as far as the list's last place. `removeTitleFromList` closes
  * the gap, and finds nothing to do for a title already off; `addTitleToList` puts a title at
  * the place it is given, or at the end of a shorter list, and leaves one already there where
  * it is. Positions are renumbered `1..length`, so a row's printed number and what is
@@ -109,9 +109,7 @@ function changed(
   } else {
     const from = copy.findIndex((one) => one.titleId === change.titleId);
     if (from === -1) return titles;
-    if (change.kind === "move" && (change.position < 1 || change.position > copy.length)) {
-      return titles;
-    }
+    if (change.kind === "move" && change.position < 1) return titles;
     const [moved] = copy.splice(from, 1);
     if (change.kind === "move") copy.splice(change.position - 1, 0, moved);
   }
