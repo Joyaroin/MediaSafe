@@ -6,6 +6,7 @@ import {
 } from "@/app/(signed-in)/library/bulk-selection";
 import { rangeTo } from "@/app/(signed-in)/library/selectable-entry";
 import type { AddTitlesToListActionOutcome } from "@/app/(signed-in)/lists/actions";
+import { createNewestChanges } from "@/errors/newest-change";
 import { createWriteFailureStore } from "@/errors/write-failure";
 
 /**
@@ -70,7 +71,7 @@ function harness() {
         return new Promise((resolve) => answer.push(resolve));
       },
     },
-    failures,
+    changes: createNewestChanges(failures),
   });
 
   /** What a surface renders, and how often it was told to re-read. */
@@ -339,21 +340,28 @@ describe("a lost bulk write", () => {
     expect(selection.read().adding).toBe(false);
   });
 
-  it("raises one toast per lost write, not one per attempt", async () => {
+  it("shares a message for the same titles and keeps a separate message for another selection", async () => {
     const { selection, failures, answer } = harness();
 
     selection.hold(SEVERANCE);
-
+    selection.toggle(ANDOR);
     const first = selection.addToList("list-1");
     answer[0]({ ok: false, reference: "ref-1" });
     await first;
 
+    selection.end();
+    selection.hold(ANDOR);
+    selection.toggle(SEVERANCE);
     const second = selection.addToList("list-1");
     answer[1]({ ok: false, reference: "ref-2" });
     await second;
+    expect(failures.get().map((failure) => failure.reference)).toEqual(["ref-1"]);
 
-    expect(failures.get()).toHaveLength(1);
-    expect(onlyToast(failures).reference).toBe("ref-1");
+    selection.toggle(SEVERANCE);
+    const third = selection.addToList("list-1");
+    answer[2]({ ok: false, reference: "ref-3" });
+    await third;
+    expect(failures.get().map((failure) => failure.title)).toEqual(["Severance, Andor", "Andor"]);
   });
 
   it("raises a second toast once the reader has dismissed the first", async () => {
@@ -433,7 +441,7 @@ describe("a lost bulk write", () => {
       writer: {
         add: () => Promise.reject(new Error("offline")),
       },
-      failures,
+      changes: createNewestChanges(failures),
     });
 
     selection.hold(SEVERANCE);

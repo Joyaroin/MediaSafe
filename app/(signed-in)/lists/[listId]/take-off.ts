@@ -49,8 +49,7 @@ export function useTakeOff(
   );
   const removing = useRef(new Set<string>());
 
-  /** A press's part in the title's message: asked for as the press is sent. */
-  const pressOn = (titleId: string) => newestChanges.inOrder(`list-title:${listId}:${titleId}`);
+  const partOf = (titleId: string) => `list-title:${listId}:${titleId}`;
 
   /** `cameOff` is a retry's: where the attempt that was lost took the title from, for when
    *  the order held here no longer has it. */
@@ -61,7 +60,8 @@ export function useTakeOff(
     const bar = actionToasts.begin();
 
     removing.current.add(titleId);
-    const message = pressOn(titleId);
+    const part = partOf(titleId);
+    const message = newestChanges.inOrder(part);
     const answer = list.send({ kind: "take-off", titleId });
     const outcome = await attemptRemove(listId, titleId).finally(() => removing.current.delete(titleId));
     // Where the server had it, which a move lost on the way here may not have been.
@@ -75,7 +75,7 @@ export function useTakeOff(
       return;
     }
 
-    message.landed();
+    message.landed([part, `${part}:position`, `list-delete:${listId}`]);
     bar.show({
       title: title.name,
       posterPath: title.posterPath,
@@ -86,7 +86,8 @@ export function useTakeOff(
 
   /** Undo: the title goes back in at the position it came off, in one write. */
   async function putBack(title: ListDetailTitleRow, position: number) {
-    const message = pressOn(title.titleId);
+    const part = partOf(title.titleId);
+    const message = newestChanges.inOrder(part);
     const answer = list.send({ kind: "add", title, position });
     const added = await attemptAdd(listId, title.titleId, position);
     answer(added.ok);
@@ -99,7 +100,7 @@ export function useTakeOff(
       return;
     }
 
-    message.landed();
+    message.landed([part, `list-delete:${listId}`]);
   }
 
   return (title) => void takeOff(title);

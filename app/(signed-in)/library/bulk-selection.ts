@@ -2,11 +2,7 @@
 
 import { referenceFor } from "@/errors/reference";
 import { rethrowFromWrite } from "@/errors/signed-out";
-import {
-  writeFailures,
-  type WriteFailureHandle,
-  type WriteFailureStore,
-} from "@/errors/write-failure";
+import { newestChanges } from "@/errors/newest-change";
 import {
   addTitlesToListAction,
   type AddTitlesToListActionOutcome,
@@ -198,22 +194,13 @@ function sameView(one: BulkSelectionView, other: BulkSelectionView): boolean {
 
 export function createBulkSelection({
   writer,
-  failures = writeFailures,
+  changes = newestChanges,
 }: {
   readonly writer: BulkWriter;
-  readonly failures?: WriteFailureStore;
+  readonly changes?: Pick<typeof newestChanges, "inOrder">;
 }): BulkSelection {
   let view: BulkSelectionView = NO_SELECTION;
   const listeners = new Set<() => void>();
-
-  /**
-   * This selection's outstanding lost add, or `null`.
-   *
-   * One handle rather than one per list, unlike `add-to-list-control.tsx`'s `Map`: there is
-   * at most one bulk add in flight at a time (`adding` below is what makes that true), so
-   * there is at most one lost one to be holding.
-   */
-  let addFailure: WriteFailureHandle | null = null;
 
   function apply(next: Partial<BulkSelectionView>): void {
     const merged = { ...view, ...next };
@@ -247,45 +234,36 @@ export function createBulkSelection({
    */
   async function attempt(
     listId: string,
-    titles: readonly SelectableTitle[],
+    selection: readonly SelectableTitle[],
+    titles = selection,
   ): Promise<boolean> {
+    if (view.adding) return false;
+    const part = (title: SelectableTitle) => `list-title:${listId}:${title.titleId}`;
+    const key = selection.map((title) => title.titleId).sort().join(",");
+    const parts = titles.map(part);
+    const message = changes.inOrder(`list-selection:${listId}:${key}`, parts);
     apply({ adding: true });
 
-    const outcome = await sendAdd(listId, titles);
-
-    apply({ adding: false });
+    let outcome: AddTitlesToListActionOutcome;
+    try {
+      outcome = await sendAdd(listId, titles);
+    } finally {
+      apply({ adding: false });
+    }
 
     if (outcome.ok) {
-      // The write landed — including a retry that landed after a failure, which is the
-      // only thing besides the reader that ever takes this toast down.
-      addFailure?.resolve();
-      addFailure = null;
-
-      // Finishing the job finishes the mode — but only the job the reader is looking at.
-      // A *Try again* pressed long after the fact can land against a selection that has
-      // moved on since, and clearing that one would take away titles the reader chose
-      // after this write was already lost. Identity is the whole test: the array is
-      // replaced on every change, so `===` here means *nothing has touched the selection
-      // since this attempt started*.
-      if (view.selected === titles) settle([]);
+      message.landed([...parts, `list-delete:${listId}`]);
+      if (view.selected === selection) settle([]);
       return true;
     }
 
-    // One toast per lost write, not one per attempt — and `standing()` rather than a bare
-    // null check, because the reader dismissing the first toast must not silence the
-    // second (`errors/write-failure.ts`, issue #113).
-    if (!addFailure?.standing()) {
-      addFailure = failures.raise({
-        // Every title that did not make it, named in full. There is no count here and no
-        // truncation: the whole point of one transaction is that the reader is told
-        // exactly what was lost, once, rather than being left to work out which four of
-        // six landed.
-        title: titles.map((title) => title.name).join(", "),
-        reference: outcome.reference,
-        retry: () => void attempt(listId, titles),
-      });
-    }
-
+    message.lost("add", {
+      title: selection.map((title) => title.name).join(", "),
+      reference: outcome.reference,
+      retry: (remaining) => void attempt(
+        listId, selection, selection.filter((title) => remaining.includes(part(title))),
+      ),
+    });
     return false;
   }
 
@@ -375,9 +353,6 @@ export function createBulkSelection({
       // ended the mode — but `addToList` is a public route into a transaction and an
       // empty `VALUES` list is not something to send and find out about.
       if (titles.length === 0) return Promise.resolve(false);
-      // A second press while the first is on the wire is not a second write. It cannot be
-      // a retry either: this one has not failed yet.
-      if (view.adding) return Promise.resolve(false);
       return attempt(listId, titles);
     },
   };

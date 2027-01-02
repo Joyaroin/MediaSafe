@@ -308,33 +308,25 @@ describe("deleting a list", () => {
       const { list: doomed } = unwrap(await createList(reader, "Doomed", tx));
       const { list: kept } = unwrap(await createList(reader, "Kept", tx));
 
-      await deleteList(reader, doomed.id, tx);
+      await renameList(reader, doomed.id, "Renamed before deletion", tx);
+      await expect(deleteList(reader, doomed.id, tx)).resolves.toBe("Renamed before deletion");
+      await expect(deleteList(reader, doomed.id, tx)).resolves.toBeNull();
 
       const names = (await listLists(reader, tx)).map((one) => one.name);
       expect(names).toEqual([kept.name]);
     });
   });
 
-  it("refuses to delete another account's list", async () => {
+  it("leaves another account's list, and answers as for one that is gone", async () => {
     await inTransaction(async (tx) => {
       const reader = await seedUser(tx, "reader");
       const other = await seedUser(tx, "other");
       const { list: theirs } = unwrap(await createList(other, "Theirs", tx));
 
-      await expect(deleteList(reader, theirs.id, tx)).rejects.toThrow();
+      await expect(deleteList(reader, theirs.id, tx)).resolves.toBeNull();
 
       const rows = await tx.select().from(list).where(eq(list.id, theirs.id));
       expect(rows).toHaveLength(1);
-    });
-  });
-
-  it("throws on a list id that names no row", async () => {
-    await inTransaction(async (tx) => {
-      const reader = await seedUser(tx, "reader");
-
-      await expect(
-        deleteList(reader, "00000000-0000-0000-0000-000000000000", tx),
-      ).rejects.toThrow();
     });
   });
 });
@@ -819,13 +811,17 @@ describe("reordering a list by dragging", () => {
     });
   });
 
-  it("throws on a position below 1 or past the list's count", async () => {
+  it("refuses positions below 1 and moves a title to the end of a shorter list", async () => {
     await inTransaction(async (tx) => {
       const reader = await seedUser(tx, "reader");
       const { listId, titleIds } = await seedOrdered(tx, reader, 3);
 
       await expect(reorderListMembership(reader, listId, titleIds[0], 0, tx)).rejects.toThrow();
-      await expect(reorderListMembership(reader, listId, titleIds[0], 4, tx)).rejects.toThrow();
+      await reorderListMembership(reader, listId, titleIds[0], 4, tx);
+      const detail = await getListDetail(reader, listId, tx);
+      expect(detail.titles.map(({ titleId, position }) => [titleId, position])).toEqual([
+        [titleIds[1], 1], [titleIds[2], 2], [titleIds[0], 3],
+      ]);
     });
   });
 });

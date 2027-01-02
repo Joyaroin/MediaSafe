@@ -270,7 +270,7 @@ export function HeroState({
     options[next]?.focus();
   }
 
-  function choose(action: () => Promise<void>) {
+  function choose(action: () => Promise<unknown>) {
     if (watchMarks.saving(libraryEntryId)) return;
     close(true);
     void action();
