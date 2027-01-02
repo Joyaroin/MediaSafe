@@ -51,8 +51,8 @@ import { type RaisedWriteFailure, writeFailures } from "./write-failure";
  * here changes when a failure leaves `writeFailures.get()`'s array. What changes is when
  * this component lets the DOM node *for* it go: `useRetainedFailures` below keeps a
  * failure rendered, with `data-leaving="true"` and `write-failure-toast-transition`
- * (`app/globals.css`) doing the fading, until its own `transitionend` reports the exit is
- * actually over. React's own unmount is immediate and cannot be told to wait for a CSS
+ * (`app/globals.css`) doing the fading, until the element's own animations have finished, or
+ * at once where it has none. React's own unmount is immediate and cannot be told to wait for a CSS
  * transition, which is the one thing a toast that "gains an entrance and an exit" needs.
  */
 function useRetainedFailures(
@@ -101,6 +101,8 @@ export function WriteFailureToasts() {
 
   return (
     <div
+      // Focus can be on the region itself, which goes with the last message.
+      ref={restoreFailureFocus}
       role="region"
       aria-label="Failed saves"
       tabIndex={0}
@@ -118,10 +120,10 @@ export function WriteFailureToasts() {
   );
 }
 
-function restoreFailureFocus(toast: HTMLDivElement | null) {
-  if (!toast) return;
+function restoreFailureFocus(going: HTMLDivElement | null) {
+  if (!going) return;
   return () => {
-    if (toast.contains(document.activeElement)) focusMain();
+    if (going.contains(document.activeElement)) focusMain();
   };
 }
 
@@ -132,24 +134,25 @@ function WriteFailureToast({
 }: {
   readonly failure: RaisedWriteFailure;
   readonly leaving: boolean;
-  /** The exit transition finished; this failure's own node can go now. */
+  /** The exit is over, or there is none; this failure's own node can go now. */
   readonly onLeft: () => void;
 }) {
+  /* The exit is asked of the element, not waited for as an event: one taken away before it was
+     drawn has none to play, and no event would ever end it. */
+  function leave(toast: HTMLDivElement | null) {
+    if (!toast) return;
+    const exit = toast.getAnimations().map((animation) => animation.finished);
+    void Promise.allSettled(exit).then(onLeft);
+  }
+
   return (
     <div
-      ref={leaving ? undefined : restoreFailureFocus}
+      ref={leaving ? leave : restoreFailureFocus}
       // Assertive, unlike the offline banner: this is the result of something the reader
       // just did, and it says that the thing did not happen.
       role="alert"
       inert={leaving || undefined}
       data-leaving={leaving ? "true" : undefined}
-      // `opacity` and `transform` finish together, off the same duration — gating on one
-      // property name is what keeps `onLeft` from firing twice for the one exit.
-      onTransitionEnd={(event) => {
-        if (leaving && event.target === event.currentTarget && event.propertyName === "opacity") {
-          onLeft();
-        }
-      }}
       className="write-failure-toast-transition pointer-events-auto rounded-[var(--radius-6)] bg-raised danger-line p-4"
     >
       <h2 className="flex items-center gap-2 text-bill-xs font-semibold text-text">
