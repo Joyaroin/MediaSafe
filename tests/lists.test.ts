@@ -310,6 +310,7 @@ describe("deleting a list", () => {
 
       await renameList(reader, doomed.id, "Renamed before deletion", tx);
       await expect(deleteList(reader, doomed.id, tx)).resolves.toBe("Renamed before deletion");
+      await expect(deleteList(reader, doomed.id, tx)).resolves.toBeNull();
 
       const names = (await listLists(reader, tx)).map((one) => one.name);
       expect(names).toEqual([kept.name]);
@@ -326,16 +327,6 @@ describe("deleting a list", () => {
 
       const rows = await tx.select().from(list).where(eq(list.id, theirs.id));
       expect(rows).toHaveLength(1);
-    });
-  });
-
-  it("throws on a list id that names no row", async () => {
-    await inTransaction(async (tx) => {
-      const reader = await seedUser(tx, "reader");
-
-      await expect(
-        deleteList(reader, "00000000-0000-0000-0000-000000000000", tx),
-      ).rejects.toThrow();
     });
   });
 });

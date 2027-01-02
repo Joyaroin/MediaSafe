@@ -73,19 +73,20 @@ export async function createListAction(name: string): Promise<CreateListActionOu
 }
 
 export type DeleteListOutcome =
-  | { readonly ok: true; readonly name: string }
+  | { readonly ok: true; readonly name: string | null }
   | { readonly ok: false; readonly reference: string | null };
 
 export async function deleteListAction(listId: string): Promise<DeleteListOutcome> {
   const userId = await requireUserId();
 
-  let name: string;
+  let name: string | null;
   try {
     name = await deleteList(userId, listId);
   } catch (error) {
     return { ok: false, reference: referenceFor(error, { surface: "lists" }) };
   }
 
+  // The browser may have missed the cache invalidation in the first delete's reply.
   invalidateFor("deleteList", userId);
   return { ok: true, name };
 }

@@ -6077,16 +6077,19 @@ export async function deleteList(
   userId: UserId,
   listId: string,
   executor: Executor = getDb(),
-): Promise<string> {
+): Promise<string | null> {
   const [row] = await executor
     .delete(list)
     .where(and(ownedBy(userId, list), eq(list.id, listId)))
     .returning({ name: list.name });
 
-  if (!row) {
+  if (row) return row.name;
+
+  const [existing] = await executor.select({ id: list.id }).from(list).where(eq(list.id, listId));
+  if (existing) {
     throw new Error(`List ${listId} was not found in this account's lists.`);
   }
-  return row.name;
+  return null;
 }
 
 /**
