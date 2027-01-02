@@ -314,18 +314,16 @@ test("Stop waits for its answer while a new tick is pressed, then the menu uses 
   await expect(mark).toBeHidden();
   await stop.abort();
   expect((await sent).postData()).toContain(show.libraryEntryId);
-  await expect(failure(page)).toBeVisible();
   await expect(stateButton(page)).toHaveText("Waiting for new episodes");
+  // The tick started the show: a newer word on it than the lost Stop watching (#862).
+  await expect(failure(page)).toHaveCount(0);
 
   await stateButton(page).click();
   await expect(menu(page).getByRole("menuitem", { name: "Stop watching" })).toBeEnabled();
   await expect(pickup).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await failure(page).getByRole("button", { name: "Try again" }).click();
-  await expect(failure(page)).toBeHidden();
-  await expect(stateButton(page)).toHaveText("Dropped");
   await page.reload();
-  await expect(stateButton(page)).toHaveText("Dropped");
+  await expect(stateButton(page)).toHaveText("Waiting for new episodes");
 });
 
 test("saved film unwatch changes the state only after the answer and returns focus", async ({ page, tmdb }) => {

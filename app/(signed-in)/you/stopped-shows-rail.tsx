@@ -2,32 +2,26 @@
 
 import { useState } from "react";
 
-import { resumeAction } from "@/app/(signed-in)/library/give-up-action";
+import { watchMarks } from "@/app/(signed-in)/library/watch-marks";
 import { PILL_TARGET, SECONDARY_PILL } from "@/app/buttons";
 import type { LibraryStateGroupEntry } from "@/db/access";
-import { referenceFor } from "@/errors/reference";
-import { rethrowFromWrite } from "@/errors/signed-out";
-import { writeFailures, type WriteFailureHandle } from "@/errors/write-failure";
-import { startAgain, type ResumeOutcome } from "./start-again";
+import { startAgain } from "./start-again";
 import { YouRail } from "./you-rail";
 import { YouTitleTile } from "./you-title-tile";
 
 /**
  * You's *Shows you stopped* rail — issue #373. `YouRail`'s shell and `YouTitleTile`'s tile,
  * unchanged, with *Start again* beneath each. The press is `start-again.ts`: optimistic,
- * through the existing resume action, and a lost write puts the tile back with one toast.
+ * through the watch store, and a lost write puts the tile back with one toast.
  *
  * Absent when there is nothing to show, `YouRail`'s own rule — including the moment the
  * last tile leaves on a press.
  */
 export function StoppedShowsRail({ entries }: { readonly entries: readonly LibraryStateGroupEntry[] }) {
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
-  const [raised] = useState(() => new Map<string, WriteFailureHandle>());
 
   const deps = {
-    resume,
-    failures: writeFailures,
-    raised,
+    store: watchMarks,
     hide: (id: string) => setGone((before) => new Set(before).add(id)),
     restore: (id: string) =>
       setGone((before) => {
@@ -62,16 +56,4 @@ export function StoppedShowsRail({ entries }: { readonly entries: readonly Libra
       )}
     />
   );
-}
-
-/** The action, with a request that never arrived reported as the lost write it is, as
- *  `watch-marks.ts`'s `send` does for a title page's saves. */
-async function resume(libraryEntryId: string): Promise<ResumeOutcome> {
-  try {
-    const outcome = await resumeAction(libraryEntryId);
-    return outcome.ok ? { ok: true } : outcome;
-  } catch (error) {
-    rethrowFromWrite(error);
-    return { ok: false, reference: referenceFor(error, { surface: "resume" }) };
-  }
 }
