@@ -89,11 +89,11 @@ alone. Only Better Auth's tables come through the generator.
 
 ## The write-failure toast, and how to call it
 
-Its first caller was **the add on the search screen**, issue #55. That raise now lives in
-`raiseLostAdd()` in `app/(signed-in)/catalogue/lost-add.ts`, called from
-`app/(signed-in)/search/row-writes.ts` and
-`app/(signed-in)/catalogue/[kind]/[tmdbId]/add-to-library-control.tsx`, and it is the pattern
-to copy. Many other writes call it the same way now, such as the watch marks in
+Its first caller was **the add on the search screen**, issue #55. That add's message is now
+the title's, through `libraryPress()` in `app/(signed-in)/catalogue/lost-add.ts` over
+`inOrder` in `errors/newest-change.ts`: `search/row-writes.ts`, `add-to-library-control.tsx`
+and `remove-title-form.tsx` call it, and it is the pattern to copy where a newer press can
+undo an older one. Other writes call `raise()` themselves, such as the watch marks in
 `library/watch-marks.ts` and a move on a list in `lists/[listId]/reorder.ts`.
 
 **A redirect is not a lost write.** The `catch` round a server action that writes calls

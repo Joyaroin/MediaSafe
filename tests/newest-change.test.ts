@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { libraryPress } from "@/app/(signed-in)/catalogue/lost-add";
+import { createRowWrites, type RowWrites } from "@/app/(signed-in)/search/row-writes";
 import { createNewestChanges, type Answer, type Visit } from "@/errors/newest-change";
 import { createWriteFailureStore } from "@/errors/write-failure";
 
@@ -558,6 +560,180 @@ it(`titles on a list, answered in any order: seeds ${SEEDS[0]} to ${SEEDS.at(-1)
     for (const [what, times] of Object.entries(reached)) expect(times, what).toBeGreaterThan(100);
   }
 });
+
+/**
+ * A title's place in the library (#861): a Search row's real writes, the title page's adds and
+ * its removal. The server takes a write as it is sent; the answers come back in any order.
+ */
+async function libraryInAnyOrder(seed: number, steps: string[], reached: Record<string, number>) {
+  const random = seeded(seed);
+  const failures = createWriteFailureStore();
+  const real = createNewestChanges(failures);
+  /** Every press, as numbered, and how its answer said it went. */
+  const presses: { wants?: "add" | "seen" | "not" | "gone"; lost?: boolean }[] = [];
+  const changes: typeof real = {
+    ...real,
+    inOrder(name) {
+      const order = real.inOrder(name);
+      const press: (typeof presses)[number] = {};
+      presses.push(press);
+      return {
+        landed: () => ((press.lost = false), order.landed()),
+        lost(leaves, write) {
+          press.lost = true;
+          // *Try again* repeats what its message is about, which `retried` notes.
+          order.lost(leaves, { ...write, retry: () => ((retried = leaves), write.retry!([])) });
+        },
+      };
+    },
+  };
+  let retried = "";
+  let entry: { readonly id: string; seen: string | null } | null = null;
+  let made = 0;
+  let row: RowWrites | null = null;
+  let busy = 0;
+  const answers: (() => void)[] = [];
+  /** `apply` says whether the server could do it. */
+  function send<T>(apply: () => boolean, ok: () => T): Promise<T | { ok: false; reference: null }> {
+    const done = random() < 0.6 && apply() ? ok() : ({ ok: false, reference: null } as const);
+    return new Promise((resolve) => answers.push(() => resolve(done)));
+  }
+  const add = (key: string | null) =>
+    send(
+      () => {
+        entry ??= { id: `entry-${(made += 1)}`, seen: null };
+        entry.seen ??= key;
+        return true;
+      },
+      () => ({ ok: true, libraryEntryId: entry!.id, hasAiredEpisode: true }) as const,
+    );
+  const ok = () => ({ ok: true }) as const;
+  function newRow() {
+    return createRowWrites({
+      title: "Heat", kind: "film", tmdbId: 1, initial: { phase: "open" }, changes,
+      onChange: () => {},
+      mintKey: () => `key-${(made += 1)}`,
+      add: () => add(null),
+      seenAll: (id, key) =>
+        send(() => entry?.id === id && ((entry.seen ??= key), true), ok),
+      undoSeenAll: (id, key) =>
+        send(() => {
+          if (entry?.id !== id) return false;
+          if (entry.seen === key) entry.seen = null;
+          return true;
+        }, ok),
+    });
+  }
+  function track(write: Promise<void>) {
+    busy += 1;
+    void write.then(() => (busy -= 1));
+  }
+  function titleAdd(watched: boolean) {
+    const press = libraryPress("film", 1, changes);
+    void add(watched ? `page-${(made += 1)}` : null).then((outcome) =>
+      outcome.ok
+        ? press.landed()
+        : press.lost(watched ? "seen-all" : "add", {
+            title: "Heat", reference: null, retry: () => titleAdd(watched),
+          }),
+    );
+  }
+  function remove() {
+    const press = libraryPress("film", 1, changes);
+    row = null;
+    void send(() => ((entry = null), true), ok).then((outcome) => outcome.ok && press.landed());
+  }
+  async function answer(at: number) {
+    answers.splice(at, 1)[0]!();
+    await settle();
+  }
+  /** A removal that was lost says nothing here: its own page does. */
+  const newest = () => presses.findLast((press) => press.wants !== "gone" || press.lost === false);
+  function check() {
+    const last = newest()!;
+    expect(failures.get(), "a message for the newest press, lost, alone").toHaveLength(last.lost ? 1 : 0);
+    if (last.lost) return;
+    const holds = entry ? (entry.seen ?? "not watched") : "no entry";
+    const met = {
+      gone: !entry,
+      add: !!entry,
+      seen: !!entry?.seen,
+      // *Not started* takes back a row's watches, never the title page's.
+      not: !!entry && !entry.seen?.startsWith("key-"),
+    }[last.wants!];
+    expect(met, `asked ${last.wants}, holds ${holds}`).toBe(true);
+  }
+
+  let stale: (() => void) | undefined;
+  for (let step = 0; step < 30; step += 1) {
+    const moves: [number, string, () => unknown, ("add" | "seen" | "not" | "gone")?][] = [
+      [1, "leave", () => (row = null)],
+    ];
+    const here = (row ??= newRow());
+    const state = here.state();
+    if (state.phase === "open" && !entry) moves.push([4, "row add", () => track(here.add()), "add"]);
+    if (state.phase === "added" && busy === 0) {
+      const other = state.choice === "seen-all" ? "not-started" : "seen-all";
+      moves.push([5, `row ${other}`, () => track(here.choose(other)), other === "seen-all" ? "seen" : "not"]);
+    }
+    if (!entry) {
+      moves.push([2, "page add", () => titleAdd(false), "add"]);
+      moves.push([2, "page watched add", () => titleAdd(true), "seen"]);
+    } else moves.push([3, "remove", remove, "gone"]);
+    if (answers.length > 0) moves.push([8, "answer", () => answer(Math.floor(random() * answers.length))]);
+    const message = failures.get()[0];
+    if (message && busy === 0) {
+      moves.push([3, "try again", () => {
+        stale = message.retry;
+        reached["tried again"]! += 1;
+        message.retry!();
+      }]);
+    }
+    if (!message && stale && busy === 0) {
+      moves.push([1, "try again on a message that has gone", () => {
+        const before = presses.length;
+        stale!();
+        expect(presses).toHaveLength(before);
+        reached["gone"]! += 1;
+      }]);
+    }
+    let pick = random() * moves.reduce((total, [weight]) => total + weight, 0);
+    const [, label, move, wants] = moves.find(([weight]) => (pick -= weight) < 0)!;
+    steps.push(label);
+    const before = presses.length;
+    const standing = failures.get().length;
+    retried = "";
+    const moved = move();
+    // Every press is numbered as it is made.
+    const again = { add: "add", "seen-all": "seen", "switch-back": "not" } as const;
+    if (presses.length > before) presses.at(-1)!.wants = wants ?? again[retried as keyof typeof again];
+    await moved;
+    await settle();
+    if (standing && failures.get().length === 0 && !entry) reached["removed"]! += 1;
+    if (answers.length === 0 && busy === 0 && presses.length > 0) check();
+  }
+
+  /** What the server holds is what was asked last, once every message has been tried. */
+  while (answers.length > 0 || busy > 0) {
+    await (answers.length > 0 ? answer(Math.floor(random() * answers.length)) : settle());
+  }
+  if (presses.length > 0) check();
+}
+
+it(`a title's place in the library, answered in any order: seeds ${SEEDS[0]} to ${SEEDS.at(-1)}`, async () => {
+  const reached = { "tried again": 0, gone: 0, removed: 0 };
+  for (const seed of SEEDS) {
+    const steps: string[] = [];
+    try {
+      await libraryInAnyOrder(seed, steps, reached);
+    } catch (error) {
+      throw new Error(`CHANGE_SEED=${seed}\n${steps.join("\n")}\n${(error as Error).message}`);
+    }
+  }
+  if (!process.env.CHANGE_SEED) {
+    for (const [what, times] of Object.entries(reached)) expect(times, what).toBeGreaterThan(100);
+  }
+}, 60_000);
 
 describe("a title's message, one press at a time", () => {
   const sent: string[] = [];
