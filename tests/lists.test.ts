@@ -811,13 +811,17 @@ describe("reordering a list by dragging", () => {
     });
   });
 
-  it("throws on a position below 1 or past the list's count", async () => {
+  it("refuses positions below 1 and moves a title to the end of a shorter list", async () => {
     await inTransaction(async (tx) => {
       const reader = await seedUser(tx, "reader");
       const { listId, titleIds } = await seedOrdered(tx, reader, 3);
 
       await expect(reorderListMembership(reader, listId, titleIds[0], 0, tx)).rejects.toThrow();
-      await expect(reorderListMembership(reader, listId, titleIds[0], 4, tx)).rejects.toThrow();
+      await reorderListMembership(reader, listId, titleIds[0], 4, tx);
+      const detail = await getListDetail(reader, listId, tx);
+      expect(detail.titles.map(({ titleId, position }) => [titleId, position])).toEqual([
+        [titleIds[1], 1], [titleIds[2], 2], [titleIds[0], 3],
+      ]);
     });
   });
 });

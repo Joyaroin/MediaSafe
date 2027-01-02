@@ -7,6 +7,7 @@ import {
   createList,
   createListAndAddTitle,
   deleteList,
+  ListTitleMissingError,
   removeTitleFromList,
   renameList,
   reorderListMembership,
@@ -195,11 +196,9 @@ export async function createListAndAddTitleAction(
   return { ok: true, list };
 }
 
-/** Whether a drag landed — issue #149. There is no `"duplicate"` case here, unlike the
- *  three actions above: a position is never a name, and there is nothing about `1..count`
- *  a second identical drag could collide with. */
 export type ReorderListOutcome =
   | { readonly ok: true }
+  | { readonly ok: false; readonly reason: "missing" }
   | { readonly ok: false; readonly reference: string | null };
 
 export async function reorderListAction(
@@ -212,6 +211,7 @@ export async function reorderListAction(
   try {
     await reorderListMembership(userId, listId, titleId, newPosition);
   } catch (error) {
+    if (error instanceof ListTitleMissingError) return { ok: false, reason: "missing" };
     return { ok: false, reference: referenceFor(error, { surface: "lists" }) };
   }
 

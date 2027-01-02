@@ -33,11 +33,12 @@ vi.mock("@/app/(signed-in)/lists/actions", () => {
     new Promise((answer, crash) => wire.held.push({ sent, apply, answer, crash }));
   const refused = { ok: false, reference: null };
   return {
-    // `reorderListMembership`: the title must be on the list, and the place within 1..count.
+    // A title still on the list can move as far as its last place.
     reorderListAction: (_list: string, titleId: string, position: number) =>
       send(`move ${titleId} ${position}`, () => {
         const from = wire.server.indexOf(titleId);
-        if (from === -1 || position < 1 || position > wire.server.length) return refused;
+        if (from === -1) return { ...refused, reason: "missing" };
+        if (position < 1) return refused;
         wire.server.splice(from, 1);
         wire.server.splice(position - 1, 0, titleId);
         return { ok: true };
@@ -588,21 +589,38 @@ describe("once every answer is in, the order on screen is the server's", () => {
     expect(page.shown()).toEqual(wire.server);
   });
 
-  it("does not put back a title that a lost move named and a take-off has since removed", async () => {
+  it("takes away a lost move when its title is taken off and leaves it gone after Undo", async () => {
     const page = open("Heat", "Ronin", "Fargo");
     page.move("Heat", 2);
     await answer("lose");
     page.takeOff("Heat");
     await answer("land");
 
-    await tryAgain("Heat");
-    await answer("land"); // the server refuses a title it does not hold
+    expect(alerts()).toEqual([]);
     expect(wire.server).toEqual(["Ronin", "Fargo"]);
+    await undo();
+    await answer("land");
+    expect(wire.server).toEqual(["Heat", "Ronin", "Fargo"]);
     expect(page.shown()).toEqual(wire.server);
-    expect(alerts()).toEqual(["Heat"]);
+    expect(alerts()).toEqual([]);
   });
 
-  it("shows no move to a place the list no longer has, while Try again is out", async () => {
+  it("takes away a lost move when the server no longer has that title", async () => {
+    const page = open("Heat", "Ronin", "Fargo");
+    page.move("Heat", 2);
+    await answer("lose");
+    wire.server.shift();
+    page.readAgain();
+
+    await tryAgain("Heat");
+    expect(held.map((one) => one.sent)).toEqual(["move Heat 2"]);
+    await answer("land");
+
+    expect(alerts()).toEqual([]);
+    expect(page.shown()).toEqual(["Ronin", "Fargo"]);
+  });
+
+  it("retries the original place and shows the title at the end of a shorter list", async () => {
     const page = open("Heat", "Ronin", "Fargo");
     page.move("Heat", 3);
     await answer("lose");
@@ -610,11 +628,12 @@ describe("once every answer is in, the order on screen is the server's", () => {
     await answer("land");
 
     await tryAgain("Heat");
-    expect(page.shown()).toEqual(["Heat", "Ronin"]);
-    await answer("land"); // the server refuses the place
+    expect(held.map((one) => one.sent)).toEqual(["move Heat 3"]);
+    expect(page.shown()).toEqual(["Ronin", "Heat"]);
+    await answer("land");
 
     expect(page.shown()).toEqual(wire.server);
-    expect(alerts()).toEqual(["Heat"]);
+    expect(alerts()).toEqual([]);
   });
 
   it("takes the page's own read over a move the server did and never answered", async () => {

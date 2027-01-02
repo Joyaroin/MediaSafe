@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 
 import { signIn, withDb } from "./support/ended-session";
+import { seedShowWithSeason } from "./support/fixture-library";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 test.setTimeout(90_000);
@@ -16,11 +17,21 @@ const messages = (page: Page) =>
 const row = (page: Page) => page.getByRole("link", { name: /Weekend/ }).filter({ visible: true });
 const menu = (page: Page) => page.getByLabel(`More for ${listName}`).filter({ visible: true });
 
-async function openList(page: Page) {
+async function openList(page: Page, names: string[] = []) {
   const userId = await signIn(page);
   const [list] = await withDb((db) =>
     db.insert(schema.list).values({ userId, name: listName }).returning(),
   );
+  for (const [index, name] of names.entries()) {
+    const show = await seedShowWithSeason(userId, { name, episodes: 1, watched: [] });
+    await withDb(async (db) => {
+      const [entry] = await db.select().from(schema.libraryEntry)
+        .where(eq(schema.libraryEntry.id, show.libraryEntryId));
+      await db.insert(schema.listMembership).values({
+        userId, listId: list!.id, titleId: entry!.titleId, position: index + 1,
+      });
+    });
+  }
   await page.goto(`/lists/${list!.id}`);
   await expect.poll(() => menu(page).evaluate((node) =>
     Object.keys(node).some((key) => key.startsWith("__reactProps")),
@@ -74,4 +85,35 @@ test("a delete saved without an answer can be retried", async ({ page }) => {
   await page.reload();
   await expect(listsPane).toBeVisible();
   await expect(row(page)).toHaveCount(0);
+});
+
+test("a move saved on a later visit takes away the older retry", async ({ page }) => {
+  const id = await openList(page, ["River House", "Field Notes", "Night Garden"]);
+  await button(page, "List").click();
+  const middle = button(page, /Reorder Field Notes, position 2 of 3/);
+  const held = await hold(page, ([list, , position]) => list === id && position === 3);
+  await middle.press("ArrowDown");
+  const request = await held();
+  await expect(button(page, /Reorder Field Notes, position 3 of 3/)).toBeVisible();
+  await request.abort("failed");
+  await expect(messages(page)).toHaveCount(1);
+  await expect(middle).toBeVisible();
+
+  await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+  await page.getByRole("link", { name: "Back to Lists" }).click();
+  await row(page).click();
+  await expect(middle).toBeVisible();
+  expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
+  const newer = await hold(page, ([list, , position]) => list === id && position === 1);
+  await middle.press("ArrowUp");
+  await (await newer()).continue();
+  const first = button(page, /Reorder Field Notes, position 1 of 3/);
+  await expect(first).toBeVisible();
+  await expect(messages(page)).toHaveCount(0);
+  await page.reload();
+  await expect(first).toBeVisible();
+  await page.getByRole("link", { name: "Back to Lists" }).click();
+  await expect(row(page)).toContainText("3 titles");
+  await page.reload();
+  await expect(row(page)).toContainText("3 titles");
 });
