@@ -2,7 +2,6 @@
 
 import {
   startTransition,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -29,13 +28,14 @@ const LOADING: Readonly<Record<DestinationHref, ComponentType>> = {
   "/you": YouLoading,
 };
 
-/** The pressed tab's link, on whichever bar is shown. */
-function pressedTab(href: DestinationHref): HTMLAnchorElement | undefined {
-  const links = document.querySelectorAll<HTMLAnchorElement>(
-    `nav[aria-label="Primary"] a[href="${href}"]`,
-  );
+/** A tab's link, on whichever bar is shown. */
+function barLink(which: string): HTMLAnchorElement | undefined {
+  const links = document.querySelectorAll<HTMLAnchorElement>(`nav[aria-label="Primary"] a${which}`);
   return [...links].find((link) => link.getClientRects().length > 0);
 }
+
+/** What the loading screen never covers (#866): a modal dialog, a menu, a selection in Library. */
+const OPEN = "dialog[open], :popover-open, nav[data-open]";
 
 /**
  * The signed-in screen, and over it the loading screen of a tab the router has drawn nothing
@@ -46,22 +46,51 @@ function pressedTab(href: DestinationHref): HTMLAnchorElement | undefined {
  * takes the loading screen away but the end of the move: `going` turns `null` in the change
  * that brings the page, the failed screen or sign-in, and at once on a press on the tab the
  * reader is on, on another tab, or on the browser's Back.
+ *
+ * Nothing is drawn over something open on the screen: it is drawn once that has closed.
  */
 export function TabScreen({ children }: { readonly children: React.ReactNode }) {
   const { going } = useTabMoves();
   const [due, setDue] = useState<TabMove | null>(null);
   const screen = useRef<HTMLDivElement>(null);
   const loading = useRef<HTMLDivElement>(null);
+  /** Whether something was open when the loading screen of the latest move was due. */
+  const heldBack = useRef(false);
 
-  useEffect(() => {
-    if (going === null) return;
-    return awaitOwnLoading(going.href, () => {
+  // A layout effect, so that the watch is over in the change that ends the move, before it
+  // can see what was open go.
+  useLayoutEffect(() => {
+    if (going === null) {
+      // A page that takes what was open with it takes the focus too.
+      if (heldBack.current && document.activeElement === document.body) {
+        barLink('[aria-current="page"]')?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    heldBack.current = false;
+    let watch: MutationObserver | undefined;
+    const stop = awaitOwnLoading(going.href, () => {
+      const covered = screen.current!;
       // A transition, so that it slides or fades in as the screens do.
-      startTransition(() => {
-        announceScreenChange(going.href, "push");
-        setDue(going);
+      const draw = () =>
+        startTransition(() => {
+          announceScreenChange(going.href, "push");
+          setDue(going);
+        });
+      if (covered.querySelector(OPEN) === null) return draw();
+      heldBack.current = true;
+      // Whatever closes it changes the screen: an attribute, or the element itself.
+      watch = new MutationObserver(() => {
+        if (covered.querySelector(OPEN) !== null) return;
+        watch!.disconnect();
+        draw();
       });
+      watch.observe(covered, { subtree: true, childList: true, attributes: true });
     });
+    return () => {
+      stop();
+      watch?.disconnect();
+    };
   }, [going]);
 
   const drawn = going !== null && due === going ? going.href : null;
@@ -69,9 +98,11 @@ export function TabScreen({ children }: { readonly children: React.ReactNode }) 
   useLayoutEffect(() => {
     if (drawn === null) return;
     const covered = screen.current!;
-    // Before `inert`, which would drop focus from a field in there onto the page.
-    if (covered.contains(document.activeElement)) {
-      pressedTab(drawn)?.focus({ preventScroll: true });
+    // Before `inert`, which would drop focus from a field in there onto the page. What was
+    // open may have left it there already.
+    const focused = document.activeElement;
+    if (covered.contains(focused) || (heldBack.current && focused === document.body)) {
+      barLink(`[href="${drawn}"]`)?.focus({ preventScroll: true });
     }
     covered.inert = true;
 

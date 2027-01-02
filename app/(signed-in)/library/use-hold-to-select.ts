@@ -189,12 +189,15 @@ export function useHoldGesture(onLand: (() => void) | null): HoldGesture {
     // attribute, and it pops on its own with nothing touching it.
     setLanded(false);
     origin.current = { x: event.clientX, y: event.clientY };
+    const held = event.currentTarget;
     setHolding(true);
     timer.current = setTimeout(() => {
       timer.current = null;
       origin.current = null;
       refuseThisPress();
       setHolding(false);
+      // Under a tab's loading screen (`tab-screen.tsx`) the reader has already pressed on.
+      if (held.closest("[inert]") !== null) return;
       setLanded(true);
       onLand();
     }, HOLD_MS);
