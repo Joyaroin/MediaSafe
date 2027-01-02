@@ -53,7 +53,7 @@ async function lose(page: Page, matches: (args: unknown[]) => boolean, press: ()
 async function lists(page: Page) {
   await tab(page, "/library").click();
   await button(page, "Lists").click();
-  await expect(page).toHaveURL(/view=lists/);
+  await expect(page.getByRole("textbox", { name: "List name" }).filter({ visible: true })).toBeVisible();
 }
 
 async function openPicker(page: Page) {
@@ -79,7 +79,7 @@ async function removeList(page: Page, name: string) {
   await page.getByLabel(`More for ${name}`).filter({ visible: true }).click();
   await button(page, "Delete list").click();
   await button(dialog(page), "Delete list").click();
-  await expect(page).toHaveURL(/view=lists/);
+  await expect(page.getByRole("textbox", { name: "List name" }).filter({ visible: true })).toBeVisible();
   await expect(row(page, name)).toHaveCount(0);
 }
 
@@ -91,8 +91,8 @@ test("a title added on a later visit and taken off has no old retry", async ({ p
   await lose(page, ([id, title]) => id === listId && typeof title === "string", () => add.click());
   await page.keyboard.press("Escape");
   await lists(page);
-  await page.goBack();
-  await page.goBack();
+  await button(page, "Shows").click();
+  await button(page, new RegExp(show!.titleName)).click();
   await expect(page).toHaveURL(new RegExp(`/titles/${show!.libraryEntryId}$`));
   await openPicker(page);
   await add.click();
@@ -158,7 +158,7 @@ async function lostCreation(page: Page) {
   await page.goto(`/titles/${show!.libraryEntryId}`);
   await openPicker(page);
   await dialog(page).getByRole("textbox", { name: "List name" }).fill(` ${other} `);
-  await lose(page, ([id, name]) => typeof id === "string" && name === other,
+  await lose(page, ([name, id]) => name === other && typeof id === "string",
     () => button(dialog(page), "New list").click());
   await expect(messages(page)).toContainText(show!.titleName);
   await page.keyboard.press("Escape");
@@ -193,7 +193,7 @@ test("a creation retry refused as a duplicate clears its message", async ({ page
   await lists(page);
   const response = page.waitForResponse((reply) => {
     const request = reply.request();
-    return !!request.headers()["next-action"] && request.postDataJSON()?.[1] === other;
+    return !!request.headers()["next-action"] && request.postDataJSON()?.[0] === other;
   });
   await retry(page).focus();
   await retry(page).press("Enter");
