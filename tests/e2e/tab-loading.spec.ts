@@ -632,8 +632,144 @@ test("pressed again while it is only slow, a tab is asked for once", async ({
   await context.close();
 });
 
+/* Something open on the screen being left (#866): the loading screen waits for it to go. */
+
+/** Notes, in `window.coveredOpen`, whether it is ever drawn while something is open. */
+const watchForCovered = (page: Page) =>
+  page.evaluate(() => {
+    new MutationObserver(() => {
+      if (
+        document.querySelector("[data-own-loading]") &&
+        document.querySelector("dialog[open], :popover-open, nav[data-open]")
+      ) window.coveredOpen = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+const coveredOpen = (page: Page) => page.evaluate(() => window.coveredOpen ?? false);
+
+/**
+ * Keeps the browser's own `requestAnimationFrame`, which the page's clock takes over, so that
+ * `painted` can wait for what the page has asked to draw.
+ */
+const keepFrames = (page: Page) =>
+  page.addInitScript(() => {
+    window.ownFrame = window.requestAnimationFrame.bind(window);
+  });
+async function painted(page: Page) {
+  await page.evaluate(
+    () => new Promise<void>((done) => window.ownFrame!(() => window.ownFrame!(() => done()))),
+  );
+  await changeOver(page);
+}
+
+/** A title page in WebKit, where `/coming-up` has been pressed and has not answered. */
+async function leavingATitle(baseURL: string | undefined) {
+  const own = await webkit.launch();
+  const app = await signedIn(own, baseURL);
+  await keepFrames(app.page);
+  await open(app.page, app.requests, `/titles/${app.show.libraryEntryId}`);
+  await watchForCovered(app.page);
+  await tab(app.page, "/coming-up").click();
+  await selected(app.page, "/coming-up");
+  return { ...app, own };
+}
+
+const listButton = (page: Page) => page.getByRole("button", { name: /^List: add / });
+
+for (const [what, opener, role] of [
+  ["a dialog", listButton, "dialog"],
+  ["the state menu", (page: Page) => page.locator('button[aria-haspopup="menu"]'), "menu"],
+] as const) {
+  test(`WebKit at 390: with ${what} open it waits, and is drawn once that is closed`, async ({ baseURL }) => {
+    test.skip(!existsSync(webkit.executablePath()), "WebKit is not installed");
+    const { page, own } = await leavingATitle(baseURL);
+    await opener(page).press("Enter");
+    await page.clock.runFor(400);
+    await painted(page);
+    await expect(ownLoading(page)).toHaveCount(0);
+    await expect(page.getByRole(role)).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expectOwnLoading(page, "/coming-up");
+    await expect(tab(page, "/coming-up")).toBeFocused();
+    expect(await coveredOpen(page)).toBe(false);
+    await tab(page, "/search").click();
+    await selected(page, "/search");
+    await expect(ownLoading(page)).toHaveCount(0);
+    await own.close();
+  });
+}
+
+test("WebKit at 390: a page that takes an open dialog with it leaves the keyboard on its tab", async ({
+  baseURL,
+}) => {
+  test.skip(!existsSync(webkit.executablePath()), "WebKit is not installed");
+  const { page, requests, own } = await leavingATitle(baseURL);
+  await listButton(page).press("Enter");
+  await page.clock.runFor(400);
+  await expect(page.getByRole("dialog")).toBeVisible();
+
+  requests.release("/coming-up");
+  await arrives(page, "/coming-up");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(tab(page, "/coming-up")).toBeFocused();
+  await own.close();
+});
+
+const WATCHING = "/library?view=show&section=watching";
+
+test("Chromium at 390: a hold that lands after it is drawn selects nothing", async ({
+  baseURL, browser,
+}) => {
+  const { page, context, requests } = await signedIn(browser, baseURL, { touch: true });
+  await open(page, requests, WATCHING, "/up-next");
+  const box = (await page.getByRole("button", { name: /River House/ }).boundingBox())!;
+  const finger = await context.newCDPSession(page);
+  await tab(page, "/coming-up").click();
+  await finger.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+  });
+  await page.clock.runFor(400);
+  await expectOwnLoading(page, "/coming-up");
+  // The hold is still running under it, and then its time is up.
+  await expect(page.locator("[data-holding]")).toHaveCount(1);
+  await page.clock.runFor(200);
+  await expect(page.locator("[data-holding]")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveAttribute("data-selecting");
+  await expectOwnLoading(page, "/coming-up");
+  await context.close();
+});
+
+test("Chromium at 1280: over a selection in Library it waits for Done", async ({ baseURL, browser }) => {
+  const size = { width: 1280, height: 800 };
+  const { page, context, requests } = await signedIn(browser, baseURL, { size });
+  await keepFrames(page);
+  await open(page, requests, WATCHING, "/up-next");
+  await watchForCovered(page);
+  await page.getByRole("button", { name: /River House/ }).hover();
+  await page.mouse.down();
+  await page.clock.runFor(500);
+  await page.mouse.up();
+  const done = page.getByRole("button", { name: "Done", exact: true });
+  await expect(done).toBeVisible();
+
+  await tab(page, "/coming-up").click();
+  await selected(page, "/coming-up");
+  await page.clock.runFor(400);
+  await painted(page);
+  await expect(ownLoading(page)).toHaveCount(0);
+  await expect(done).toBeVisible();
+  await done.click();
+  await expectOwnLoading(page, "/coming-up");
+  await expect(tab(page, "/coming-up")).toBeFocused();
+  expect(await coveredOpen(page)).toBe(false);
+  await context.close();
+});
+
 declare global {
   interface Window {
+    coveredOpen?: boolean;
+    ownFrame?: typeof requestAnimationFrame;
     screensDrawn?: number;
     screenCounter?: MutationObserver;
     wheeled?: boolean;

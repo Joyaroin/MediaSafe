@@ -31,7 +31,8 @@ import { toStorageState } from "./support/storage-state";
  * The hold is for a navigation with no slide (#649): a slide draws its loading screen from
  * the first frame, which `navigation-motion.spec.ts` shows. The fast case opens a title from
  * Tonight, which fades in a window of any width; its name paints only once the read has
- * completed.
+ * completed. It makes the hold longer in the page, so a busy machine's late answer is still
+ * inside it (#790), and lets the answer go only once the loading screen is up.
  *
  * The slow case goes from Tonight to the Library with the server's read held
  * (`support/slow-read.ts`) until the bars have shown. Its account carries no library
@@ -89,8 +90,22 @@ test.describe("a navigation with no slide", () => {
     await page.goto("/up-next");
     await page.waitForLoadState("networkidle");
     await watchForRevealedPending(page);
+    /* Longer than any machine takes to answer, so the machine's speed is not in it. */
+    await page.addStyleTag({ content: ":root { --dur-pending-hold: 600s }" });
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/titles/**", async (route) => {
+      await answered;
+      await route.continue();
+    });
 
     await page.locator('main a[href^="/titles/"]').first().click();
+    /* The loading screen is up and has had two frames, so bars that aren't held have shown. */
+    await expect(page.locator("main .route-pending-hold").first()).toBeAttached();
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    answer();
     await expect(page.getByRole("heading", { level: 1, name: show.titleName })).toBeVisible();
 
     expect(await page.evaluate(() => window.__pendingRevealed)).toBe(false);

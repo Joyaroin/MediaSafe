@@ -1,17 +1,14 @@
-import {
-  raiseLostAdd,
-  type AddIntention,
-  type StandingAdd,
-} from "@/app/(signed-in)/catalogue/lost-add";
+import { libraryPress, type AddIntention } from "@/app/(signed-in)/catalogue/lost-add";
 import { pageIsStillItsAccounts } from "@/app/page-account";
-import { writeFailures, type WriteFailureStore } from "@/errors/write-failure";
+import type { newestChanges } from "@/errors/newest-change";
+import type { TitleKind } from "@/tmdb/mirror";
 import type { AddOutcome, AddToLibraryOutcome } from "./actions";
 
 /**
  * One Search row's writes — issue #550: the add, then *Seen it all* / *Seen it* and the
  * switch back to *Not started*, in order, with the lost-write toast.
  *
- * A function over plain values and not a hook, `lost-add.ts`'s reasoning: the rules below
+ * A function over plain values and not a hook: the rules below
  * are about *order* and *which toast*, and `tests/search-row-writes.test.ts` drives them
  * against a real store with no React and writes it releases by hand. The hook that puts
  * this on a row is `use-catalogue-add.ts`, and it is thin.
@@ -48,10 +45,10 @@ import type { AddOutcome, AddToLibraryOutcome } from "./actions";
  *
  * ── Toasts ───────────────────────────────────────────────────────────────────────────
  *
- * One standing toast per row, about the reader's latest intention (`lost-add.ts`). A lost
- * write raises or keeps it; a write that **lands** takes it down — including a later
- * intention that lands over an earlier one that was lost, since the reader has moved on
- * and what they last asked for is true.
+ * One standing toast per title, about the reader's latest press (`lost-add.ts`), whether
+ * that press was made on this row, another search's or the title's page. A write that
+ * **lands** takes down an older press's, since the reader has moved on, and so does a
+ * removal of the title.
  */
 
 /** Which chip is chosen. A film's *Seen it* toggle is the same two states. */
@@ -71,6 +68,8 @@ export type RowState =
 export interface RowWriteDeps {
   /** Named in full in the toast. */
   readonly title: string;
+  readonly kind: TitleKind;
+  readonly tmdbId: number;
   readonly initial: Extract<RowState, { phase: "held" | "open" }>;
   readonly add: () => Promise<AddToLibraryOutcome>;
   readonly seenAll: (libraryEntryId: string, sourceKey: string) => Promise<AddOutcome>;
@@ -79,7 +78,8 @@ export interface RowWriteDeps {
   readonly mintKey: () => string;
   /** Called with the new state after every change. */
   readonly onChange: (state: RowState) => void;
-  readonly store?: WriteFailureStore;
+  /** The app's, where left out. */
+  readonly changes?: typeof newestChanges;
 }
 
 export interface RowWrites {
@@ -95,9 +95,7 @@ export interface RowWrites {
 }
 
 export function createRowWrites(deps: RowWriteDeps): RowWrites {
-  const store = deps.store ?? writeFailures;
   let state: RowState = deps.initial;
-  let standing: StandingAdd | null = null;
 
   /** What the server is known to hold, for putting a chip back. */
   let settled: RowChoice = "not-started";
@@ -122,38 +120,35 @@ export function createRowWrites(deps: RowWriteDeps): RowWrites {
     if (state.phase === "added") set({ ...state, choice });
   }
 
-  function landed() {
-    standing?.handle.resolve();
-    standing = null;
-  }
+  /** Numbered as the press is made, which for a queued write is before it is sent. */
+  const number = () => libraryPress(deps.kind, deps.tmdbId, deps.changes);
+  type Press = ReturnType<typeof number>;
 
-  function lost(intention: AddIntention, reference: string | null, retry: () => void) {
-    standing = raiseLostAdd(
-      standing,
-      // Named in full. The toast composes its own sentences from this and takes no
-      // message, so there is no parameter an exception could arrive in.
-      { intention, title: deps.title, reference, retry },
-      store,
-    );
+  function lost(made: Press, intention: AddIntention, reference: string | null, retry: () => void) {
+    // Named in full. The toast composes its own sentences from this and takes no
+    // message, so there is no parameter an exception could arrive in.
+    made.lost(intention, { title: deps.title, reference, retry });
   }
 
   async function add(): Promise<void> {
+    const made = number();
     set({ phase: "adding" });
     const outcome = await deps.add();
+    if (outcome.ok) made.landed();
+    else lost(made, "add", outcome.reference, () => void add());
 
-    if (outcome.ok) {
-      landed();
-      set({
-        phase: "added",
-        libraryEntryId: outcome.libraryEntryId,
-        hasAiredEpisode: outcome.hasAiredEpisode,
-        choice: "not-started",
-      });
-      return;
-    }
-
-    set({ phase: "open" });
-    lost("add", outcome.reference, () => void add());
+    // *Try again* pressed twice sends two: the second answer leaves an added row as it is.
+    if (state.phase === "added") return;
+    set(
+      outcome.ok
+        ? {
+            phase: "added",
+            libraryEntryId: outcome.libraryEntryId,
+            hasAiredEpisode: outcome.hasAiredEpisode,
+            choice: "not-started",
+          }
+        : { phase: "open" },
+    );
   }
 
   /** Queue one write behind whatever is running. */
@@ -163,6 +158,7 @@ export function createRowWrites(deps: RowWriteDeps): RowWrites {
   }
 
   function seenAll(key: string, press: number): Promise<void> {
+    const made = number();
     return enqueue(async () => {
       if (state.phase !== "added") return;
       // Counted from the moment it is sent, not pressed: it may land without our hearing,
@@ -172,16 +168,17 @@ export function createRowWrites(deps: RowWriteDeps): RowWrites {
 
       if (outcome.ok) {
         settled = "seen-all";
-        landed();
+        made.landed();
         return;
       }
 
       if (press === latest) setChoice(settled);
-      lost("seen-all", outcome.reference, () => void retrySeenAll(key));
+      lost(made, "seen-all", outcome.reference, () => void retrySeenAll(key));
     });
   }
 
   function switchBack(press: number): Promise<void> {
+    const made = number();
     return enqueue(async () => {
       if (state.phase !== "added") return;
 
@@ -201,12 +198,12 @@ export function createRowWrites(deps: RowWriteDeps): RowWrites {
         }
 
         if (press === latest) setChoice(settled);
-        lost("switch-back", outcome.reference, () => void retrySwitchBack());
+        lost(made, "switch-back", outcome.reference, () => void retrySwitchBack());
         return;
       }
 
       settled = "not-started";
-      landed();
+      made.landed();
     });
   }
 

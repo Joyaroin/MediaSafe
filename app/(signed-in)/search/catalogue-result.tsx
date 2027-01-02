@@ -44,15 +44,16 @@ import { WhereUpTo } from "./where-up-to";
  *    again a few seconds after the only person who could act on it looked away.
  *
  * The chips' writes go through the same machinery (`row-writes.ts`): in order, one at a
- * time per row, one toast per row about the latest intention.
+ * time per row, one toast per title about the latest press.
  *
  * ── Why the toast's state is not in this component ───────────────────────────────────
  *
  * The toast's store is module-level and outlives this component (`errors/write-failure.ts`
  * explains why). That matters here: type another query while an add is in flight and this
  * row unmounts, but the write is still going and the reader must still be told if it was
- * lost. So the controller that holds the standing toast is made once and kept
- * (`use-catalogue-add.ts`), and never reads React state for anything a write depends on.
+ * lost. So the row's controller is made once and kept (`use-catalogue-add.ts`), and never
+ * reads React state for anything a write depends on. The title's message isn't the row's:
+ * `catalogue/lost-add.ts` keeps one for every screen.
  */
 
 /**

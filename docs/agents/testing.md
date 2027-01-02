@@ -38,6 +38,13 @@
   to, say from `psql`, is left, and each database made meanwhile waits about five seconds for
   Postgres to refuse. `tests/fixtures/scratch-database/` holds the runs
   `tests/scratch-database.test.ts` starts: ones that stay until killed, and one made to fail.
+- **A `53100`** (*could not resize shared memory segment*, in `docker logs mediasafe-postgres`)
+  means the local Postgres ran out of shared memory, so a read fails and Library says *This did
+  not load*. It is the database's limit, not a fault in the app. `docker-compose.yml` sets
+  `shm_size`, and a container made before that keeps Docker's 64 MB
+  (`docker exec mediasafe-postgres df -h /dev/shm` says which). Make it again with
+  `docker compose -p <project> up -d postgres wsproxy`, where `<project>` is the container's
+  `com.docker.compose.project` label: its data is in that project's volume. Never `down -v`.
 - **Playwright's port.** `playwright.config.ts` uses `TEST_PORT` when it is set and 3100 when it
   isn't, and reuses a server already on that port. Two checkouts testing at once need different
   ports, or one tests the other's build. For a browser run against shared local Valkey, set
@@ -91,7 +98,8 @@
   page, under its stylesheet.
 - **A tab with nothing to draw.** A browser route holds back the router's loading screen with
   the page, since the server sends both. 400 ms after the press the app then draws its own
-  (`app/(signed-in)/tab-screen.tsx`, `[data-own-loading]`). `holdTabs` in
+  (`app/(signed-in)/tab-screen.tsx`, `[data-own-loading]`), or once what is open on the screen
+  has closed: a dialog, a menu, a selection in Library. `holdTabs` in
   `tests/e2e/support/tabs.ts` holds, releases, drops and fails each tab's requests, and
   `stopClock` there makes those 400 ms the test's to run. Hold from before the app opens, or move
   the page's clock 6 minutes on, so that the tab has no copy. A test that holds a tab's request and
@@ -136,9 +144,9 @@
     answer that hasn't ended, and a loading screen with it.
 - **Tab moves at random.** `tests/e2e/tab-moves.spec.ts` checks the address, visible screen,
   coral icon and `aria-current` through overlapping tab presses, a watch, browser Back and
-  reload. Run a single order with `-g 'seed 835'`, which runs that seed's ready orders and its
-  orders on tabs that aren't ready. The ready-tab sweep waits for each full
-  fetch before pressing the tabs on both bars. Set `TAB_MOVES_SHEET` to an external directory
+  reload. Run a single seed with `-g 'seed 835'`, which runs all three of its groups: the ready
+  orders, the orders on tabs that aren't ready, and the WebKit one below. The ready-tab sweep
+  waits for each full fetch before pressing the tabs on both bars. Set `TAB_MOVES_SHEET` to an external directory
   to save Chromium frames for a ready press, a slow read and two quick presses. A third group
   of the same seeds presses by finger and by mouse in WebKit, at rest and while a screen
   slides, and goes offline and back.
@@ -228,15 +236,18 @@
   order, with no database or browser. It compares what a screen shows, and which messages
   stand, with what the server holds, over a setting, *Last watched* and a list's name, with
   its *Cancel* and a name another list has. It also orders adds, take-offs, Undo, moves,
-  renames, selection retries and deletes across late answers. `CHANGE_SEED=<n>` runs one seed,
-  and a failure prints its steps. `tests/e2e/newest-change.spec.ts` holds Settings' saves at the browser,
+  renames, selection retries and deletes across late answers, and a title's place in the library
+  from a Search row, its own page and its removal (#861). `CHANGE_SEED=<n>` runs one seed, and a
+  failure prints its steps. `tests/e2e/newest-change.spec.ts` holds Settings' saves at the browser,
   and keeps to digests of the two secret links. `tests/e2e/list-newest-change.spec.ts` holds a
   list's saves the same way, from whichever page sends them. With `LIST_SHEET` set to an
   external directory, it saves pictures of the rename form as *Try again* opens it there, at
   390 and 1280 wide, light and dark. `tests/e2e/list-add-retry.spec.ts` drops adds and
   list creations and tries their messages after newer list writes.
   `tests/e2e/list-move-delete-retry.spec.ts` drops a delete reply after the save and checks
-  that newer moves and renames take away the older messages.
+  that newer moves and renames take away the older messages. `tests/e2e/lost-add-retry.spec.ts`
+  does the same for a lost add, *Seen it all* or *Not started* after a removal; its Search tests
+  need a real TMDB token.
 - **Tonight at random.** `tests/tonight-screen.test.ts` presses the real store over
   `tonight-screen.ts`, using individual watches from the same fake server, with no database
   or browser. It opens and closes *Been a while* too, and makes time choices over episodes of

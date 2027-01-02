@@ -16,7 +16,7 @@ import {
   addWatchedAccessibleLabel,
   addWatchedLabel,
 } from "@/app/(signed-in)/catalogue/add-watched";
-import { raiseLostAdd, type StandingAdd } from "@/app/(signed-in)/catalogue/lost-add";
+import { libraryPress } from "@/app/(signed-in)/catalogue/lost-add";
 
 /**
  * *Add* and *I've seen it* — the two ways onto a title you do not have yet. *Add* is the
@@ -52,18 +52,12 @@ import { raiseLostAdd, type StandingAdd } from "@/app/(signed-in)/catalogue/lost
  * silent, and that half is unchanged — a failure puts the control back and raises the
  * persistent toast naming the title, with the reference id from the action.
  *
- * The toast handle is a ref, and `attempt` is a function declaration so it can hand itself
- * to the toast as `retry`; `catalogue-result.tsx` carries the full reasoning for both.
- *
- * **What decides whether a second lost add gets its own toast is no longer here.** This
- * file used to carry a `standing()` guard and a paragraph arguing it against
- * `catalogue-result.tsx`'s barer one; #222 gave both surfaces a second control, which
- * turned that guard into a way for a lost backfill to be answered by a plain add's *Try
- * again* and resolve as a success. The rule and both of its blind spots — the reader's
- * dismissal and the second write — now live in `lost-add.ts`, once, with a test.
+ * `attempt` is a function declaration so it can hand itself to the toast as `retry`.
+ * The message is the title's and not this control's, so `lost-add.ts` keeps it: a newer add
+ * or removal that lands takes it away, from whichever screen.
  *
  * The caller mounts this under a key of the title it is about, for the reason `page.tsx`
- * gives there: neither the ref nor `pending` may survive onto a different title.
+ * gives there: neither the watched add's key nor `pending` may survive onto a different title.
  */
 
 export function AddToLibraryControl({
@@ -77,7 +71,6 @@ export function AddToLibraryControl({
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
-  const raised = useRef<StandingAdd | null>(null);
   /**
    * The watched add's idempotency key — issue #222, minted on the first press and kept so
    * a retry is the same write rather than a second one. `catalogue-result.tsx` carries
@@ -87,13 +80,11 @@ export function AddToLibraryControl({
 
   /**
    * `watched` picks the write and travels into the toast's `retry` closure, so a retry
-   * retries the press that failed. Both controls share the one `pending` flag and the one
-   * ref, because both presses end in the same navigation — but **not** the assumption that
-   * they are one event: `lost-add.ts` is where a second lost add decides what to do with
-   * the first one's toast, and the two-axis review of #222 is why that is a rule with a
-   * test on it rather than a `standing()` guard here.
+   * retries the press that failed. Both controls share the one `pending` flag, because both
+   * presses end in the same navigation.
    */
   async function attempt(watched: boolean): Promise<void> {
+    const press = libraryPress(kind, tmdbId);
     setPending(true);
 
     const outcome = watched
@@ -101,10 +92,8 @@ export function AddToLibraryControl({
       : await add(kind, tmdbId);
 
     if (outcome.ok) {
-      // The write landed — including a retry that landed after a failure, which is the
-      // only thing that takes this toast down other than the reader.
-      raised.current?.handle.resolve();
-      raised.current = null;
+      // The write landed — including a retry that landed after a failure.
+      press.landed();
       // `pending` is deliberately left set: the control is on its way off screen, and
       // re-enabling it would offer a second press during the navigation.
       router.replace(`/titles/${outcome.libraryEntryId}`);
@@ -113,12 +102,9 @@ export function AddToLibraryControl({
 
     setPending(false);
 
-    // One toast per title, about the press the reader made last. `lost-add.ts` holds the
-    // rule, and the failure in the bare guard this replaced.
-    raised.current = raiseLostAdd(raised.current, {
-      // This page has two intentions of the three `lost-add.ts` knows: its *I've seen it*
-      // is the `seen-all` one, and it has no switch-back.
-      intention: watched ? "seen-all" : "add",
+    // This page has two intentions of the three `lost-add.ts` knows: its *I've seen it*
+    // is the `seen-all` one, and it has no switch-back.
+    press.lost(watched ? "seen-all" : "add", {
       // Named in full. The toast composes its own sentences from this and takes no
       // message, so there is no parameter an exception could arrive in.
       title: titleName,

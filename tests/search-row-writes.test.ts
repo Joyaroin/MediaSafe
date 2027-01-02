@@ -7,6 +7,7 @@ import {
 } from "@/app/(signed-in)/search/row-writes";
 import type { AddOutcome, AddToLibraryOutcome } from "@/app/(signed-in)/search/actions";
 import { pageIsStillItsAccounts } from "@/app/page-account";
+import { createNewestChanges } from "@/errors/newest-change";
 import { createWriteFailureStore } from "@/errors/write-failure";
 
 vi.mock("@/app/page-account", () => ({ pageIsStillItsAccounts: vi.fn(() => true) }));
@@ -45,8 +46,10 @@ function setup() {
 
   const deps: RowWriteDeps = {
     title: "Severance",
+    kind: "show",
+    tmdbId: 1,
     initial: { phase: "open" },
-    store,
+    changes: createNewestChanges(store),
     mintKey: () => `key-${++minted}`,
     onChange: (state) => states.push(state),
     add: () => {
@@ -142,8 +145,10 @@ describe("the add", () => {
     const store = createWriteFailureStore();
     const row = createRowWrites({
       title: "Severance",
+      kind: "show",
+      tmdbId: 1,
       initial: { phase: "held" },
-      store,
+      changes: createNewestChanges(store),
       mintKey: () => "k",
       onChange: () => {},
       add: async () => ADDED,
@@ -395,8 +400,10 @@ describe("a switch back that was lost, then Seen it all and Not started again", 
     let minted = 0;
     const row = createRowWrites({
       title: "Severance",
+      kind: "show",
+      tmdbId: 1,
       initial: { phase: "open" },
-      store,
+      changes: createNewestChanges(store),
       mintKey: () => `key-${++minted}`,
       onChange: () => {},
       ...server.deps,
@@ -437,8 +444,10 @@ describe("a switch back that was lost, then Seen it all and Not started again", 
     let minted = 0;
     const row = createRowWrites({
       title: "Severance",
+      kind: "show",
+      tmdbId: 1,
       initial: { phase: "open" },
-      store,
+      changes: createNewestChanges(store),
       mintKey: () => `key-${++minted}`,
       onChange: () => {},
       ...server.deps,
@@ -458,8 +467,10 @@ describe("a switch back that was lost, then Seen it all and Not started again", 
     let minted = 0;
     const row = createRowWrites({
       title: "Severance",
+      kind: "show",
+      tmdbId: 1,
       initial: { phase: "open" },
-      store,
+      changes: createNewestChanges(store),
       mintKey: () => `key-${++minted}`,
       onChange: () => {},
       ...server.deps,

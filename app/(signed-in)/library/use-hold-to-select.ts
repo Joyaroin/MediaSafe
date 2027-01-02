@@ -195,6 +195,9 @@ export function useHoldGesture(onLand: (() => void) | null): HoldGesture {
       origin.current = null;
       refuseThisPress();
       setHolding(false);
+      // Under a tab's loading screen (`tab-screen.tsx`) the reader has already pressed on. Not
+      // any `inert` page: one on its way to sign-in is too (`errors/signed-out.ts`).
+      if (document.querySelector("[data-own-loading]") !== null) return;
       setLanded(true);
       onLand();
     }, HOLD_MS);

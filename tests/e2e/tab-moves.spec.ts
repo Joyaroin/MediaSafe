@@ -185,6 +185,7 @@ const ORDERS = [
   "the browser's Back",
   "a save answered",
   "the router's loading screen",
+  "a dialog opened and closed",
 ] as const;
 
 function shuffled<T>(choices: readonly T[], draw: ReturnType<typeof drawFrom>): T[] {
@@ -309,7 +310,7 @@ for (const seed of [835, 4202, 59813]) {
     for (const order of shuffled(ORDERS, draw)) {
       await test.step(order, async () => {
         if (order === "a save answered" && current !== "/up-next") await go("/up-next");
-        if (order === "the browser's Back") {
+        if (order === "the browser's Back" || order === "a dialog opened and closed") {
           // Somewhere for Back to go that isn't where the reader is.
           await forget(page, requests);
           await go(draw(others(current)));
@@ -423,6 +424,35 @@ for (const seed of [835, 4202, 59813]) {
           requests.release("/up-next");
           await ends(target);
           marked = true;
+        } else if (order === "a dialog opened and closed") {
+          // A plain modal dialog of the test's own, on whichever screen this is (#866).
+          const openOne = () => page.evaluate(() => {
+            const dialog = document.createElement("dialog");
+            document.querySelector("main")!.append(dialog);
+            dialog.showModal();
+          });
+          const closeIt = () => page.locator("dialog[open]").evaluate((dialog) => dialog.remove());
+          await press(target);
+          await expect.poll(() => requests.held(target)).toBeGreaterThan(0);
+          await openOne();
+          await page.clock.runFor(draw([100, 300]));
+          await closeIt();
+          await openOne();
+          await page.clock.runFor(400);
+          await expect(ownLoading(page)).toHaveCount(0);
+          const then = draw(["closed", "arrives", "Back"] as const);
+          if (then === "closed") {
+            await closeIt();
+            await expectOwnLoading(page, target);
+          } else if (then === "Back") {
+            await page.goBack();
+            await expect(page.locator("dialog")).toHaveCount(0);
+            await expect(ownLoading(page)).toHaveCount(0);
+          }
+          const end = then === "Back" ? TABS.find((href) => page.url().endsWith(href))! : target;
+          requests.release(target);
+          await ends(end);
+          await expect(page.locator("dialog[open]")).toHaveCount(0);
         } else {
           // The fetch ahead brings the router the loading screen, and its read is held.
           await page.clock.resume();

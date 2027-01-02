@@ -133,7 +133,12 @@ export default async function RemoveTitlePage({
           </h2>
 
           <div className="mt-6">
-            <RemoveTitleForm libraryEntryId={entryId} titleName={footprint.name} />
+            <RemoveTitleForm
+              libraryEntryId={entryId}
+              titleName={footprint.name}
+              kind={footprint.kind}
+              tmdbId={footprint.tmdbId}
+            />
           </div>
 
           <BackToLibrary />

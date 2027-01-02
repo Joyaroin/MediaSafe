@@ -249,11 +249,27 @@ test.describe("a season's button, its mark-season button and the bar", () => {
   });
 });
 
+/** The long show this test made, and its account. */
+let long: { userId: string; titleName: string } | undefined;
+
+/* Pass or fail: long shows left behind were most of the local database (#790). */
+test.afterEach(async () => {
+  if (long === undefined) return;
+  const { userId, titleName } = long;
+  long = undefined;
+  await withDb(async (db) => {
+    // The account first: its watches go with it, and they hold the episodes.
+    await db.delete(schema.user).where(eq(schema.user.id, userId));
+    await db.delete(schema.title).where(eq(schema.title.name, titleName));
+  });
+});
+
 /** 1,100 episodes in 21 seasons, the first 14 watched, so season 15 is up next. */
 async function seedLongShow(userId: string): Promise<SeededTitle> {
   return withDb(async (db) => {
     const unique = randomUUID();
     const titleName = `E2E Fixture Long ${unique}`;
+    long = { userId, titleName };
     const tmdbId = await drawFreeId(db, () => Math.floor(Math.random() * 900_000), {
       kind: "show",
       episodeIds: (id) => Array.from({ length: 1100 }, (_, index) => id * 2000 + index),
