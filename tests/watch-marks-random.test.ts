@@ -640,14 +640,16 @@ function world(draw: Draw, firstEpisodeWatched = false) {
         }
       }
     }
-    // An *Unwatch* asked for after a lost bulk press, of an episode it covers, takes its alert.
-    if (save.save === "remove") {
+    // An *Unwatch* asked for after a lost bulk press, of an episode it covers, takes its alert,
+    // and so does an *Undo* that leaves the episode with no watch.
+    if (save.save === "remove" ||
+      (save.save === "undo" && fake.countOf(server, title, scope[0]) === 0)) {
       for (const through of bulkLost.keys()) {
         const [of, upTo] = through.split("|");
         if (of === title && bulkAsked.get(through)! < save.number &&
           fake.episodesThrough(EPISODES, upTo).includes(scope[0])) {
           bulkLost.delete(through);
-          seen.add("an unwatch takes a bulk alert down");
+          seen.add(`an ${save.save === "undo" ? "undo" : "unwatch"} takes a bulk alert down`);
         }
       }
     }
@@ -1033,6 +1035,7 @@ describe("the watch store, pressed at random", () => {
       "try stopped again",
       "a mark takes a stop alert down",
       "an unwatch takes a bulk alert down",
+      "an undo takes a bulk alert down",
     ];
     expect(kinds.filter((kind) => !seen.has(kind))).toEqual([]);
   }, 60_000);
@@ -1191,10 +1194,10 @@ async function playOrder(start: number, order: readonly string[], most = ORDER_P
         bulkLost.clear();
         for (const one of lost) if (one.tick && !out.some((o) => o.made.watch === one)) one.saved = true;
       }
-      if (save.removal === "Unwatch" || (save.removal === "Undo" && server.rows.length === 0)) unwatchLost = false;
-      // An *Unwatch* asked for after the newest *Mark season* takes its alert.
-      if (save.removal === "Unwatch" && made.indexOf(save) > made.findLastIndex((one) => one.bulkKey)) {
-        bulkLost.clear();
+      if (save.removal === "Unwatch" || (save.removal === "Undo" && server.rows.length === 0)) {
+        unwatchLost = false;
+        // Asked for after the newest *Mark season*, it takes that one's alert too.
+        if (made.indexOf(save) > made.findLastIndex((one) => one.bulkKey)) bulkLost.clear();
       }
       const targets = new Set(confirmed.rows.map(fake.targetOf));
       for (const target of undoLost) {

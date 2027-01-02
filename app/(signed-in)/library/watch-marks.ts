@@ -438,7 +438,7 @@ export function createWatchMarks({
    * issue #196. The covered episodes hold their individual appearances.
    */
   const upToWrites = new Map<string, UpToWrite>();
-  /** Numbers the *Unwatch*es and bulk presses, to tell which was asked for later. */
+  /** Numbers the *Unwatch*es, *Undo*s and bulk presses, to tell which was asked for later. */
   let presses = 0;
   /** How many of each title's saves are unanswered. A title with none has no entry. */
   const unanswered = new Map<string, number>();
@@ -786,7 +786,8 @@ export function createWatchMarks({
     }
   }
 
-  /** A lost bulk press's *Try again* would mark again an episode unwatched since. */
+  /** A lost bulk press's *Try again* would mark again an episode left unwatched since, by an
+   *  *Unwatch* or by an *Undo* of its only watch. */
   function clearLostUpTo(one: Mark, unwatched: number): void {
     for (const write of upToWrites.values()) {
       if (write.asked > unwatched || !write.lost?.covered.has(one)) continue;
@@ -860,6 +861,7 @@ export function createWatchMarks({
     one.inFlight += 1;
     write.inFlight += 1;
     press(one, withoutTarget, "settled");
+    const asked = (presses += 1);
     const outcome = await send(subject.libraryEntryId, "undo", () => writer.undo({ ...subject, target }));
     one.inFlight -= 1;
     write.inFlight -= 1;
@@ -868,7 +870,10 @@ export function createWatchMarks({
 
     if (outcome.ok || write.saved) {
       settleUndo(one, target, write);
-      if (outcome.ok && one.answered.watches === 0) clearUnwatch(one);
+      if (outcome.ok && one.answered.watches === 0) {
+        clearUnwatch(one);
+        clearLostUpTo(one, asked);
+      }
       return;
     }
 
@@ -917,7 +922,8 @@ export function createWatchMarks({
    * When an episode it covered shows unwatched, the presses still out counted, and no *Undo*
    * or *Unwatch* of it was pressed after this one. The alert goes once each such episode has
    * its watch: a later bulk save covered it, or an answer listed the lost press's row. It goes too
-   * once an *Unwatch* asked for after the newest press lands, on any episode the press covered.
+   * once an *Unwatch* asked for after the newest press lands, on any episode the press covered,
+   * or an *Undo* that leaves one with no watch.
    */
   async function markUpTo(
     through: WatchSubject,

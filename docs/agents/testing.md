@@ -81,7 +81,7 @@
   (`libraryEntryId`), so a read made by a server action is not held with it.
 - **Two accounts in one browser** (#863). `tests/e2e/page-account.spec.ts` opens two real pages
   of one context, in Chromium and WebKit, with `tests/e2e/support/two-accounts.ts`:
-  `signInReader` signs a fresh account in and seeds it before anything is opened, and
+  `signInReader` seeds a fresh account before it signs it in, and
   `swallowStorage` keeps a page from hearing the other, for a press it hasn't noticed yet.
   `signIn(page, { as: userId })` signs an account in again. The rule itself, with no browser,
   is `tests/page-account.test.ts`.
