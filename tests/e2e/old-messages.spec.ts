@@ -5,6 +5,7 @@ import * as schema from "@/db/schema";
 
 import { signIn, withDb } from "./support/ended-session";
 import { seedShowWithSeason } from "./support/fixture-library";
+import { holdTabs } from "./support/tabs";
 
 /**
  * Issue #862: an old message about a show being stopped, or about *Watched up to here*, is
@@ -101,6 +102,9 @@ test("a lost Start again on You goes once the show's page has picked it up and s
 test("a lost Stop watching goes once Start again on You lands", async ({ page }) => {
   const userId = await signIn(page);
   const show = await seedShowWithSeason(userId, { episodes: 2, watched: [1] });
+  // No copy of You from before the show was stopped: a lost answer tells the page to drop none.
+  const tabs = await holdTabs(page);
+  tabs.drop("/you");
   await page.goto(`/titles/${show.libraryEntryId}`);
   await ready(page, 'main button[aria-haspopup="menu"]');
 
@@ -110,6 +114,7 @@ test("a lost Stop watching goes once Start again on You lands", async ({ page })
   await expect(messages(page)).toHaveCount(1);
   await expect(stateButton(page)).toHaveText("Dropped");
 
+  tabs.release("/you");
   await toYou(page);
   await page.getByRole("button", { name: `Start ${show.titleName} again` }).click();
   await expect.poll(() => stoppedAt(show.libraryEntryId)).toBeNull();
@@ -190,10 +195,17 @@ test("a message taken away leaves the page, seen or not", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await lose("Seen");
   await expect(messages(page)).toHaveCSS("opacity", "1");
-  const fading = await messages(page).evaluate(async (alert) => {
-    alert.querySelectorAll("button")[1]!.click();
-    return alert.isConnected ? alert.getAnimations().length : 0;
-  });
+  // Asked as it is marked as leaving, before a frame of the way out is drawn.
+  const fading = await messages(page).evaluate(
+    (alert) =>
+      new Promise<number>((resolve) => {
+        new MutationObserver((_, observer) => {
+          observer.disconnect();
+          resolve(alert.getAnimations().length);
+        }).observe(alert, { attributeFilter: ["data-leaving"] });
+        alert.querySelectorAll("button")[1]!.click();
+      }),
+  );
   expect(fading).toBeGreaterThan(0);
   await expect(region(page)).toHaveCount(0);
 });
