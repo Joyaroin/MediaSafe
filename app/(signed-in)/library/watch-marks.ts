@@ -338,10 +338,14 @@ interface WatchWrite {
 interface UpToWrite {
   /** The key the next press sends, until a press under it lands. */
   key: string | null;
+  /** The number of the newest press. */
+  asked: number;
   /** The alert, and the episodes still without the watch a lost press would have given them. */
   lost: {
     readonly raised: WriteFailureHandle;
     readonly missing: Set<Mark>;
+    /** Every episode the press covered, those already watched included. */
+    readonly covered: ReadonlySet<Mark>;
     /** *Try again*: the newest lost press, under its own key. */
     again(): void;
   } | null;
@@ -434,6 +438,8 @@ export function createWatchMarks({
    * issue #196. The covered episodes hold their individual appearances.
    */
   const upToWrites = new Map<string, UpToWrite>();
+  /** Numbers the *Unwatch*es and bulk presses, to tell which was asked for later. */
+  let presses = 0;
   /** How many of each title's saves are unanswered. A title with none has no entry. */
   const unanswered = new Map<string, number>();
   let painting = false;
@@ -765,15 +771,27 @@ export function createWatchMarks({
     const noneLeft: Change = () => NO_WATCHES;
     one.pressed.push(noneLeft);
     press(one, noneLeft, "unwatched");
+    const asked = (presses += 1);
 
     one.inFlight += 1;
     const outcome = await send(subject.libraryEntryId, "unwatch", () => writer.remove(subject));
     one.inFlight -= 1;
     answer(one, noneLeft, outcome.ok, outcome.ok ? outcome.episodeWatches?.[0] : undefined);
     show(one, stillPending(one));
-    if (outcome.ok) clearUnwatch(one);
-    else {
+    if (outcome.ok) {
+      clearUnwatch(one);
+      clearLostUpTo(one, asked);
+    } else {
       one.lostUnwatch = raiseLost(one.lostUnwatch, { ...naming, reference: outcome.reference });
+    }
+  }
+
+  /** A lost bulk press's *Try again* would mark again an episode unwatched since. */
+  function clearLostUpTo(one: Mark, unwatched: number): void {
+    for (const write of upToWrites.values()) {
+      if (write.asked > unwatched || !write.lost?.covered.has(one)) continue;
+      write.lost.raised.resolve();
+      write.lost = null;
     }
   }
 
@@ -898,7 +916,8 @@ export function createWatchMarks({
    *
    * When an episode it covered shows unwatched, the presses still out counted, and no *Undo*
    * or *Unwatch* of it was pressed after this one. The alert goes once each such episode has
-   * its watch: a later bulk save covered it, or an answer listed the lost press's row.
+   * its watch: a later bulk save covered it, or an answer listed the lost press's row. It goes too
+   * once an *Unwatch* asked for after the newest press lands, on any episode the press covered.
    */
   async function markUpTo(
     through: WatchSubject,
@@ -921,8 +940,9 @@ export function createWatchMarks({
     }
 
     const id = idOf(through);
-    const write = upToWrites.get(id) ?? { key: null, lost: null };
+    const write = upToWrites.get(id) ?? { key: null, asked: 0, lost: null };
     upToWrites.set(id, write);
+    write.asked = presses += 1;
 
     const sourceKey = sentKey ?? (write.key ??= mintKey());
     const attemptedRetry = write.retryLanded;
@@ -1007,6 +1027,7 @@ export function createWatchMarks({
         },
       }),
       missing: new Set([...(standing?.missing ?? []), ...left]),
+      covered: new Set(marked.map(({ one }) => one)),
       again() {
         write.retryLanded = onRetry?.();
         void markUpTo(through, covered, naming, onRetry, sourceKey);

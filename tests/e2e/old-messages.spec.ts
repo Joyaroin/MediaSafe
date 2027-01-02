@@ -1,5 +1,5 @@
 import { expect as baseExpect, test, type Page, type Route } from "@playwright/test";
-import { eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 
 import * as schema from "@/db/schema";
 
@@ -7,8 +7,8 @@ import { signIn, withDb } from "./support/ended-session";
 import { seedShowWithSeason } from "./support/fixture-library";
 
 /**
- * Issue #862: an old message about a show being stopped is taken away by a newer change, so
- * its *Try again* can't undo that change. And a message that
+ * Issue #862: an old message about a show being stopped, or about *Watched up to here*, is
+ * taken away by a newer change, so its *Try again* can't undo that change. And a message that
  * has been taken away leaves the page, whether or not its way out was seen.
  */
 
@@ -26,6 +26,12 @@ const stoppedAt = (id: string) =>
   withDb(async (db) =>
     (await db.select().from(schema.libraryEntry).where(eq(schema.libraryEntry.id, id)))[0]!
       .abandonedAt,
+  );
+
+const watchesOf = (libraryEntryId: string) =>
+  withDb(async (db) =>
+    (await db.select({ n: count() }).from(schema.watch)
+      .where(and(eq(schema.watch.libraryEntryId, libraryEntryId))))[0]!.n,
   );
 
 /** A press before React has taken an element over is lost. */
@@ -102,6 +108,29 @@ test("a lost Stop watching goes once Start again on You lands", async ({ page })
   await toYou(page);
   await page.getByRole("button", { name: `Start ${show.titleName} again` }).click();
   await expect.poll(() => stoppedAt(show.libraryEntryId)).toBeNull();
+
+  await expect(messages(page)).toHaveCount(0);
+});
+
+test("a lost Watched up to here goes once one of its episodes is unwatched", async ({ page }) => {
+  const userId = await signIn(page);
+  const show = await seedShowWithSeason(userId, { episodes: 3, watched: [] });
+  await page.goto(`/titles/${show.libraryEntryId}`);
+  const markSeason = page.getByRole("button", { name: "Mark season", exact: true });
+  await expect(markSeason).toBeVisible();
+  await ready(page, 'main button[aria-haspopup="menu"]');
+
+  await loseNext(page);
+  await markSeason.click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Record / }).click();
+  await expect(messages(page)).toHaveCount(1);
+
+  await page.getByRole("region", { name: "Episodes" }).getByRole("button", { name: /Fixture Episode 1 watched$/ }).press("Enter");
+  await expect.poll(() => watchesOf(show.libraryEntryId)).toBe(1);
+  await page.getByRole("button", { name: /Fixture Episode 1, watched\. Change this watch$/ }).press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: /^Unwatch/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Unwatch it" }).click();
+  await expect.poll(() => watchesOf(show.libraryEntryId)).toBe(0);
 
   await expect(messages(page)).toHaveCount(0);
 });

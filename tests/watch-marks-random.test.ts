@@ -78,6 +78,8 @@ interface Unanswered {
   write(server: fake.FakeServer): void;
   readonly allowedIncrease?: (watches: number) => number;
   undoSettled?: boolean;
+  /** Which press this was: a later one has the higher number. */
+  readonly number: number;
 }
 
 interface Press {
@@ -118,6 +120,9 @@ function world(draw: Draw, firstEpisodeWatched = false) {
   }>();
   /** Each bulk alert's episodes still without their watch, and the keys that would have been it. */
   const bulkLost = new Map<string, Map<string, Set<string>>>();
+  /** For each bulk press's name, the number of the newest press under it. */
+  const bulkAsked = new Map<string, number>();
+  let pressNumber = 0;
   /** Lost *Unwatch*es, one alert per episode, and lost *Undo*s, one per watch. */
   const removalLost = new Set<string>();
   const undoLost = new Map<string, Set<fake.WatchTarget>>();
@@ -183,8 +188,10 @@ function world(draw: Draw, firstEpisodeWatched = false) {
   ) {
     return (params: Params) => {
       const title = params.libraryEntryId;
+      const number = (pressNumber += 1);
+      if (save === "recordUpTo") bulkAsked.set(key(title, params.upToEpisodeId!), number);
       out.push({
-        save, params, title,
+        save, params, title, number,
         covers: (at) => covered(params, at),
         write: (to) => write(to, params),
         allowedIncrease: allowedIncrease?.(params),
@@ -633,6 +640,17 @@ function world(draw: Draw, firstEpisodeWatched = false) {
         }
       }
     }
+    // An *Unwatch* asked for after a lost bulk press, of an episode it covers, takes its alert.
+    if (save.save === "remove") {
+      for (const through of bulkLost.keys()) {
+        const [of, upTo] = through.split("|");
+        if (of === title && bulkAsked.get(through)! < save.number &&
+          fake.episodesThrough(EPISODES, upTo).includes(scope[0])) {
+          bulkLost.delete(through);
+          seen.add("an unwatch takes a bulk alert down");
+        }
+      }
+    }
     for (const episode of scope) {
       const at = key(title, episode);
       const { watchTargets } = fake.episodeReading(server, title, episode);
@@ -1014,6 +1032,7 @@ describe("the watch store, pressed at random", () => {
       "start again",
       "try stopped again",
       "a mark takes a stop alert down",
+      "an unwatch takes a bulk alert down",
     ];
     expect(kinds.filter((kind) => !seen.has(kind))).toEqual([]);
   }, 60_000);
@@ -1173,6 +1192,10 @@ async function playOrder(start: number, order: readonly string[], most = ORDER_P
         for (const one of lost) if (one.tick && !out.some((o) => o.made.watch === one)) one.saved = true;
       }
       if (save.removal === "Unwatch" || (save.removal === "Undo" && server.rows.length === 0)) unwatchLost = false;
+      // An *Unwatch* asked for after the newest *Mark season* takes its alert.
+      if (save.removal === "Unwatch" && made.indexOf(save) > made.findLastIndex((one) => one.bulkKey)) {
+        bulkLost.clear();
+      }
       const targets = new Set(confirmed.rows.map(fake.targetOf));
       for (const target of undoLost) {
         if (!targets.has(target)) {
